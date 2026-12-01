@@ -347,7 +347,7 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 		}
 		for _, ac := range c.acs {
 			l := newLog(*opts.Log)
-			if _, err := logNodes(srv, ac.id, &ua.QualifiedName{NamespaceIndex: ns.AC, Name: "AutomationComponentLog"}, "uafx-log:"+ac.id.String(), l); err != nil {
+			if _, err := logNodes(srv, ac.id, &ua.QualifiedName{NamespaceIndex: ns.AC, Name: "AutomationComponentLog"}, "uafx-log:"+ac.id.String(), l, ns.ConnectionAdmin()); err != nil {
 				return nil, fmt.Errorf("%w: AutomationComponentLog of %v: %w", ErrConnections, ac.id, err)
 			}
 			c.logs.attach(l, ac.id)

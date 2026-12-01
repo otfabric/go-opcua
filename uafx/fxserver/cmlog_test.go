@@ -188,6 +188,38 @@ func (a *denyCalls) CheckCall(context.Context, *server.Session, *ua.NodeID) ua.S
 	return ua.StatusOK
 }
 
+// TestConnectionManagerLogElements: the records of a call are no more than the
+// sets it names and their results, with one for all the elements that are no
+// set (§6.7.4, §6.7.5).
+func TestConnectionManagerLogElements(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newCMFX(t, fxserver.ConnectionManagerOptions{Editable: true, Log: &fxserver.LogOptions{}})
+	l := f.cm.Log()
+	sets := []*ua.NodeID{f.set}
+	for i := range 100 {
+		sets = append(sets, ua.NewStringNodeID(f.ns.CM, fmt.Sprint("nope", i)), ua.NewTwoByteNodeID(0), f.set)
+	}
+	_, rs, err := uafx.EditConnectionConfigurationSets(ctx, f.c, uafx.StartEditing, sets)
+	require.NoError(t, err)
+	require.Len(t, rs, len(sets))
+	cm := ua.NewNumericNodeID(f.ns.CM, fxcmid.FxRootConnectionManager)
+	const edit, none = "ConnectionManager/EditConnection StartEditing of ", "no ConnectionConfigurationSet: "
+	recs := l.Records()
+	distinct := map[ua.StatusCode]bool{rs[0]: true, rs[3]: true}
+	require.Len(t, recs, len(distinct)+1)
+	assert.True(t, recs[0].SourceNode.Equal(f.set))
+	assert.Equal(t, edit+f.set.String()+": "+rs[0].Error(), recs[0].Message.Text)
+	assert.True(t, recs[1].SourceNode.Equal(cm))
+	assert.Equal(t, edit+none+ua.StatusBadNodeIDUnknown.Error(), recs[1].Message.Text)
+
+	_, _, err = uafx.ProcessConnectionConfigurationSets(ctx, f.c, uafx.ActionEnableConnections, sets[1:3])
+	require.NoError(t, err)
+	p := find(l, "ConnectionManager/ProcessConnection ")
+	require.Len(t, p, 1)
+	assert.True(t, p[0].SourceNode.Equal(cm))
+}
+
 // TestConnectionManagerLogRefused: a call the Call service refuses before the
 // Method runs has its records (Part 81 §6.7.2: "LogRecords for all calls"),
 // without auditing too: one for each ConnectionConfigurationSet of the server

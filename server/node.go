@@ -72,6 +72,10 @@ func DataValueFromValue(val any) *ua.DataValue {
 }
 
 type Node struct {
+	// valueMu is held from the read of the Value to its write by a write of a
+	// part of it, and by every other write of it (writeNodeValue).
+	valueMu sync.Mutex
+
 	mu   sync.RWMutex
 	id   *ua.NodeID
 	attr Attributes

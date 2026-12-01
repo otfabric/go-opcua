@@ -157,6 +157,15 @@ func TestSecurity_ServerCertificateTrust(t *testing.T) {
 		require.Equal(t, int32(42), dv.Value.Value())
 	})
 
+	t.Run("HostNameVerified", func(t *testing.T) {
+		// The certificate names localhost (OPC 10000-4 §6.1.3); the refusal of
+		// another host is in client_host_name_test.go.
+		c := newClient(t, url, append(base(), opcua.TrustedCertificates(p.ServerCertX509), opcua.VerifyServerHostName())...)
+		dv, err := c.ReadValue(ctx, f.Int32)
+		require.NoError(t, err)
+		require.Equal(t, int32(42), dv.Value.Value())
+	})
+
 	t.Run("InsecureSkipVerifyAccepted", func(t *testing.T) {
 		c := newClient(t, url, append(base(), opcua.InsecureSkipVerify())...)
 		dv, err := c.ReadValue(ctx, f.Int32)

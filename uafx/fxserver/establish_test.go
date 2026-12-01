@@ -780,6 +780,31 @@ func TestEstablishVerify(t *testing.T) {
 	assert.Equal(t, ua.StatusBadNothingToDo, er.EnableCommunicationResult)
 }
 
+// TestEstablishConfigurationElement: an element of a ConfigurationData Variable
+// is written into the value it has when it is, not into the one it had before
+// the write was authorised.
+func TestEstablishConfigurationElement(t *testing.T) {
+	t.Parallel()
+	h := &controlHooks{}
+	f := newFX(t, fxserver.ConnectionOptions{}, server.WithAccessController(hookAC{h: h}))
+	set := func(other []float64) []ua.StatusCode {
+		hook := func(_ *server.Session, n *ua.NodeID) {
+			if n.Equal(f.id(tableID)) {
+				setValue(t, f.srv, n, other)
+			}
+		}
+		h.onWrite.Store(&hook)
+		res := f.establish(t, &uafx.EstablishConnectionsRequest{CommandMask: uafx.SetConfigurationDataCmd,
+			ConnectionEndpointConfigurations: []*uafx.ConnectionEndpointConfiguration{{FunctionalEntityNode: f.id(motionID), ConnectionEndpoint: node(f, presetID),
+				ConfigurationData: []*uafx.NodeIDValuePair{{Key: &uafx.NodeIDArray{Node: f.id(tableID), ArrayIndex: []uint32{2}}, Value: ua.MustVariant(9.0)}}}}})
+		return res.ConnectionEndpointConfigurationResults[0].ConfigurationDataResult
+	}
+	assert.Equal(t, []ua.StatusCode{ua.StatusOK}, set([]float64{7, 8, 3}))
+	assert.Equal(t, []float64{7, 8, 9}, f.value(t, tableID))
+	assert.Equal(t, []ua.StatusCode{ua.StatusBadInvalidArgument}, set([]float64{5}))
+	assert.Equal(t, []float64{5}, f.value(t, tableID))
+}
+
 // TestEstablishConfigurationData: SetConfigurationDataCmd writes with the
 // rights of the caller (Part 81 Table 14).
 func TestEstablishConfigurationData(t *testing.T) {

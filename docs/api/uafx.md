@@ -134,7 +134,7 @@ ProcessConnectionConfigurationSets calls ProcessConnectionConfigurationSets of t
 func ReadLog(ctx context.Context, c *opcua.Client, log *ua.NodeID, req GetRecordsRequest) ([]*ua.LogRecord, error)
 ```
 
-ReadLog calls GetRecords with req until the server returns no continuation point, and returns the records, oldest first. The records added between two calls may or may not be in the result.
+ReadLog calls GetRecords with req until the server returns no continuation point, and returns the records, oldest first. The records added between two calls may or may not be in the result. It returns at most 100000 records: for more of them, for 1000 calls without a record, and for a call that returns the continuation point and the records of the one before, it returns the records it has and an ErrCall. Read a larger log with GetRecords.
 
 ### func SetStoredVariables
 

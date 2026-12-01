@@ -247,7 +247,7 @@ EstablishConnections runs the commands of its CommandMask in the order of
 | ReserveCommunicationIdsCmd | Reserves WriterGroupIds and DataSetWriterIds as ReserveIds does (Part 14 §9.1.3.7.5); the TransportSpecificInfo of UDP-UADP is `ConnectionOptions.UDPPort` |
 | CreateConnectionEndpointCmd | Creates a PubSubConnectionEndpoint in the ConnectionEndpoints folder of the FunctionalEntity, or takes the preconfigured one of that name when it is not in use (§6.2.4.3.5, Table 12) |
 | EstablishControlCmd | See [ControlGroups](#controlgroups) |
-| SetConfigurationDataCmd | Writes the ConfigurationData Variables with the rights of the caller (`server.WriteValue`) |
+| SetConfigurationDataCmd | Writes the ConfigurationData Variables with the rights of the caller (`server.UpdateValue`): an element of an array into the value the Variable has then |
 | ReassignControlCmd | See [ControlGroups](#controlgroups) |
 | SetCommunicationConfigurationCmd | Applies the PubSub configuration as CloseAndUpdate does (Part 14 §9.1.3.7.6) and links each endpoint to its DataSetReader and DataSetWriter, after checking that they exist, that their DataSets carry the Variables of the endpoint and that the PublisherCapabilities and SubscriberCapabilities allow the QoS of its WriterGroup and DataSetReader ([QoS](#qos)) |
 | EnableCommunicationCmd | Enables the DataSetReaders and DataSetWriters of the endpoints and their groups and connections |
@@ -1211,7 +1211,15 @@ SecurityPolicyUri (§13.2.1), checks a ServerUri that is set against the
 ApplicationUri of that endpoint (`Bad_ServerUriInvalid`, §9.2), and opens an
 `opcua.Client`, which reconnects and recovers its session (§13.1). For
 SecurityMode None its `Options` need `opcua.InsecureNoSecurity()`, as for
-any client; the Dialer does not add it. Its identity is that of the
+any client; the Dialer does not add it, and it does not make the channel of
+another SecurityMode less. GetEndpoints is not secured. The ServerUri is what
+verifies the server ("It can be used to cryptographically verify the Server",
+§9.2): set it. Without it, which §9.2 allows, the client connects to the host
+of the Address, whatever host the EndpointUrl names, and over a secured channel the
+certificate of the server has to be for that host
+(`Bad_CertificateHostNameInvalid` otherwise, OPC 10000-4 §6.1.3 Table 100,
+`opcua.VerifyServerHostName`). With SecurityMode None nothing verifies the
+server, and the host is that of the Address too. Its identity is that of the
 application: grant it the Role ConnectionAdmin on the AutomationComponents
 (Part 81 §5.9). One session per ServerAddress is shared by the runs.
 
@@ -1349,7 +1357,13 @@ with an unknown outcome and its run ends in Error.
   (§6.2.5.2); readers and writers a set adds without linking them to an
   endpoint stay on the AutomationComponent, and establishing the set again
   collides with them.
-- The monitor polls the Status with Read; it does not subscribe.
+- The monitor polls the Status with Read; it does not subscribe. It polls
+  every server by itself: one that does not answer does not delay the others.
+- The NamespaceArray of an AutomationComponent has at most 512 entries and
+  32 KiB in all: the Manager keeps it with its records, whose Store is
+  limited. A run on a server with more fails
+  (`FxErrorResolvingNamespacesError`, `Bad_EncodingLimitsExceeded`) before
+  any call that changes it.
 
 ### The SecurityKeyServer of a set
 
@@ -1607,7 +1621,7 @@ the secure channel, `ServerIdentity.Authenticated`), reported (a
 which is no proof), or unavailable. The sessions of `ClientDialer` read
 it from the active channel of their client (`opcua.Client.PeerCertificate`)
 for each record and intent, not from the endpoint they selected: the
-Options may change the security of the endpoint, and a reconnect opens
+Options may turn the validation off, and a reconnect opens
 another channel, possibly with a renewed certificate. It is authenticated
 only when that channel has message security and the client validated the
 certificate against its trust list and its URI SAN against the
@@ -1703,15 +1717,20 @@ The fence is checked again before every state-changing call is
 journaled, under the lock every intent is written with, so that no other
 set writes an intent between the check and the write: an intent is not
 written, and its call not sent, while another set has unended work on its
-server (by Address, or by the ApplicationUri the intent records),
+server (by Address, or by the ApplicationUri of the server, see below),
 including a call of a run still active whose outcome is unknown. Two
 FunctionalEntities of one AutomationComponent may share PubSub
 components: an ambiguous call fences the whole server, and the calls in
 flight of runs on other FunctionalEntities are serialized by the
 AutomationComponent, which changes its PubSub configuration one
-transaction at a time (library interpretation). Addresses are aliases of one server when records or
-intents made over them have the same ApplicationUri: an owed call on one
-fences the sets on every other. An alias that no record or intent of the
+transaction at a time (library interpretation). Addresses are aliases of one
+server when records or intents made over them have the same ApplicationUri:
+an owed call on one fences the sets on every other. An ApplicationUri that is
+known, from the authenticated certificate of the server or from the ServerUri
+of the ServerAddress, makes an alias only of one that is known as well; one
+that a server only reports (Server.ServerArray, over a session that did not
+authenticate it) only of one reported too, so that a server that reports the
+ApplicationUri of another one does not hold up its sets. An alias that no record or intent of the
 store has made yet is not known as one (LIMITATIONS.md). The background
 verification of a server takes the lock of each FunctionalEntity whose
 endpoints it decides, as a run does, so that it never decides a record
@@ -2366,12 +2385,22 @@ Optional) and has no Bad_NoContinuationPoints. Errors (Table 3):
   (OPC 10000-6 §5.1.9), and of the wrong type for the other arguments.
 
 Access is that of a Method of the server (RolePermissions, the
-AccessController). §5.11 recommends restricting it.
+AccessController). "LogObjects that contain security related information
+should not be made accessible to all users, but only to authorised users"
+(§5.11): unless it has RolePermissions, of its own or the default ones of its
+namespace, the GetRecords Method gets some that let the Roles SecurityAdmin,
+ConfigureAdmin and ConnectionAdmin call it (library interpretation: no clause
+names the Roles); anybody else gets `Bad_UserAccessDenied` and may browse it. For
+other Roles set the RolePermissions of the Method, after `EnableConnections` or
+`EnableConnectionManager` ([security guide](security.md#rolepermissions-what-to-configure)).
 
 The client: `uafx.AutomationComponentLog(ctx, c, ac)` and
 `uafx.ConnectionManagerLog(ctx, c)` find the LogObject by its BrowseName,
 `uafx.GetRecords` makes one call (`GetRecordsRequest`, `GetRecordsResult`)
-and `uafx.ReadLog` follows the continuation points.
+and `uafx.ReadLog` follows the continuation points. It returns at most
+100000 records and ends with an error on a server whose continuation
+points do not end (§5.3 makes them opaque): read a larger log with
+`GetRecords`.
 
 ```go
 logNode, err := uafx.AutomationComponentLog(ctx, c, acID)
@@ -2399,8 +2428,8 @@ events have the ConditionClassId LogEntryConditionClassType (§8.2 to §8.4).
 
 | What | SourceNode | SourceName | Message | AdditionalData |
 |---|---|---|---|---|
-| A call of EditConnectionConfigurationSets, one record per set (§6.7.4) | the set | the ApplicationUri of the client | `ConnectionManager/EditConnection <FxEdit> of <set>: <result>` | StatusCodeId; ErrorCode |
-| A call of ProcessConnectionConfigurationSets, one record per set (§6.7.5) | the set | the ApplicationUri of the client | `ConnectionManager/ProcessConnection <FxProcess> of <set>: <result>` | StatusCodeId; ErrorCode |
+| A call of EditConnectionConfigurationSets, one record per set and result (§6.7.4) | the set | the ApplicationUri of the client | `ConnectionManager/EditConnection <FxEdit> of <set>: <result>` | StatusCodeId; ErrorCode |
+| A call of ProcessConnectionConfigurationSets, one record per set and result (§6.7.5) | the set | the ApplicationUri of the client | `ConnectionManager/ProcessConnection <FxProcess> of <set>: <result>` | StatusCodeId; ErrorCode |
 | A call of either without sets or with wrong arguments, or that the Call service refuses and that names no set of the server (§6.7.2: "all calls") | the ConnectionManager | the ApplicationUri of the client | the tag, the action and the result | StatusCodeId; ErrorCode |
 | An EstablishConnections or CloseConnections call of the Manager, one record per Connection it carried (§6.7.3.2) | the set | the BrowseName of the Connection, `ConnectionManager` for a call without endpoints | the Method, the CommandMask, the ServerAddress and the outcome | ServerAddress, CommandMask (establish), StatusCodeId; ErrorCode |
 | An error a CloseConnections call returned, one record per endpoint (§8.11) | the set | the BrowseName of the Connection | the call, the endpoint, the FxErrorEnum value and the StatusCode | ErrorCode, ErrorCodeNode, FxError, GroupingId |
@@ -2414,10 +2443,10 @@ A call that the Call service refuses before the Method runs (the
 arguments) has its records in either log, with auditing off too: §6.2.2 and
 §6.7.2 ask for "LogRecords for all calls", and §8.4 maps the audit event of the
 call to a record. They have what the records of the other calls have and none of
-the arguments but the sets and the Action. Library interpretations: a refused call
-of the ConnectionManager has one record for each set the server has, so a client
-that may not call the Methods adds no more records with a call than there are
-sets; a request without a Session, or that the server refuses as a whole, is no
+the arguments but the sets and the Action. Library interpretations: a call
+of the ConnectionManager has one record for each set the server has and each
+result of it, however often it names the set, and one for the elements that name
+none, so a client adds no more records with a call than that; a request without a Session, or that the server refuses as a whole, is no
 call of the Methods and has none. A log keeps `MaxRecords` records, whoever
 causes them.
 

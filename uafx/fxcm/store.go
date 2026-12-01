@@ -602,19 +602,20 @@ func fencedOf(l *loaded, owed map[string][]OwedWork, unverified map[string]bool)
 	for _, r := range l.calls {
 		serve(SetKey{Folder: r.Folder, Name: r.SetName}, r.Address)
 	}
-	// The addresses of one server, by the ApplicationUri its records and
-	// intents were made with: a domain takes them all (two discovery URLs
-	// of one AutomationComponent are one server).
-	uris := map[string][]string{}
-	for _, r := range l.eps {
-		if u := r.Server.ApplicationURI; u != "" && !slices.Contains(uris[u], r.Address) {
-			uris[u] = append(uris[u], r.Address)
+	// The addresses of one server, by the serverName its records and intents
+	// were made with: a domain takes them all (two discovery URLs of one
+	// AutomationComponent are one server).
+	uris := map[serverName][]string{}
+	name := func(n serverName, addr string) {
+		if n.uri != "" && !slices.Contains(uris[n], addr) {
+			uris[n] = append(uris[n], addr)
 		}
 	}
+	for _, r := range l.eps {
+		name(serverNameOf(r.ServerURIConf, r.Server), r.Address)
+	}
 	for _, r := range l.calls {
-		if u := r.Server.ApplicationURI; u != "" && !slices.Contains(uris[u], r.Address) {
-			uris[u] = append(uris[u], r.Address)
-		}
+		name(serverNameOf(r.ServerURIConf, r.Server), r.Address)
 	}
 	alias := func(domain map[string]bool) {
 		for _, as := range uris {
@@ -1415,9 +1416,31 @@ func (p *persistence) unresolvedOn(key SetKey, run RunID) map[string]bool {
 	return out
 }
 
+// serverName tells whether two records are of one server: the ApplicationUri,
+// and whether it is known, by authentication or from the configuration (the
+// ServerUri of the ServerAddress), or only what a server reported. Anybody can
+// report the ApplicationUri of another server, so that a reported one is not
+// taken for a known one.
+type serverName struct {
+	uri   string
+	known bool
+}
+
+// serverNameOf is the serverName of a record with the configured ServerUri conf
+// and the identity e.
+func serverNameOf(conf string, e serverEvidence) serverName {
+	switch {
+	case e.Source == identityAuthenticated:
+		return serverName{e.ApplicationURI, true}
+	case conf != "":
+		return serverName{conf, true}
+	}
+	return serverName{e.ApplicationURI, false}
+}
+
 // fenceIntents refuses the intent c of a run of the set key while another
-// set has an intent on the server of c, by its address or by the
-// ApplicationUri of its server (two addresses of one server), of a run
+// set has an intent on the server of c, by its address or by its
+// serverName (two addresses of one server), of a run
 // that is not active: the fence a run passed when it started is checked
 // again before each of its calls, so that work another set came to owe
 // meanwhile is not bypassed (design §6.3). The caller holds p.mu
@@ -1440,12 +1463,13 @@ func (p *persistence) fenceIntents(key SetKey, c *callRecord) error {
 // fencedBy is fenceIntents over the intents calls of the store, the active
 // runs and the retained intents.
 func fencedBy(key SetKey, c *callRecord, calls map[string]*callRecord, active map[RunID]bool, retained map[string]bool) error {
+	name := serverNameOf(c.ServerURIConf, c.Server)
 	for _, k := range sortedRecordKeys(calls) {
 		o := calls[k]
 		if keyString(SetKey{Folder: o.Folder, Name: o.SetName}) == keyString(key) || active[RunID(o.Run)] && !retained[k] {
 			continue
 		}
-		if o.Address == c.Address || o.Server.ApplicationURI != "" && o.Server.ApplicationURI == c.Server.ApplicationURI {
+		if o.Address == c.Address || name.uri != "" && serverNameOf(o.ServerURIConf, o.Server) == name {
 			return managerError(ua.StatusBadInvalidState, "the set %s owes a call of unknown outcome on the server of %s (run %d)", SetKey{Folder: o.Folder, Name: o.SetName}, c.Address, o.Run)
 		}
 	}

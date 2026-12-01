@@ -1277,6 +1277,7 @@ What needs a Role, with the NodeSets that the library ships:
 | KeyCredentials (`WithKeyCredentials`, `WithManagedKeyCredentials`): the nodes | SecurityAdmin, ConfigureAdmin |
 | KeyCredentials: the Methods | SecurityAdmin |
 | Receiving audit events | SecurityAdmin |
+| GetRecords of the UAFX logs (`fxserver.LogOptions`), from v1.45.0 and unless the application gives the Method RolePermissions | SecurityAdmin, ConfigureAdmin, ConnectionAdmin |
 | Reading the RolePermissions of a node, where it says who may; DefaultRolePermissions | SecurityAdmin, ConfigureAdmin |
 | GDS: certificate requests, revocation | CertificateAuthorityAdmin, or the application itself |
 | Node management on nodes with RolePermissions or in a namespace with default ones | a Role with AddNode, DeleteNode, AddReference, RemoveReference |
@@ -1381,6 +1382,9 @@ c, err := opcua.NewClient(endpoint,
 | **Expiration** | Rejects expired or not-yet-valid certificates |
 | **Key usage** | Rejects certificates that declare `KeyUsage` without `DigitalSignature` (and, for RSA certificates, `KeyEncipherment` for SignAndEncrypt and opc.https, where it encrypts the secrets of user tokens) |
 | **ApplicationURI SAN** | When using `SecurityFromEndpoint`, URI SANs must match the endpoint `ApplicationDescription` |
+| **Host name** | With `VerifyServerHostName`, a DNS name or IP address of the certificate must be the host of the endpoint URL (OPC 10000-4 §6.1.3 Table 100, `Bad_CertificateHostNameInvalid`) |
+
+The `ApplicationDescription` of an endpoint comes from GetEndpoints, which is not secured. Where the application knows the ApplicationUri of the server, it compares it with that of the endpoint; where it knows the address alone, `VerifyServerHostName` binds the certificate to the host. A UAFX `fxcm.ClientDialer` does one or the other ([UAFX](uafx.md#running-a-connectionmanager)).
 
 ### Sending issuer certificates
 

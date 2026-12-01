@@ -179,6 +179,10 @@ type Manager struct {
 	}
 
 	monitorStop chan struct{}
+	// monitored are the servers the monitor reads the endpoints of now, under
+	// monitorMu.
+	monitorMu sync.Mutex
+	monitored map[ServerAddress]bool
 	// statusOf reads the Status of an endpoint for the monitor
 	// (readStatus; a test replaces it before the monitor starts).
 	statusOf func(ctx context.Context, r *record) (uafx.ConnectionEndpointStatus, bool, error)
@@ -224,6 +228,9 @@ type set struct {
 	// runs counts the runs started on the set: the monitor drops an
 	// observation made while a run started (and maybe ended).
 	runs uint64
+	// monitorMu serializes what the monitor finds on the servers of the set
+	// (monitorFound). It is taken before mu.
+	monitorMu sync.Mutex
 	// transition is the transition the state machine took last (§6.9.2),
 	// 0 before the first.
 	transition Transition

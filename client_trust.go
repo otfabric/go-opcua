@@ -135,6 +135,25 @@ func InsecureAcceptAnyValidCertificate() Option {
 	return OnUntrustedCertificate(func([]*x509.Certificate) error { return nil })
 }
 
+// VerifyServerHostName makes the client refuse a server certificate that does
+// not name the host of the endpoint URL: "The HostName in the URL used to
+// connect to the Server shall be the same as one of the HostNames specified in
+// the Certificate" (OPC 10000-4 §6.1.3 Table 100). It applies to every
+// validation of the certificate, also those of a reconnect and a renewal, with
+// Bad_CertificateHostNameInvalid, and not with SecurityMode None or
+// [InsecureSkipVerify].
+//
+// By default the client suppresses this error, as the clause allows, and knows
+// the server by its ApplicationUri ([SecurityFromEndpoint]). Use the option when
+// that comes from GetEndpoints alone, which is not secured, and is not compared
+// with one the application knows.
+func VerifyServerHostName() Option {
+	return func(cfg *Config) error {
+		cfg.certValidator.hostName = true
+		return nil
+	}
+}
+
 // SetTrustList replaces the list of [TrustList], or sets one, for example
 // after reading it from the GDS again. The whole list is replaced at once:
 // every validation uses either the old or the new one, and those from now on
@@ -471,11 +490,7 @@ func (c *Client) checkCandidate(der []byte) error {
 	if err := c.cfg.validateServerCertificate(der, c.cfg.sechan.SecurityMode); err != nil && !errors.As(err, &untrusted) {
 		return err
 	}
-	endpoint := c.endpoint()
-	if leaf, err := uapolicy.LeafCertificate(der); err != nil || !hasHostName(leaf, endpoint) {
-		return fmt.Errorf("the certificate is not for the host of %s: %w", endpoint, ua.StatusBadCertificateHostNameInvalid)
-	}
-	return nil
+	return checkHostName(der, c.endpoint())
 }
 
 // dropCandidate goes back to what the client connected with before it took a
@@ -530,6 +545,9 @@ func (c *Client) checkServerCertificate(der []byte) (bool, error) {
 	mode := c.cfg.sechan.SecurityMode
 	err := c.cfg.validateServerCertificate(der, mode)
 	var untrusted *untrustedCertificateError
+	if v := &c.cfg.certValidator; err == nil && v.hostName && !v.insecureSkipVerify && mode != ua.MessageSecurityModeNone {
+		err = checkHostName(der, c.endpoint())
+	}
 	if !errors.As(err, &untrusted) {
 		return err == nil && !c.cfg.certValidator.insecureSkipVerify, err
 	}
@@ -545,6 +563,15 @@ func (c *Client) checkServerCertificate(der []byte) (bool, error) {
 	}
 	c.cfg.logger.Warn("accepting a server certificate that is not trusted", "subject", leaf.Subject.String())
 	return false, nil
+}
+
+// checkHostName checks that the certificate der is for the host of the endpoint
+// URL.
+func checkHostName(der []byte, endpoint string) error {
+	if leaf, err := uapolicy.LeafCertificate(der); err != nil || !hasHostName(leaf, endpoint) {
+		return fmt.Errorf("the certificate is not for the host of %s: %w", endpoint, ua.StatusBadCertificateHostNameInvalid)
+	}
+	return nil
 }
 
 // hasHostName reports whether the host of the endpoint URL is one of the

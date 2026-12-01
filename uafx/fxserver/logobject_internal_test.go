@@ -274,9 +274,9 @@ func TestLogNodesErrors(t *testing.T) {
 	srv, err := server.New(server.EndPoint("localhost", 0), server.InsecureNoSecurity())
 	require.NoError(t, err)
 	bn := &ua.QualifiedName{Name: "Log"}
-	_, err = logNodes(srv, ua.NewNumericNodeID(0, 99999999), bn, "x", newLog(LogOptions{}))
+	_, err = logNodes(srv, ua.NewNumericNodeID(0, 99999999), bn, "x", newLog(LogOptions{}), nil)
 	require.ErrorIs(t, err, ErrLog)
-	_, err = logNodes(srv, ua.NewNumericNodeID(77, 1), bn, "x", newLog(LogOptions{}))
+	_, err = logNodes(srv, ua.NewNumericNodeID(77, 1), bn, "x", newLog(LogOptions{}), nil)
 	require.ErrorIs(t, err, ErrLog)
 	assert.Nil(t, childNode(srv, ua.NewNumericNodeID(77, 1), bn))
 	assert.Nil(t, childNode(srv, ua.NewNumericNodeID(0, 99999999), bn))
@@ -286,15 +286,15 @@ func TestLogNodesErrors(t *testing.T) {
 	for i, suffix := range []string{".GetRecords", ".GetRecords.InputArguments", ".GetRecords.OutputArguments", ".MaxRecords", ".MinimumSeverity"} {
 		prefix := "t" + string(rune('a'+i))
 		nsp.AddNode(server.NewVariableNode(ua.NewStringNodeID(0, prefix+suffix), "x", 1))
-		added, err := logNodes(srv, parent, &ua.QualifiedName{Name: prefix}, prefix, newLog(LogOptions{MinimumSeverity: 5}))
+		added, err := logNodes(srv, parent, &ua.QualifiedName{Name: prefix}, prefix, newLog(LogOptions{MinimumSeverity: 5}), nil)
 		require.ErrorIs(t, err, ErrLog, suffix)
 		assert.NotEmpty(t, added, suffix)
 	}
-	added, err := logNodes(srv, parent, &ua.QualifiedName{Name: "ok"}, "ok", newLog(LogOptions{MinimumSeverity: 5}))
+	added, err := logNodes(srv, parent, &ua.QualifiedName{Name: "ok"}, "ok", newLog(LogOptions{MinimumSeverity: 5}), nil)
 	require.NoError(t, err)
 	assert.Len(t, added, 6)
 	// Again: everything is there, nothing is added.
-	added, err = logNodes(srv, parent, &ua.QualifiedName{Name: "ok"}, "ok", newLog(LogOptions{}))
+	added, err = logNodes(srv, parent, &ua.QualifiedName{Name: "ok"}, "ok", newLog(LogOptions{}), nil)
 	require.NoError(t, err)
 	assert.Empty(t, added)
 }

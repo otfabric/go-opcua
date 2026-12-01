@@ -4,10 +4,14 @@ package server_test
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -67,6 +71,111 @@ func TestWriteValue(t *testing.T) {
 	require.NoError(t, n.SetAttribute(ua.AttributeIDAccessLevel, server.DataValueFromValue(rwLevel)))
 	require.Equal(t, ua.StatusBadUserAccessDenied, d.call(t, func(ctx context.Context) ua.StatusCode { return d.srv.WriteValue(ctx, n.ID(), ua.MustVariant(2.0)) }))
 	require.Equal(t, ua.StatusBadUserAccessDenied, d.call(t, func(ctx context.Context) ua.StatusCode { return d.srv.CheckWriteValue(ctx, n.ID()) }))
+}
+
+// TestUpdateValue: UpdateValue writes what its function makes of the current
+// value, with the checks of WriteValue before.
+func TestUpdateValue(t *testing.T) {
+	t.Parallel()
+	b := newBridgeServer(t)
+	ns := server.NewNodeNameSpace(b.srv, "update-value")
+	level := server.DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead | ua.AccessLevelTypeCurrentWrite))
+	variable := func(name string, v any) *server.Node {
+		n := ns.AddNewVariableStringNode(name, v)
+		require.NoError(t, n.SetAttribute(ua.AttributeIDAccessLevel, level))
+		require.NoError(t, n.SetAttribute(ua.AttributeIDUserAccessLevel, level))
+		return n
+	}
+	one := variable("one", 1.0)
+	update := func(n *ua.NodeID, fn func(*ua.Variant) (*ua.Variant, ua.StatusCode)) ua.StatusCode {
+		return b.call(t, func(ctx context.Context) ua.StatusCode { return b.srv.UpdateValue(ctx, n, fn) })
+	}
+	twice := func(cur *ua.Variant) (*ua.Variant, ua.StatusCode) {
+		return ua.MustVariant(cur.Value().(float64) * 2), ua.StatusOK
+	}
+	require.Equal(t, ua.StatusOK, update(one.ID(), twice))
+	require.Equal(t, 2.0, one.Value().Value.Value())
+	require.Equal(t, ua.StatusBadOutOfRange, update(one.ID(), func(*ua.Variant) (*ua.Variant, ua.StatusCode) { return nil, ua.StatusBadOutOfRange }))
+	require.Equal(t, ua.StatusBadTypeMismatch, update(one.ID(), func(*ua.Variant) (*ua.Variant, ua.StatusCode) { return ua.MustVariant("2"), ua.StatusOK }))
+	require.Equal(t, 2.0, one.Value().Value.Value())
+	require.Equal(t, ua.StatusBadSessionIDInvalid, b.srv.UpdateValue(context.Background(), one.ID(), twice))
+
+	ro := ns.AddNewVariableStringNode("ro", 1.0)
+	require.NoError(t, ro.SetAttribute(ua.AttributeIDAccessLevel, server.DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead))))
+	require.Equal(t, ua.StatusBadNotWritable, update(ro.ID(), func(*ua.Variant) (*ua.Variant, ua.StatusCode) {
+		t.Error("called without the right to write")
+		return nil, ua.StatusOK
+	}))
+
+	// A Variable without a value.
+	bad := variable("bad", 1.0)
+	require.NoError(t, bad.SetAttribute(ua.AttributeIDValue, &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: ua.StatusBadNoData}))
+	require.Equal(t, ua.StatusOK, update(bad.ID(), func(cur *ua.Variant) (*ua.Variant, ua.StatusCode) {
+		if cur != nil {
+			return nil, ua.StatusBadInternalError
+		}
+		return ua.MustVariant(3.0), ua.StatusOK
+	}))
+
+	// A ValueWriter takes the result.
+	var got any
+	one.SetValueWriter(func(_ context.Context, w *server.ValueWrite) ua.StatusCode {
+		got = w.Value.Value.Value()
+		return ua.StatusOK
+	})
+	require.Equal(t, ua.StatusOK, update(one.ID(), twice))
+	require.Equal(t, 4.0, got)
+}
+
+// TestWriteElements: writes of elements of one array, by Write with an
+// IndexRange and by UpdateValue, do not undo each other.
+func TestWriteElements(t *testing.T) {
+	t.Parallel()
+	const n, rounds = 8, 100
+	b := newBridgeServer(t)
+	ns := server.NewNodeNameSpace(b.srv, "elements")
+	arr := ns.AddNewVariableStringNode("arr", make([]int32, n))
+	level := server.DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead | ua.AccessLevelTypeCurrentWrite))
+	require.NoError(t, arr.SetAttribute(ua.AttributeIDAccessLevel, level))
+	require.NoError(t, arr.SetAttribute(ua.AttributeIDUserAccessLevel, level))
+	var wg sync.WaitGroup
+	for i := range n / 2 {
+		c := testutil.NewTestClient(t, b.url)
+		wg.Go(func() {
+			for r := range rounds {
+				res, err := c.Write(context.Background(), &ua.WriteRequest{NodesToWrite: []*ua.WriteValue{{NodeID: arr.ID(), AttributeID: ua.AttributeIDValue,
+					IndexRange: fmt.Sprint(i), Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant([]int32{int32(r + 1)})}}}})
+				if err != nil || res.Results[0] != ua.StatusOK {
+					t.Errorf("%v %+v", err, res)
+				}
+			}
+		})
+	}
+	st := b.call(t, func(ctx context.Context) ua.StatusCode {
+		var m sync.WaitGroup
+		for i := n / 2; i < n; i++ {
+			m.Go(func() {
+				for r := range rounds {
+					if st := b.srv.UpdateValue(ctx, arr.ID(), func(cur *ua.Variant) (*ua.Variant, ua.StatusCode) {
+						next := slices.Clone(cur.Value().([]int32))
+						next[i] = int32(r + 1)
+						return ua.MustVariant(next), ua.StatusOK
+					}); st != ua.StatusOK {
+						t.Errorf("%v", st)
+					}
+				}
+			})
+		}
+		m.Wait()
+		return ua.StatusOK
+	})
+	require.Equal(t, ua.StatusOK, st)
+	wg.Wait()
+	want := make([]int32, n)
+	for i := range want {
+		want[i] = rounds
+	}
+	require.Equal(t, want, arr.Value().Value.Value())
 }
 
 // denyRead is an AccessController that denies every Read outside

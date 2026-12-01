@@ -24,6 +24,25 @@ import (
 // It returns Bad_SessionIDInvalid outside a Method call with a session and
 // Bad_NodeIDUnknown for a node the server does not have.
 func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Variant) ua.StatusCode {
+	return s.updateValue(ctx, nodeID, func(func() *ua.Variant) (*ua.Variant, ua.StatusCode) { return value, ua.StatusOK })
+}
+
+// UpdateValue is [Server.WriteValue] of what update returns for the current
+// value of the Variable, nil when it has none. The checks come before update
+// is called, and the value changes by no Write, WriteValue or UpdateValue
+// between update and the write, so that a Method of a companion specification
+// can write a part of a value, such as an element of an array, without undoing
+// the write of another part. update must not change the value it gets, nor
+// write to the Variable; a status that is not Good is returned and nothing is
+// written. A ValueWriter of the node is called after update, which another
+// write may precede. The current value is for update alone: the checks do not
+// tell that the caller may read it.
+func (s *Server) UpdateValue(ctx context.Context, nodeID *ua.NodeID, update func(cur *ua.Variant) (*ua.Variant, ua.StatusCode)) ua.StatusCode {
+	return s.updateValue(ctx, nodeID, func(cur func() *ua.Variant) (*ua.Variant, ua.StatusCode) { return update(cur()) })
+}
+
+// updateValue is UpdateValue with an update that reads the value itself.
+func (s *Server) updateValue(ctx context.Context, nodeID *ua.NodeID, update func(cur func() *ua.Variant) (*ua.Variant, ua.StatusCode)) ua.StatusCode {
 	caller, sess, ns, node, st := s.callerNode(ctx, nodeID)
 	if st != ua.StatusOK {
 		return st
@@ -33,15 +52,66 @@ func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Va
 	if st != ua.StatusOK {
 		return st
 	}
+	w := node.ValueWriter()
+	dv, st := s.updateNodeValue(ns, node, nodeID, update, w == nil)
+	if w == nil || st != ua.StatusOK {
+		return st
+	}
+	return s.callValueWriter(ctx, valueWriteJob{writer: w, write: &ValueWrite{Session: sess.handle(), NodeID: nodeID, Value: dv}})
+}
+
+// updateNodeValue returns the value update gives for that of node, and writes
+// it when write is set.
+func (s *Server) updateNodeValue(ns NameSpace, node *Node, nodeID *ua.NodeID, update func(func() *ua.Variant) (*ua.Variant, ua.StatusCode), write bool) (*ua.DataValue, ua.StatusCode) {
+	node.valueMu.Lock()
+	defer node.valueMu.Unlock()
+	value, st := update(func() *ua.Variant {
+		if dv := ns.Attribute(nodeID, ua.AttributeIDValue); dv != nil && !isBad(dv.Status) {
+			return dv.Value
+		}
+		return nil
+	})
+	if st != ua.StatusOK {
+		return nil, st
+	}
 	value, ok := s.writableValue(node, value)
 	if !ok {
-		return ua.StatusBadTypeMismatch
+		return nil, ua.StatusBadTypeMismatch
 	}
 	dv := &ua.DataValue{EncodingMask: ua.DataValueValue, Value: value}
-	if w := node.ValueWriter(); w != nil {
-		return s.callValueWriter(ctx, valueWriteJob{writer: w, write: &ValueWrite{Session: sess.handle(), NodeID: nodeID, Value: dv}})
+	if write {
+		st = ns.SetAttribute(nodeID, ua.AttributeIDValue, stampWritten(dv, time.Now()))
 	}
-	return ns.SetAttribute(nodeID, ua.AttributeIDValue, stampWritten(dv, time.Now()))
+	return dv, st
+}
+
+// writeNodeValue is ns.SetAttribute, which waits for a write of a part of the
+// Value of node, nil for none.
+func writeNodeValue(ns NameSpace, node *Node, nodeID *ua.NodeID, attr ua.AttributeID, dv *ua.DataValue) ua.StatusCode {
+	if node != nil && attr == ua.AttributeIDValue {
+		node.valueMu.Lock()
+		defer node.valueMu.Unlock()
+	}
+	return ns.SetAttribute(nodeID, attr, dv)
+}
+
+// writeValueRange merges v into the range rng of the attribute attr of node
+// (nil for a node the namespace does not have), calls merged, and writes the
+// result when write is set.
+func writeValueRange(ns NameSpace, node *Node, nodeID *ua.NodeID, attr ua.AttributeID, rng string, v *ua.Variant, merged func(), write bool) (*ua.Variant, ua.StatusCode) {
+	if node != nil {
+		node.valueMu.Lock()
+		defer node.valueMu.Unlock()
+	}
+	m, st := mergeRange(ns, nodeID, attr, rng, v)
+	if st != ua.StatusOK {
+		return nil, st
+	}
+	merged()
+	if write {
+		st = ns.SetAttribute(nodeID, attr, stampWritten(&ua.DataValue{EncodingMask: ua.DataValueValue, Value: m}, time.Now()))
+	}
+	return m, st
 }
 
 // CheckWriteValue makes the checks of [Server.WriteValue] without a value: it

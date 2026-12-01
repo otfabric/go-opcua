@@ -38,6 +38,10 @@ in minor releases, and most have no option to restore the behaviour before.
 | Connections with a TLS client certificate that a changed trust list of the DefaultHttpsGroup does not accept are closed | Nothing: a client with a new certificate connects again |
 | A semaphore file of a registered server on another host (UNC path) counts as missing | Give the discovery server a path on its own host |
 | `Server.Start` of a server that runs, or of a closed one with PubSub, is an error | Make a new Server |
+| A UAFX ConnectionManager with a `fxcm.ClientDialer` and a ServerAddress or SecurityKeyServer without ServerUri connects to the host of the Address, not to the one its server returns, and over a secured channel refuses a certificate that is not for it. `opcua.InsecureNoSecurity` in the `Options` of the dialer does not turn off the security that the SecurityMode asks for | Set the ServerUri, the ApplicationUri of the server, or issue its certificate with the host name or IP address of the Address ([UAFX guide](uafx.md#running-a-connectionmanager)) |
+| A UAFX ConnectionManager fails a run on a server whose NamespaceArray has more than 512 entries or 32 KiB | Nothing for other servers; use fewer namespaces |
+| `uafx.ReadLog` returns at most 100000 records | Read a larger log with `uafx.GetRecords` |
+| GetRecords of the UAFX logs (`fxserver.LogOptions`) is `Bad_UserAccessDenied` without the Role SecurityAdmin, ConfigureAdmin or ConnectionAdmin | Give the readers one of the Roles, or set the RolePermissions of the Method ([uafx.md](uafx.md)) |
 
 ## To v1.44.0
 

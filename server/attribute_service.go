@@ -589,21 +589,12 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			if n.Value != nil {
 				v = n.Value.Value
 			}
-			merged, st := mergeRange(ns, n.NodeID, n.AttributeID, n.IndexRange, v)
-			if st != ua.StatusOK {
-				status[i] = st
-				continue
-			}
-			remember()
-			if writer != nil {
+			merged, st := writeValueRange(ns, node, n.NodeID, n.AttributeID, n.IndexRange, v, remember, writer == nil)
+			if writer != nil && st == ua.StatusOK {
 				deferWrite(&ua.DataValue{EncodingMask: ua.DataValueValue, Value: merged})
 				continue
 			}
-			dv := stampWritten(&ua.DataValue{
-				EncodingMask: ua.DataValueValue,
-				Value:        merged,
-			}, time.Now())
-			status[i] = ns.SetAttribute(n.NodeID, n.AttributeID, dv)
+			status[i] = st
 			continue
 		}
 
@@ -627,7 +618,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		if n.AttributeID == ua.AttributeIDValue && val != nil {
 			val = stampWritten(val, time.Now())
 		}
-		status[i] = ns.SetAttribute(n.NodeID, n.AttributeID, val)
+		status[i] = writeNodeValue(ns, node, n.NodeID, n.AttributeID, val)
 
 	}
 	if len(jobs) > 0 {

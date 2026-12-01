@@ -5,10 +5,10 @@ package uafx
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/otfabric/go-opcua"
-	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxcmid"
@@ -86,23 +86,49 @@ func getRecords(ctx context.Context, c methodClient, log *ua.NodeID, req GetReco
 
 // ReadLog calls GetRecords with req until the server returns no
 // continuation point, and returns the records, oldest first. The records
-// added between two calls may or may not be in the result.
+// added between two calls may or may not be in the result. It returns at most
+// 100000 records: for more of them, for 1000 calls without a record, and for a
+// call that returns the continuation point and the records of the one before,
+// it returns the records it has and an ErrCall. Read a larger log with
+// GetRecords.
 func ReadLog(ctx context.Context, c *opcua.Client, log *ua.NodeID, req GetRecordsRequest) ([]*ua.LogRecord, error) {
 	return readLog(ctx, c, log, req)
 }
 
+// maxLogRecords and maxLogCalls bound readLog: the records it returns, and the
+// calls without a record.
+const (
+	maxLogRecords = 100000
+	maxLogCalls   = 1000
+)
+
 func readLog(ctx context.Context, c methodClient, log *ua.NodeID, req GetRecordsRequest) ([]*ua.LogRecord, error) {
 	var out []*ua.LogRecord
+	var last *GetRecordsResult
+	empty := 0
 	for {
 		res, err := getRecords(ctx, c, log, req)
 		if err != nil {
 			return out, err
 		}
+		// The point is opaque (OPC 10000-26 §5.3 Table 2): the same one again
+		// may go on, so only one that does not is refused.
+		if last != nil && res.ContinuationPoint != nil && reflect.DeepEqual(res, last) {
+			return out, fmt.Errorf("%w: GetRecords: the continuation point does not go on", ErrCall)
+		}
+		if len(res.Records) > maxLogRecords-len(out) {
+			return append(out, res.Records[:maxLogRecords-len(out)]...), fmt.Errorf("%w: GetRecords: more than %d records", ErrCall, maxLogRecords)
+		}
 		out = append(out, res.Records...)
 		if res.ContinuationPoint == nil {
 			return out, nil
 		}
-		req.ContinuationPoint = res.ContinuationPoint
+		if len(res.Records) == 0 {
+			if empty++; empty >= maxLogCalls {
+				return out, fmt.Errorf("%w: GetRecords: %d calls without a record", ErrCall, empty)
+			}
+		}
+		last, req.ContinuationPoint = res, res.ContinuationPoint
 	}
 }
 
@@ -142,35 +168,4 @@ func componentLog(ctx context.Context, c methodClient, parent *ua.NodeID, uri, n
 		}
 	}
 	return nil, fmt.Errorf("%w: the server has no namespace %s", ErrCall, uri)
-}
-
-// childOf returns the component of n of the NodeClass class with the
-// BrowseName bn.
-func childOf(ctx context.Context, c methodClient, n *ua.NodeID, class ua.NodeClass, bn *ua.QualifiedName) (*ua.NodeID, error) {
-	if n == nil {
-		return nil, fmt.Errorf("%w: no node", ErrCall)
-	}
-	res, err := c.Browse(ctx, &ua.BrowseRequest{
-		NodesToBrowse: []*ua.BrowseDescription{{
-			NodeID: n, BrowseDirection: ua.BrowseDirectionForward,
-			ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent), IncludeSubtypes: true,
-			NodeClassMask: uint32(class), ResultMask: uint32(ua.BrowseResultMaskBrowseName),
-		}},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%w: Browse: %w", ErrCall, err)
-	}
-	if len(res.Results) != 1 || res.Results[0] == nil {
-		return nil, fmt.Errorf("%w: Browse: %d results", ErrCall, len(res.Results))
-	}
-	if sc := res.Results[0].StatusCode; sc != ua.StatusOK {
-		return nil, fmt.Errorf("%w: Browse of %v: %w", ErrCall, n, sc)
-	}
-	for _, r := range res.Results[0].References {
-		if r != nil && r.BrowseName != nil && r.BrowseName.Name == bn.Name && r.BrowseName.NamespaceIndex == bn.NamespaceIndex &&
-			r.NodeID != nil && r.NodeID.NodeID != nil && r.NodeID.NamespaceURI == "" && r.NodeID.ServerIndex == 0 {
-			return r.NodeID.NodeID, nil
-		}
-	}
-	return nil, fmt.Errorf("%w: %v has no %s", ErrCall, n, bn.Name)
 }

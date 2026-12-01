@@ -166,7 +166,8 @@ type ClientDialer struct {
 	// Options are the options of every client: the ApplicationURI of the
 	// ConnectionManager (required for the ownership checks, §6.6.2), the
 	// certificate and key, the user identity. The endpoint options are
-	// added from the selected endpoint.
+	// added from the selected endpoint; its SecurityPolicy and SecurityMode
+	// take precedence over those in Options.
 	Options []opcua.Option
 	// Certificate is the DER certificate given in Options, used to select
 	// an endpoint whose policy can use it (opcua.SelectEndpoint).
@@ -178,6 +179,8 @@ type ClientDialer struct {
 ```
 
 ClientDialer is the default Dialer: GetEndpoints on the Address, the endpoint opcua.SelectEndpoint selects for the SecurityMode and SecurityPolicyUri (§13.2.1), a check of the ServerUri against the ApplicationUri of the endpoint, and an opcua.Client with automatic reconnection and session recovery (CL-1). With a secured endpoint the client verifies that the server certificate is bound to that ApplicationUri.
+
+GetEndpoints is not secured. Without a ServerUri, which verifies the server (§9.2), the client therefore connects to the host of the Address, with the port and path of the EndpointUrl, and over a secured channel the certificate of the server has to be for that host (opcua.VerifyServerHostName), Bad\_CertificateHostNameInvalid otherwise. With SecurityMode None, where nothing verifies the server, the host is that of the Address too.
 
 #### func (ClientDialer) Dial
 
@@ -732,6 +735,9 @@ type Manager struct {
 
 	// beforeCommit, set by tests only, runs in updateComplete right before
 	// the batch is applied.
+
+	// monitored are the servers the monitor reads the endpoints of now, under
+	// monitorMu.
 
 	// statusOf reads the Status of an endpoint for the monitor
 	// (readStatus; a test replaces it before the monitor starts).

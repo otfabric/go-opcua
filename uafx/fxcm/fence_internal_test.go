@@ -70,6 +70,41 @@ func TestFencedOfAliases(t *testing.T) {
 	assert.Equal(t, []string{keyString(SetKey{Name: "Two"})}, slices.Sorted(maps.Keys(got)))
 }
 
+// TestFencedOfReported: a server that reports the ApplicationUri of another one
+// without proof does not fence the sets of that server, which is known by its
+// authentication or by the configured ServerUri, and is fenced with those that
+// report the same. Records of the known server have one domain.
+func TestFencedOfReported(t *testing.T) {
+	t.Parallel()
+	const x, x2, x3, r, r2 = "opc.tcp://x", "opc.tcp://x-alias", "opc.tcp://x-none", "opc.tcp://r", "opc.tcp://r2"
+	authenticated := serverEvidence{ApplicationURI: "urn:x", Source: identityAuthenticated}
+	reported := serverEvidence{ApplicationURI: "urn:x", Source: identityReported}
+	l := &loaded{
+		eps: map[string]*epStored{
+			"e1": {SetName: "One", Address: x, Server: authenticated},
+			"e2": {SetName: "Two", Address: x2, Server: authenticated},
+			"e3": {SetName: "Three", Address: x3, ServerURIConf: "urn:x", Server: reported},
+			"e4": {SetName: "Reports", Address: r, Server: reported},
+		},
+		calls: map[string]*callRecord{"call/7/1": {Run: 7, SetName: "Too", Address: r2, Server: reported}},
+	}
+	for _, tc := range []struct {
+		owes, address string
+		want          []string
+	}{
+		{"Reports", r, []string{"Too"}},
+		{"Too", r2, []string{"Reports"}},
+		{"One", x, []string{"Three", "Two"}},
+	} {
+		got := fencedOf(l, map[string][]OwedWork{keyString(SetKey{Name: tc.owes}): {{Kind: OwedCall, Run: 1, Address: tc.address}}}, nil)
+		var want []string
+		for _, n := range tc.want {
+			want = append(want, keyString(SetKey{Name: n}))
+		}
+		assert.ElementsMatch(t, want, slices.Collect(maps.Keys(got)), tc.owes)
+	}
+}
+
 // TestFencedBy: the check before an intent is written (fenceIntents). An
 // intent of another set on the same server fences once its run ended, and
 // while its run is active only when its outcome is unknown (retained); an
@@ -94,6 +129,9 @@ func TestFencedBy(t *testing.T) {
 		{"active run, outcome unknown", calls, map[RunID]bool{7: true}, map[string]bool{"call/7/1": true}, true},
 		{"its own set", map[string]*callRecord{"call/7/1": {Run: 7, SetName: "One", Address: x}}, nil, nil, false},
 		{"another server", map[string]*callRecord{"call/7/1": {Run: 7, SetName: "Two", Address: y}}, nil, nil, false},
+		{"reported by another server", map[string]*callRecord{"call/7/1": {Run: 7, SetName: "Two", Address: y, Server: serverEvidence{ApplicationURI: "urn:x", Source: identityReported}}}, nil, nil, true},
+		{"an authenticated one", map[string]*callRecord{"call/7/1": {Run: 7, SetName: "Two", Address: y, Server: serverEvidence{ApplicationURI: "urn:x", Source: identityAuthenticated}}}, nil, nil, false},
+		{"a configured one", map[string]*callRecord{"call/7/1": {Run: 7, SetName: "Two", Address: y, ServerURIConf: "urn:x", Server: serverEvidence{ApplicationURI: "urn:x", Source: identityReported}}}, nil, nil, false},
 		{"an alias of the server", map[string]*callRecord{"call/7/1": {Run: 7, SetName: "Two", Address: y, Server: serverEvidence{ApplicationURI: "urn:x"}}}, nil, nil, true},
 	} {
 		err := fencedBy(one, c, tc.calls, tc.active, tc.retained)

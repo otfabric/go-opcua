@@ -3194,6 +3194,8 @@ NamespaceDefaults are the default permissions of the nodes of a namespace that h
 
 ```go
 type Node struct {
+	// valueMu is held from the read of the Value to its write by a write of a
+	// part of it, and by every other write of it (writeNodeValue).
 
 	// remoteRefs are the References to Nodes of other servers that
 	// AddReferences added (addRemoteRef).
@@ -6763,6 +6765,14 @@ func (s *Server) UpdatePubSubConfiguration(ctx context.Context, cfg *ua.PubSubCo
 UpdatePubSubConfiguration applies cfg to the PubSub configuration of the server for the session of the Method call in ctx, as the CloseAndUpdate Method of PublishSubscribe.PubSubConfiguration (Part 14 §9.1.3.7.6) does with a file holding cfg: requireCompleteUpdate and refs have the meaning of its arguments of the same name. The SecurityKeyServices of cfg are not checked as those of a file are.
 
 It returns Bad\_NotSupported when the server has no PubSub information model ([WithPubSub](#func-withpubsub)), Bad\_NothingToDo without refs, and Bad\_TypeMismatch without cfg.
+
+#### func (Server) UpdateValue
+
+```go
+func (s *Server) UpdateValue(ctx context.Context, nodeID *ua.NodeID, update func(cur *ua.Variant) (*ua.Variant, ua.StatusCode)) ua.StatusCode
+```
+
+UpdateValue is [Server.WriteValue](#func-server-writevalue) of what update returns for the current value of the Variable, nil when it has none. The checks come before update is called, and the value changes by no Write, WriteValue or UpdateValue between update and the write, so that a Method of a companion specification can write a part of a value, such as an element of an array, without undoing the write of another part. update must not change the value it gets, nor write to the Variable; a status that is not Good is returned and nothing is written. A ValueWriter of the node is called after update, which another write may precede. The current value is for update alone: the checks do not tell that the caller may read it.
 
 #### func (Server) VerifyGroupCertificate
 

@@ -15,6 +15,8 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - `gdsserver.Issuer.History` and `ScheduledCRL`, `RevokedCertificate.Listed`, `Config.RevocationRetention` (`DefaultRevocationRetention`, 10 years).
 - `server.WithMaxConnections`: the SecureChannels, and the connections of opc.https and of opcua+uajson, that a server keeps (1000).
 - `uacp.Conn.PeerCertificates`: the certificates of the TLS peer of an opc.wss connection.
+- `opcua.VerifyServerHostName`: the server certificate has to name the host of the endpoint URL (OPC 10000-4 §6.1.3).
+- `server.Server.UpdateValue`: a Method writes a part of a value with the rights of its caller, without undoing the write of another part.
 
 ### Changed
 
@@ -49,6 +51,12 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - A change of the trust list of the DefaultHttpsGroup applies to the open connections of opc.https, opc.wss and opcua+uajson too (OPC 10000-12 §7.10.9).
 - The semaphore file of a registered server is looked for on the host of the discovery server only, with a bound on the time.
 - `Server.Start` fails with `Bad_InvalidState` while the server runs, and before it listens for a reverse connect target that is not valid and for a closed server with PubSub.
+- UAFX: two addresses are aliases of one server for `fxcm.Manager` only when the ApplicationUri of both is known (authenticated or configured), or only reported by both.
+- UAFX: `fxcm.Manager` refuses a run on a server whose NamespaceArray has more than 512 entries or 32 KiB (`FxErrorResolvingNamespacesError`, `Bad_EncodingLimitsExceeded`).
+- UAFX: `uafx.ReadLog` returns at most 100000 records (`ErrCall` with the records it has beyond), and ends on a server whose continuation points do not go on.
+- UAFX: the ConnectionManagerLog has one record for each set a call names and its result, and one for all the elements that are no set, instead of one for every element.
+- UAFX: the GetRecords Method of an AutomationComponentLog and of the ConnectionManagerLog is for the Roles SecurityAdmin, ConfigureAdmin and ConnectionAdmin (OPC 10000-26 §5.11), unless the application gives it RolePermissions.
+- UAFX: for a ServerAddress or SecurityKeyServer without a ServerUri the sessions of `fxcm.ClientDialer` go to the host of the Address, whatever host GetEndpoints names, and over a secured channel the certificate of the server has to be for it (`Bad_CertificateHostNameInvalid`). Its `Options`, `opcua.InsecureNoSecurity` among them, no longer make the channel less secure than the SecurityMode of the ServerAddress asks for.
 
 ### Fixed
 
@@ -60,6 +68,10 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - RemoveCertificate keeps the CRLs of another CA of the same name, and those that a renewed certificate of the CA verifies (OPC 10000-12 §7.8.2.7).
 - `SetGroupTrustList` is not refused for the transaction of a Session that has ended.
 - A server that is started again after Close serves clients again. A Start that fails for PubSub stops discovery and the certificate alarms.
+- UAFX: the monitor of `fxcm.Manager` polls every server by itself, so that one that does not answer does not delay the others.
+- UAFX: an operation of `fxcm.Manager` that waits for the session another one dials ends with its own context, and dials itself when the dial failed only because the other one ended.
+- UAFX: the client functions find the Methods and LogObjects of a server that pages its Browse results.
+- Writes of elements of one array, by Write with an IndexRange and by the SetConfigurationDataCmd of EstablishConnections, do not undo each other.
 
 ---
 

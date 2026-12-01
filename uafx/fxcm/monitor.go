@@ -32,7 +32,11 @@ func (m *Manager) monitor() {
 	}
 }
 
-// monitorOnce reads the Status of every closable endpoint once.
+// monitorOnce starts to read the Status of every closable endpoint once, those
+// of one server one after the other and those of several servers at the same
+// time: a server that does not answer delays its own endpoints alone. It is left
+// out while the reads started before are in progress, so that there is one
+// goroutine for a ServerAddress at most.
 func (m *Manager) monitorOnce(ctx context.Context) {
 	m.mu.Lock()
 	sets := make([]*set, 0, len(m.sets))
@@ -40,12 +44,43 @@ func (m *Manager) monitorOnce(ctx context.Context) {
 		sets = append(sets, s)
 	}
 	m.mu.Unlock()
+	by := map[ServerAddress][]*set{}
 	for _, s := range sets {
-		m.monitorSet(ctx, s)
+		s.mu.Lock()
+		seen := map[ServerAddress]bool{}
+		for _, r := range s.records {
+			if !seen[r.addr] {
+				seen[r.addr] = true
+				by[r.addr] = append(by[r.addr], s)
+			}
+		}
+		s.mu.Unlock()
+	}
+	m.monitorMu.Lock()
+	defer m.monitorMu.Unlock()
+	for addr, sets := range by {
+		if m.monitored[addr] {
+			continue
+		}
+		if m.monitored == nil {
+			m.monitored = map[ServerAddress]bool{}
+		}
+		m.monitored[addr] = true
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			for _, s := range sets {
+				m.monitorSet(ctx, s, addr)
+			}
+			m.monitorMu.Lock()
+			defer m.monitorMu.Unlock()
+			delete(m.monitored, addr)
+		}()
 	}
 }
 
-func (m *Manager) monitorSet(ctx context.Context, s *set) {
+// monitorSet reads the Status of the closable endpoints of s on addr.
+func (m *Manager) monitorSet(ctx context.Context, s *set, addr ServerAddress) {
 	s.mu.Lock()
 	if s.current != nil || s.removed {
 		s.mu.Unlock()
@@ -55,7 +90,7 @@ func (m *Manager) monitorSet(ctx context.Context, s *set) {
 	var recs []*record
 	read := map[*record]*record{} // the records as they are read
 	for _, r := range s.records {
-		if r.Class.MayClose() && r.NodeID != nil {
+		if r.addr == addr && r.Class.MayClose() && r.NodeID != nil {
 			recs = append(recs, r)
 			cp := *r
 			read[r] = &cp
@@ -72,30 +107,9 @@ func (m *Manager) monitorSet(ctx context.Context, s *set) {
 		if err != nil {
 			continue // not reachable: keep the last Status
 		}
-		s.mu.Lock()
-		// The record may have changed while the Status was read: a run
-		// may have started (and even ended: the Status may predate what
-		// it did), or replaced or removed it. Its fields are read only
-		// under s.mu, and a run owns the set while it runs.
-		k := recordKey(r.addr, r.FunctionalEntity, r.Name)
-		if s.records[k] != r || s.current != nil || s.removed || s.runs != runs {
-			s.mu.Unlock()
-			continue
-		}
-		cp := r.EndpointRecord
-		if !ok {
-			delete(s.records, k)
+		if m.monitorFound(s, r, runs, st, ok) {
 			gone = true
-		} else {
-			r.state, r.monitored = st, true
 		}
-		key := cp.Set
-		s.mu.Unlock()
-		ev := Event{Kind: EventMonitor, Set: key, Record: &cp, Status: ua.StatusGood}
-		if !ok {
-			ev.Status, ev.Err, ev.Closed = ua.StatusBadNodeIDUnknown, ua.StatusBadNodeIDUnknown, true
-		}
-		m.observe(ev)
 	}
 	if !gone {
 		return
@@ -114,6 +128,39 @@ func (m *Manager) monitorSet(ctx context.Context, s *set) {
 	if action != nil {
 		m.start(key, *action, true)
 	}
+}
+
+// monitorFound records and reports the Status st of the record r of s, read
+// since runs; not ok removes the record, and monitorFound returns true. The
+// findings on the servers of one set are reported one after the other, so that a
+// change of state follows the one before.
+func (m *Manager) monitorFound(s *set, r *record, runs uint64, st uafx.ConnectionEndpointStatus, ok bool) (gone bool) {
+	s.monitorMu.Lock()
+	defer s.monitorMu.Unlock()
+	s.mu.Lock()
+	// The record may have changed while the Status was read: a run may have
+	// started (and even ended: the Status may predate what it did), or replaced
+	// or removed it. Its fields are read only under s.mu, and a run owns the set
+	// while it runs.
+	k := recordKey(r.addr, r.FunctionalEntity, r.Name)
+	if s.records[k] != r || s.current != nil || s.removed || s.runs != runs {
+		s.mu.Unlock()
+		return false
+	}
+	cp := r.EndpointRecord
+	if !ok {
+		delete(s.records, k)
+	} else {
+		r.state, r.monitored = st, true
+	}
+	key := cp.Set
+	s.mu.Unlock()
+	ev := Event{Kind: EventMonitor, Set: key, Record: &cp, Status: ua.StatusGood}
+	if !ok {
+		ev.Status, ev.Err, ev.Closed = ua.StatusBadNodeIDUnknown, ua.StatusBadNodeIDUnknown, true
+	}
+	m.observe(ev)
+	return !ok
 }
 
 // readStatus reads the Status of the endpoint of r; ok is false when the
