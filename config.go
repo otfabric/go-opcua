@@ -35,7 +35,10 @@ type serverCertValidator struct {
 	trustedCerts         *x509.CertPool
 	trustedCertsList     []*x509.Certificate
 	serverApplicationURI string // expected URI SAN from the server's ApplicationDescription
-	https                bool   // the endpoint is one of opc.https
+	// provenURI is the ApplicationUri of the server of the first session,
+	// when the configuration has none (Client.recordApplication).
+	provenURI atomic.Pointer[string]
+	https     bool // the endpoint is one of opc.https
 
 	// trustList is the list of TrustList and Client.SetTrustList, nil
 	// without one; trustListOptions are those of TrustListValidation.
@@ -1321,7 +1324,7 @@ func (cfg *Config) validateServerCertificate(der []byte, securityMode ua.Message
 	// advertised in its ApplicationDescription. Trusting the CA alone does
 	// not prove the certificate belongs to the specific OPC UA application we
 	// connected to; the URI SAN is the OPC UA identity binding.
-	if want := cfg.certValidator.serverApplicationURI; want != "" {
+	if want := cfg.certValidator.applicationURI(); want != "" {
 		found := false
 		for _, u := range cert.URIs {
 			if u.String() == want {

@@ -281,6 +281,15 @@ func TestRefetchedEndpointsReplaceTheList(t *testing.T) {
 	c.useRefetchedEndpoints(nil)
 	require.Equal(t, newEndpointList(rotated), list(c), "an empty answer keeps the list")
 
+	// Without security there is no certificate to take over, and the list
+	// counts until a session is created.
+	c = newClient(DiscoveredEndpoints(testEndpoints()))
+	c.useRefetched(rotated)
+	require.Equal(t, newEndpointList(rotated), list(c))
+	require.Empty(t, c.cfg.sechan.RemoteCertificate)
+	c.dropCandidate()
+	require.Equal(t, newEndpointList(testEndpoints()), list(c))
+
 	c = newClient()
 	c.useRefetchedEndpoints(rotated)
 	require.Nil(t, list(c), "no list, no comparison")

@@ -455,6 +455,9 @@ type Client struct {
 	// yet, publishLimit the bound a server set by answering
 	// Bad_TooManyPublishRequests in its session. See publishRequestTarget.
 
+	// publishFaults counts the Publish requests in a row that failed
+	// without a pause of the publish loop.
+
 	// subRecoverCh wakes the connection monitor when a subscription was
 	// found to have ended on the server while the connection is fine. See
 	// recoverBrokenSubscriptions.
@@ -519,10 +522,9 @@ type Client struct {
 	// returnAt when the server is expected back (WaitForEstimatedReturnTime),
 	// pause what holds back its reconnect; only the monitor uses these.
 
-	// refetched is set while the client uses security information it fetched
-	// again after a security failure and no CreateSession has verified; it
-	// came over a channel without security, where anything can have changed
-	// it. Only the monitor uses it.
+	// trusted is set while the client connects with security information it
+	// fetched again after a security failure and no CreateSession has
+	// verified (useRefetched): what to go back to. Only the monitor uses it.
 
 }
 ```
@@ -617,7 +619,7 @@ func (c *Client) BrowseAll(ctx context.Context, nodeID *ua.NodeID) ([]*ua.Refere
 
 BrowseAll collects all hierarchical forward references for a node.
 
-It automatically follows continuation points until all references are retrieved. Results are accumulated in memory and returned as a slice.
+It automatically follows continuation points until all references are retrieved. Results are accumulated in memory and returned as a slice; more than 1048576 references are an error that matches ua.StatusBadResponseTooLarge.
 
 For streaming results without accumulating in memory, use [Node.BrowseAll](#func-node-browseall) which returns an [iter.Seq2](https://pkg.go.dev/iter#Seq2) iterator.
 
@@ -2257,7 +2259,7 @@ A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeId
 func (n *Node) References(ctx context.Context, refType uint32, dir ua.BrowseDirection, mask ua.NodeClass, includeSubtypes bool) ([]*ua.ReferenceDescription, error)
 ```
 
-References returns all references for the node, automatically following continuation points for large result sets.
+References returns all references for the node, automatically following continuation points for large result sets. A node with more than 1048576 references, which are all held in memory, is an error that matches ua.StatusBadResponseTooLarge; [Node.BrowseAll](#func-node-browseall) streams them.
 
 A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g. Bad\_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the error, a [ua.StatusCode](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusCode).
 
@@ -3345,6 +3347,9 @@ type Subscription struct {
 	// reconnect failed. The next recovery then recreates it instead of
 	// trying to transfer and republish it. Guarded by Client.subMux.
 
+	// recreated is when the subscription, which had ended on the server, was
+	// recreated last. Guarded by the subMux of the client.
+
 	// notRecreated is set while the consumer is told that a recreation
 	// failed, see notifyNotRecreated.
 
@@ -3404,6 +3409,14 @@ func (s *Subscription) GetMonitoredItems(ctx context.Context) (*uamethod.ServerT
 ```
 
 GetMonitoredItems calls GetMonitoredItems for the subscription. The ServerHandles are the ids [Subscription.Monitor](#func-subscription-monitor) returned for the items the client created, which differ from the server's after a recreation of the subscription; an item the client does not know keeps the server's id.
+
+#### func (Subscription) ID
+
+```go
+func (s *Subscription) ID() uint32
+```
+
+ID returns the id the server knows the subscription by now. It changes when the subscription is recreated; unlike the field SubscriptionID, ID may be read at any time.
 
 #### func (Subscription) ModifyMonitoredItems
 
