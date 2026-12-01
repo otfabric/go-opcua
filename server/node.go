@@ -674,6 +674,7 @@ func (n *Node) invalidateTypeDef() { n.typeDefKnown = false }
 // appended to refs: an append can only supply the first type definition, never
 // change an existing one. mu must be held.
 func (n *Node) noteRefAppended(ref *ua.ReferenceDescription) {
+	n.noteSubtypeRef(ref)
 	if n.nodeVersionKnown && n.nodeVersion == nil && isNodeVersionRef(ref) {
 		n.nodeVersion = ref.NodeID.NodeID
 	}
@@ -999,7 +1000,9 @@ func (n *Node) removeRemoteRef(target *ua.ExpandedNodeID, typ *ua.NodeID, forwar
 		return true
 	}
 	if i := n.remoteRefIndex(n.refs, target, typ, forward); i >= 0 {
+		ref := n.refs[i]
 		n.refs = slices.Delete(n.refs, i, i+1)
+		n.noteSubtypeRef(ref)
 		n.invalidateTypeDef()
 		return true
 	}
@@ -1065,6 +1068,7 @@ func (n *Node) removeRefEnd(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, f
 		// Remove by swapping with last element.
 		n.refs[i] = n.refs[len(n.refs)-1]
 		n.refs = n.refs[:len(n.refs)-1]
+		n.noteSubtypeRef(ref)
 		n.invalidateTypeDef()
 		n.nodeVersionKnown = false
 		return true
@@ -1080,6 +1084,7 @@ func (n *Node) removeRefsTo(targets map[string]bool) {
 	n.refs = slices.DeleteFunc(n.refs, func(r *ua.ReferenceDescription) bool {
 		return r.NodeID.ServerIndex == 0 && targets[r.NodeID.NodeID.String()]
 	})
+	n.server().noteTypes()
 	n.invalidateTypeDef()
 }
 

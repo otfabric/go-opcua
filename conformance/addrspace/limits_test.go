@@ -108,6 +108,30 @@ func TestOperationLimits_DefaultMonitoredItemsPerCall(t *testing.T) {
 	}
 }
 
+// TestOperationLimits_SubscriptionIDs: the services that take SubscriptionIds
+// take as many as there may be subscriptions (Part 4 Tables 87, 95 and 98).
+func TestOperationLimits_SubscriptionIDs(t *testing.T) {
+	c, _, _, _ := setupWith(t, nil, server.WithMaxSubscriptions(1500))
+	ctx := context.Background()
+	ids := make([]uint32, 1501)
+	for name, send := range map[string]func(ids []uint32) error{
+		"SetPublishingMode": func(ids []uint32) error {
+			_, err := c.SetPublishingMode(ctx, true, ids...)
+			return err
+		},
+		"TransferSubscriptions": func(ids []uint32) error {
+			_, err := c.TransferSubscriptions(ctx, ids, false)
+			return err
+		},
+		"DeleteSubscriptions": func(ids []uint32) error {
+			return c.Send(ctx, &ua.DeleteSubscriptionsRequest{SubscriptionIDs: ids}, func(ua.Response) error { return nil })
+		},
+	} {
+		require.NoError(t, send(ids[:1500]), name)
+		require.ErrorIs(t, send(ids), ua.StatusBadTooManyOperations, name)
+	}
+}
+
 // TestMonitoredItemLimits: CreateMonitoredItems answers
 // Bad_TooManyMonitoredItems for the items beyond a limit (Part 4 §5.13.2).
 func TestMonitoredItemLimits(t *testing.T) {

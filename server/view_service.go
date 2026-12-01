@@ -367,37 +367,6 @@ func (f *refFilter) suitableType(typ *ua.NodeID) bool {
 	return f.types[typ.String()]
 }
 
-func getSubRefs(srv *Server, nid *ua.NodeID) []*ua.NodeID {
-	return getSubRefsVisited(srv, nid, make(map[string]bool))
-}
-
-func getSubRefsVisited(srv *Server, nid *ua.NodeID, visited map[string]bool) []*ua.NodeID {
-	key := nid.String()
-	if visited[key] {
-		return nil
-	}
-	visited[key] = true
-
-	ns, err := srv.Namespace(int(nid.Namespace()))
-	if err != nil {
-		// Namespace lookup failure is non-fatal here; the caller already filtered
-		// to known reference type IDs, so an empty result is acceptable.
-		return nil
-	}
-	node := ns.Node(nid)
-	if node == nil {
-		return nil
-	}
-	var refs []*ua.NodeID
-	for _, ref := range node.refsSnapshot() {
-		if ref != nil && ref.IsForward && hasSubtype.Equal(ref.ReferenceTypeID) && ref.NodeID != nil && ref.NodeID.NodeID != nil {
-			refs = append(refs, ref.NodeID.NodeID)
-			refs = append(refs, getSubRefsVisited(srv, ref.NodeID.NodeID, visited)...)
-		}
-	}
-	return refs
-}
-
 // TranslateBrowsePathsToNodeIDs implements the OPC UA TranslateBrowsePathsToNodeIDs service.
 // https://reference.opcfoundation.org/Core/Part4/v105/docs/5.9.4
 func (s *ViewService) TranslateBrowsePathsToNodeIDs(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {

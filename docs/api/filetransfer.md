@@ -18,6 +18,12 @@ const DefaultChunk = 64 << 10
 
 DefaultChunk is the length of one Read and the most bytes of one Write when Object.Chunk is zero. A server may return less than asked for (OPC 10000-20 §4.2.4).
 
+```go
+const DefaultReadLimit = 64 << 20
+```
+
+DefaultReadLimit is the limit of ReadAll and ReadAllAndClose that are given none.
+
 ## Types
 
 ### type CallFunc
@@ -180,7 +186,7 @@ Read calls Read once (OPC 10000-20 §4.2.4) for up to length bytes from the posi
 func (f *File) ReadAllAndClose(ctx context.Context, limit int) ([]byte, error)
 ```
 
-ReadAllAndClose reads from the position of the handle to the end of the file and closes the handle, whatever the outcome. More than limit bytes (limit > 0) is an error.
+ReadAllAndClose reads from the position of the handle to the end of the file and closes the handle, whatever the outcome. More than limit bytes is an error. Zero or a negative value is DefaultReadLimit.
 
 #### func (File) Reader
 
@@ -297,7 +303,7 @@ Open calls Open with mode (OPC 10000-20 §4.2.2) and returns the File of the han
 func (o *Object) ReadAll(ctx context.Context, limit int) ([]byte, error)
 ```
 
-ReadAll opens the file for reading, reads it to its end and closes it. More than limit bytes (limit > 0) is an error.
+ReadAll opens the file for reading, reads it to its end and closes it. More than limit bytes is an error. Zero or a negative value is DefaultReadLimit.
 
 #### func (Object) WriteAll
 

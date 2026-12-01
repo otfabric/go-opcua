@@ -593,6 +593,33 @@ func TestHistory_UpdateData(t *testing.T) {
 	})
 }
 
+// TestHistory_UpdateData_MaxBytes: a history holds as many bytes as SetMaxBytes
+// of the Historian lets it; a client that inserts more gets its newest values.
+func TestHistory_UpdateData_MaxBytes(t *testing.T) {
+	c, f, h, _ := historySetup(t, 0)
+	h.SetMaxBytes(64 << 10)
+	insert := func(i, size int) ua.StatusCode {
+		t.Helper()
+		dv := histSample(i, 0)
+		dv.Value = ua.MustVariant(make([]byte, size))
+		resp, err := c.HistoryUpdateData(context.Background(), &ua.UpdateDataDetails{
+			NodeID: f.HistoryVar, PerformInsertReplace: ua.PerformUpdateTypeInsert, UpdateValues: []*ua.DataValue{dv},
+		})
+		require.NoError(t, err)
+		require.Len(t, resp.Results[0].OperationResults, 1)
+		return resp.Results[0].OperationResults[0]
+	}
+	for i := range 10 {
+		require.Equal(t, ua.StatusOK, insert(i, 20<<10))
+	}
+	require.Equal(t, ua.StatusBadOutOfRange, insert(-1, 20<<10))
+	require.Equal(t, ua.StatusBadOutOfMemory, insert(20, 65<<10))
+	dvs, err := c.ReadHistory(context.Background(), f.HistoryVar, histAt(-100), histAt(100), 0)
+	require.NoError(t, err)
+	require.Len(t, dvs, 3)
+	require.True(t, dvs[0].SourceTimestamp.Equal(histAt(7)))
+}
+
 func TestHistory_Delete(t *testing.T) {
 	c, f, _, _ := historySetup(t, 10)
 	ctx := context.Background()

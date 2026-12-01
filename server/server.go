@@ -84,6 +84,8 @@ type Server struct {
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
 	nsView atomic.Pointer[[]NameSpace]
+	// types are the subtypes of the types.
+	types typeIndex
 
 	l  *uacp.Listener
 	wl *uacp.Listener // opc.wss, nil without WebSocket endpoints
@@ -185,6 +187,8 @@ type Server struct {
 	ps pubsubState
 	// nsMeta: NamespaceMetadata Objects and namespace defaults.
 	nsMeta namespaceMeta
+	// importMu makes the imports of NodeSets run one after the other.
+	importMu sync.Mutex
 	// viewTracker has the content of the Views (view_events.go).
 	viewTracker viewTracker
 
@@ -293,6 +297,7 @@ type serverConfig struct {
 	// default.
 	maxMonitoredItems                int
 	maxMonitoredItemsPerSession      int
+	maxQueuedPerSession              int
 	maxMonitoredItemsPerSubscription int
 	maxBrowseContinuationPoints      int
 	maxQueryContinuationPoints       int
@@ -1469,6 +1474,7 @@ func (s *Server) certificateTokenPolicy() string {
 func (s *Server) publishNamespaces() {
 	view := s.namespaces
 	s.nsView.Store(&view)
+	s.noteTypes()
 }
 
 // ns0 returns namespace 0 without taking mu.

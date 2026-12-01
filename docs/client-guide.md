@@ -1468,7 +1468,7 @@ declarations of the type are called.
 
 ```go
 f := filetransfer.NewObject(c, fileObject)
-data, err := f.ReadAll(ctx, 16<<20)     // Open(Read), Read to the end, Close; at most 16 MiB
+data, err := f.ReadAll(ctx, 16<<20)     // Open(Read), Read to the end, Close; at most 16 MiB (0: 64 MiB)
 err = f.WriteAll(ctx, []byte("content")) // Open(Write|EraseExisting), Write, Close
 info, err := f.Info(ctx)                 // Size, Writable, OpenCount, MimeType, ...
 

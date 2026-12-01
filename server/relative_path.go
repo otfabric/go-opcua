@@ -84,7 +84,12 @@ func (s *Server) resolveRelativePath(start *ua.NodeID, rp *ua.RelativePath, visi
 	if start == nil || rp == nil || len(rp.Elements) == 0 {
 		return nil, ua.StatusBadBrowseNameInvalid
 	}
-	targets, st := s.relativePathTargets(start, rp, visible)
+	return s.newPathWalk(visible).resolve(start, rp)
+}
+
+// resolve returns the NodeId of the first target in this server.
+func (w *pathWalk) resolve(start *ua.NodeID, rp *ua.RelativePath) (*ua.NodeID, ua.StatusCode) {
+	targets, st := w.targets(start, rp)
 	if len(targets) == 0 {
 		return nil, st
 	}
@@ -99,22 +104,37 @@ func (s *Server) resolveRelativePath(start *ua.NodeID, rp *ua.RelativePath, visi
 // this server come first and before them the one that the type definition of
 // the starting Node leads to.
 func (s *Server) relativePathTargets(start *ua.NodeID, rp *ua.RelativePath, visible func(*ua.NodeID) bool) ([]*ua.BrowsePathTarget, ua.StatusCode) {
-	for _, e := range rp.Elements {
-		if e == nil || e.TargetName == nil || e.TargetName.Name == "" {
-			return nil, ua.StatusBadBrowseNameInvalid
-		}
-	}
-	first := s.pathNode(start)
-	if first == nil {
-		return nil, ua.StatusBadNodeIDUnknown
-	}
+	return s.newPathWalk(visible).targets(start, rp)
+}
 
-	w := &pathWalk{
+// newPathWalk returns the walk of a path.
+func (s *Server) newPathWalk(visible func(*ua.NodeID) bool) *pathWalk {
+	return &pathWalk{
 		srv: s, visible: visible,
 		left: maxPathReferences, typesLeft: maxPathTypeReferences,
 		declared: map[declaredBy]*Node{}, supertypes: map[*Node]*ua.NodeID{},
 		symmetric: symmetricTypes{srv: s},
 	}
+}
+
+// looked returns how many References w looked at; those of types count less, as
+// more of them are allowed.
+func (w *pathWalk) looked() int {
+	return maxPathReferences - w.left + (maxPathTypeReferences-w.typesLeft)/(maxPathTypeReferences/maxPathReferences)
+}
+
+// targets is relativePathTargets for the walk w.
+func (w *pathWalk) targets(start *ua.NodeID, rp *ua.RelativePath) ([]*ua.BrowsePathTarget, ua.StatusCode) {
+	for _, e := range rp.Elements {
+		if e == nil || e.TargetName == nil || e.TargetName.Name == "" {
+			return nil, ua.StatusBadBrowseNameInvalid
+		}
+	}
+	first := w.srv.pathNode(start)
+	if first == nil {
+		return nil, ua.StatusBadNodeIDUnknown
+	}
+
 	nodes := []*pathNode{first}
 	var remote []*ua.BrowsePathTarget
 	for i, e := range rp.Elements {

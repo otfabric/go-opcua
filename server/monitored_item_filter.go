@@ -425,7 +425,7 @@ func (s *MonitoredItemService) readSample(item *MonitoredItem) *ua.DataValue {
 		cp.Status = st
 		return &cp
 	}
-	cp.Value = sliced
+	cp.Value = detached(sliced)
 	return &cp
 }
 
@@ -579,14 +579,22 @@ func (s *MonitoredItemService) endSample(p itemSample) {
 	if item.agg != nil && p.access == ua.StatusOK {
 		// An aggregate item calculates from its samples instead of
 		// reporting them (monitored_item_aggregate.go).
-		item.agg.record(dv, now)
+		item.record(dv, now)
 		return
 	}
 	cur := stateOf(dv)
 	if !p.force && item.hasLast && !p.filter.changed(item.last, cur) {
 		return
 	}
-	item.last, item.hasLast = cur, true
+	if item.starves(dv) {
+		// The value is read again when there may be room for it.
+		dv = starvedValue(dv)
+		cur = stateOf(dv)
+		s.deferSample(item, now.Add(max(starvedRetry, item.samplingInterval)))
+		if !p.force && item.hasLast && item.last.status == cur.status && item.last.value == nil {
+			return
+		}
+	}
 
 	if !p.readEnd.IsZero() && dv != nil && dv.ServerTimestamp.IsZero() {
 		// The time of the read: this call may have waited for Mu since.
@@ -598,7 +606,9 @@ func (s *MonitoredItemService) endSample(p itemSample) {
 		ClientHandle: p.clientHandle,
 		Value:        dv,
 	}
+	item.forgetLast() // it needs no room any more
 	item.enqueue(val)
+	item.setLast(cur)
 	s.triggerLocked(item)
 	// Sampling queues without waking Publish; Reporting wakes the publish loop.
 	if item.Mode == ua.MonitoringModeReporting {

@@ -80,6 +80,11 @@ func (s *serverConfig) subscriptionLimit() int {
 	return limitOrDefault(s.maxSubscriptions, defaultMaxSubscriptions)
 }
 
+// subscriptionIDLimit is the most SubscriptionIds of one request.
+func (s *serverConfig) subscriptionIDLimit() int {
+	return max(s.subscriptionLimit(), defaultMaxSubscriptions)
+}
+
 func (s *serverConfig) subscriptionsPerSessionLimit() int {
 	return limitOrDefault(s.maxSubscriptionsPerSession, defaultMaxSubscriptionsPerSession)
 }

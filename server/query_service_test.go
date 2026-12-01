@@ -6,6 +6,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/server/attrs"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -117,4 +119,52 @@ func TestQueryService_ContinuationPoint(t *testing.T) {
 	require.NoError(t, err)
 	qnr := resp2.(*ua.QueryNextResponse)
 	require.NotEmpty(t, qnr.QueryDataSets)
+}
+
+// TestQueryService_DataSetBounds: the values of a QueryDataSet have a limit, and
+// the paths to those of a response another one.
+func TestQueryService_DataSetBounds(t *testing.T) {
+	srv := newTestServer()
+	svc := &QueryService{srv: srv, cps: newCPStore[queryContinuation]()}
+	ns := NewNodeNameSpace(srv, "http://example.com/query")
+	large := ns.AddNewVariableStringNode("large", make([]byte, 6<<20))
+	child := ns.AddNewVariableStringNode("child", int32(7))
+	large.AddRef(child, id.HasComponent, true)
+	td := ua.NewNumericNodeID(0, id.BaseDataVariableType)
+	value := &ua.QueryDataDescription{AttributeID: ua.AttributeIDValue}
+
+	scope := srv.queryScope(context.Background(), nil, nil)
+	set, size := svc.buildDataSet(scope, large, td, &ua.NodeTypeDescription{DataToReturn: []*ua.QueryDataDescription{value, value, value, value}})
+	require.Len(t, set.Values[1].Value(), 6<<20)
+	require.Equal(t, ua.StatusBadResponseTooLarge, set.Values[2].Value())
+	require.Equal(t, ua.StatusBadResponseTooLarge, set.Values[3].Value())
+	require.Equal(t, 12<<20+5*queryValueBytes, size)
+
+	path := &ua.QueryDataDescription{AttributeID: ua.AttributeIDValue, RelativePath: &ua.RelativePath{Elements: []*ua.RelativePathElement{{
+		ReferenceTypeID: ua.NewNumericNodeID(0, id.HasComponent), TargetName: child.BrowseName(),
+	}}}}
+	none := &ua.QueryDataDescription{AttributeID: ua.AttributeIDValue, RelativePath: &ua.RelativePath{Elements: []*ua.RelativePathElement{{
+		TargetName: attrs.BrowseName("none"),
+	}}}}
+	ntd := &ua.NodeTypeDescription{DataToReturn: []*ua.QueryDataDescription{none, path, path}}
+	scope = srv.queryScope(context.Background(), nil, nil)
+	set, _ = svc.buildDataSet(scope, large, td, ntd)
+	require.Nil(t, set.Values[0].Value())
+	require.Equal(t, int32(7), set.Values[1].Value())
+	require.Less(t, scope.references, maxQueryPageReferences)
+
+	scope.references = (maxQueryPageReferences - scope.references) / 2
+	cont := queryContinuation{filter: &ua.ContentFilter{}, left: []queryCandidate{{node: large, td: td, ntd: ntd}, {node: large, td: td, ntd: ntd}}}
+	cp, sets := svc.page(scope, svc.begin(nil), cont)
+	require.Len(t, sets, 1)
+	require.NotEmpty(t, cp)
+	require.Equal(t, int32(7), sets[0].Values[1].Value())
+	require.Equal(t, ua.StatusBadQueryTooComplex, sets[0].Values[2].Value())
+
+	// One path alone can be too long.
+	for range maxPathReferences {
+		large.refs = append(large.refs, large.refs[len(large.refs)-1])
+	}
+	set, _ = svc.buildDataSet(srv.queryScope(context.Background(), nil, nil), large, td, ntd)
+	require.Equal(t, ua.StatusBadQueryTooComplex, set.Values[1].Value())
 }

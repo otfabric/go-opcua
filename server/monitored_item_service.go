@@ -90,6 +90,7 @@ func (s *MonitoredItemService) removeItemsNeedsLock(items []*MonitoredItem) {
 			// The events of the item are discarded with it.
 			item.Sub.dropEventQueue(item)
 		}
+		item.release()
 		if item.Req != nil && item.Req.ItemToMonitor != nil && item.Req.ItemToMonitor.NodeID != nil {
 			nodes[item.Req.ItemToMonitor.NodeID.String()] = struct{}{}
 		}
@@ -158,39 +159,51 @@ func reviseQueueSize(requested uint32) uint32 {
 	return requested
 }
 
-// enqueue applies Part 4 MonitoringParameters queue semantics.
-// Caller must hold s.Mu.
+// enqueue applies Part 4 MonitoringParameters queue semantics, and the budgets
+// of value_budget.go. Caller must hold s.Mu.
 func (item *MonitoredItem) enqueue(n *ua.MonitoredItemNotification) {
+	defer item.settle()
 	item.markSemantics(n)
-	if item.queueSize <= 1 {
-		if len(item.queue) > 0 {
-			dropSemantics(item.queue[0], n)
-		}
-		item.queue = item.queue[:0]
-		item.queue = append(item.queue, n)
+	if item.starves(n.Value) {
+		n.Value = starvedValue(n.Value)
+	}
+	size := max(intOfUint32(item.queueSize), 1)
+	w := dataNotificationWeight + valueWeight(n.Value)
+	full := func() bool { return len(item.queue) >= size || !item.hasRoom(w, 0) }
+	if len(item.queue) == 0 || !full() {
+		item.push(n)
 		return
 	}
-	if len(item.queue) < int(item.queueSize) {
-		item.queue = append(item.queue, n)
+	if size == 1 {
+		dropSemantics(item.queue[0], n)
+		item.drop(0, 1)
+		item.push(n)
 		return
 	}
 	// Queue full — apply discard policy and set Overflow InfoBit.
 	item.Sub.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.queueOverflows })
+	marked := n
 	if item.discardOldest {
-		dropped := item.queue[0]
-		item.queue = append(item.queue[1:], n)
-		dropSemantics(dropped, item.queue[0])
-		if item.queue[0].Value != nil {
-			item.queue[0].Value.Status = item.queue[0].Value.Status.WithOverflow()
-			item.queue[0].Value.EncodingMask |= ua.DataValueStatusCode
+		for len(item.queue) > 0 && full() {
+			next := n
+			if len(item.queue) > 1 {
+				next = item.queue[1]
+			}
+			dropSemantics(item.queue[0], next)
+			item.drop(0, 1)
 		}
+		item.push(n)
+		marked = item.queue[0]
 	} else {
-		dropSemantics(item.queue[len(item.queue)-1], n)
-		item.queue[len(item.queue)-1] = n
-		if n.Value != nil {
-			n.Value.Status = n.Value.Status.WithOverflow()
-			n.Value.EncodingMask |= ua.DataValueStatusCode
+		for len(item.queue) > 0 && full() {
+			dropSemantics(item.queue[len(item.queue)-1], n)
+			item.drop(len(item.queue)-1, 1)
 		}
+		item.push(n)
+	}
+	if marked.Value != nil {
+		marked.Value.Status = marked.Value.Status.WithOverflow()
+		marked.Value.EncodingMask |= ua.DataValueStatusCode
 	}
 }
 
@@ -225,6 +238,7 @@ func (s *MonitoredItemService) drain(subID uint32, max uint32, l messageLimits) 
 	unlimited := max == 0
 	used := 0
 	drain := func(item *MonitoredItem) bool {
+		defer item.settle()
 		for len(item.queue) > 0 {
 			if !unlimited && len(out) >= limit {
 				return false
@@ -233,8 +247,8 @@ func (s *MonitoredItemService) drain(subID uint32, max uint32, l messageLimits) 
 				return false
 			}
 			out, from = append(out, item.queue[0]), append(from, item)
-			item.lastSent = item.queue[0]
-			item.queue = item.queue[1:]
+			item.lastSent, item.lastSentWeight = item.queue[0], valueWeight(item.queue[0].Value)
+			item.drop(0, 1)
 		}
 		return true
 	}
@@ -443,6 +457,10 @@ type MonitoredItem struct {
 	// lastSent is the last notification of the item a Publish response
 	// took, which ResendData repeats (server_methods.go).
 	lastSent *ua.MonitoredItemNotification
+	// What queue, lastSent and last take of the budgets, and what the item has
+	// been charged for them (value_budget.go).
+	queueWeight, lastSentWeight, lastWeight int64
+	charged                                 int64
 
 	// isEvent marks an item on the EventNotifier attribute.
 	isEvent bool
@@ -977,7 +995,8 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 			}
 			if len(mi.queue) > int(mi.queueSize) {
 				// Keep the newest samples when shrinking the queue.
-				mi.queue = mi.queue[len(mi.queue)-int(mi.queueSize):]
+				mi.drop(0, len(mi.queue)-int(mi.queueSize))
+				mi.settle()
 			}
 		}
 		mi.timestampsToReturn = ts
@@ -1057,19 +1076,19 @@ func (s *MonitoredItemService) setModes(req *ua.SetMonitoringModeRequest) (_ ua.
 		}
 		s.diagnostics().trackItem(item)
 		if req.MonitoringMode == ua.MonitoringModeDisabled {
-			item.queue = item.queue[:0]
 			item.triggered = false
+			if item.agg != nil {
+				item.agg.drop(len(item.agg.raw))
+			}
+			item.clearQueue()
 			// Nothing is cached while disabled: the first change after the
 			// item is enabled again is reported whatever the filter.
-			item.hasLast = false
+			item.forgetLast()
 			// Nor is a sample that was begun before.
 			item.sampleDone = item.sampleSeq
 			// A disabled item is not sampled, so nothing stays postponed.
 			s.cancelDeferredSample(item)
 			item.resample = false
-			if item.agg != nil {
-				item.agg.raw = nil
-			}
 		} else {
 			if prev == ua.MonitoringModeDisabled && item.agg != nil {
 				// The intervals start again after the time the item was

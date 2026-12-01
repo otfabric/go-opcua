@@ -16,7 +16,9 @@ import (
 //
 // Retention is bounded: each EnableNode call sets a per-node ring buffer
 // (default 1000 samples), each EnableEvents call one of events per notifier
-// (default 1000 events). Storage is not durable across process restarts.
+// (default 1000 events), and the values of each history have at most
+// [DefaultHistoryMaxBytes] of memory ([Historian.SetMaxBytes]). Storage is not
+// durable across process restarts.
 // A continuation point stays until it is read on or released
 // (ReleaseContinuation); the server limits those of a session and releases
 // them with it.
@@ -29,7 +31,7 @@ type Historian struct {
 
 	// modifications records HistoryUpdate changes for ReadModified, as many
 	// per node as its samples; modSeq orders them.
-	modifications map[string][]historyModification
+	modifications map[string]*modificationLog
 	modSeq        uint64
 
 	// events holds the event history per notifier (EnableEvents), keyed by
@@ -48,17 +50,15 @@ type Historian struct {
 	// SourceTimestamp; created by the first insert.
 	annotations map[string]*nodeHistory
 
+	// maxBytes bounds the memory of one history (SetMaxBytes).
+	maxBytes int
+
 	// deleted are the nodes with a store whose Node was deleted.
 	deleted map[string]bool
 }
 
 // Compile-time check that *Historian implements HistoryProvider.
 var _ HistoryProvider = (*Historian)(nil)
-
-type nodeHistory struct {
-	samples []*ua.DataValue
-	maxSize int
-}
 
 // historyContinuation is the rest of a raw or modified read. The position
 // is that of the last value returned, so that values stored or dropped
@@ -137,8 +137,9 @@ func (h *Historian) isDeleted(nodeID *ua.NodeID) bool {
 	return h.deleted[nodeID.String()]
 }
 
-// RecordValue stores a historical sample for a node. If the node is not
-// enabled for history, the call is a no-op.
+// RecordValue stores a historical sample for a node, and drops the oldest ones
+// of a full history. If the node is not enabled for history, or the value alone
+// is larger than a history may be (SetMaxBytes), the call is a no-op.
 func (h *Historian) RecordValue(nodeID *ua.NodeID, dv *ua.DataValue) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -154,10 +155,7 @@ func (h *Historian) RecordValue(nodeID *ua.NodeID, dv *ua.DataValue) {
 		dv.ServerTimestamp = time.Now()
 		dv.EncodingMask |= ua.DataValueServerTimestamp
 	}
-	if len(nh.samples) >= nh.maxSize {
-		nh.samples = nh.samples[1:]
-	}
-	nh.samples = append(nh.samples, dv)
+	nh.record(dv, h.byteLimitLocked(nh.maxSize))
 }
 
 // IsEnabled reports whether the given node is enabled for history.

@@ -136,7 +136,8 @@ func (s *MonitoredItemService) resendLocked(subID uint32) bool {
 			if it.lastSent == nil {
 				continue
 			}
-			it.queue = append(it.queue, copyNotification(it.lastSent))
+			it.push(copyNotification(it.lastSent))
+			it.settle()
 		}
 		pending = true
 	}

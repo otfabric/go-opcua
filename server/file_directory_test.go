@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -484,6 +485,138 @@ func TestMemoryDirectory(t *testing.T) {
 	require.Equal(t, []DirEntry{{Name: "f"}, {Name: "sub", Dir: true}}, es)
 	require.NoError(t, m.Rename("c/sub", "sub"))
 	require.NoError(t, m.Remove("c"))
+}
+
+// TestMemoryDirectory_Bounds: what a MemoryDirectory counts is what it has.
+func TestMemoryDirectory_Bounds(t *testing.T) {
+	ctx := context.Background()
+	m := NewMemoryDirectory()
+	m.MaxEntries, m.MaxBytes, m.MaxFileSize = 8, 100, 60
+	has := func(entries int, bytes int64) {
+		t.Helper()
+		require.Equal(t, entries, m.entries)
+		require.Equal(t, bytes, m.use.bytes.Load())
+	}
+	refused := func(err error) {
+		t.Helper()
+		require.ErrorIs(t, err, ua.StatusBadResourceUnavailable)
+	}
+	require.NoError(t, m.Mkdir("d"))
+	require.NoError(t, m.Mkdir("d/s"))
+	require.NoError(t, m.WriteFile("d/s/f", make([]byte, 20)))
+	has(3, 20)
+
+	// The copy of a writer counts, and takes the place of the content.
+	f := m.File("d/s/f").(*MemoryFile)
+	require.Equal(t, 60, f.MaxSize)
+	w, err := f.Open(ctx, fileModeWrite)
+	require.NoError(t, err)
+	has(3, 40)
+	_, err = w.WriteAt(make([]byte, 30), 20)
+	require.NoError(t, err)
+	has(3, 70)
+	_, err = w.WriteAt(make([]byte, 11), 50)
+	refused(err)
+	_, err = w.WriteAt(make([]byte, 31), 50)
+	refused(err)
+	require.NoError(t, w.Close())
+	has(3, 50)
+	require.NoError(t, w.Close())
+	has(3, 50)
+	// One that is dropped.
+	w, err = f.Open(ctx, fileModeWrite)
+	require.NoError(t, err)
+	has(3, 100)
+	w2, err := f.Open(ctx, fileModeWrite|fileModeEraseExisting)
+	require.NoError(t, err)
+	_, err = w2.WriteAt([]byte{1}, 0)
+	refused(err)
+	_, err = f.Open(ctx, fileModeWrite)
+	refused(err)
+	w.(fileDiscarder).discard()
+	require.NoError(t, w.Close())
+	has(3, 50)
+	// A reader has no copy.
+	r, err := f.Open(ctx, fileModeRead)
+	require.NoError(t, err)
+	has(3, 50)
+	require.NoError(t, r.Close())
+	has(3, 50)
+
+	// Copies.
+	require.NoError(t, m.Copy("d", "e"))
+	has(6, 100)
+	require.Equal(t, 60, m.File("e/s/f").(*MemoryFile).MaxSize)
+	refused(m.Copy("d/s/f", "g"))
+	refused(m.Copy("d/s", "g"))
+	refused(m.Copy("d", "g"))
+	m.MaxEntries = 100
+	refused(m.Copy("d", "g"))
+	m.MaxEntries = 8
+	has(6, 100)
+	require.NoError(t, m.Remove("e"))
+	has(3, 50)
+
+	// What the application does is counted, and not limited.
+	m.File("d/s/f").(*MemoryFile).SetBytes(make([]byte, 300))
+	has(3, 300)
+	for _, n := range []string{"1", "2", "3", "4", "5", "6"} {
+		require.NoError(t, m.WriteFile(n, nil))
+	}
+	refused(m.CreateFile("7"))
+	refused(m.Mkdir("7"))
+	require.ErrorIs(t, m.Mkdir("1"), fs.ErrExist)
+
+	// A file that the application removes while a client writes it.
+	w, err = m.File("1").Open(ctx, fileModeWrite)
+	require.NoError(t, err)
+	m.MaxEntries, m.MaxBytes = 10, -1
+	require.NoError(t, m.Copy("1", "d/1"))
+	_, err = w.WriteAt(make([]byte, 5), 0)
+	require.NoError(t, err)
+	one := m.File("1").(*MemoryFile)
+	require.NoError(t, m.Remove("1"))
+	has(9, 305)
+	require.NoError(t, w.Close())
+	has(9, 300)
+	require.Len(t, one.Bytes(), 5)
+	require.NoError(t, m.Remove("d/s/f"))
+	has(8, 0)
+	m.MaxEntries = -1
+	require.NoError(t, m.Mkdir("7"))
+
+	// Paths.
+	long := strings.Repeat("n", maxMemoryPath)
+	require.NoError(t, m.CreateFile(long))
+	refused(m.Mkdir(long + "n"))
+	refused(m.CreateFile(long + "n"))
+	refused(m.Copy("2", long+"n"))
+	refused(m.Rename("2", long+"n"))
+	require.NoError(t, m.Rename("d", "dd"))
+	refused(m.Rename("dd", long[1:]))
+	refused(m.Copy("dd", long[1:]))
+	require.NoError(t, m.Rename("dd", long[2:]))
+}
+
+// TestMemoryFile_Bounds: the content that the application gave a MemoryFile may
+// be larger than its clients make it.
+func TestMemoryFile_Bounds(t *testing.T) {
+	m := NewMemoryFile(make([]byte, 10))
+	m.MaxSize = 5
+	w, err := m.Open(context.Background(), fileModeWrite)
+	require.NoError(t, err)
+	_, err = w.WriteAt([]byte("end"), 7)
+	require.NoError(t, err)
+	_, err = w.WriteAt([]byte("ends"), 7)
+	require.ErrorIs(t, err, ua.StatusBadResourceUnavailable)
+	require.NoError(t, w.Close())
+	require.Equal(t, "end", string(m.Bytes()[7:]))
+
+	m.MaxSize = -1
+	w, err = m.Open(context.Background(), fileModeWrite)
+	require.NoError(t, err)
+	_, err = w.WriteAt(make([]byte, DefaultMemoryFileSize), 10)
+	require.NoError(t, err)
 }
 
 func TestOSDirectory(t *testing.T) {

@@ -359,8 +359,30 @@ func importRoles(rp []nodeset.RolePermission) []*ua.RolePermissionType {
 	return perms
 }
 
-// importModels takes the defaults of the Models of an imported NodeSet and
-// fills the NamespaceMetadata Objects of their namespaces.
+// importModelDefaults takes the defaults of the Models of a NodeSet, the
+// namespaces of which were added.
+func (s *Server) importModelDefaults(models []nodeset.Model) {
+	s.nsMeta.mu.Lock()
+	defer s.nsMeta.mu.Unlock()
+	for i := range models {
+		m := &models[i]
+		idx, ok := s.namespaceLookup(m.ModelURI)
+		if !ok || len(m.RolePermissions) == 0 && !m.HasAccessRestrictions {
+			continue
+		}
+		d := NamespaceDefaults{AccessRestrictions: ua.AccessRestrictionType(m.AccessRestrictions), HasAccessRestrictions: m.HasAccessRestrictions}
+		if len(m.RolePermissions) > 0 {
+			d.RolePermissions = importRoles(m.RolePermissions)
+			if d.RolePermissions == nil {
+				d.RolePermissions = []*ua.RolePermissionType{}
+			}
+		}
+		s.storeDefaults(idx, d, true)
+	}
+}
+
+// importModels fills the NamespaceMetadata Objects of the namespaces of the
+// Models of an imported NodeSet.
 func (s *Server) importModels(models []nodeset.Model) {
 	s.nsMeta.mu.Lock()
 	defer s.nsMeta.mu.Unlock()
@@ -369,16 +391,6 @@ func (s *Server) importModels(models []nodeset.Model) {
 		idx, ok := s.namespaceLookup(m.ModelURI)
 		if !ok {
 			continue
-		}
-		if len(m.RolePermissions) > 0 || m.HasAccessRestrictions {
-			d := NamespaceDefaults{AccessRestrictions: ua.AccessRestrictionType(m.AccessRestrictions), HasAccessRestrictions: m.HasAccessRestrictions}
-			if len(m.RolePermissions) > 0 {
-				d.RolePermissions = importRoles(m.RolePermissions)
-				if d.RolePermissions == nil {
-					d.RolePermissions = []*ua.RolePermissionType{}
-				}
-			}
-			s.storeDefaults(idx, d, true)
 		}
 		s.publishNamespaceMetadata(idx, m)
 	}

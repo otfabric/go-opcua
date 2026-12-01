@@ -10,12 +10,14 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// The budgets of the event queues: the queues of the items of a subscription,
-// and of a session, hold at most as much together, a large field counting as
-// one per eventWeightBytes of it. A queue that has no room overflows as one that
-// is full does. They are limits of this library. Each item may have the
-// EventQueueOverflowEvent beyond them, and the queues of a durable subscription
-// are larger as DurableSubscriptions.MaxQueueSize is.
+// The budgets of the event queues, by default: the queues of the items of a
+// subscription, and of a session, hold at most as much together, a large field
+// counting as one per eventWeightBytes of it. A queue that has no room overflows
+// as one that is full does. They are limits of this library, and the data items
+// take from them too (value_budget.go). WithMaxQueuedPerSession sets that of a
+// session. Each item may have the EventQueueOverflowEvent beyond them, and the
+// queues of a durable subscription are larger as DurableSubscriptions.MaxQueueSize
+// is.
 const (
 	maxSubscriptionEventFields = 2 * maxQueuedEventFields
 	maxSessionEventFields      = 4 * maxQueuedEventFields
@@ -57,12 +59,15 @@ func (s *Subscription) accountLocked(sess *session) {
 
 // hasRoomLocked reports whether the budgets have w left. s.evMu must be held.
 func (s *Subscription) hasRoomLocked(w int64) bool {
-	factor := int64(1)
-	if s.durable.Load() {
-		factor = max(factor, int64(s.srv.srv.cfg.durable.maxQueueSize()/maxEventQueueSize))
+	limit := int64(maxSessionEventFields)
+	if s.srv != nil && s.srv.srv != nil {
+		cfg := s.srv.srv.cfg
+		limit = cfg.queueBudget()
+		if s.durable.Load() {
+			limit *= max(1, int64(cfg.durable.maxQueueSize()/maxEventQueueSize))
+		}
 	}
-	return s.evWeight+w <= maxSubscriptionEventFields*factor &&
-		(s.evAccount == nil || s.evAccount.Load()+w <= maxSessionEventFields*factor)
+	return s.evWeight+w <= limit/2 && (s.evAccount == nil || s.evAccount.Load()+w <= limit)
 }
 
 // removeLocked removes the n events at i from the queue of item. Sub.evMu must

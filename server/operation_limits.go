@@ -33,6 +33,10 @@ import (
 //     of data / of events
 //   - MaxNodesPerHistoryUpdateData / MaxNodesPerHistoryUpdateEvents: the data
 //     / event details of HistoryUpdate
+//
+// SetPublishingMode, TransferSubscriptions and DeleteSubscriptions, which have
+// no limit among them, take as many SubscriptionIds as the server keeps
+// subscriptions ([WithMaxSubscriptions]), and 1024 if it keeps fewer.
 func WithOperationLimits(l OperationalLimits) Option {
 	return func(s *serverConfig) error {
 		s.cap.OperationalLimits = l
@@ -104,6 +108,13 @@ func (s *Server) checkOperationLimits(req ua.Request) ua.StatusCode {
 			}
 		}
 		over = exceeds(data, l.MaxNodesPerHistoryUpdateData)
+	// Part 4 Tables 87, 95 and 98.
+	case *ua.SetPublishingModeRequest:
+		over = len(r.SubscriptionIDs) > s.cfg.subscriptionIDLimit()
+	case *ua.TransferSubscriptionsRequest:
+		over = len(r.SubscriptionIDs) > s.cfg.subscriptionIDLimit()
+	case *ua.DeleteSubscriptionsRequest:
+		over = len(r.SubscriptionIDs) > s.cfg.subscriptionIDLimit()
 	}
 	if over {
 		return ua.StatusBadTooManyOperations

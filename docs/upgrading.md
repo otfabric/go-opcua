@@ -52,6 +52,12 @@ in minor releases, and most have no option to restore the behaviour before.
 | `security.KeyService.Authorize` with `OpGetSecurityKeys` is `Bad_NotFound` for an unknown SecurityGroup | Code that reads keys for a remote caller with `Authorize` and `GetSecurityKeys` calls `AuthorizedSecurityKeys` instead |
 | DataSetReaders that a change of the configuration adds are PreOperational and receive nothing until it is stored and accepted; between the calls of `server.HoldPubSubConfiguration` and its release, and `BeginChange` and `End`, as well | A hook or an application that waits for such a reader to receive waits after the change |
 | `server.WithPubSubAuthorizer` is not asked for Close of that file | Nothing, unless the application counts the calls |
+| The queues of data items and the raw values of AggregateFilters count to the limits of a subscription and a session, as those of events do | Nothing for items with default queues. Set `WithMaxQueuedPerSession` for many items with long queues of large values |
+| A history of the `Historian` has at most 16 MiB of values, or 64 bytes for each value of `EnableNode` | Call `Historian.SetMaxBytes` for histories of arrays, strings or files |
+| A client makes a `MemoryFile` at most 16 MiB large, and a `MemoryDirectory` has at most 4096 files and directories and 64 MiB of files | Set `MaxSize`, or `MaxEntries`, `MaxBytes` and `MaxFileSize`, for more; a negative value is no limit |
+| `filetransfer` `ReadAll` and `ReadAllAndClose` with a limit of 0 or less read at most 64 MiB | Give the limit of larger files |
+| A QueryFirst has at most 100 NodeTypes and 1000 DataToReturn, and its responses about 1 MiB of values | Follow the continuation points with QueryNext |
+| SetPublishingMode, TransferSubscriptions and DeleteSubscriptions take at most as many SubscriptionIds as `WithMaxSubscriptions`, at least 1024 | None |
 
 ## To v1.44.0
 

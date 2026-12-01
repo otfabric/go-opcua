@@ -29,6 +29,7 @@ type historyModification struct {
 	modificationTime time.Time
 	updateType       ua.HistoryUpdateType
 	userName         string
+	size             int64 // of value, in bytes
 }
 
 // userHistorian is the Historian for the updates of one user.
@@ -74,7 +75,7 @@ func (h userHistorian) DeleteRawModified(nodeID *ua.NodeID, isDeleteModified boo
 // ensureModStore lazily allocates the per-historian modification log.
 func (h *Historian) ensureModStore() {
 	if h.modifications == nil {
-		h.modifications = make(map[string][]historyModification)
+		h.modifications = make(map[string]*modificationLog)
 	}
 }
 
@@ -86,8 +87,10 @@ func (h *Historian) ensureModStore() {
 //   - Replace: Bad_NoEntryExists when none has it; else replace, Good
 //   - Update: replace (Good_EntryReplaced) or insert (Good_EntryInserted)
 //
-// A full history drops its oldest sample for a new one; a value older than
-// all of a full history cannot be stored, Bad_OutOfRange. A value without a
+// A full history (EnableNode, SetMaxBytes) drops its oldest samples for a new
+// one; a value older than those that would have to go cannot be stored,
+// Bad_OutOfRange, and one that is larger than the history is Bad_OutOfMemory. A
+// value without a
 // SourceTimestamp or a Value is Bad_InvalidArgument, as is a
 // PerformUpdateType that is none of the three (§6.9.2.1). A value without
 // a ServerTimestamp gets the time it was received (Part 4 §7.11.4). What was
@@ -97,18 +100,26 @@ func (h *Historian) UpdateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, 
 }
 
 func (h *Historian) updateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, values []*ua.DataValue, user string) *ua.HistoryUpdateResult {
+	ops := make([]ua.StatusCode, len(values))
+	for i := 0; i == 0 || i < len(values); i += historyBatch {
+		end := min(i+historyBatch, len(values))
+		if !h.updateBatch(nodeID.String(), perform, values[i:end], ops[i:end], user) {
+			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
+		}
+	}
+	return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
+}
+
+// updateBatch is updateData for some of the values, without the lock between
+// them; false if the node has no history.
+func (h *Historian) updateBatch(nodeKey string, perform ua.PerformUpdateType, values []*ua.DataValue, ops []ua.StatusCode, user string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-
-	nodeKey := nodeID.String()
 	nh, ok := h.stores[nodeKey]
 	if !ok {
-		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
+		return false
 	}
-
-	ops := make([]ua.StatusCode, len(values))
 	h.ensureModStore()
-
 	for i, dv := range values {
 		if dv == nil || dv.Value == nil {
 			ops[i] = ua.StatusBadInvalidArgument
@@ -128,53 +139,46 @@ func (h *Historian) updateData(nodeID *ua.NodeID, perform ua.PerformUpdateType, 
 				ops[i] = ua.StatusBadEntryExists
 				continue
 			}
-			ops[i] = ua.StatusOK
-			if !h.insertLocked(nodeKey, nh, dv, user) {
-				ops[i] = ua.StatusBadOutOfRange
-			}
+			ops[i] = h.storeLocked(nodeKey, nh, -1, dv, user)
 
 		case ua.PerformUpdateTypeReplace:
 			if !exists {
 				ops[i] = ua.StatusBadNoEntryExists
 				continue
 			}
-			h.addModificationLocked(nodeKey, nh.samples[idx], ua.HistoryUpdateTypeReplace, user)
-			nh.samples[idx] = receivedValue(dv)
-			ops[i] = ua.StatusOK
+			ops[i] = h.storeLocked(nodeKey, nh, idx, dv, user)
 
 		case ua.PerformUpdateTypeUpdate:
+			ops[i] = h.storeLocked(nodeKey, nh, idx, dv, user)
 			switch {
+			case ops[i] != ua.StatusOK:
 			case exists:
-				h.addModificationLocked(nodeKey, nh.samples[idx], ua.HistoryUpdateTypeReplace, user)
-				nh.samples[idx] = receivedValue(dv)
 				ops[i] = ua.StatusGoodEntryReplaced
-			case h.insertLocked(nodeKey, nh, dv, user):
-				ops[i] = ua.StatusGoodEntryInserted
 			default:
-				ops[i] = ua.StatusBadOutOfRange
+				ops[i] = ua.StatusGoodEntryInserted
 			}
 
 		default:
 			ops[i] = ua.StatusBadInvalidArgument
 		}
 	}
-
-	return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
+	return true
 }
 
-// insertLocked inserts dv into the history nh of node key, and reports whether
-// the history can store its time: "If the Time does not fall within range that
-// can be stored then the related operationResults entry shall indicate
-// Bad_OutOfRange" (Part 11 §6.9.2.2, §6.9.2.4). Caller holds h.mu.
-func (h *Historian) insertLocked(key string, nh *nodeHistory, dv *ua.DataValue, user string) bool {
-	if len(nh.samples) >= nh.maxSize && !slices.ContainsFunc(nh.samples, func(s *ua.DataValue) bool { return s.SourceTimestamp.Before(dv.SourceTimestamp) }) {
-		return false
-	}
+// storeLocked stores dv in the history nh of node key, at idx or as a new
+// sample if it is negative, and returns the status (nodeHistory.store). Caller
+// holds h.mu.
+func (h *Historian) storeLocked(key string, nh *nodeHistory, idx int, dv *ua.DataValue, user string) ua.StatusCode {
 	dv = receivedValue(dv)
-	nh.samples = insertSample(nh.samples, dv)
-	trimSamples(nh)
-	h.addModificationLocked(key, dv, ua.HistoryUpdateTypeInsert, user)
-	return true
+	old, typ := dv, ua.HistoryUpdateTypeInsert
+	if idx >= 0 {
+		old, typ = nh.samples[idx], ua.HistoryUpdateTypeReplace
+	}
+	st := nh.store(idx, dv, h.byteLimitLocked(nh.maxSize))
+	if st == ua.StatusOK {
+		h.addModificationLocked(key, old, typ, user)
+	}
+	return st
 }
 
 // receivedValue is the value to store for dv, which a client sent: without a
@@ -222,27 +226,22 @@ func (h *Historian) deleteRawModified(nodeID *ua.NodeID, isDeleteModified bool, 
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 	}
 	if isDeleteModified {
-		mods := h.modifications[nodeKey]
-		left := slices.DeleteFunc(mods, func(m historyModification) bool {
-			return inRawDeleteRange(startTime, endTime, m.value.SourceTimestamp)
-		})
-		if len(left) == len(mods) {
+		if h.modifications[nodeKey].deleteFunc(func(dv *ua.DataValue) bool {
+			return inRawDeleteRange(startTime, endTime, dv.SourceTimestamp)
+		}) == 0 {
 			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadNoData}
 		}
-		h.modifications[nodeKey] = left
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK}
 	}
 
 	h.ensureModStore()
-	n := len(nh.samples)
-	nh.samples = slices.DeleteFunc(nh.samples, func(s *ua.DataValue) bool {
+	if nh.deleteFunc(func(s *ua.DataValue) bool {
 		if !inRawDeleteRange(startTime, endTime, s.SourceTimestamp) {
 			return false
 		}
 		h.addModificationLocked(nodeKey, s, ua.HistoryUpdateTypeDelete, user)
 		return true
-	})
-	if len(nh.samples) == n {
+	}) == 0 {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadNoData}
 	}
 	return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK}
@@ -313,12 +312,10 @@ func (h *Historian) DeleteAtTime(nodeID *ua.NodeID, reqTimes []time.Time) *ua.Hi
 		}
 		return deleted
 	}
-	if mods := h.modifications[nodeKey]; mods != nil {
-		h.modifications[nodeKey] = slices.DeleteFunc(mods, func(m historyModification) bool { return at(m.value) })
-	}
+	h.modifications[nodeKey].deleteFunc(at)
 	for _, stored := range []*nodeHistory{nh, h.annotations[nodeKey]} {
 		if stored != nil {
-			stored.samples = slices.DeleteFunc(stored.samples, at)
+			stored.deleteFunc(at)
 		}
 	}
 	ops := make([]ua.StatusCode, len(reqTimes))
@@ -407,27 +404,14 @@ type timeKey struct {
 
 func keyOfTime(t time.Time) timeKey { return timeKey{t.Unix(), t.Nanosecond()} }
 
+// findSampleIndex returns the index of the first of samples at ts, -1 if there
+// is none.
 func findSampleIndex(samples []*ua.DataValue, ts time.Time) int {
-	for i, s := range samples {
-		if s.SourceTimestamp.Equal(ts) {
-			return i
-		}
+	i := sort.Search(len(samples), func(i int) bool { return !samples[i].SourceTimestamp.Before(ts) })
+	if i < len(samples) && samples[i].SourceTimestamp.Equal(ts) {
+		return i
 	}
 	return -1
-}
-
-func insertSample(samples []*ua.DataValue, dv *ua.DataValue) []*ua.DataValue {
-	samples = append(samples, dv)
-	sort.Slice(samples, func(i, j int) bool {
-		return samples[i].SourceTimestamp.Before(samples[j].SourceTimestamp)
-	})
-	return samples
-}
-
-func trimSamples(nh *nodeHistory) {
-	if len(nh.samples) > nh.maxSize {
-		nh.samples = nh.samples[len(nh.samples)-nh.maxSize:]
-	}
 }
 
 func cloneDataValue(dv *ua.DataValue) *ua.DataValue {

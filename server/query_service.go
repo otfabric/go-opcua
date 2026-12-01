@@ -47,6 +47,28 @@ type queryCandidate struct {
 	ntd  *ua.NodeTypeDescription
 }
 
+// The limits of a query are those of this server.
+const (
+	// maxQueryNodeTypes is the most NodeTypes of a QueryFirst, and
+	// maxQueryDataToReturn the most DataToReturn of all of them: each of them
+	// may apply to every node.
+	maxQueryNodeTypes    = 100
+	maxQueryDataToReturn = 1000
+	// maxQueryPageBytes is about how many bytes the QueryDataSets of a response
+	// have, but for the last one.
+	maxQueryPageBytes = 1 << 20
+	// maxQueryDataSetBytes is how many bytes the values of a QueryDataSet have;
+	// those beyond are Bad_ResponseTooLarge.
+	maxQueryDataSetBytes = 16 << 20
+	// queryValueBytes is what each value and each QueryDataSet counts beside its
+	// bytes.
+	queryValueBytes = 16
+	// maxQueryPageReferences is how many References are looked at for the paths
+	// of the QueryDataSets of a response; the values beyond are
+	// Bad_QueryTooComplex.
+	maxQueryPageReferences = 10 * maxPathReferences
+)
+
 // WithQuery enables the Query service set (QueryFirst, QueryNext, Part 4
 // §5.10). It is off by default: Query is an optional facet, and a query
 // scans the whole address space. When it is off, QueryFirst and QueryNext
@@ -83,11 +105,14 @@ type queryScope struct {
 	views *views
 	// like keeps the patterns of the filter.
 	like *likePatterns
+	// references is how many References the paths of the QueryDataSets may still
+	// look at.
+	references int
 }
 
 // queryScope returns the scope of a query of a request.
 func (s *Server) queryScope(ctx context.Context, sc *uasc.SecureChannel, sess *session) *queryScope {
-	return &queryScope{ctx: ctx, sess: sess, sc: sc, views: s.viewsOf(ctx, sc, sess), like: &likePatterns{}}
+	return &queryScope{ctx: ctx, sess: sess, sc: sc, views: s.viewsOf(ctx, sc, sess), like: &likePatterns{}, references: maxQueryPageReferences}
 }
 
 // QueryFirst implements the OPC UA QueryFirst service.
@@ -114,6 +139,15 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 
 	if len(req.NodeTypes) == 0 {
 		return nil, ua.StatusBadNothingToDo
+	}
+	data := 0
+	for _, ntd := range req.NodeTypes {
+		if ntd != nil {
+			data += len(ntd.DataToReturn)
+		}
+	}
+	if len(req.NodeTypes) > maxQueryNodeTypes || data > maxQueryDataToReturn {
+		return nil, ua.StatusBadTooManyOperations
 	}
 
 	// Validate the filter structurally before scanning any nodes.
@@ -191,6 +225,8 @@ func (s *QueryService) isTypeNode(id *ua.NodeID) bool {
 // scan enumerates the nodes of the types of a query.
 func (s *QueryService) scan(req *ua.QueryFirstRequest, parsing []*ua.ParsingResult) []queryCandidate {
 	var found []queryCandidate
+	// The instances of a type have the same NodeTypeDescription.
+	types := map[string]int{}
 
 	for _, ns := range s.srv.Namespaces() {
 		en, ok := ns.(nodeEnumerator)
@@ -203,7 +239,12 @@ func (s *QueryService) scan(req *ua.QueryFirstRequest, parsing []*ua.ParsingResu
 				continue
 			}
 
-			k := s.matchNodeType(req.NodeTypes, parsing, td)
+			key := td.String()
+			k, ok := types[key]
+			if !ok {
+				k = s.matchNodeType(req.NodeTypes, parsing, td)
+				types[key] = k
+			}
 			if k < 0 {
 				continue
 			}
@@ -240,18 +281,26 @@ func (s *QueryService) matchNodeType(ntds []*ua.NodeTypeDescription, parsing []*
 	return -1
 }
 
-// buildDataSet resolves the requested attributes for a matched node.
-func (s *QueryService) buildDataSet(scope *queryScope, node *Node, td *ua.NodeID, ntd *ua.NodeTypeDescription) *ua.QueryDataSet {
+// buildDataSet resolves the requested attributes for a matched node, and returns
+// about how many bytes they have.
+func (s *QueryService) buildDataSet(scope *queryScope, node *Node, td *ua.NodeID, ntd *ua.NodeTypeDescription) (*ua.QueryDataSet, int) {
 	ds := &ua.QueryDataSet{
 		NodeID:             ua.NewExpandedNodeID(node.ID(), "", 0),
 		TypeDefinitionNode: ua.NewExpandedNodeID(td, "", 0),
 		Values:             make([]*ua.Variant, len(ntd.DataToReturn)),
 	}
 
+	size := queryValueBytes
 	for i, dd := range ntd.DataToReturn {
-		ds.Values[i] = s.readDataDescription(scope, node, dd)
+		v := s.readDataDescription(scope, node, dd)
+		n := valueMemory(v.Value(), 0)
+		if size+n > maxQueryDataSetBytes {
+			v, n = ua.MustVariant(ua.StatusBadResponseTooLarge), 0
+		}
+		ds.Values[i] = v
+		size += n + queryValueBytes
 	}
-	return ds
+	return ds, size
 }
 
 // canBrowse returns the browse check of the scope.
@@ -280,7 +329,15 @@ func (q *queryScope) readStatus(srv *Server, id *ua.NodeID, attr ua.AttributeID)
 func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua.QueryDataDescription) *ua.Variant {
 	target := node.ID()
 	if dd.RelativePath != nil && len(dd.RelativePath.Elements) > 0 {
-		resolved, st := s.srv.resolveRelativePath(node.ID(), dd.RelativePath, scope.canBrowse(s.srv))
+		if scope.references < 0 {
+			return ua.MustVariant(ua.StatusBadQueryTooComplex)
+		}
+		w := s.srv.newPathWalk(scope.canBrowse(s.srv))
+		resolved, st := w.resolve(node.ID(), dd.RelativePath)
+		scope.references -= w.looked()
+		if st == ua.StatusBadQueryTooComplex {
+			return ua.MustVariant(st)
+		}
 		if st != ua.StatusGood {
 			return &ua.Variant{}
 		}
@@ -312,19 +369,23 @@ func (s *QueryService) begin(sess *session) *cpRequest[queryContinuation] {
 	return s.store().begin(sessionKey(sess), s.srv.cfg.queryContinuationPointLimit())
 }
 
-// page returns the first data sets of cont and the continuation point of the
-// others, nil when there are none.
+// page returns the first data sets of cont, as many as the client,
+// maxQueryPageBytes and maxQueryPageReferences allow, and the continuation point
+// of the others, nil when there are none.
 func (s *QueryService) page(scope *queryScope, cps *cpRequest[queryContinuation], cont queryContinuation) ([]byte, []*ua.QueryDataSet) {
 	sets := []*ua.QueryDataSet{}
+	size := 0
 	for i, c := range cont.left {
 		if s.gone(c.node) || !s.matches(scope, c, cont.filter) {
 			continue
 		}
-		if cont.max > 0 && len(sets) == cont.max {
+		if cont.max > 0 && len(sets) == cont.max || size >= maxQueryPageBytes || len(sets) > 0 && scope.references < 0 {
 			cont.left = slices.Clone(cont.left[i:])
 			return cps.store(cont), sets
 		}
-		sets = append(sets, s.buildDataSet(scope, c.node, c.td, c.ntd))
+		set, n := s.buildDataSet(scope, c.node, c.td, c.ntd)
+		sets = append(sets, set)
+		size += n
 	}
 	return nil, sets
 }

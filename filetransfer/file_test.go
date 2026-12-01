@@ -236,6 +236,15 @@ func TestObjectFunc(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"Open", "Read", "Close"}, fc.calls)
 
+	// A file without an end.
+	fc.out["Read"] = []*ua.Variant{ua.MustVariant(make([]byte, 1<<20))}
+	for _, limit := range []int{0, -1} {
+		fc.calls = nil
+		_, err = o.ReadAll(ctx, limit)
+		require.ErrorContains(t, err, "filetransfer: the file exceeds 67108864 bytes")
+		require.Len(t, fc.calls, 67, "Open, the limit and one Read more, Close")
+	}
+
 	// A server that returns more than asked for is read on.
 	fc.out["Read"] = []*ua.Variant{ua.MustVariant([]byte("abcdef"))}
 	r := o.Attach(1, ua.OpenFileModeRead).Reader(ctx)
@@ -246,6 +255,47 @@ func TestObjectFunc(t *testing.T) {
 	n, err = r.Read(p)
 	require.NoError(t, err)
 	require.Equal(t, "ef", string(p[:n]))
+}
+
+// TestFile_Bounds: a client makes no file in the memory of the server larger than
+// its limit, nor more files and directories than it has.
+func TestFile_Bounds(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	mf := server.NewMemoryFile(nil)
+	nid, sf := e.addFile(t, "f", server.FileConfig{Backend: mf, Writable: true})
+	o := filetransfer.NewObject(e.c, nid)
+	o.Chunk = 1 << 20
+	require.NoError(t, o.WriteAll(ctx, make([]byte, server.DefaultMemoryFileSize)))
+	require.Len(t, mf.Bytes(), server.DefaultMemoryFileSize)
+	require.ErrorIs(t, o.WriteAll(ctx, make([]byte, server.DefaultMemoryFileSize+1)), ua.StatusBadResourceUnavailable)
+	require.Equal(t, 0, sf.OpenCount())
+
+	md := server.NewMemoryDirectory()
+	md.MaxEntries, md.MaxBytes = 3, 100
+	require.NoError(t, md.WriteFile("README", make([]byte, 50)))
+	root := ua.NewStringNodeID(e.ns.ID(), "fs")
+	_, err := e.srv.AddFileDirectory(ua.NewNumericNodeID(0, id.ObjectsFolder), root, &ua.QualifiedName{Name: "FileSystem"}, server.FileDirectoryConfig{
+		Backend: md,
+		File:    server.FileConfig{Writable: true},
+	})
+	require.NoError(t, err)
+	d := filetransfer.NewDirectory(e.c, root)
+	a, _, err := d.CreateFile(ctx, "a", false)
+	require.NoError(t, err)
+	require.NoError(t, a.WriteAll(ctx, make([]byte, 50)))
+	require.ErrorIs(t, a.WriteAll(ctx, make([]byte, 51)), ua.StatusBadResourceUnavailable)
+	_, err = d.MoveOrCopy(ctx, a.NodeID(), root, true, "b")
+	require.NoError(t, err, "the Write that failed left it empty")
+	_, _, err = d.CreateFile(ctx, "c", false)
+	require.ErrorIs(t, err, ua.StatusBadResourceUnavailable)
+	_, err = d.CreateDirectory(ctx, "c")
+	require.ErrorIs(t, err, ua.StatusBadResourceUnavailable)
+	_, err = d.MoveOrCopy(ctx, a.NodeID(), root, true, "c")
+	require.ErrorIs(t, err, ua.StatusBadResourceUnavailable)
+	require.NoError(t, d.Delete(ctx, a.NodeID()))
+	_, err = d.CreateDirectory(ctx, "c")
+	require.NoError(t, err)
 }
 
 func TestDirectory(t *testing.T) {

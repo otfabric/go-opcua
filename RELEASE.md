@@ -20,6 +20,9 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - `server.Server.CheckPubSubDisable` and `CheckPubSubRemove`.
 - `opcua.Client.ChannelEncrypted`, `uamethod.ErrNotEncrypted` and `fxcm.EncryptedSession`.
 - `security.KeyRing.ReplaceKeys`, `security.KeyService.AuthorizedSecurityKeys` and `pubsub.WithDefaultSecurityKeyServices`.
+- `server.WithMaxQueuedPerSession`: what the queues of the event and data items of a session hold together, 4194304 fields by default.
+- `server.Historian.SetMaxBytes` and `server.DefaultHistoryMaxBytes`: the bytes of one history.
+- `server.MemoryDirectory.MaxEntries`, `MaxBytes` and `MaxFileSize`, `server.DefaultMemoryFileSize`, `DefaultMemoryDirectoryEntries` and `DefaultMemoryDirectoryBytes`; `filetransfer.DefaultReadLimit`.
 
 ### Changed
 
@@ -64,6 +67,14 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - A PubSub configuration whose objects name different Security Key Services for the same SecurityGroupId is refused: `pubsub.Validate`, `pubsub.New` and every change of a runtime, the configuration Methods and CloseAndUpdate (`Bad_ConfigurationError`), UAFX EstablishConnections, and a stored configuration, with which a server does not start. Objects that name the same one share the SecurityGroup as before: redundant sets in any order, inherited and default SecurityKeyServices count ([docs/pubsub.md](docs/pubsub.md#one-sks-for-a-securitygroupid)). It is a safeguard of this implementation, which has keys by SecurityGroupId alone; Part 14 §6.2.5.4 tells SecurityGroups apart by SecurityGroupId and SKS ApplicationUri.
 - [Inline credentials](docs/security.md#inline-credentials) of a PubSub configuration, such as the password of a broker, need an encrypted channel: the PubSub configuration Methods, UAFX EstablishConnections and the ConnectionManagerConfiguration file answer `Bad_SecurityModeInsufficient` otherwise; without a credential they work over any channel as before. The client functions (`uamethod`, `remote.Client`, `sks.SetSecurityKeys`, `uafx.EstablishConnections`, `fxcm.Manager`) refuse before they send anything (`uamethod.ErrNotEncrypted`), with UpdateCredential and SetSecurityKeys too. A `uamethod.Caller` or `fxcm.Session` without the method `ChannelEncrypted` counts as not encrypted.
 - UAFX CloseConnections needs, for the PubSub components it disables or removes, the rights of their Disable and Remove Methods, and checks them, and the ControlAuthorizer, for all endpoints of the call before it changes anything ([docs/uafx.md](docs/uafx.md#rights-of-closeconnections)). It is a policy of the library, not a rule of Part 81. The CleanupTimeout, aborted calls and the recovery after a restart need none.
+- The queues of data items, also of durable subscriptions, and the raw values of AggregateFilters count to the limits that a subscription and a session have for event queues; beyond them they overflow, and a value that has no room in an empty queue is Bad_OutOfMemory. An AggregateFilter that dropped raw values reports it with the Overflow bit. The Aggregates of an item are calculated without holding up the others.
+- A history of the `Historian` has at most 16 MiB of values, or 64 bytes for each value of `EnableNode` or `EnableEvents`: the oldest go beyond it, and a HistoryUpdate of a value larger than all of it is Bad_OutOfMemory. An update does not search the history for each value, and lets others in between.
+- A QueryFirst has at most 100 NodeTypes and 1000 DataToReturn (Bad_TooManyOperations), and a response about 1 MiB of values: the rest follows with QueryNext.
+- SetPublishingMode, TransferSubscriptions and DeleteSubscriptions with more SubscriptionIds than the server keeps subscriptions, and more than 1024, are Bad_TooManyOperations.
+- A client makes a `MemoryFile` at most 16 MiB large, a `MemoryFile.MaxSize` of zero was no bound before; a `MemoryDirectory` has at most 4096 files and directories and 64 MiB of files.
+- `filetransfer` `ReadAll` and `ReadAllAndClose` without a limit read at most 64 MiB.
+- The server finds the subtypes of a type once, not for each question about them.
+- Imports of NodeSets run one after the other, a namespace that the program adds meanwhile does not get the nodes of the document, and its nodes have the defaults of their Model from the beginning.
 
 ### Fixed
 

@@ -240,7 +240,8 @@ behaviour you may notice, and the deviations of peers are in
   is revised to the first boundary after the creation of the item. The
   server does not wait for late samples before it calculates an interval
   (Part 13 §4.3.2 allows that). An item keeps at most 65536 raw values
-  between two calculations. Beyond that the oldest are dropped.
+  between two calculations, within `WithMaxQueuedPerSession`. Beyond that
+  the oldest are dropped.
   A processed read covers at most `aggregate.MaxIntervals` intervals, in
   responses of at most 10000 per node. The server calculates them again for
   each response from a provider without `ProcessedIntervalReader`, and

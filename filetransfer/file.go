@@ -94,8 +94,13 @@ func (o *Object) Attach(handle uint32, mode ua.OpenFileMode) *File {
 	return &File{o: o, handle: handle, mode: mode}
 }
 
+// DefaultReadLimit is the limit of ReadAll and ReadAllAndClose that are given
+// none.
+const DefaultReadLimit = 64 << 20
+
 // ReadAll opens the file for reading, reads it to its end and closes it.
-// More than limit bytes (limit > 0) is an error.
+// More than limit bytes is an error. Zero or a negative value is
+// DefaultReadLimit.
 func (o *Object) ReadAll(ctx context.Context, limit int) ([]byte, error) {
 	f, err := o.Open(ctx, ua.OpenFileModeRead)
 	if err != nil {
@@ -234,8 +239,11 @@ func (f *File) Read(ctx context.Context, length int32) ([]byte, error) {
 
 // ReadAllAndClose reads from the position of the handle to the end of the
 // file and closes the handle, whatever the outcome. More than limit bytes
-// (limit > 0) is an error.
+// is an error. Zero or a negative value is DefaultReadLimit.
 func (f *File) ReadAllAndClose(ctx context.Context, limit int) ([]byte, error) {
+	if limit <= 0 {
+		limit = DefaultReadLimit
+	}
 	var b []byte
 	for {
 		chunk, err := f.Read(ctx, int32(f.o.chunk()))
@@ -245,7 +253,7 @@ func (f *File) ReadAllAndClose(ctx context.Context, limit int) ([]byte, error) {
 		if err != nil {
 			return nil, errors.Join(err, f.Close(ctx))
 		}
-		if limit > 0 && len(b)+len(chunk) > limit {
+		if len(b)+len(chunk) > limit {
 			return nil, errors.Join(fmt.Errorf("filetransfer: the file exceeds %d bytes", limit), f.Close(ctx))
 		}
 		b = append(b, chunk...)

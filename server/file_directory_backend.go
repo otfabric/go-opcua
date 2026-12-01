@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -49,11 +50,92 @@ type DirEntry struct {
 	Dir  bool
 }
 
+// The limits of a [MemoryDirectory] without others.
+const (
+	DefaultMemoryDirectoryEntries = 4096
+	DefaultMemoryDirectoryBytes   = 64 << 20
+)
+
+// maxMemoryPath is how long a path of a MemoryDirectory may be, in bytes: a
+// String NodeId has at most 4096 characters (OPC 10000-3 §8.2.4).
+const maxMemoryPath = maxNodeIDLength
+
 // MemoryDirectory is a DirectoryBackend held in memory; its files are
 // MemoryFiles.
+//
+// What its clients do is limited, with Bad_ResourceUnavailable beyond (OPC
+// 10000-20 names no code for it). What the application adds, with WriteFile and
+// MemoryFile.SetBytes, counts and is not limited. The fields are set before the
+// directory is used.
 type MemoryDirectory struct {
+	// MaxEntries is how many files and directories it has, and MaxBytes how many
+	// bytes its files have together, with the copies of those that are open for
+	// writing. Zero is DefaultMemoryDirectoryEntries and
+	// DefaultMemoryDirectoryBytes, a negative value no limit.
+	MaxEntries int
+	MaxBytes   int64
+	// MaxFileSize is the MaxSize of the files it creates.
+	MaxFileSize int
+
 	mu   sync.Mutex
 	root *memDir
+	// entries is the number of files and directories.
+	entries int
+	use     memoryUse
+}
+
+// memoryUse counts the bytes of files. A nil one counts and limits nothing.
+type memoryUse struct {
+	bytes atomic.Int64
+	// limit is the most bytes, zero for none.
+	limit atomic.Int64
+}
+
+// take adds n bytes; false if there is no room for them.
+func (u *memoryUse) take(n int64) bool {
+	if u == nil || n == 0 {
+		return true
+	}
+	if limit := u.limit.Load(); u.bytes.Add(n) > limit && limit > 0 {
+		u.bytes.Add(-n)
+		return false
+	}
+	return true
+}
+
+// add adds n bytes, which may be negative, whatever the limit.
+func (u *memoryUse) add(n int64) {
+	if u != nil {
+		u.bytes.Add(n)
+	}
+}
+
+// useLocked returns what counts the bytes of the files.
+func (m *MemoryDirectory) useLocked() *memoryUse {
+	limit := max(m.MaxBytes, 0)
+	if m.MaxBytes == 0 {
+		limit = DefaultMemoryDirectoryBytes
+	}
+	m.use.limit.Store(limit)
+	return &m.use
+}
+
+// newFileLocked returns a file with a copy of data.
+func (m *MemoryDirectory) newFileLocked(data []byte) *MemoryFile {
+	f := NewMemoryFile(data)
+	f.MaxSize = m.MaxFileSize
+	f.countBy(m.useLocked())
+	return f
+}
+
+// roomLocked returns why there is no room for n entries more, at the path p and
+// below it, the longest path of which has below bytes.
+func (m *MemoryDirectory) roomLocked(p string, n, below int) error {
+	limit := limitOrDefault(m.MaxEntries, DefaultMemoryDirectoryEntries)
+	if n > 0 && m.MaxEntries >= 0 && m.entries+n > limit || len(p)+below > maxMemoryPath {
+		return ua.StatusBadResourceUnavailable
+	}
+	return nil
 }
 
 type memDir struct {
@@ -133,22 +215,41 @@ func (m *MemoryDirectory) Mkdir(p string) error {
 	if err != nil {
 		return err
 	}
+	if err := m.roomLocked(p, 1, 0); err != nil {
+		return err
+	}
 	d.dirs[name] = newMemDir()
+	m.entries++
 	return nil
 }
 
 // CreateFile implements DirectoryBackend.
-func (m *MemoryDirectory) CreateFile(p string) error { return m.WriteFile(p, nil) }
+func (m *MemoryDirectory) CreateFile(p string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, _, err := m.parentLocked(p); err != nil {
+		return err
+	}
+	if err := m.roomLocked(p, 1, 0); err != nil {
+		return err
+	}
+	return m.writeFileLocked(p, nil)
+}
 
 // WriteFile creates a file with a copy of data.
 func (m *MemoryDirectory) WriteFile(p string, data []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.writeFileLocked(p, data)
+}
+
+func (m *MemoryDirectory) writeFileLocked(p string, data []byte) error {
 	d, name, err := m.parentLocked(p)
 	if err != nil {
 		return err
 	}
-	d.files[name] = NewMemoryFile(data)
+	d.files[name] = m.newFileLocked(data)
+	m.entries++
 	return nil
 }
 
@@ -197,6 +298,14 @@ func (m *MemoryDirectory) Remove(p string) error {
 	if err != nil {
 		return err
 	}
+	if sub, ok := d.dirs[name]; ok {
+		n, _ := sub.measure()
+		m.entries -= n
+		sub.release()
+	} else {
+		d.files[name].countBy(nil)
+	}
+	m.entries--
 	delete(d.dirs, name)
 	delete(d.files, name)
 	return nil
@@ -215,9 +324,16 @@ func (m *MemoryDirectory) Rename(from, to string) error {
 		return err
 	}
 	if sub, ok := src.dirs[name]; ok {
+		_, below := sub.measure()
+		if err := m.roomLocked(to, 0, below); err != nil {
+			return err
+		}
 		delete(src.dirs, name)
 		dst.dirs[newName] = sub
 		return nil
+	}
+	if err := m.roomLocked(to, 0, 0); err != nil {
+		return err
 	}
 	f := src.files[name]
 	delete(src.files, name)
@@ -238,22 +354,88 @@ func (m *MemoryDirectory) Copy(from, to string) error {
 		return err
 	}
 	if sub, ok := src.dirs[name]; ok {
-		dst.dirs[newName] = sub.clone()
+		n, below := sub.measure()
+		if err := m.roomLocked(to, 1+n, below); err != nil {
+			return err
+		}
+		c, err := m.cloneLocked(sub)
+		if err != nil {
+			c.release()
+			return err
+		}
+		dst.dirs[newName] = c
+		m.entries += 1 + n
 		return nil
 	}
-	dst.files[newName] = NewMemoryFile(src.files[name].Bytes())
+	if err := m.roomLocked(to, 1, 0); err != nil {
+		return err
+	}
+	f, err := m.copyFileLocked(src.files[name])
+	if err != nil {
+		return err
+	}
+	dst.files[newName] = f
+	m.entries++
 	return nil
 }
 
-func (d *memDir) clone() *memDir {
+// copyFileLocked returns a copy of f.
+func (m *MemoryDirectory) copyFileLocked(f *MemoryFile) (*MemoryFile, error) {
+	data := f.Bytes()
+	n := int64(len(data))
+	use := m.useLocked()
+	if !use.take(n) {
+		return nil, ua.StatusBadResourceUnavailable
+	}
+	c := m.newFileLocked(data)
+	use.add(-n) // the file counts it
+	c.MaxSize = f.MaxSize
+	return c, nil
+}
+
+// cloneLocked returns a copy of d, as far as there is room for it.
+func (m *MemoryDirectory) cloneLocked(d *memDir) (*memDir, error) {
 	c := newMemDir()
 	for name, sub := range d.dirs {
-		c.dirs[name] = sub.clone()
+		x, err := m.cloneLocked(sub)
+		c.dirs[name] = x
+		if err != nil {
+			return c, err
+		}
 	}
 	for name, f := range d.files {
-		c.files[name] = NewMemoryFile(f.Bytes())
+		x, err := m.copyFileLocked(f)
+		if err != nil {
+			return c, err
+		}
+		c.files[name] = x
 	}
-	return c
+	return c, nil
+}
+
+// measure returns the number of entries below d and the length of the longest
+// path to one of them from d.
+func (d *memDir) measure() (n, longest int) {
+	for name, sub := range d.dirs {
+		k, below := sub.measure()
+		n += 1 + k
+		longest = max(longest, 1+len(name)+below)
+	}
+	for name := range d.files {
+		n++
+		longest = max(longest, 1+len(name))
+	}
+	return n, longest
+}
+
+// release stops the count of the files below d.
+func (d *memDir) release() {
+	for _, sub := range d.dirs {
+		sub.release()
+	}
+	for _, f := range d.files {
+		f.countBy(nil)
+	}
 }
 
 // OSDirectory is a DirectoryBackend of a directory of the operating system,

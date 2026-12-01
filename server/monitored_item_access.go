@@ -143,10 +143,11 @@ func (item *MonitoredItem) setAccess(st ua.StatusCode, now time.Time) {
 		item.agg.restart(now)
 	}
 	if st != ua.StatusOK {
-		item.queue = item.queue[:0]
-		item.lastSent = nil
-		item.hasLast = false
+		item.clearQueue()
+		item.setLastSent(nil)
+		item.forgetLast()
 	}
+	item.settle()
 }
 
 // withoutDenied returns the notifications out, taken from the queues of
@@ -192,13 +193,13 @@ func (item *MonitoredItem) deniedNotification(st ua.StatusCode, now time.Time) *
 	item.setAccess(st, now)
 	// The rights may have been found before: what is queued was read after
 	// they came back for a while, or is the status already.
-	item.queue = item.queue[:0]
+	item.clearQueue()
 	dv := deniedValue(st)
-	item.last, item.hasLast = stateOf(dv), true
+	item.setLast(stateOf(dv))
 	dv.ServerTimestamp = now
 	dv.EncodingMask |= ua.DataValueServerTimestamp
 	_ = ua.ApplyTimestampsToReturn(dv, item.timestampsToReturn)
-	item.lastSent = &ua.MonitoredItemNotification{ClientHandle: item.Req.RequestedParameters.ClientHandle, Value: dv}
+	item.setLastSent(&ua.MonitoredItemNotification{ClientHandle: item.Req.RequestedParameters.ClientHandle, Value: dv})
 	return item.lastSent
 }
 
@@ -236,9 +237,9 @@ func (s *MonitoredItemService) accessChanged(item *MonitoredItem, st ua.StatusCo
 	if byRoles {
 		// What was read for the roles the session had is not reported, nor
 		// is a sample that was begun with them.
-		item.queue = item.queue[:0]
-		item.lastSent = nil
-		item.hasLast = false
+		item.clearQueue()
+		item.setLastSent(nil)
+		item.forgetLast()
 		item.sampleDone = item.sampleSeq
 	}
 	switch {

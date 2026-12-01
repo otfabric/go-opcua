@@ -132,7 +132,8 @@ func (as *NodeNameSpace) addNode(n *Node) *Node {
 	k := n.ID().String()
 
 	// If a node with the same ID already exists, replace it in the slice.
-	if old, exists := as.m[k]; exists {
+	old, exists := as.m[k]
+	if exists {
 		for i, node := range as.nodes {
 			if node == old {
 				as.nodes[i] = n
@@ -146,6 +147,9 @@ func (as *NodeNameSpace) addNode(n *Node) *Node {
 	as.m[k] = n
 	n.ns = as
 	as.srv.noteView(n)
+	if n.hasSubtypes() || old.hasSubtypes() {
+		as.srv.noteTypes()
+	}
 	return n
 }
 
@@ -193,6 +197,9 @@ func (as *NodeNameSpace) deleteNode(nid *ua.NodeID, mc *modelChanges) ua.StatusC
 		}
 	}
 	as.mu.Unlock()
+	if n.hasSubtypes() {
+		as.srv.noteTypes()
+	}
 
 	mc.note(n, ua.ModelChangeStructureVerbMaskNodeDeleted)
 	// Without as.mu: the targets may be nodes of this namespace.

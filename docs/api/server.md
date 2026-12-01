@@ -12,6 +12,15 @@ Package server implements an OPC UA server with configurable namespaces, securit
 
 ```go
 const (
+	DefaultMemoryDirectoryEntries = 4096
+	DefaultMemoryDirectoryBytes   = 64 << 20
+)
+```
+
+The limits of a [MemoryDirectory](#type-memorydirectory) without others.
+
+```go
+const (
 	RefTypeIDHasComponent = id.HasComponent
 	RefTypeIDOrganizes    = id.Organizes
 )
@@ -69,6 +78,18 @@ const DefaultFileMaxByteStringLength = 1 << 20
 ```
 
 DefaultFileMaxByteStringLength is the most one Read of a FileObject returns when FileConfig.MaxByteStringLength is zero.
+
+```go
+const DefaultHistoryMaxBytes = 16 << 20
+```
+
+DefaultHistoryMaxBytes is the memory of the values of one history of a [Historian](#type-historian) without [Historian.SetMaxBytes](#func-historian-setmaxbytes): 16 MiB, or 64 bytes for each value that its EnableNode or EnableEvents asked for if that is more.
+
+```go
+const DefaultMemoryFileSize = 16 << 20
+```
+
+DefaultMemoryFileSize is the MaxSize of a [MemoryFile](#type-memoryfile) without one.
 
 ```go
 const (
@@ -2060,6 +2081,8 @@ type Historian struct {
 	// §5.1.2), keyed by NodeID.String(), in the order of their
 	// SourceTimestamp; created by the first insert.
 
+	// maxBytes bounds the memory of one history (SetMaxBytes).
+
 	// deleted are the nodes with a store whose Node was deleted.
 
 }
@@ -2067,7 +2090,7 @@ type Historian struct {
 
 Historian is the default in-memory HistoryProvider.
 
-Retention is bounded: each EnableNode call sets a per-node ring buffer (default 1000 samples), each EnableEvents call one of events per notifier (default 1000 events). Storage is not durable across process restarts. A continuation point stays until it is read on or released (ReleaseContinuation); the server limits those of a session and releases them with it.
+Retention is bounded: each EnableNode call sets a per-node ring buffer (default 1000 samples), each EnableEvents call one of events per notifier (default 1000 events), and the values of each history have at most DefaultHistoryMaxBytes of memory ([Historian.SetMaxBytes](#func-historian-setmaxbytes)). Storage is not durable across process restarts. A continuation point stays until it is read on or released (ReleaseContinuation); the server limits those of a session and releases them with it.
 
 #### func NewHistorian
 
@@ -2125,7 +2148,7 @@ The range is that of DeleteRawModifiedDetails (Part 11 §6.9.5.1): "Both startTi
 func (h *Historian) EnableEvents(notifier *ua.NodeID, maxEvents int)
 ```
 
-EnableEvents keeps the event history of notifier, at most maxEvents events (default 1000); a full history drops its oldest event. Events reach the history when the notifier is a HistoricalEventNode of the server ([Server.EnableEventHistory](#func-server-enableeventhistory)) or through RecordEvent.
+EnableEvents keeps the event history of notifier, at most maxEvents events (default 1000) and the bytes of SetMaxBytes; a full history drops its oldest events. Events reach the history when the notifier is a HistoricalEventNode of the server ([Server.EnableEventHistory](#func-server-enableeventhistory)) or through RecordEvent.
 
 #### func (Historian) EnableNode
 
@@ -2247,7 +2270,7 @@ RecordEvent implements EventHistoryProvider. The event needs a Time to be stored
 func (h *Historian) RecordValue(nodeID *ua.NodeID, dv *ua.DataValue)
 ```
 
-RecordValue stores a historical sample for a node. If the node is not enabled for history, the call is a no-op.
+RecordValue stores a historical sample for a node, and drops the oldest ones of a full history. If the node is not enabled for history, or the value alone is larger than a history may be (SetMaxBytes), the call is a no-op.
 
 #### func (Historian) ReleaseContinuation
 
@@ -2265,6 +2288,14 @@ func (h *Historian) SetAggregateConfig(nodeID *ua.NodeID, cfg aggregate.Config)
 
 SetAggregateConfig sets the configuration the Aggregates of nodeID are calculated with: its AggregateConfiguration (Part 13 §4.2.1.2) and its Stepped Property (Part 11 §5.2.2). Without it a node uses [aggregate.DefaultConfig](https://pkg.go.dev/github.com/otfabric/go-opcua/server/aggregate#DefaultConfig).
 
+#### func (Historian) SetMaxBytes
+
+```go
+func (h *Historian) SetMaxBytes(n int)
+```
+
+SetMaxBytes sets how many bytes of memory the values of one history take: of the samples of a node, of their modifications, of its Annotations, and of the events of a notifier, each about. A history beyond it drops its oldest entries, as one that has as many as its EnableNode or EnableEvents asked for; a value that is larger than all of it is not stored, which a HistoryUpdate answers with Bad\_OutOfMemory. It applies from the next value on. Zero or a negative value selects the default, see DefaultHistoryMaxBytes.
+
 #### func (Historian) UpdateAnnotations
 
 ```go
@@ -2278,7 +2309,7 @@ UpdateAnnotations implements [AnnotationHistoryProvider](#type-annotationhistory
   - Update: replace (Good\_EntryReplaced) or insert (Good\_EntryInserted)
   - Remove: Bad\_NoEntryExists when none has it; else remove, Good
 
-A full history drops its oldest Annotation for a new one; an Annotation older than all of a full history cannot be stored, Bad\_OutOfRange. A value without a SourceTimestamp, or without an Annotation but for Remove, is Bad\_InvalidArgument. The ServerTimestamp of an Annotation is the time it was received. A node that is not enabled is Bad\_HistoryOperationUnsupported; a PerformUpdateType that is none of the four is Bad\_InvalidArgument.
+A full history (EnableNode, SetMaxBytes) drops its oldest Annotations for a new one; an Annotation older than those that would have to go cannot be stored, Bad\_OutOfRange, and one that is larger than the history is Bad\_OutOfMemory. A value without a SourceTimestamp, or without an Annotation but for Remove, is Bad\_InvalidArgument. The ServerTimestamp of an Annotation is the time it was received. A node that is not enabled is Bad\_HistoryOperationUnsupported; a PerformUpdateType that is none of the four is Bad\_InvalidArgument.
 
 #### func (Historian) UpdateData
 
@@ -2294,7 +2325,7 @@ Semantics, per value (OperationResults, Part 11 §6.9.2.2 to §6.9.2.4):
   - Replace: Bad\_NoEntryExists when none has it; else replace, Good
   - Update: replace (Good\_EntryReplaced) or insert (Good\_EntryInserted)
 
-A full history drops its oldest sample for a new one; a value older than all of a full history cannot be stored, Bad\_OutOfRange. A value without a SourceTimestamp or a Value is Bad\_InvalidArgument, as is a PerformUpdateType that is none of the three (§6.9.2.1). A value without a ServerTimestamp gets the time it was received (Part 4 §7.11.4). What was inserted and what was replaced is kept for ReadModified.
+A full history (EnableNode, SetMaxBytes) drops its oldest samples for a new one; a value older than those that would have to go cannot be stored, Bad\_OutOfRange, and one that is larger than the history is Bad\_OutOfMemory. A value without a SourceTimestamp or a Value is Bad\_InvalidArgument, as is a PerformUpdateType that is none of the three (§6.9.2.1). A value without a ServerTimestamp gets the time it was received (Part 4 §7.11.4). What was inserted and what was replaced is kept for ReadModified.
 
 #### func (Historian) UpdateEvents
 
@@ -2302,7 +2333,7 @@ A full history drops its oldest sample for a new one; a value older than all of 
 func (h *Historian) UpdateEvents(notifier *ua.NodeID, perform ua.PerformUpdateType, events []*HistoricalEvent) *ua.HistoryUpdateResult
 ```
 
-UpdateEvents implements EventHistoryUpdater. A replaced event takes the fields given; EventId, EventType and Time not given are kept. An event older than every event of a full history is not inserted (Bad\_OutOfRange, Part 11 §6.9.4.2).
+UpdateEvents implements EventHistoryUpdater. A replaced event takes the fields given; EventId, EventType and Time not given are kept. An event older than those of a full history that would have to go is not inserted (Bad\_OutOfRange, Part 11 §6.9.4.2), nor one that is larger than the history (Bad\_OutOfMemory).
 
 ### type HistoricalEvent
 
@@ -2644,11 +2675,23 @@ SetValue updates the value associated with a key and triggers the change notific
 
 ```go
 type MemoryDirectory struct {
-	// contains filtered or unexported fields
+	// MaxEntries is how many files and directories it has, and MaxBytes how many
+	// bytes its files have together, with the copies of those that are open for
+	// writing. Zero is DefaultMemoryDirectoryEntries and
+	// DefaultMemoryDirectoryBytes, a negative value no limit.
+	MaxEntries int
+	MaxBytes   int64
+	// MaxFileSize is the MaxSize of the files it creates.
+	MaxFileSize int
+
+	// entries is the number of files and directories.
+
 }
 ```
 
 MemoryDirectory is a DirectoryBackend held in memory; its files are MemoryFiles.
+
+What its clients do is limited, with Bad\_ResourceUnavailable beyond (OPC 10000-20 names no code for it). What the application adds, with WriteFile and MemoryFile.SetBytes, counts and is not limited. The fields are set before the directory is used.
 
 #### func NewMemoryDirectory
 
@@ -2726,9 +2769,12 @@ WriteFile creates a file with a copy of data.
 
 ```go
 type MemoryFile struct {
-	// MaxSize bounds the content; a Write past it is
-	// Bad_ResourceUnavailable. Zero is no bound.
+	// MaxSize bounds what clients make of the content; a Write past it is
+	// Bad_ResourceUnavailable. Zero is DefaultMemoryFileSize, a negative value
+	// no bound.
 	MaxSize int
+
+	// use, if set, counts the bytes of data and of the copies of writers.
 
 }
 ```
@@ -2897,6 +2943,9 @@ type MonitoredItem struct {
 
 	// lastSent is the last notification of the item a Publish response
 	// took, which ResendData repeats (server_methods.go).
+
+	// What queue, lastSent and last take of the budgets, and what the item has
+	// been charged for them (value_budget.go).
 
 	// isEvent marks an item on the EventNotifier attribute.
 
@@ -4386,6 +4435,16 @@ WithMaxQueryContinuationPoints sets how many QueryFirst continuation points one 
 
 The default is 5. Zero or a negative value selects the default.
 
+#### func WithMaxQueuedPerSession
+
+```go
+func WithMaxQueuedPerSession(n int) Option
+```
+
+WithMaxQueuedPerSession sets how much the queues of the event and data items of a session and the raw values of its AggregateFilters hold together, in fields: an event counts its fields, a value two, and either one more per 64 bytes. A subscription has half of it. The queues overflow beyond it, as those that are full do; a value too large for what is left is Bad\_OutOfMemory. Those of a durable subscription have as much more as DurableSubscriptions.MaxQueueSize is larger than 10000.
+
+The default is 4194304, 256 MiB of large values. Zero or a negative value selects the default.
+
 #### func WithMaxSessions
 
 ```go
@@ -4474,6 +4533,8 @@ The limits apply as follows:
   - MaxMonitoredItemsPerCall: CreateMonitoredItems, ModifyMonitoredItems, SetMonitoringMode, DeleteMonitoredItems, SetTriggering (the sum of its link lists)
   - MaxNodesPerHistoryReadData / MaxNodesPerHistoryReadEvents: HistoryRead of data / of events
   - MaxNodesPerHistoryUpdateData / MaxNodesPerHistoryUpdateEvents: the data / event details of HistoryUpdate
+
+SetPublishingMode, TransferSubscriptions and DeleteSubscriptions, which have no limit among them, take as many SubscriptionIds as the server keeps subscriptions ([WithMaxSubscriptions](#func-withmaxsubscriptions)), and 1024 if it keeps fewer.
 
 #### func WithParallelSessions
 
@@ -5866,6 +5927,8 @@ type Server struct {
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
 
+	// types are the subtypes of the types.
+
 	// opc.wss, nil without WebSocket endpoints
 	// opc.https, nil without HTTPS endpoints
 	// opc.wss with opcua+uajson, nil without EnableUAJSON
@@ -5939,6 +6002,8 @@ type Server struct {
 	// ps is the PubSub runtime and its information model (pubsub.go).
 
 	// nsMeta: NamespaceMetadata Objects and namespace defaults.
+
+	// importMu makes the imports of NodeSets run one after the other.
 
 	// viewTracker has the content of the Views (view_events.go).
 
@@ -6343,6 +6408,8 @@ ImportNodeSetXML parses OPC UA NodeSet2 XML data and imports the nodes, referenc
 The NamespaceIndexes of the NodeIds, ExpandedNodeIds and QualifiedNames of a NodeSet identify an element of its NamespaceUris, "The first index is always 1 (0 is always the OPC UA namespace)" (Part 6 §F.2). Each URI of the document gets the index the server has for it, or a new namespace on the server when it has none, and the document's indexes are rewritten to those of the server: a NodeSet can be imported into a server whose namespace table differs from the document's. A document whose indexes already are those of the server, or that has no NamespaceUris, is imported as it is.
 
 A BrowseName without a namespace prefix is a name in the OPC UA namespace, 0, whatever the namespace of its node: "The form without a prefix ... shall only be used for QualifiedNames in the OPC UA Namespace" (Part 6 §5.1.12). A companion model writes InputArguments, for one, for the 0:InputArguments Property of its Methods. A prefix that names no namespace of the document (or, for a document without NamespaceUris, of the server) fails the import.
+
+Imports run one after the other. A namespace that the program adds meanwhile does not get an index of the document, and the nodes of a Model have its default RolePermissions and AccessRestrictions from the beginning.
 
 This is the primary public API for loading custom NodeSet data. Users do not need to import the schema package directly.
 

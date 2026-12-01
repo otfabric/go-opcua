@@ -45,7 +45,11 @@ const (
 )
 
 // maxAggregateRaw bounds the raw values an aggregate item keeps between two
-// calculations; beyond it the oldest are dropped.
+// calculations; beyond it, or the budgets of value_budget.go, the oldest are
+// dropped. The next value that is calculated then has the Overflow bit, which
+// tells that the buffer of a MonitoredItem reached its limit, if the item has a
+// queue: "This bit shall only be set if the MonitoredItem queue size is greater
+// than 1" (Part 4 §7.38.1, Table 177).
 const maxAggregateRaw = 1 << 16
 
 // aggregateItem is the AggregateFilter state of a MonitoredItem. Guarded by
@@ -62,6 +66,10 @@ type aggregateItem struct {
 	start, next time.Time
 	// raw holds the samples the next intervals are calculated from.
 	raw []*ua.DataValue
+	// weight is what raw takes of the budgets (value_budget.go). lost: raw
+	// values were dropped since the last calculation.
+	weight int64
+	lost   bool
 }
 
 // filterResult is the AggregateFilterResult of the item (Part 4 §7.22.4,
@@ -199,8 +207,21 @@ func (a *aggregateItem) record(dv *ua.DataValue, now time.Time) {
 		return
 	}
 	a.raw = append(a.raw, dv)
+	a.weight += dataNotificationWeight + valueWeight(dv)
 	if len(a.raw) > maxAggregateRaw {
-		a.raw = a.raw[len(a.raw)-maxAggregateRaw:]
+		a.lost = true
+		a.drop(1)
+	}
+}
+
+// drop drops the n oldest raw values.
+func (a *aggregateItem) drop(n int) {
+	for _, dv := range a.raw[:n] {
+		a.weight -= dataNotificationWeight + valueWeight(dv)
+	}
+	clear(a.raw[:n])
+	if a.raw = a.raw[n:]; len(a.raw) == 0 {
+		a.raw, a.weight = nil, 0
 	}
 }
 
@@ -218,29 +239,49 @@ func (a *aggregateItem) prune() {
 		}
 	}
 	a.raw = slices.Delete(a.raw, 0, keep)
+	a.weight = 0
+	for _, dv := range a.raw {
+		a.weight += dataNotificationWeight + valueWeight(dv)
+	}
 }
 
 // restart moves the intervals of an item that was not sampled to the first
 // boundary at or after now, and forgets the raw values: the intervals in
 // between were "not sampled or evaluated" (Part 4 §7.23, Table 148).
 func (a *aggregateItem) restart(now time.Time) {
-	a.raw = nil
+	a.raw, a.weight, a.lost = nil, 0, false
 	a.next = reviseAggregateStart(a.start, a.pi, now)
 }
 
 // calculateAggregates queues the values of the intervals that have
 // completed by now for every aggregate item of the subscription that is
-// sampled. The subscription calls it when its publishing timer expires.
+// sampled. The subscription calls it when its publishing timer expires. Other
+// subscriptions need not wait for all of them.
 func (s *MonitoredItemService) calculateAggregates(subID uint32, now time.Time) {
 	if s.aggItems.Load() == 0 {
 		return
 	}
 	s.Mu.Lock()
-	defer s.Mu.Unlock()
+	var items []*MonitoredItem
 	for _, item := range s.Subs[subID] {
-		if item != nil && item.agg != nil && item.Mode != ua.MonitoringModeDisabled && item.denied == ua.StatusOK {
-			s.calculateAggregate(item, now)
+		if item != nil && item.agg != nil {
+			items = append(items, item)
 		}
+	}
+	s.Mu.Unlock()
+	for _, item := range items {
+		s.calculateAggregateOf(item, now)
+	}
+}
+
+// calculateAggregateOf is calculateAggregates for one item, unless it was
+// deleted or has lost its AggregateFilter.
+func (s *MonitoredItemService) calculateAggregateOf(item *MonitoredItem, now time.Time) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if s.Items[item.ID] == item && item.agg != nil && item.Mode != ua.MonitoringModeDisabled && item.denied == ua.StatusOK {
+		s.calculateAggregate(item, now)
+		item.settle()
 	}
 }
 
@@ -275,11 +316,15 @@ func (s *MonitoredItemService) calculateAggregate(item *MonitoredItem, now time.
 		}
 		dv.ServerTimestamp = end
 		dv.EncodingMask |= ua.DataValueServerTimestamp
+		if i == 0 && a.lost && item.queueSize > 1 {
+			dv.Status = dv.Status.WithOverflow()
+			dv.EncodingMask |= ua.DataValueStatusCode
+		}
 		_ = ua.ApplyTimestampsToReturn(dv, item.timestampsToReturn)
 		item.enqueue(&ua.MonitoredItemNotification{ClientHandle: item.Req.RequestedParameters.ClientHandle, Value: dv})
 		s.triggerLocked(item)
 	}
-	a.next = r.End
+	a.next, a.lost = r.End, false
 	a.prune()
 }
 
@@ -335,10 +380,11 @@ func (s *MonitoredItemService) setAggregate(mi *MonitoredItem, agg *aggregateIte
 		s.aggItems.Add(1)
 	case agg == nil:
 		s.aggItems.Add(-1)
-		mi.hasLast = false
+		mi.forgetLast()
 	default:
-		agg.raw = old.raw
+		agg.raw, agg.weight, agg.lost = old.raw, old.weight, old.lost
 	}
 	mi.agg = agg
+	mi.settle()
 	return (old == nil || agg == nil) && mi.Mode != ua.MonitoringModeDisabled
 }

@@ -27,7 +27,10 @@ type bytesContent struct {
 	// exceeded.
 	maxSize  int
 	exceeded ua.StatusCode
-	// commit, if set, is called by Close of a content opened for writing.
+	// use, if set, counts the bytes of data.
+	use *memoryUse
+	// commit, if set, is called by Close of a content opened for writing. It
+	// takes over what use counts of it.
 	commit func([]byte)
 }
 
@@ -53,11 +56,11 @@ func (b *bytesContent) WriteAt(p []byte, off int64) (int, error) {
 		return 0, ua.StatusBadInvalidArgument
 	}
 	end := off + int64(len(p))
-	if b.maxSize > 0 && end > int64(b.maxSize) {
-		return 0, b.exceeded
-	}
-	if end > int64(len(b.data)) {
-		b.data = append(b.data, make([]byte, end-int64(len(b.data)))...)
+	if n := end - int64(len(b.data)); n > 0 {
+		if b.maxSize > 0 && end > int64(b.maxSize) || !b.use.take(n) {
+			return 0, b.exceeded
+		}
+		b.data = append(b.data, make([]byte, n)...)
 	}
 	return copy(b.data[off:], p), nil
 }
@@ -74,7 +77,10 @@ func (b *bytesContent) discard() { b.commit = nil }
 func (b *bytesContent) Close() error {
 	if b.commit != nil {
 		b.commit(b.data)
+	} else {
+		b.use.add(-int64(len(b.data)))
 	}
+	b.commit, b.use = nil, nil
 	return nil
 }
 
@@ -124,16 +130,22 @@ func (f *SnapshotFile) Size() (uint64, error) {
 	return uint64(len(b)), nil
 }
 
+// DefaultMemoryFileSize is the MaxSize of a [MemoryFile] without one.
+const DefaultMemoryFileSize = 16 << 20
+
 // MemoryFile is a FileBackend held in memory. A handle opened for writing
 // works on a copy, which becomes the content when the handle is closed:
 // with Close, or at the end of its session (OPC 10000-20 §4.2.5 leaves that
 // to the server). Readers see the content of the time they opened the file.
 type MemoryFile struct {
-	// MaxSize bounds the content; a Write past it is
-	// Bad_ResourceUnavailable. Zero is no bound.
+	// MaxSize bounds what clients make of the content; a Write past it is
+	// Bad_ResourceUnavailable. Zero is DefaultMemoryFileSize, a negative value
+	// no bound.
 	MaxSize int
 
-	mu   sync.Mutex
+	mu sync.Mutex
+	// use, if set, counts the bytes of data and of the copies of writers.
+	use  *memoryUse
 	data []byte
 	mod  time.Time
 }
@@ -154,26 +166,59 @@ func (m *MemoryFile) Bytes() []byte {
 // file does not know: call its Changed when the Properties should be
 // notified.
 func (m *MemoryFile) SetBytes(data []byte) {
-	m.set(slices.Clone(data))
-}
-
-func (m *MemoryFile) set(data []byte) {
+	data = slices.Clone(data)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.use.add(int64(len(data)))
+	m.setLocked(data)
+}
+
+// setLocked makes data the content, which use counts already.
+func (m *MemoryFile) setLocked(data []byte) {
+	m.use.add(-int64(len(m.data)))
 	m.data, m.mod = data, time.Now()
+}
+
+// commit makes the copy of a writer, which use counts, the content.
+func (m *MemoryFile) commit(data []byte, use *memoryUse) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.use != use {
+		// The file was removed from its directory meanwhile.
+		use.add(-int64(len(data)))
+	}
+	m.setLocked(data)
+}
+
+// countBy makes use count the content, instead of what did.
+func (m *MemoryFile) countBy(use *memoryUse) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.use.add(-int64(len(m.data)))
+	m.use = use
+	m.use.add(int64(len(m.data)))
 }
 
 // Open implements FileBackend.
 func (m *MemoryFile) Open(_ context.Context, mode ua.OpenFileMode) (FileContent, error) {
 	m.mu.Lock()
-	data := m.data
+	data, use := m.data, m.use
 	m.mu.Unlock()
 	if mode&fileModeWrite == 0 {
 		// The content is never changed in place: a writer replaces it.
 		return &bytesContent{data: data, readOnly: true}, nil
 	}
-	c := &bytesContent{maxSize: m.MaxSize, exceeded: ua.StatusBadResourceUnavailable, commit: m.set}
+	c := &bytesContent{
+		maxSize: limitOrDefault(m.MaxSize, DefaultMemoryFileSize), exceeded: ua.StatusBadResourceUnavailable,
+		use: use, commit: func(data []byte) { m.commit(data, use) },
+	}
+	if m.MaxSize < 0 {
+		c.maxSize = 0
+	}
 	if mode&fileModeEraseExisting == 0 {
+		if !use.take(int64(len(data))) {
+			return nil, c.exceeded
+		}
 		c.data = slices.Clone(data)
 	}
 	return c, nil

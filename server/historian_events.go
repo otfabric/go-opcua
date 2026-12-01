@@ -3,9 +3,8 @@
 package server
 
 import (
-	"bytes"
 	"encoding/hex"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -21,20 +20,6 @@ var (
 // defaultHistoryMaxEvents is the event history capacity of a notifier when
 // EnableEvents is given none.
 const defaultHistoryMaxEvents = 1000
-
-// eventHistory is the event history of one notifier: the events ordered by
-// Time, events of the same Time in the order they were stored.
-type eventHistory struct {
-	events  []*storedEvent
-	maxSize int
-}
-
-// storedEvent is an event of an eventHistory with its ordering key.
-type storedEvent struct {
-	ev   *HistoricalEvent
-	time time.Time
-	seq  uint64
-}
 
 // after reports whether e comes after the key (t, seq) in time order.
 func (e *storedEvent) after(t time.Time, seq uint64) bool {
@@ -61,7 +46,8 @@ type eventContinuation struct {
 }
 
 // EnableEvents keeps the event history of notifier, at most maxEvents
-// events (default 1000); a full history drops its oldest event. Events reach
+// events (default 1000) and the bytes of SetMaxBytes; a full history drops its
+// oldest events. Events reach
 // the history when the notifier is a HistoricalEventNode of the server
 // ([Server.EnableEventHistory]) or through RecordEvent.
 func (h *Historian) EnableEvents(notifier *ua.NodeID, maxEvents int) {
@@ -97,28 +83,21 @@ func (h *Historian) RecordEvent(notifier *ua.NodeID, ev *HistoricalEvent) {
 	if !ok {
 		return
 	}
-	h.insertEventLocked(eh, ev)
+	// Nobody asks whether the event has a place.
+	_ = h.insertEventLocked(eh, ev)
 }
 
-// insertEventLocked stores ev in eh in time order. A full history drops its
-// oldest event; an event older than all events of a full history is not
-// stored and false is returned.
-func (h *Historian) insertEventLocked(eh *eventHistory, ev *HistoricalEvent) bool {
-	t := ev.Time()
-	if len(eh.events) >= eh.maxSize {
-		if len(eh.events) > 0 && t.Before(eh.events[0].time) {
-			return false
-		}
-		eh.events = eh.events[len(eh.events)-eh.maxSize+1:]
-	}
+// insertEventLocked stores ev in eh in time order, behind every event of the
+// same Time. A full history drops its oldest events, or returns why it does not
+// store ev (eventHistory.makeRoom).
+func (h *Historian) insertEventLocked(eh *eventHistory, ev *HistoricalEvent) ua.StatusCode {
 	h.eventSeq++
-	se := &storedEvent{ev: ev, time: t, seq: h.eventSeq}
-	// Behind every event of the same Time: the latest stored comes last.
-	i := sort.Search(len(eh.events), func(i int) bool { return eh.events[i].time.After(t) })
-	eh.events = append(eh.events, nil)
-	copy(eh.events[i+1:], eh.events[i:])
-	eh.events[i] = se
-	return true
+	se := &storedEvent{ev: ev, time: ev.Time(), seq: h.eventSeq, id: string(ev.EventID()), size: eventMemory(ev)}
+	st := eh.makeRoom(se, h.byteLimitLocked(eh.maxSize))
+	if st == ua.StatusOK {
+		eh.insert(se)
+	}
+	return st
 }
 
 // ReadEvents implements EventHistoryProvider.
@@ -271,56 +250,58 @@ func (r eventRange) collect(events []*storedEvent, cont *eventContinuation) []*s
 	return out
 }
 
-// findEventLocked returns the index of the event with eventID, -1 if none.
-func findEventLocked(eh *eventHistory, eventID []byte) int {
-	if len(eventID) == 0 {
-		return -1
-	}
-	for i, se := range eh.events {
-		if bytes.Equal(se.ev.EventID(), eventID) {
-			return i
-		}
-	}
-	return -1
-}
-
 // UpdateEvents implements EventHistoryUpdater. A replaced event takes the
 // fields given; EventId, EventType and Time not given are kept. An event
-// older than every event of a full history is not inserted (Bad_OutOfRange,
-// Part 11 §6.9.4.2).
+// older than those of a full history that would have to go is not inserted
+// (Bad_OutOfRange, Part 11 §6.9.4.2), nor one that is larger than the history
+// (Bad_OutOfMemory).
 func (h *Historian) UpdateEvents(notifier *ua.NodeID, perform ua.PerformUpdateType, events []*HistoricalEvent) *ua.HistoryUpdateResult {
+	ops := make([]ua.StatusCode, len(events))
+	for i := 0; i == 0 || i < len(events); i += historyBatch {
+		end := min(i+historyBatch, len(events))
+		if !h.updateEventBatch(notifier.String(), perform, events[i:end], ops[i:end]) {
+			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
+		}
+	}
+	return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
+}
+
+// updateEventBatch is UpdateEvents for some of the events, without the lock
+// between them; false if the notifier has no history.
+func (h *Historian) updateEventBatch(key string, perform ua.PerformUpdateType, events []*HistoricalEvent, ops []ua.StatusCode) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	eh, ok := h.events[notifier.String()]
+	eh, ok := h.events[key]
 	if !ok {
-		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
+		return false
 	}
-	ops := make([]ua.StatusCode, len(events))
 	for i, ev := range events {
 		if ev == nil {
 			ops[i] = ua.StatusBadInvalidArgument
 			continue
 		}
-		idx := findEventLocked(eh, ev.EventID())
+		old := eh.find(ev.EventID())
 		switch {
-		case perform == ua.PerformUpdateTypeInsert && idx >= 0:
+		case perform == ua.PerformUpdateTypeInsert && old != nil:
 			ops[i] = ua.StatusBadEntryExists
-		case perform == ua.PerformUpdateTypeReplace && idx < 0:
+		case perform == ua.PerformUpdateTypeReplace && old == nil:
 			ops[i] = ua.StatusBadNoEntryExists
 		case perform != ua.PerformUpdateTypeInsert && perform != ua.PerformUpdateTypeReplace && perform != ua.PerformUpdateTypeUpdate:
 			ops[i] = ua.StatusBadInvalidArgument
-		case idx >= 0:
-			old := eh.events[idx].ev
-			eh.events = append(eh.events[:idx], eh.events[idx+1:]...)
-			h.insertEventLocked(eh, ev.replacing(old, perform))
-			ops[i] = ua.StatusGoodEntryReplaced
-		case h.insertEventLocked(eh, ev):
-			ops[i] = ua.StatusGoodEntryInserted
+		case old != nil:
+			eh.remove(old)
+			if ops[i] = h.insertEventLocked(eh, ev.replacing(old.ev, perform)); ops[i] == ua.StatusOK {
+				ops[i] = ua.StatusGoodEntryReplaced
+			} else {
+				eh.insert(old)
+			}
 		default:
-			ops[i] = ua.StatusBadOutOfRange
+			if ops[i] = h.insertEventLocked(eh, ev); ops[i] == ua.StatusOK {
+				ops[i] = ua.StatusGoodEntryInserted
+			}
 		}
 	}
-	return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
+	return true
 }
 
 // DeleteEvents implements EventHistoryDeleter: it deletes every event with
@@ -336,17 +317,18 @@ func (h *Historian) DeleteEvents(notifier *ua.NodeID, eventIDs [][]byte) *ua.His
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 	}
 	ops := make([]ua.StatusCode, len(eventIDs))
-	deleted := false
+	deleted := make(map[*storedEvent]bool)
 	for i, eventID := range eventIDs {
 		ops[i] = ua.StatusBadNoEntryExists
-		for idx := findEventLocked(eh, eventID); idx >= 0; idx = findEventLocked(eh, eventID) {
-			eh.events = append(eh.events[:idx], eh.events[idx+1:]...)
+		for se := eh.find(eventID); se != nil; se = eh.find(eventID) {
+			eh.forget(se)
+			deleted[se] = true
 			ops[i] = ua.StatusOK
-			deleted = true
 		}
 	}
+	eh.events = slices.DeleteFunc(eh.events, func(se *storedEvent) bool { return deleted[se] })
 	status := ua.StatusOK
-	if len(eventIDs) > 0 && !deleted {
+	if len(eventIDs) > 0 && len(deleted) == 0 {
 		status = ua.StatusBadNoData
 	}
 	return &ua.HistoryUpdateResult{StatusCode: status, OperationResults: ops}

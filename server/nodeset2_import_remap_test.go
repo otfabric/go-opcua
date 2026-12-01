@@ -153,4 +153,88 @@ func TestNamespaceIndex_Full(t *testing.T) {
 	require.Equal(t, uint16(1), idx)
 	_, err = srv.namespaceIndex("urn:test:new")
 	require.ErrorContains(t, err, "no namespace index left")
+	_, err = srv.addNamespaces([]string{"urn:test:filler", "urn:test:new"})
+	require.ErrorContains(t, err, "no namespace index left")
+}
+
+// observedNames is a NameSpace of an application that sees what an import asks
+// for.
+type observedNames struct {
+	*NodeNameSpace
+	names int
+	name  func(call int) string
+	added func(n *Node)
+}
+
+func (o *observedNames) Name() string {
+	o.names++
+	return o.name(o.names)
+}
+
+func (o *observedNames) AddNode(n *Node) *Node {
+	if o.added != nil {
+		o.added(n)
+	}
+	return o.NodeNameSpace.AddNode(n)
+}
+
+// TestImportNodeSetXML_NamespaceAddedMeanwhile: a namespace that the program
+// adds while the namespaces of a document are looked up does not get its nodes.
+func TestImportNodeSetXML_NamespaceAddedMeanwhile(t *testing.T) {
+	srv := newTestServer()
+	var meanwhile *NodeNameSpace
+	srv.AddNamespace(&observedNames{NodeNameSpace: NewNameSpace(""), name: func(call int) string {
+		if call == 3 { // planNamespaces has looked for both
+			meanwhile = NewNodeNameSpace(srv, "urn:test:meanwhile")
+		}
+		return "urn:test:observed"
+	}})
+	require.NoError(t, srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:doc")))
+	require.Equal(t, uint16(2), meanwhile.ID())
+	require.Nil(t, srv.Node(ua.NewNumericNodeID(2, 7001)))
+	require.NotNil(t, srv.Node(ua.NewNumericNodeID(3, 7001)))
+	require.Equal(t, "urn:test:doc", srv.Namespaces()[3].Name())
+
+	// One with the URI of the document: the first is that of the URI.
+	srv.AddNamespace(&observedNames{NodeNameSpace: NewNameSpace(""), name: func(call int) string {
+		return map[bool]string{true: "urn:test:same", false: ""}[call > 1]
+	}})
+	idx, err := srv.namespaceIndex("urn:test:same")
+	require.NoError(t, err)
+	require.Equal(t, uint16(4), idx)
+}
+
+// TestImportNodeSetXML_FullMeanwhile: the program takes the last index.
+func TestImportNodeSetXML_FullMeanwhile(t *testing.T) {
+	srv := newTestServer()
+	filler := NewNameSpace("urn:test:filler")
+	srv.AddNamespace(&observedNames{NodeNameSpace: NewNameSpace(""), name: func(call int) string {
+		if call == 3 {
+			srv.mu.Lock()
+			defer srv.mu.Unlock()
+			for len(srv.namespaces) < maxNamespaces {
+				srv.namespaces = append(srv.namespaces, filler)
+			}
+			srv.publishNamespaces()
+		}
+		return "urn:test:observed"
+	}})
+	require.ErrorContains(t, srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:doc")), "no namespace index left")
+	require.Nil(t, srv.Node(ua.NewNumericNodeID(1, 7000)))
+}
+
+// TestImportNodeSetXML_DefaultsFirst: the nodes of a Model have its defaults
+// when they are added.
+func TestImportNodeSetXML_DefaultsFirst(t *testing.T) {
+	srv := newTestServer()
+	added := 0
+	o := &observedNames{NodeNameSpace: NewNameSpace(""), name: func(int) string { return "urn:test:model" }}
+	o.added = func(n *Node) {
+		if d := srv.namespaceDefaults(n.ID().Namespace()); d != nil && len(d.RolePermissions) == 1 {
+			added++
+		}
+	}
+	srv.AddNamespace(o)
+	require.NoError(t, srv.ImportNodeSetXML([]byte(modelNodeSet)))
+	require.Equal(t, 2, added)
 }

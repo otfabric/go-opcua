@@ -36,9 +36,20 @@ import (
 // names no namespace of the document (or, for a document without
 // NamespaceUris, of the server) fails the import.
 //
+// Imports run one after the other. A namespace that the program adds meanwhile
+// does not get an index of the document, and the nodes of a Model have its
+// default RolePermissions and AccessRestrictions from the beginning.
+//
 // This is the primary public API for loading custom NodeSet data. Users
 // do not need to import the schema package directly.
 func (s *Server) ImportNodeSetXML(data []byte) error {
+	s.importMu.Lock()
+	defer s.importMu.Unlock()
+	return s.importNodeSetXML(data)
+}
+
+// importNodeSetXML is ImportNodeSetXML; importMu must be held.
+func (s *Server) importNodeSetXML(data []byte) error {
 	nodes, err := nodeset.Parse(data)
 	if err != nil {
 		return fmt.Errorf("server: unmarshal NodeSet XML: %w", err)
@@ -51,6 +62,12 @@ func (s *Server) ImportNodeSetXML(data []byte) error {
 		return err
 	}
 	if identity {
+		// The program may have added a namespace since.
+		if identity, err = s.addNamespaces(nodes.NamespaceURIs); err != nil {
+			return err
+		}
+	}
+	if identity {
 		return s.importNodeSet(nodes)
 	}
 	out, err := nodeset.Remap(data, s.namespaceIndex)
@@ -58,7 +75,7 @@ func (s *Server) ImportNodeSetXML(data []byte) error {
 		return fmt.Errorf("server: map the namespaces of the NodeSet: %w", err)
 	}
 	// The rewritten document has no NamespaceUris: it is imported as it is.
-	return s.ImportNodeSetXML(out)
+	return s.importNodeSetXML(out)
 }
 
 // namespaceLookup returns the index of the first namespace of the server
@@ -79,11 +96,27 @@ func (s *Server) namespaceIndex(uri string) (uint16, error) {
 		return idx, nil
 	}
 	ns := newNodeNameSpace(s, uri)
-	if idx, ok := s.namespaceLookup(uri); ok && idx == ns.ID() {
-		s.markImported(idx)
+	if idx, ok := s.namespaceLookup(uri); ok {
+		if idx == ns.ID() {
+			s.markImported(idx)
+		}
 		return idx, nil
 	}
 	return 0, fmt.Errorf("the server has no namespace index left for %q", uri)
+}
+
+// addNamespaces adds the namespaces uris of a document that the server does not
+// have, and reports whether each has its index in the document.
+func (s *Server) addNamespaces(uris []string) (identity bool, err error) {
+	identity = true
+	for k, uri := range uris {
+		idx, err := s.namespaceIndex(uri)
+		if err != nil {
+			return false, err
+		}
+		identity = identity && int(idx) == k+1
+	}
+	return identity, nil
 }
 
 // planNamespaces works out the server index of each namespace of the
@@ -153,6 +186,8 @@ func (s *Server) importNodeSet(nodes *nodeset.Set) error {
 	if err != nil {
 		return fmt.Errorf("opcua: problem creating namespaces: %w", err)
 	}
+	// Nobody gets to the nodes without the defaults of their Models.
+	s.importModelDefaults(nodes.Models)
 	err = s.nodesImportNodeSet(nodes)
 	if err != nil {
 		return fmt.Errorf("opcua: problem creating nodes: %w", err)
@@ -165,7 +200,7 @@ func (s *Server) importNodeSet(nodes *nodeset.Set) error {
 	// The DataTypeDefinitions need the HasSubtype and HasEncoding
 	// References of the DataTypes.
 	s.importDataTypeDefinitions(nodes)
-	// The defaults of the Models and their NamespaceMetadata Objects.
+	// The NamespaceMetadata Objects of the Models.
 	s.importModels(nodes.Models)
 	// The access needs the hierarchy and the defaults.
 	s.importAccess(nodes)

@@ -168,6 +168,30 @@ func TestQuery_Pagination(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestQuery_LargeValues: the server returns no more QueryDataSets in a response
+// than have about 1 MiB of values, whatever the client asks for.
+func TestQuery_LargeValues(t *testing.T) {
+	c, f, ctx := setupQuery(t)
+	typ := f.Srv.Node(f.CustomVarType)
+	for _, name := range []string{"LargeA", "LargeB", "LargeC"} {
+		f.NS.AddNewVariableStringNode(name, make([]byte, 1<<20)).AddRef(typ, id.HasTypeDefinition, true)
+	}
+
+	resp, err := queryByType(ctx, c, f.CustomVarType, false, nil, 0)
+	require.NoError(t, err)
+	sets, cp := resp.QueryDataSets, resp.ContinuationPoint
+	require.Len(t, sets, 3, "CustomVarA, CustomVarB and the first large one")
+	for range 2 {
+		require.NotEmpty(t, cp)
+		next, err := c.QueryNext(ctx, &ua.QueryNextRequest{ContinuationPoint: cp})
+		require.NoError(t, err)
+		require.Len(t, next.QueryDataSets, 1)
+		require.Len(t, next.QueryDataSets[0].Values[0].Value(), 1<<20)
+		cp = next.RevisedContinuationPoint
+	}
+	require.Empty(t, cp)
+}
+
 func TestQuery_ReleaseContinuationPoint(t *testing.T) {
 	c, f, ctx := setupQuery(t)
 
@@ -198,6 +222,26 @@ func TestQuery_Errors(t *testing.T) {
 	t.Run("empty node types", func(t *testing.T) {
 		_, err := c.QueryFirst(ctx, &ua.QueryFirstRequest{})
 		require.Error(t, err)
+	})
+
+	t.Run("too many node types, or data", func(t *testing.T) {
+		query := func(types, data int) error {
+			req := &ua.QueryFirstRequest{}
+			for range types {
+				req.NodeTypes = append(req.NodeTypes, &ua.NodeTypeDescription{
+					TypeDefinitionNode: ua.NewExpandedNodeID(f.CustomVarType, "", 0),
+				})
+			}
+			for range data {
+				req.NodeTypes[0].DataToReturn = append(req.NodeTypes[0].DataToReturn,
+					&ua.QueryDataDescription{AttributeID: ua.AttributeIDValue})
+			}
+			_, err := c.QueryFirst(ctx, req)
+			return err
+		}
+		require.NoError(t, query(100, 1000))
+		require.ErrorIs(t, query(101, 0), ua.StatusBadTooManyOperations)
+		require.ErrorIs(t, query(1, 1001), ua.StatusBadTooManyOperations)
 	})
 
 	t.Run("null type definition", func(t *testing.T) {

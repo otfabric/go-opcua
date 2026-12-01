@@ -21,8 +21,10 @@ var _ AnnotationHistoryProvider = (*Historian)(nil)
 //   - Update: replace (Good_EntryReplaced) or insert (Good_EntryInserted)
 //   - Remove: Bad_NoEntryExists when none has it; else remove, Good
 //
-// A full history drops its oldest Annotation for a new one; an Annotation
-// older than all of a full history cannot be stored, Bad_OutOfRange. A
+// A full history (EnableNode, SetMaxBytes) drops its oldest Annotations for a
+// new one; an Annotation older than those that would have to go cannot be
+// stored, Bad_OutOfRange, and one that is larger than the history is
+// Bad_OutOfMemory. A
 // value without a SourceTimestamp, or without an Annotation but for
 // Remove, is Bad_InvalidArgument. The ServerTimestamp of an Annotation is the
 // time it was received. A node that is not enabled is
@@ -34,12 +36,24 @@ func (h *Historian) UpdateAnnotations(nodeID *ua.NodeID, perform ua.PerformUpdat
 	default:
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInvalidArgument}
 	}
+	ops := make([]ua.StatusCode, len(values))
+	for i := 0; i == 0 || i < len(values); i += historyBatch {
+		end := min(i+historyBatch, len(values))
+		if !h.annotateBatch(nodeID.String(), perform, values[i:end], ops[i:end]) {
+			return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
+		}
+	}
+	return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
+}
+
+// annotateBatch is UpdateAnnotations for some of the values, without the lock
+// between them; false if the node has no history.
+func (h *Historian) annotateBatch(key string, perform ua.PerformUpdateType, values []*ua.DataValue, ops []ua.StatusCode) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	key := nodeID.String()
 	nh, ok := h.stores[key]
 	if !ok {
-		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
+		return false
 	}
 	ah := h.annotations[key]
 	if ah == nil {
@@ -49,37 +63,39 @@ func (h *Historian) UpdateAnnotations(nodeID *ua.NodeID, perform ua.PerformUpdat
 		ah = &nodeHistory{maxSize: nh.maxSize}
 		h.annotations[key] = ah
 	}
-	ops := make([]ua.StatusCode, len(values))
 	for i, dv := range values {
 		if dv == nil || dv.SourceTimestamp.IsZero() || perform != ua.PerformUpdateTypeRemove && annotationOf(dv) == nil {
 			ops[i] = ua.StatusBadInvalidArgument
 			continue
 		}
 		idx := findSampleIndex(ah.samples, dv.SourceTimestamp)
+		store := func(good ua.StatusCode) ua.StatusCode {
+			st := ah.store(idx, receivedValue(annotationValue(annotationOf(dv), dv.SourceTimestamp)), h.byteLimitLocked(ah.maxSize))
+			if st == ua.StatusOK {
+				st = good
+			}
+			return st
+		}
 		switch {
 		case perform == ua.PerformUpdateTypeRemove:
 			if idx < 0 {
 				ops[i] = ua.StatusBadNoEntryExists
 				continue
 			}
-			ah.samples = append(ah.samples[:idx], ah.samples[idx+1:]...)
+			removed := ah.samples[idx]
+			ah.deleteFunc(func(a *ua.DataValue) bool { return a == removed })
 			ops[i] = ua.StatusOK
 		case idx >= 0 && perform == ua.PerformUpdateTypeInsert:
 			ops[i] = ua.StatusBadEntryExists
 		case idx >= 0:
-			ah.samples[idx] = receivedValue(annotationValue(annotationOf(dv), dv.SourceTimestamp))
-			ops[i] = ua.StatusGoodEntryReplaced
+			ops[i] = store(ua.StatusGoodEntryReplaced)
 		case perform == ua.PerformUpdateTypeReplace:
 			ops[i] = ua.StatusBadNoEntryExists
-		case len(ah.samples) >= ah.maxSize && !dv.SourceTimestamp.After(ah.samples[0].SourceTimestamp):
-			ops[i] = ua.StatusBadOutOfRange
 		default:
-			ah.samples = insertSample(ah.samples, receivedValue(annotationValue(annotationOf(dv), dv.SourceTimestamp)))
-			trimSamples(ah)
-			ops[i] = ua.StatusGoodEntryInserted
+			ops[i] = store(ua.StatusGoodEntryInserted)
 		}
 	}
-	return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
+	return true
 }
 
 // ReadAnnotations implements [AnnotationHistoryProvider]: the Annotation at
@@ -142,7 +158,7 @@ func (h *Historian) extraTimes(key string) map[int64]bool {
 	for _, a := range h.annotationsOfLocked(key) {
 		out[a.SourceTimestamp.UnixNano()] = true
 	}
-	for _, m := range h.modifications[key] {
+	for _, m := range h.modifications[key].list() {
 		out[m.value.SourceTimestamp.UnixNano()] = true
 	}
 	return out

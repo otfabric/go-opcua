@@ -249,7 +249,7 @@ func (h *Historian) ReadModified(nodeID *ua.NodeID, startTime, endTime time.Time
 	}
 	var mods []historyModification
 	last := historyModification{seq: cont.lastSeq, value: &ua.DataValue{SourceTimestamp: cont.lastTime}}
-	for _, m := range h.modifications[cont.nodeKey] {
+	for _, m := range h.modifications[cont.nodeKey].list() {
 		if r.in(m.value.SourceTimestamp) && (!cont.begun || order(m, last) > 0) {
 			mods = append(mods, m)
 		}
@@ -281,17 +281,19 @@ func (h *Historian) ReadModified(nodeID *ua.NodeID, startTime, endTime time.Time
 
 // addModificationLocked records a modification of a sample of node key for
 // ReadModified. As many modifications as samples are kept, the most recent
-// ones: "It is Server dependent whether multiple modifications are kept"
+// ones, and as many bytes of their values (SetMaxBytes): "It is Server dependent whether multiple modifications are kept"
 // (Part 11 §6.5.3.3). Caller holds h.mu.
 func (h *Historian) addModificationLocked(key string, value *ua.DataValue, typ ua.HistoryUpdateType, user string) {
 	h.modSeq++
-	mods := append(h.modifications[key], historyModification{
-		seq: h.modSeq, value: cloneDataValue(value), modificationTime: time.Now().UTC(), updateType: typ, userName: user,
-	})
-	if n := len(mods) - h.stores[key].maxSize; n > 0 {
-		mods = slices.Delete(mods, 0, n)
+	log := h.modifications[key]
+	if log == nil {
+		log = &modificationLog{}
+		h.modifications[key] = log
 	}
-	h.modifications[key] = mods
+	size := h.stores[key].maxSize
+	log.add(historyModification{
+		seq: h.modSeq, value: cloneDataValue(value), modificationTime: time.Now().UTC(), updateType: typ, userName: user,
+	}, size, h.byteLimitLocked(size))
 }
 
 // ReadAtTime implements [AtTimeHistoryReader]: for each time the sample at

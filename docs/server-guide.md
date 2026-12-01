@@ -451,7 +451,12 @@ application that changes a default documents its own value.
 | Retransmission queue | 2 × the Publish requests per Session, at least 200 NotificationMessages, shared by the Subscriptions of the Session; the oldest sent is dropped | follows `WithMaxSubscriptionsPerSession` | |
 | Queue of a sampled (data) MonitoredItem | 100; up to 10000 in a durable Subscription | `WithDurableSubscriptions` | MaxMonitoredItemsQueueSize (the larger) |
 | Queue of an event MonitoredItem | 1000 for QueueSize 0, at most 10000 | | |
-| Operations per call | 32 per service | `WithOperationLimits` | OperationLimits |
+| Queues and raw values of all MonitoredItems | 4194304 fields per Session, half of it per Subscription (a data value is two, 64 bytes of a large one a field more) | `WithMaxQueuedPerSession` | |
+| QueryFirst | 100 NodeTypes, 1000 DataToReturn in all; about 1 MiB of values in a response | | |
+| `MemoryFile` | 16 MiB | `MemoryFile.MaxSize` | |
+| `MemoryDirectory` | 4096 files and directories, 64 MiB of files | `MemoryDirectory.MaxEntries`, `MaxBytes`, `MaxFileSize` | |
+| Values of one history of the `Historian` | 16 MiB, or 64 bytes for each value of `EnableNode` | `Historian.SetMaxBytes` | |
+| Operations per call | 32 per service; SubscriptionIds: as many as Subscriptions, at least 1024 | `WithOperationLimits` | OperationLimits |
 
 The ServerCapabilities Properties are those of OPC 10000-5 §6.3.2;
 [security.md](security.md#session-and-subscription-limits-server) says how
@@ -1157,7 +1162,8 @@ and the Roles the session has then (Part 4 §5.7.3.1): a handle it refuses
 ends, and what was written with it and not kept yet is dropped.
 
 The backends: `MemoryFile` (a writer works on a copy that becomes the
-content when its handle closes, by Close or at the end of its session),
+content when its handle closes, by Close or at the end of its session; at
+most `MaxSize` bytes, 16 MiB by default),
 `OSFile` (an `*os.File` per handle, writes go to the file) and
 `SnapshotFile`, whose writes stay with the handle for a CloseAndUpdate
 Method of a subtype (`FileObject.CloseAndTake`); a backend of your own
@@ -1189,6 +1195,12 @@ name that the backend has is left out, with a warning. The children have string 
 `<root>/<path>`, so a moved object gets a new NodeId, which MoveOrCopy
 returns (§4.3.6 allows it).
 
+A `MemoryDirectory` has at most `MaxEntries` files and directories (4096) and
+`MaxBytes` bytes of files (64 MiB), each at most `MaxFileSize` (16 MiB); a
+CreateDirectory, CreateFile, MoveOrCopy or Write beyond is
+`Bad_ResourceUnavailable`. A negative value is no limit. Files that the
+application adds with `WriteFile` count and are not limited.
+
 ---
 
 ## NodeSet2 Import
@@ -1203,6 +1215,9 @@ if err := s.ImportNodeSetXML(data); err != nil {
     log.Fatal(err)
 }
 ```
+
+Imports run one after the other, also on a running server. The nodes of a Model
+have its default RolePermissions and AccessRestrictions from the moment they are added.
 
 The importer handles:
 - Namespace URI registration and mapping: the namespace indexes of a NodeSet
@@ -1663,6 +1678,7 @@ Attach an in-memory historian (or your own `HistoryProvider`) and record samples
 ```go
 h := server.NewHistorian()
 h.EnableNode(nodeID, 1000) // ring buffer capacity; <=0 → default 1000
+h.SetMaxBytes(32 << 20)    // bytes of one history; <=0 → default 16 MiB
 s.SetHistorian(h)
 
 // After writing a value (or from your own sampler):
@@ -1703,7 +1719,7 @@ behalf of a user.
 
 | Update | `*Historian` (Part 11) |
 |---|---|
-| UpdateData (§6.9.2) | Insert `Good` or `Bad_EntryExists`, Replace `Good` or `Bad_NoEntryExists`, Update `Good_EntryInserted` or `Good_EntryReplaced`; `Bad_OutOfRange` for a time older than all of a full history. A missing ServerTimestamp is the time of receipt |
+| UpdateData (§6.9.2) | Insert `Good` or `Bad_EntryExists`, Replace `Good` or `Bad_NoEntryExists`, Update `Good_EntryInserted` or `Good_EntryReplaced`; `Bad_OutOfRange` for a time older than all of a full history, `Bad_OutOfMemory` for a value larger than the history. A missing ServerTimestamp is the time of receipt |
 | Delete raw (§6.9.5.2) | The deleted values are modifications with the update type Delete; `Bad_NoData` when there is none. |
 | Delete modified (§6.9.5.3) | Deletes the modifications of the values in the range and no raw value; `Bad_NoData` when there is none |
 | Delete at time (§6.9.6.2) | Deletes the raw values, the modifications and the Annotations of each time, `Bad_NoEntryExists` when there is none |
@@ -1890,7 +1906,7 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
 
 ### Monitored-item queues and modes
 
-- `QueueSize` is revised to `max(1, requested)` (cap 100, or `DurableSubscriptions.MaxQueueSize` in a durable subscription); Overflow InfoBit `0x480` when `QueueSize > 1` and the queue overflows.
+- `QueueSize` is revised to `max(1, requested)` (cap 100, or `DurableSubscriptions.MaxQueueSize` in a durable subscription); Overflow InfoBit `0x480` when `QueueSize > 1` and the queue overflows. The queues of a session and a subscription have a limit together ([security.md](security.md#per-call-and-per-session-resource-limits)).
 - `DiscardOldest=true` keeps the newest `QueueSize` samples; `false` keeps the oldest `QueueSize-1` plus the newest (e.g. writes `1..5` / QS=3 → `[1,2,5]`).
 - `SetMonitoringMode`: Disabled = no enqueue; Sampling = enqueue only; Reporting = enqueue + Publish. This holds for data items and event items; Disabled deletes what is queued (Part 4 §5.13.4.1).
 - `SetTriggering` (Part 4 §5.13.1.6): an item in Sampling mode, data or event, reports what it queued when an item it is linked to triggers, with the next Publish response. An item triggers when a notification is queued for it, in Sampling mode without being reported itself; a Disabled item does not trigger. "The first trigger shall occur when the first notification is queued for the triggering item after the creation of the link". A link is to an item of the same subscription and goes when either item is deleted.
@@ -2008,7 +2024,10 @@ ServerTimestamp is the end of the interval.
 The `AggregateFilterResult` returns the three revised values. The initial value
 of the item is its first raw value, not a notification. In Disabled mode the
 item keeps no raw values; when it is enabled again, the intervals restart at the
-next boundary. An item keeps at most 65536 raw values between two calculations.
+next boundary. An item keeps at most 65536 raw values between two calculations, within
+the limit on the queues of its subscription and session
+([security.md](security.md#per-call-and-per-session-resource-limits)); beyond that the oldest are dropped, and
+the next value has the Overflow bit if its QueueSize is greater than 1.
 
 | Request | StatusCode |
 |---------|------------|
