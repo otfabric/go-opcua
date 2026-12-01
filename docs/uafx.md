@@ -422,6 +422,36 @@ AutomationComponent as its SourceNode and the SourceName `Attribute/Call`
 (OPC 10000-5 §6.4.27). [Inline credentials](security.md#inline-credentials) in the
 InputArguments are null.
 
+### Rights of CloseConnections
+
+CloseConnections changes PubSub with the rights of its caller, as the Methods of OPC
+10000-14 §9.1 would. For each endpoint the caller needs, before anything changes:
+
+- for the DataSetReader and DataSetWriter of the endpoint, the rights of the Disable Method
+  of their Status, unless another endpoint keeps them enabled;
+- with Remove, the rights of the Methods that remove what EstablishConnections calls
+  created and the endpoint owns: RemoveDataSetReader, RemoveDataSetWriter, and RemoveGroup,
+  RemoveConnection and RemovePublishedDataSet for what goes once nothing uses it, also
+  when something still does. What the endpoint does not own is not removed, whatever the
+  rights;
+- with Remove, the decision of the `ControlAuthorizer` for each ControlGroup it controls.
+
+These are the AccessController, the RolePermissions (ConfigureAdmin, with the NodeSet of
+the library) and AccessRestrictions, the OperationGuards and the `PubSubAuthorizer`
+(`server.Server.CheckPubSubDisable`, `CheckPubSubRemove`), beside those of the Method
+itself. A refused endpoint has `Bad_UserAccessDenied`, or the status of the check, as its
+result, and nothing of it changes: its components, its record in the Store, its
+reservations and its ControlGroups. The checks of all endpoints of a call come before the
+first change; a refused one does not hold back the others. An endpoint without PubSub
+components needs none of these rights.
+
+What the server closes by itself has no caller and needs none: an endpoint whose
+CleanupTimeout expired, an aborted EstablishConnections, and a removal it completes after a
+restart.
+
+This is the policy of this library and no rule of Part 81: §6.2.5.1 recommends the Role
+ConnectionAdmin for the Method and says nothing of the rights of Part 14.
+
 ### Verification
 
 VerifyFunctionalEntityCmd compares each NodeIdValuePair with the value of
@@ -505,10 +535,13 @@ but not for others. EstablishConnections and CloseConnections themselves,
 which §6.2.4.1 and §6.2.5.1 also recommend restricting to ConnectionAdmin,
 stay with the `AccessController` and RolePermissions, as in v1.37.0: the
 Methods of the NodeSet have no RolePermissions of their own, so a client
-without ConnectionAdmin can create, close and remove
-ConnectionEndpoints that control no ControlGroups. What they configure in
-PubSub needs the Role ConfigureAdmin, as if the client called the PubSub
-Methods (RolePermissions, from v1.43.0): the RoleMapper gives it. A deployment
+without ConnectionAdmin can call them for
+ConnectionEndpoints that control no ControlGroups. What they configure,
+disable and remove in
+PubSub needs the Role ConfigureAdmin, or what the RolePermissions and the
+`PubSubAuthorizer` have instead, as if the client called the PubSub
+Methods (from v1.43.0 what is configured, from v1.45.0 what is closed, see
+[below](#rights-of-closeconnections)): the RoleMapper gives it. A deployment
 that restricts connections further sets RolePermissions on the Methods or
 `server.WithAccessController`.
 

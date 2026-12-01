@@ -6110,6 +6110,14 @@ func (s *Server) CheckPubSubConfigurationChange() error
 
 CheckPubSubConfigurationChange reports whether the PubSub configuration can be changed, in several steps and back again, for a caller that must know before it begins: the error wraps ErrPubSubVersionExhausted and ua.StatusBadConfigurationError. It is ua.StatusBadNotSupported without PubSub.
 
+#### func (Server) CheckPubSubDisable
+
+```go
+func (s *Server) CheckPubSubDisable(ctx context.Context, comp pubsub.ComponentID) ua.StatusCode
+```
+
+CheckPubSubDisable is [Server.CheckPubSubEnable](#func-server-checkpubsubenable) for the Disable Method of the Status Object of the component comp (OPC 10000-14 §9.1.10.3), for a Method that disables components, such as CloseConnections (OPC 10000-81 §6.2.5).
+
 #### func (Server) CheckPubSubEnable
 
 ```go
@@ -6119,6 +6127,14 @@ func (s *Server) CheckPubSubEnable(ctx context.Context, comp pubsub.ComponentID)
 CheckPubSubEnable makes, for the caller of the Method call in ctx, the checks of a call of the Enable Method of the Status Object of the component comp (OPC 10000-14 §9.1.10): the AccessController, the RolePermissions and AccessRestrictions, the Guards and the [PubSubAuthorizer](#type-pubsubauthorizer). It lets a Method of a companion specification that enables components, such as EstablishConnections (OPC 10000-81 §6.2.4.3.10), do so with the rights of its caller.
 
 It returns Good or the status of the refused call: Bad\_SessionIDInvalid outside a Method call with a session, Bad\_NodeIDUnknown for a component without a node.
+
+#### func (Server) CheckPubSubRemove
+
+```go
+func (s *Server) CheckPubSubRemove(ctx context.Context, comp pubsub.ComponentID) ua.StatusCode
+```
+
+CheckPubSubRemove is [Server.CheckPubSubEnable](#func-server-checkpubsubenable) for the Method that removes the component comp: RemoveConnection, RemoveGroup, RemoveDataSetWriter, RemoveDataSetReader or RemovePublishedDataSet (OPC 10000-14 §9.1.3.5, §9.1.5.5, §9.1.6.5, §9.1.6.11, §9.1.4.5.6), of the Object that has the component.
 
 #### func (Server) CheckWriteValue
 

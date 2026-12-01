@@ -529,3 +529,68 @@ func TestCheckPubSubEnable(t *testing.T) {
 	plain := newBridgeServer(t)
 	require.Equal(t, ua.StatusBadNotSupported, plain.call(t, func(ctx context.Context) ua.StatusCode { return plain.srv.CheckPubSubEnable(ctx, cid) }))
 }
+
+// TestCheckPubSubDisableRemove: the checks of the Disable and Remove Methods, for the
+// caller, with the name the PubSubAuthorizer gets for a call of each.
+func TestCheckPubSubDisableRemove(t *testing.T) {
+	var deny atomic.Bool
+	var asked atomic.Pointer[string]
+	b := newBridgeServer(t, server.WithPubSub(nil), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, method string) ua.StatusCode {
+		asked.Store(&method)
+		if deny.Load() {
+			return ua.StatusBadUserAccessDenied
+		}
+		return ua.StatusOK
+	}))
+	pds := pubsub.PublishedDataItems("D", pubsub.Var("x", ua.NewNumericNodeID(0, id.ServerServerStatusCurrentTime), ua.TypeIDDateTime))
+	rt := b.srv.PubSub()
+	_, err := rt.AddPublishedDataSet(pds)
+	require.NoError(t, err)
+	_, err = rt.AddConnection(pubsub.AttachReaderGroups(pubsub.AttachWriterGroups(pubsub.UDPConnection("C", psURL("C"), uint16(8)),
+		pubsub.WriterGroup("W", 1, time.Hour, pubsub.DataSetWriter("DW", 1, "D"))),
+		pubsub.ReaderGroup("R", pubsub.DataSetReader("DR", uint16(1), 1, 1, nil))))
+	require.NoError(t, err)
+	remove := map[pubsub.ComponentKind]string{pubsub.KindConnection: "RemoveConnection", pubsub.KindWriterGroup: "RemoveGroup", pubsub.KindReaderGroup: "RemoveGroup",
+		pubsub.KindDataSetWriter: "RemoveDataSetWriter", pubsub.KindDataSetReader: "RemoveDataSetReader", pubsub.KindPublishedDataSet: "RemovePublishedDataSet"}
+	type check = func(context.Context, pubsub.ComponentID) ua.StatusCode
+	call := func(c check, id pubsub.ComponentID) ua.StatusCode {
+		return b.call(t, func(ctx context.Context) ua.StatusCode { return c(ctx, id) })
+	}
+	n := 0
+	for _, c := range rt.Components() {
+		method, ok := remove[c.Kind]
+		if !ok {
+			continue
+		}
+		n++
+		deny.Store(false)
+		require.Equal(t, ua.StatusOK, call(b.srv.CheckPubSubRemove, c.ID), c.Name)
+		require.Equal(t, method, *asked.Load())
+		deny.Store(true)
+		require.Equal(t, ua.StatusBadUserAccessDenied, call(b.srv.CheckPubSubRemove, c.ID), c.Name)
+		if c.Kind == pubsub.KindPublishedDataSet {
+			require.Equal(t, ua.StatusBadNodeIDUnknown, call(b.srv.CheckPubSubDisable, c.ID), "it has no Status")
+			continue
+		}
+		require.Equal(t, ua.StatusBadUserAccessDenied, call(b.srv.CheckPubSubDisable, c.ID), c.Name)
+		require.Equal(t, "Disable", *asked.Load())
+		deny.Store(false)
+		require.Equal(t, ua.StatusOK, call(b.srv.CheckPubSubDisable, c.ID), c.Name)
+	}
+	require.Equal(t, 6, n)
+	// The RolePermissions, without an Authorizer.
+	viewer := newBridgeServer(t, server.WithPubSub(rt.Configuration()), server.WithRoleMapper(server.DefaultRoleMapper))
+	for _, c := range viewer.srv.PubSub().Components() {
+		if _, ok := remove[c.Kind]; ok {
+			require.Equal(t, ua.StatusBadUserAccessDenied, viewer.call(t, func(ctx context.Context) ua.StatusCode { return viewer.srv.CheckPubSubRemove(ctx, c.ID) }), c.Name)
+		}
+	}
+	plain := newBridgeServer(t)
+	for _, c := range []check{b.srv.CheckPubSubDisable, b.srv.CheckPubSubRemove} {
+		require.Equal(t, ua.StatusBadNodeIDUnknown, call(c, 1<<30))
+		require.Equal(t, ua.StatusBadSessionIDInvalid, c(context.Background(), rt.Components()[1].ID))
+	}
+	for _, c := range []check{plain.srv.CheckPubSubDisable, plain.srv.CheckPubSubRemove} {
+		require.Equal(t, ua.StatusBadNotSupported, plain.call(t, func(ctx context.Context) ua.StatusCode { return c(ctx, 1) }))
+	}
+}
