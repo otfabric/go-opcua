@@ -1,5 +1,19 @@
 # go-opcua Releases
 
+## v1.45.0
+
+**Status:** draft
+**Date:** 2026-12-01
+**Previous release:** v1.44.0
+
+The rights of a server's clients are those of the time of the operation. Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
+
+### Changed
+
+- An audit event in an event history keeps its EventType, SourceNode and AttributeId in a HistoryUpdate Replace or Update, and `server.HistoricalEvent.Audit` is set for every event of an AuditEventType.
+
+---
+
 ## v1.44.0
 
 **Date:** 2026-12-01

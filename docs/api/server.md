@@ -1657,6 +1657,7 @@ Semantics, per event (OperationResults):
   - Insert: Bad\_EntryExists when an event with the EventId exists; else insert, Good\_EntryInserted
   - Replace: Bad\_NoEntryExists when no event has the EventId; else replace the fields given in the event, the others stay ("intended to replace fields in existing Event entries", §6.9.4.3), Good\_EntryReplaced
   - Update: when an event has the EventId "the Event will be deleted and the new Event will be inserted (retaining the EventId)" (§6.9.4.4, Good\_EntryReplaced), else insert (Good\_EntryInserted)
+  - Replace and Update of an event with Audit: it stays one, and keeps its EventType, SourceNode and AttributeId, on which depends who may read it and the values in it
 
 ### type EventMonitoredItem
 
@@ -2307,7 +2308,8 @@ UpdateEvents implements EventHistoryUpdater. A replaced event takes the fields g
 type HistoricalEvent struct {
 	Fields map[string]*ua.Variant
 	// Audit is set for an event that was reported as an audit event
-	// ([Server.ReportAuditEvent]), whatever its EventType: who may read it
+	// ([Server.ReportAuditEvent]), whatever its EventType, and for one whose
+	// EventType is an AuditEventType: who may read it, and which of its values,
 	// depends on that. A provider stores it with the Fields.
 	Audit bool
 }

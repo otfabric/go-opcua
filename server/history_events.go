@@ -38,7 +38,8 @@ import (
 type HistoricalEvent struct {
 	Fields map[string]*ua.Variant
 	// Audit is set for an event that was reported as an audit event
-	// ([Server.ReportAuditEvent]), whatever its EventType: who may read it
+	// ([Server.ReportAuditEvent]), whatever its EventType, and for one whose
+	// EventType is an AuditEventType: who may read it, and which of its values,
 	// depends on that. A provider stores it with the Fields.
 	Audit bool
 }
@@ -128,7 +129,8 @@ func (e *HistoricalEvent) eventTypeID() *ua.NodeID { return e.EventType() }
 
 // replacing returns e as the replacement of old. A Replace replaces the fields
 // that e gives (Part 11 §6.9.4.3); an Update replaces the event (§6.9.4.4), with
-// the EventId, EventType and Time of old that e does not give.
+// the EventId, EventType and Time of old that e does not give. An audit event keeps
+// its EventType, SourceNode and AttributeId, or has none of them as before.
 func (e *HistoricalEvent) replacing(old *HistoricalEvent, perform ua.PerformUpdateType) *HistoricalEvent {
 	f := make(map[string]*ua.Variant, len(e.Fields)+len(old.Fields))
 	if perform == ua.PerformUpdateTypeReplace {
@@ -143,9 +145,14 @@ func (e *HistoricalEvent) replacing(old *HistoricalEvent, perform ua.PerformUpda
 		}
 	}
 	if old.Audit {
-		// Who may read an audit event does not change.
-		for _, name := range []string{"EventType", "SourceNode"} {
-			f[name] = old.Fields[name]
+		// Who may read an audit event and the values in it (auditValuesOf) does
+		// not change.
+		for _, name := range []string{"EventType", "SourceNode", "AttributeId"} {
+			if v := old.Fields[name]; v != nil {
+				f[name] = v
+			} else {
+				delete(f, name)
+			}
 		}
 	}
 	return &HistoricalEvent{Fields: f, Audit: old.Audit}
@@ -369,6 +376,7 @@ func (s *Server) recordEventHistory(notifier *ua.NodeID, event *BaseEvent) {
 		return
 	}
 	he := NewHistoricalEvent(event)
+	he.Audit = he.Audit || s.isAuditEventType(he.EventType())
 	if keys := storedFields(filter); keys != nil {
 		for k := range he.Fields {
 			if !keys[k] {

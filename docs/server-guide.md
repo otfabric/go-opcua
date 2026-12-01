@@ -1864,7 +1864,8 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
   with the ReceiveEvents permission of their EventType and SourceNode, which an
   `EventSourceAccessController` or `EventAccessController` may narrow.
 - Updates match events by EventId (Part 11 §6.9.4, §6.9.7). Insert and Update need
-  EventType and Time selected, Replace EventId; the WhereClause must be empty.
+  EventType and Time selected, Replace EventId; the WhereClause must be empty. An audit
+  event keeps its EventType, SourceNode and AttributeId.
 - `RecordEvent(notifier, server.NewHistoricalEvent(ev))` seeds a history directly.
 - Your own store implements `EventHistoryProvider` (and optionally
   `EventHistoryUpdater` / `EventHistoryDeleter`) on the value given to `SetHistorian`.
