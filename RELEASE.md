@@ -13,6 +13,7 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - `Subscription.ID`: the id of a subscription, which may be read while it is recreated.
 - `gdsserver.PendingRequest.SubjectName` and `CertificateRequest`: what an administrator compares with the record of the application before `GDS.ApproveRequest`. The GDS does not compare them.
 - `gdsserver.Issuer.History` and `ScheduledCRL`, `RevokedCertificate.Listed`, `Config.RevocationRetention` (`DefaultRevocationRetention`, 10 years).
+- `server.WithMaxConnections`: the SecureChannels, and the connections of opc.https and of opcua+uajson, that a server keeps (1000).
 
 ### Changed
 
@@ -40,6 +41,10 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - GDS: a revoked certificate that has expired leaves the CRL once a regularly scheduled CRL that was signed after its expiry listed it (RFC 5280 §3.3). The CRL that a revocation makes is not one, and does not delay the next. What the CRL lists no longer stays revoked in a record of its own, after a restart too, and is listed again when the clock was set back. An expiry that a record of an earlier version does not have is completed from the certificates of the registered applications.
 - GDS: a CA of `Config.Issuers` with the key of the stored one, as that of a renewed certificate, keeps its revocations and goes on with its CRL number. The revocations of a CA that one with another key replaces stay in the Store and go on when the key is configured again.
 - `gds.DecodePrivateKey` refuses an encrypted PEM key of more than 2000000 PBKDF2 iterations (10000000 before).
+- At the limit of its connections a server closes the oldest unused SecureChannel that has no Session (OPC 10000-4 §5.6.2.1), or the connection of opc.https or opcua+uajson that has had no request for the longest time; without one it refuses the new connection, with `Bad_TcpServerTooBusy` on opc.tcp and opc.wss. A listener has at most 256 connections in the handshake.
+- opc.https and opcua+uajson: the requests of Sessions and the others have shares of their own of what may be in flight, and bounded backlogs (`Bad_ResourceUnavailable` beyond); the requests that are read and decoded at the same time are bounded too (HTTP status 503). A request never gets the id of one that the server has not answered yet.
+- A Session is kept alive by the requests on its own channel only, and by an ActivateSession that succeeds; 10 in a row that fail close it.
+- A CreateSession whose client certificate is refused closes no Session to make room.
 
 ### Fixed
 
@@ -47,6 +52,7 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - A server certificate that is refused, or seen in a CreateSession, on a channel that was replaced meanwhile does not count for the channel that replaced it.
 - A request or response whose context ends between its chunks is aborted on the wire (OPC 10000-6 §6.7.3), and the SecureChannel goes on.
 - The first chunk of a message with sequence number 0 is part of it.
+- opc.https: the answer to a request that is refused has a write timeout too.
 
 ---
 

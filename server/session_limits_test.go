@@ -267,11 +267,6 @@ func TestSessionBroker_ReclaimsAbandoned(t *testing.T) {
 	s.channelID.Store(6)
 	open[6] = true
 
-	// A request on a new channel moves the session there.
-	sb.touchTokenOn(live.AuthTokenID, 9)
-	require.EqualValues(t, 9, live.channelID.Load())
-	sb.touchTokenOn(live.AuthTokenID, 0)
-	require.EqualValues(t, 9, live.channelID.Load(), "a virtual channel does not move it")
 }
 
 // TestCreateSession_ReclaimsSessionOfClosedChannel: the SecureChannelId of a

@@ -659,6 +659,9 @@ type SecureChannel struct {
 
 	// closing is channel used to indicate to go routines that the secure channel is closing
 
+	// refused is the error of an Error message of the peer before the channel was
+	// open, nil without one.
+
 	// startDispatcher ensures only one dispatcher is running
 
 	// requestID is a "global" counter shared between multiple channels and tokens

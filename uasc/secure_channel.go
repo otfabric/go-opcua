@@ -83,6 +83,10 @@ type SecureChannel struct {
 	closing      chan struct{}
 	disconnected chan struct{}
 
+	// refused is the error of an Error message of the peer before the channel was
+	// open, nil without one.
+	refused atomic.Pointer[error]
+
 	// startDispatcher ensures only one dispatcher is running
 	startDispatcher sync.Once
 
@@ -414,7 +418,16 @@ func (s *SecureChannel) dispatcher() {
 					// carries no request ID. Broadcast it to all pending handlers so
 					// callers receive the specific OPC UA status code rather than bare
 					// io.EOF when the disconnected channel fires on the next loop.
+					// A peer that refuses the connection can send it before the
+					// client has a request to open the channel: see refusal.
+					opening := s.activeInstanceOrNil() == nil
+					if opening {
+						s.refused.Store(&msg.Err)
+					}
 					s.failHandlers(msg)
+					if opening {
+						return
+					}
 				} else if ok {
 					select {
 					case h.ch <- msg:
@@ -1615,7 +1628,7 @@ func (s *SecureChannel) awaitResponse(ctx context.Context, reqID uint32, ch <-ch
 			return err
 		}
 		s.popHandler(reqID)
-		return io.EOF
+		return s.refusal()
 	case <-timer.C:
 		if err, ok := delivered(); ok {
 			return err
@@ -1623,6 +1636,15 @@ func (s *SecureChannel) awaitResponse(ctx context.Context, reqID uint32, ch <-ch
 		s.popHandler(reqID)
 		return ua.StatusBadTimeout
 	}
+}
+
+// refusal returns the error of a request on a channel that has ended: that of the
+// Error message of the peer if it came before the channel was open, io.EOF otherwise.
+func (s *SecureChannel) refusal() error {
+	if err := s.refused.Load(); err != nil {
+		return *err
+	}
+	return io.EOF
 }
 
 // pendingRequest is a request waiting for its response: the channel the

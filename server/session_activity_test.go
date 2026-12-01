@@ -124,7 +124,7 @@ func TestExpiredSessionNotRevived(t *testing.T) {
 	sess.setTimeout(time.Second)
 	backdate(sess, time.Now().Add(-2*time.Second))
 
-	sb.touchToken(sess.AuthTokenID)
+	sb.touchToken(sess.AuthTokenID, nil)
 	require.True(t, sess.expired(time.Now()), "the arriving request revived the session")
 	require.Nil(t, sb.Session(sess.AuthTokenID), "the lookup returned an expired session")
 	require.True(t, sess.expired(time.Now()), "the lookup revived the session")
@@ -134,7 +134,7 @@ func TestExpiredSessionNotRevived(t *testing.T) {
 	live := sb.NewSession()
 	live.setTimeout(time.Minute)
 	backdate(live, time.Now().Add(-30*time.Second))
-	sb.touchToken(live.AuthTokenID)
+	sb.touchToken(live.AuthTokenID, nil)
 	require.Less(t, live.idle(time.Now()), time.Second)
 	require.Same(t, live, sb.Session(live.AuthTokenID))
 }

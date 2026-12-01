@@ -66,8 +66,19 @@ func (c *Client) TestingInjectChannelError(err error) {
 // and changing whether a SetTrustList does.
 func (c *Client) TestingHoldInstall(err error) (checked, changing func() bool, release func()) {
 	old := c.peer.Load()
-	c.connMu.Lock()
-	c.sechanErr <- err
+	// The monitor needs connMu to wait for the error: hold it once the monitor has
+	// taken the error.
+	for taken := false; !taken; {
+		c.connMu.Lock()
+		c.sechanErr <- err
+		select {
+		case err = <-c.sechanErr:
+			c.connMu.Unlock()
+			time.Sleep(time.Millisecond)
+		default:
+			taken = true
+		}
+	}
 	checked = func() bool { p := c.peer.Load(); return p != old && bytes.Equal(p.pc.Certificate, old.pc.Certificate) }
 	changing = func() bool {
 		if c.trustMu.TryRLock() {

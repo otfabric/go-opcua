@@ -158,3 +158,53 @@ func TestListenerAcceptNotBlockedBySilentPeer(t *testing.T) {
 		t.Fatal("the pending connection was left open after the listener closed")
 	}
 }
+
+// TestListener_handshakes: a connection that does not go through the handshake
+// makes room for a new one when there are too many of them.
+func TestListener_handshakes(t *testing.T) {
+	ln, err := Listen(context.Background(), "opc.tcp://127.0.0.1:0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.maxPending = 2
+	addr := ln.Addr().String()
+	accepted := make(chan error, 2)
+	go func() {
+		defer close(accepted)
+		for {
+			c, err := ln.Accept(context.Background())
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			if err == nil {
+				accepted <- nil
+				defer func() { _ = c.Close() }()
+			}
+		}
+	}()
+	var silent []net.Conn
+	for range 3 {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = c.Close() }()
+		silent = append(silent, c)
+	}
+	_ = silent[0].SetReadDeadline(time.Now().Add(5 * time.Second))
+	var ne net.Error
+	if _, err := silent[0].Read(make([]byte, 1)); err == nil || errors.As(err, &ne) && ne.Timeout() {
+		t.Fatalf("the oldest connection in the handshake was not closed: %v", err)
+	}
+	c, err := Dial(context.Background(), "opc.tcp://"+addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+	if _, ok := <-accepted; !ok {
+		t.Fatal("a connection that was closed in the handshake ended Accept")
+	}
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

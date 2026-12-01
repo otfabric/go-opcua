@@ -11,7 +11,9 @@ import (
 	"crypto/subtle"
 	"crypto/x509/pkix"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/trustlist"
@@ -78,6 +80,31 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 		return nil, ua.StatusBadSecurityChecksFailed
 	}
 
+	// "If the securityPolicyUri is None, the Server shall ignore the
+	// ApplicationInstanceCertificate" (Part 4 §5.7.2.2): it is neither
+	// checked against the trust list nor kept as the certificate of the
+	// session. Some clients (node-opcua) send theirs anyway.
+	clientCert := req.ClientCertificate
+	if sc != nil && sc.SecurityPolicyURI() == ua.SecurityPolicyURINone {
+		clientCert = nil
+	}
+
+	// Validate the client's application certificate against the server's
+	// configured trust store (Part 4 §5.7.2.2, §6.1.3), before another
+	// session may have to make room. Skip validation when
+	// no validator is configured (the secure channel still enforces message
+	// integrity; this is an additional application-level trust check).
+	checked := s.srv.cfg.clientCertificateValidator != nil && len(clientCert) > 0
+	if checked {
+		var check certCheck
+		outside(ctx, func(context.Context) { check = s.srv.cfg.checkClientCertificate(clientCert) })
+		reportCheck(ctx, check)
+		if check.err != nil {
+			s.srv.cfg.logger.Warn("client certificate rejected", "error", check.err)
+			return nil, trustlist.ServiceStatus(check.status())
+		}
+	}
+
 	// New session. The server keeps a bounded number of sessions; closed
 	// and timed-out ones have left the broker and do not count
 	// (Part 4 §5.7.2: Bad_TooManySessions). A full server closes the
@@ -100,43 +127,18 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	sess.setTimeout(sessionTimeout)
 
 	nonce := make([]byte, sessionNonceLength)
-	if _, err := rand.Read(nonce); err != nil {
-		s.srv.cfg.logger.Warn("error creating session nonce")
-		return nil, ua.StatusBadInternalError
-	}
+	_, _ = rand.Read(nonce) // never fails
 	sess.serverNonce = nonce
 	sess.clientNonce = req.ClientNonce
 	if sc != nil {
 		sess.channel.Store(sc)
 	}
 
-	// "If the securityPolicyUri is None, the Server shall ignore the
-	// ApplicationInstanceCertificate" (Part 4 §5.7.2.2): it is neither
-	// checked against the trust list nor kept as the certificate of the
-	// session. Some clients (node-opcua) send theirs anyway.
-	clientCert := req.ClientCertificate
-	if sc != nil && sc.SecurityPolicyURI() == ua.SecurityPolicyURINone {
-		clientCert = nil
-	}
 	sess.remoteCertificate = clientCert
 	sess.applicationURI = clientApplicationURI(req)
 	sess.maxResponse = req.MaxResponseMessageSize
 
-	// Validate the client's application certificate against the server's
-	// configured trust store (Part 4 §5.7.2.2, §6.1.3). Skip validation when
-	// no validator is configured (the secure channel still enforces message
-	// integrity; this is an additional application-level trust check).
-	if s.srv.cfg.clientCertificateValidator != nil && len(clientCert) > 0 {
-		var check certCheck
-		outside(ctx, func(context.Context) { check = s.srv.cfg.checkClientCertificate(clientCert) })
-		reportCheck(ctx, check)
-		if check.err != nil {
-			s.srv.cfg.logger.Warn("client certificate rejected", "error", check.err)
-			// The client never learns of the session: do not keep it
-			// until its timeout.
-			_ = s.srv.sb.Close(sess.AuthTokenID)
-			return nil, trustlist.ServiceStatus(check.status())
-		}
+	if checked {
 		sess.clientTrusted = true
 		if s.srv.isVirtualChannel(sc) {
 			sess.recheckIn(certRecheckInterval, time.Now())
@@ -206,7 +208,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		return nil, err
 	}
 
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.alive(req.RequestHeader.AuthenticationToken)
 	if sess == nil {
 		return nil, ua.StatusBadSessionIDInvalid
 	}
@@ -227,7 +229,9 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	// certificate (Part 4 §5.7.3.1). The user identity is compared once the
 	// token has been validated.
 	rebind := !sess.boundTo(sc)
-	if rebind {
+	if !rebind {
+		sess.touch()
+	} else {
 		if !sess.activated.Load() {
 			s.srv.cfg.logger.Warn("ActivateSession rejected: first activation not on the channel of CreateSession")
 			return nil, ua.StatusBadSecureChannelIDInvalid
@@ -258,6 +262,10 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		}
 	}
 
+	// From here on the client is the one the session is for, and what can be
+	// wrong is the user.
+	defer func() { s.countFailedActivation(sess, err) }()
+
 	// The client computed its user token signature / encrypted its password
 	// against the nonce it last received, so keep that one for validating the
 	// identity token before handing out the next nonce.
@@ -265,10 +273,7 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	prevNonce := sess.serverNonce
 
 	nonce := make([]byte, sessionNonceLength)
-	if _, err := rand.Read(nonce); err != nil {
-		s.srv.cfg.logger.Warn("error creating session nonce")
-		return nil, ua.StatusBadInternalError
-	}
+	_, _ = rand.Read(nonce) // never fails
 
 	// Extract user identity, validate credentials, and resolve roles. The
 	// session takes the identity only once it has been accepted: a rejected
@@ -411,6 +416,11 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	if sc != nil {
 		sess.channel.Store(sc)
 	}
+	if id := requestChannelID(ctx); id != 0 {
+		sess.channelID.Store(id)
+	}
+	sess.touch()
+	sess.failedActivations.Store(0)
 	reactivated := sess.activated.Swap(true)
 	s.srv.observeSessionActivated(sc, sess, reactivated)
 	if reactivated {
@@ -429,6 +439,25 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 	}
 
 	return response, nil
+}
+
+// maxFailedActivations is how many ActivateSession requests in a row may have
+// a user identity token that is not accepted before the server closes the
+// session: a session is not for trying passwords. A validator of the
+// application bounds the attempts over all sessions.
+const maxFailedActivations = 10
+
+// countFailedActivation counts an ActivateSession of sess that failed with
+// err, if its user was refused, and closes the session after the last one
+// allowed.
+func (s *SessionService) countFailedActivation(sess *session, err error) {
+	if !errors.Is(err, ua.StatusBadUserAccessDenied) && !errors.Is(err, ua.StatusBadIdentityTokenRejected) &&
+		!errors.Is(err, ua.StatusBadIdentityTokenInvalid) {
+		return
+	}
+	if sess.failedActivations.Add(1) == maxFailedActivations {
+		s.srv.closeKeepingSubscriptions(sess, slog.LevelWarn, "too many user identity tokens of a session were refused: the session is closed")
+	}
 }
 
 // validateX509UserToken verifies an X509IdentityToken presented in ActivateSession.
@@ -649,7 +678,7 @@ func (s *SessionService) decryptUserPassword(sc *uasc.SecureChannel, sess *sessi
 		return nil, ua.StatusBadIdentityTokenInvalid
 	}
 	pwLen := n - len(serverNonce)
-	if !bytes.Equal(secret[pwLen:], serverNonce) {
+	if subtle.ConstantTimeCompare(secret[pwLen:], serverNonce) != 1 {
 		return nil, ua.StatusBadIdentityTokenInvalid
 	}
 	return secret[:pwLen], ua.StatusOK

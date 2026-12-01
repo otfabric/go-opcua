@@ -107,6 +107,9 @@ type session struct {
 	// activated is set once ActivateSession succeeded. Until then the
 	// session cannot be used for anything but activating or closing it.
 	activated atomic.Bool
+	// failedActivations counts the ActivateSession requests in a row whose
+	// user was refused.
+	failedActivations atomic.Int32
 
 	// channel is the SecureChannel the session is associated with: the
 	// channel of CreateSession, then the one of the last successful
@@ -516,27 +519,28 @@ func (sb *sessionBroker) Session(authToken *ua.NodeID) *session {
 }
 
 // touchToken restarts the timeout of the session with the given
-// authentication token, if there is one. The channels call it when a request
-// arrives: Part 4 §5.7.2 counts the time since the server received a request,
-// and a request may wait behind slow ones (those of its session, or of every
-// session with WithParallelSessions(false)), so it must already keep its
-// session alive.
-func (sb *sessionBroker) touchToken(authToken *ua.NodeID) {
-	sb.touchTokenOn(authToken, 0)
-}
-
-// touchTokenOn is touchToken for a request that arrived on the secure
-// channel channelID (0: a virtual channel); the session is then on it.
-func (sb *sessionBroker) touchTokenOn(authToken *ua.NodeID, channelID uint32) {
+// authentication token, if there is one that a request on sc may use. The
+// channels call it when a request arrives: Part 4 §5.7.2 counts the time since
+// the server received a request, and a request may wait behind slow ones
+// (those of its session, or of every session with WithParallelSessions(false)),
+// so it must already keep its session alive. A request on another channel does
+// not: only an ActivateSession that succeeds moves the session to it.
+func (sb *sessionBroker) touchToken(authToken *ua.NodeID, sc *uasc.SecureChannel) {
 	if authToken == nil {
 		return
 	}
-	sb.mu.Lock()
-	s := sb.s[authToken.String()]
-	sb.mu.Unlock()
-	if s != nil && s.touchIfAlive(time.Now()) && channelID != 0 {
-		s.channelID.Store(channelID)
+	if s := sb.peek(authToken); s != nil && s.boundTo(sc) {
+		s.touchIfAlive(time.Now())
 	}
+}
+
+// alive returns the session with the given token without restarting its
+// timeout, or nil if there is none or it has timed out.
+func (sb *sessionBroker) alive(authToken *ua.NodeID) *session {
+	if s := sb.peek(authToken); s != nil && !s.expired(time.Now()) {
+		return s
+	}
+	return nil
 }
 
 // reapExpired removes and returns the sessions whose timeout has elapsed.

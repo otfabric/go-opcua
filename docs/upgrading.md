@@ -32,6 +32,9 @@ in minor releases, and most have no option to restore the behaviour before.
 | GDS: the stored `Issuer` has new fields (`History`, `ScheduledCRL`, `Listed` of its revoked certificates) | A `Store` of your own keeps them (a JSON or gob encoding of the struct does). Stores of earlier versions are read: expired certificates on a CRL stay until the next scheduled one. Earlier versions read the store and drop the new fields when they write an issuer: they then know only the revoked certificates on the CRL, and those that left it have expired. Keep a copy of the store for a downgrade |
 | GDS: a `Store` gets the records of replaced CAs, `Issuer.Name` with `-retired-` and 32 hexadecimal digits, without a private key | A `Store` of your own accepts such names. Earlier versions ignore the records |
 | `gds.DecodePrivateKey` refuses an encrypted PEM key of more than 2000000 PBKDF2 iterations | Encrypt the key with fewer: OpenSSL has 2048, this module 100000 |
+| A server has at most 1000 SecureChannels, and as many connections of opc.https and of opcua+uajson. At the limit the oldest unused SecureChannel without a Session is closed | Raise `server.WithMaxConnections` above what your clients need, together with `WithMaxSessions` |
+| opc.https and opcua+uajson: requests beyond the backlog of their Session or network address are refused with `Bad_ResourceUnavailable`, or the HTTP status 503 | Clients behind one proxy share the share of its address until their Sessions are activated: raise `WithMaxPendingResponses` for many of them |
+| A Session is closed after 10 ActivateSession requests in a row that fail | A client with another password creates a new Session; its subscriptions are transferred |
 
 ## To v1.44.0
 

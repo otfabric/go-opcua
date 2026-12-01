@@ -90,6 +90,10 @@ type channelWriter struct {
 	// accepted: requests that arrive from then on are dropped.
 	refused atomic.Bool
 
+	// used is when the channel was made or last sent a request, since
+	// monoEpoch.
+	used atomic.Int64
+
 	// opening is set while an OpenSecureChannel request is validated. It stays
 	// set when the request is refused, until the channel has ended: the Error
 	// message with the reason has yet to be sent.
@@ -119,7 +123,7 @@ func newChannelWriter(sc *uasc.SecureChannel, conn *uacp.Conn, logger *slog.Logg
 	if logger == nil {
 		logger = silentLogger()
 	}
-	return &channelWriter{
+	w := &channelWriter{
 		sc:      sc,
 		conn:    conn,
 		logger:  logger,
@@ -129,6 +133,8 @@ func newChannelWriter(sc *uasc.SecureChannel, conn *uacp.Conn, logger *slog.Logg
 		done:    make(chan struct{}),
 		exited:  make(chan struct{}),
 	}
+	w.touch()
+	return w
 }
 
 // acquire takes an in-flight slot for a request that was just received. It

@@ -328,7 +328,7 @@ func (s *Server) checkSession(sc *uasc.SecureChannel, req ua.Request) (*session,
 	if hdr == nil || hdr.AuthenticationToken == nil {
 		return nil, ua.StatusBadSessionIDInvalid
 	}
-	sess := s.sb.Session(hdr.AuthenticationToken)
+	sess := s.sb.alive(hdr.AuthenticationToken)
 	if sess == nil {
 		return nil, ua.StatusBadSessionIDInvalid
 	}
@@ -338,6 +338,7 @@ func (s *Server) checkSession(sc *uasc.SecureChannel, req ua.Request) (*session,
 	if !sess.boundTo(sc) {
 		return nil, ua.StatusBadSecureChannelIDInvalid
 	}
+	sess.touch()
 	return sess, ua.StatusOK
 }
 

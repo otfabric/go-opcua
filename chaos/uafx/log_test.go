@@ -58,16 +58,20 @@ func connectionLogUnderFaults(t *testing.T, o fxserver.LogOptions, complete bool
 	)
 	trace := ua.NewGUID("72962B91-FA75-4AE6-8D28-B404DC7DAF63")
 	const workers = 3
-	for i := range workers {
+	// All connect before the first one calls: they have a short RequestTimeout.
+	clients := make([]*opcua.Client, workers)
+	for i := range clients {
 		url := proxy.EndpointURL()
 		if i == 0 {
 			url = e.url // calls without faults, so that there are many
 		}
-		c := client(t, url,
+		clients[i] = client(t, url,
 			opcua.AutoReconnect(true),
 			opcua.ReconnectInterval(20*time.Millisecond),
 			opcua.RequestTimeout(2*time.Second),
 		)
+	}
+	for i, c := range clients {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
