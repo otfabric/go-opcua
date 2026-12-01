@@ -216,6 +216,7 @@ func TestDecodeErrorsV5(t *testing.T) {
 		"empty topic":          append([]byte{TypePublish << 4, 0, 0}, props()...),
 		"dup qos0":             append(append([]byte{TypePublish<<4 | 8}, appendString(nil, "t")...), props()...),
 		"connack flags":        append([]byte{TypeConnack << 4, 2, 0}, props()...),
+		"connack too many":     append([]byte{TypeConnack << 4, 0, 0}, props(many...)...),
 		"connack receive 0":    append([]byte{TypeConnack << 4, 0, 0}, props(propReceiveMaximum, 0, 0)...),
 		"connack max size 0":   append([]byte{TypeConnack << 4, 0, 0}, props(propMaximumPacketSize, 0, 0, 0, 0)...),
 		"connack max qos 2":    append([]byte{TypeConnack << 4, 0, 0}, props(propMaximumQoS, 2)...),

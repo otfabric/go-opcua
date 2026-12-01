@@ -106,12 +106,22 @@ func TestCertificates_ApplicationURIFixedAtRequest(t *testing.T) {
 	require.NoError(t, admin.UpdateApplication(ctx, rec))
 	require.Len(t, e.gds.Requests(), 2, "another change keeps them")
 
+	// The request of another application stays.
+	otherRec := clientRecord()
+	otherRec.ApplicationURI = "urn:other:kept"
+	otherID, err := admin.RegisterApplication(ctx, otherRec)
+	require.NoError(t, err)
+	_, err = ca.StartNewKeyPairRequest(ctx, otherID, nil)
+	require.NoError(t, err)
+
 	rec.ApplicationURI = "urn:other:application"
 	failOn(e.store, "DeleteRequest")
 	require.Error(t, admin.UpdateApplication(ctx, rec))
 	failOn(e.store)
 	require.NoError(t, admin.UpdateApplication(ctx, rec))
-	require.Empty(t, e.gds.Requests())
+	left := e.gds.Requests()
+	require.Len(t, left, 1)
+	require.Equal(t, otherRec.ApplicationURI, left[0].ApplicationURI)
 	for _, rid := range rids {
 		_, err = ca.FinishRequest(ctx, appID, rid)
 		require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
