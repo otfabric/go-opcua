@@ -143,7 +143,8 @@ cover: coverage ## Open coverage report in browser
 
 install-py-opcua: ## Install Python opcua package (for integration tests)
 	@echo "Installing Python opcua package"
-	@pip3 install opcua
+	@pip3 install --require-hashes -r tests/python/requirements-build.txt
+	@pip3 install --require-hashes --no-build-isolation -r tests/python/requirements.txt
 
 gen: ## Regenerate code (stringer, go generate)
 	@echo "Regenerating code"

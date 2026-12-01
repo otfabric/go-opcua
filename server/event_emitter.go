@@ -18,6 +18,11 @@ type EventEmitter interface {
 // node or, if it is an Object used as EventNotifier, a View that has it and
 // supports Events (Part 3 §5.4); the items of its other Attributes get data changes only (Part 4 §7.25).
 // The fields should contain the event fields matching the select clauses requested by clients.
+//
+// The fields are sent as they are, with no event the server knows: no filter is applied,
+// and neither the ReceiveEvents permission nor the AccessRestrictions of the notifier and
+// of an event are checked again when they are sent. An event whose receivers may lose
+// their rights belongs in EmitBaseEvent.
 func (s *Server) EmitEvent(nodeID *ua.NodeID, fields *ua.EventFieldList) error {
 	if s.monitoredItems() == nil {
 		return nil

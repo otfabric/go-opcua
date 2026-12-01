@@ -1346,7 +1346,7 @@ fields := &ua.EventFieldList{
         ua.MustVariant("Temperature exceeded 100°C"),
     },
 }
-s.EmitEvent(nodeID, fields) // to the event items of nodeID and of its Views
+s.EmitEvent(nodeID, fields) // to the event items of nodeID and of its Views, with no further check of their rights
 
 // BaseEventType-shaped event — applies each item's EventFilter SelectClauses / OfType
 err := s.EmitBaseEvent(nodeID, &server.BaseEvent{
