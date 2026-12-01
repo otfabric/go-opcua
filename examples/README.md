@@ -29,6 +29,9 @@ those of [`internal/setup`](internal/setup/setup.go); the programs of
 These programs have no security, and say so when they start or in their
 documentation: `uafx/*`, `pubsub/publisher` and `pubsub/subscriber`.
 
+`crypto`, `server_test` and `server/server.go` are deprecated: they have flags of
+their own, and the programs they name replace them.
+
 ## Connect
 
 | Topic | Example |

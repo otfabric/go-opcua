@@ -26,16 +26,24 @@ The records, by key in the namespace:
 ## Constants
 
 ```go
+const CurrentSchema = 2
+```
+
+CurrentSchema is the version of the records this package writes. It reads those of version 1, which have no instances of the SecurityGroups.
+
+```go
 const Namespace = "sks"
 ```
 
 Namespace is the namespace of the records in the backend.
 
 ```go
-const Schema = 2
+const Schema = 1
 ```
 
-Schema is the version of the records this package writes. It reads those of version 1, which have no instances of the SecurityGroups.
+Schema is the first version of the records.
+
+Deprecated: this package writes records of CurrentSchema. The value of Schema stays 1.
 
 ## Variables
 

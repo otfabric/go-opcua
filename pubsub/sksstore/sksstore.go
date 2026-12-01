@@ -55,9 +55,15 @@ import (
 // Namespace is the namespace of the records in the backend.
 const Namespace = "sks"
 
-// Schema is the version of the records this package writes. It reads those of
-// version 1, which have no instances of the SecurityGroups.
-const Schema = 2
+// Schema is the first version of the records.
+//
+// Deprecated: this package writes records of CurrentSchema. The value of Schema
+// stays 1.
+const Schema = 1
+
+// CurrentSchema is the version of the records this package writes. It reads
+// those of version 1, which have no instances of the SecurityGroups.
+const CurrentSchema = 2
 
 // Options configure Open and OpenDir.
 type Options struct {
@@ -109,7 +115,7 @@ var ErrClosed = errors.New("sksstore: closed")
 // holds records that do not decode (fxstore.ErrCorrupt). Close does not
 // close s.
 func Open(ctx context.Context, s fxstore.Store, o Options) (*Store, error) {
-	d, err := fxstore.OpenDomain(ctx, s, fxstore.DomainOptions{Namespace: Namespace, Owner: o.Owner, Schema: Schema, Limits: o.Limits})
+	d, err := fxstore.OpenDomain(ctx, s, fxstore.DomainOptions{Namespace: Namespace, Owner: o.Owner, Schema: CurrentSchema, Limits: o.Limits})
 	if err != nil {
 		return nil, fmt.Errorf("sksstore: %w", err)
 	}

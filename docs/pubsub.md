@@ -1188,7 +1188,7 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   (`StoredTarget.Instances`): a push target is not connected to a SecurityGroup
   that was removed and added again with the same id while there was no
   KeyPusher. Connect it again if it is to have the keys.
-- The records have `sksstore.Schema` 2. Those of version 1 are read, as
+- The records have `sksstore.CurrentSchema` 2. Those of version 1 are read, as
   SecurityGroups without instances; a library that writes version 1 refuses a
   store of version 2 (`fxstore.ErrSchema`).
 

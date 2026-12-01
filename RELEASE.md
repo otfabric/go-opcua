@@ -22,7 +22,7 @@ Documentation, examples and tests; stricter limits on what peers send, and corre
 
 ### Changed
 
-- The example programs sign and encrypt by default, with the certificates of `examples/pki`; `-insecure` connects without security. Their flags are the same in every program. Those that have no security say so.
+- The example programs sign and encrypt by default, with the certificates of `examples/pki`; `-insecure` connects without security. Their flags are the same in every program but the deprecated ones. Those that have no security say so.
 - README: a quick start that is secure and is tested, with the capabilities, the evidence and the limits in short. Its lists are in [docs/features.md](docs/features.md), the comparison with other stacks in [docs/comparison.md](docs/comparison.md).
 - A server refuses a WebSocket that a browser opens for a page of another host, unless `WebSocketOrigins` lists it. Clients that send no `Origin` are not affected.
 - The UAFX Methods act with the rights of their caller: EstablishConnections enables what the caller may enable and stores Variables it may write, an endpoint owns the PubSub components its call created, and the file of the ConnectionManager has no secrets for callers that may not write it, and null values for the properties of the sets.
@@ -42,9 +42,10 @@ Documentation, examples and tests; stricter limits on what peers send, and corre
 - Discovery and GDS: bounds on the size of a registration and on the certificates of an application; a CRL leaves out certificates that have expired (RFC 5280 §3.3); a change of the ApplicationUri drops the open requests of an application.
 - A server that registers with an LDS-ME is listed under the URL it registered, whatever another host announces with mDNS; host names are compared completely. A certificate that expired before it was revoked is on one CRL.
 
-### Removed
+### Deprecated
 
-- Three example programs: `crypto`, which `security` and `ExampleClient_DetachSession` replace; `server_test`, a server with obsolete security policies, which `quickstart/server` and `server.ExampleEnableSecurity` replace; `server/server.go`, which accepted one connection without speaking OPC UA. No API is removed.
+- `sksstore.Schema` stays 1; `sksstore.CurrentSchema` (2) is the version of the records the package writes.
+- Three example programs: `crypto`, which `security` and `ExampleClient_DetachSession` replace; `server_test`, a server with obsolete security policies, which `quickstart/server` and `server.ExampleEnableSecurity` replace; `server/server.go`, which accepts one connection without speaking OPC UA.
 
 ### Fixed
 
