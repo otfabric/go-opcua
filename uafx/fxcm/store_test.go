@@ -120,14 +120,17 @@ func TestStoreSetOutcomes(t *testing.T) {
 	ss, _ := m.StoreStatus()
 	require.True(t, ss.Store.Fenced)
 	f.FailLoadsWith(nil)
-	require.Eventually(t, func() bool { ss, _ := m.StoreStatus(); return !ss.Store.Fenced }, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { ss, _ := m.StoreStatus(); return !ss.Store.Fenced && !ss.Reconciling }, 10*time.Second, 10*time.Millisecond)
 	require.Equal(t, []string{"a"}, keyNames(m))
 
 	// Unknown and landed: the settle brings the set in.
 	f.FailApply(storetest.FailApplied)
 	_, err = m.Add(named("d"))
 	require.ErrorIs(t, err, ua.StatusBadInternalError)
-	require.Eventually(t, func() bool { return len(keyNames(m)) == 2 }, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool {
+		ss, _ := m.StoreStatus()
+		return !ss.Store.Fenced && !ss.Reconciling && len(keyNames(m)) == 2
+	}, 10*time.Second, 10*time.Millisecond)
 	require.Equal(t, []string{"a", "d"}, keyNames(m))
 
 	// A commit that fails leaves the edit open.

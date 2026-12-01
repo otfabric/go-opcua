@@ -236,7 +236,7 @@ func TestStoreJournalE2E(t *testing.T) {
 		st, _ := m.Status(k)
 		assert.True(t, slices.ContainsFunc(st.Endpoints, func(e fxcm.EndpointRecord) bool { return e.Class == fxcm.Unresolved }),
 			"an endpoint whose record was not written is not trusted: %+v", st.Endpoints)
-		require.Eventually(t, func() bool { ss, _ := m.StoreStatus(); return !ss.Store.Fenced }, 10*time.Second, 10*time.Millisecond)
+		require.Eventually(t, func() bool { ss, _ := m.StoreStatus(); return !ss.Store.Fenced && !ss.Reconciling }, 10*time.Second, 10*time.Millisecond)
 		// The other AutomationComponent's completion may come after the
 		// lost write: refused while the store is fenced, its intent stays
 		// too.
@@ -367,6 +367,6 @@ func TestStoreFenceInFlightE2E(t *testing.T) {
 	assert.LessOrEqual(t, sent, uint32(intents), "every call sent had its intent committed")
 	mu.Unlock()
 	f.FailLoadsWith(nil)
-	require.Eventually(t, func() bool { ss, _ := m.StoreStatus(); return !ss.Store.Fenced }, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { ss, _ := m.StoreStatus(); return !ss.Store.Fenced && !ss.Reconciling }, 10*time.Second, 10*time.Millisecond)
 	assert.Equal(t, sent, m.Counters().EstablishCallCount+m.Counters().CloseCallCount)
 }
