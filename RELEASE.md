@@ -8,6 +8,10 @@
 
 Safeguards of certificate management. Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 
+### Added
+
+- `gdsserver.PendingRequest.SubjectName` and `CertificateRequest`: what an administrator compares with the record of the application before `GDS.ApproveRequest`. The GDS does not compare them.
+
 ### Changed
 
 - `gds.PullClient` does not call StartSigningRequest, StartNewKeyPairRequest and FinishRequest, and `gds.Client` not UpdateCertificate, CreateSigningRequest and the Methods of the KeyCredentials, on a channel that is not encrypted (OPC 10000-12 §7.9.3 to §7.9.5, §7.10.5, §7.10.10, §8.6.3, §8.6.6 to §8.6.8), whatever the arguments. `gds.ErrNotEncrypted` names the way out, and is `Bad_SecurityModeInsufficient`, the status of servers for such a call. There is no option to turn it off.

@@ -579,6 +579,15 @@ type PendingRequest struct {
 	// DomainNames are the host names and IP addresses the certificate
 	// gets (Request.DomainNames).
 	DomainNames []string
+	// SubjectName is the subject of the certificate: the one
+	// StartNewKeyPairRequest names, or that of the CertificateRequest
+	// (RFC 2253); empty when the request has none, and the certificate gets the
+	// first name of the application. The GDS does not compare it with the
+	// record of the application: whoever approves the request does.
+	SubjectName string
+	// CertificateRequest is the PKCS #10 request (DER) of a
+	// StartSigningRequest.
+	CertificateRequest []byte
 }
 ```
 

@@ -4,10 +4,14 @@ package gdsserver
 
 import (
 	"crypto"
+	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"errors"
+	"fmt"
+	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -100,6 +104,50 @@ func TestCertificates_SigningRequestApproval(t *testing.T) {
 	require.Len(t, certs, 1)
 	require.True(t, types[0].Equal(p256Type))
 	require.Equal(t, res.Certificate, certs[0])
+}
+
+// TestCertificates_RequestSubject: whoever approves a request sees the subject
+// that is certified, and the request itself.
+func TestCertificates_RequestSubject(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Config{SelfAdmin: selfAdminAll})
+	ctx := ctxT(t)
+	appID := e.registerClient()
+	self := e.anonymous()
+	key := newKey(t, testpki.CurveP256)
+	uri, err := url.Parse(testClientURI)
+	require.NoError(t, err)
+	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		Subject: pkix.Name{CommonName: "Another, system", Organization: []string{"o"}},
+		URIs:    []*url.URL{uri},
+	}, key)
+	require.NoError(t, err)
+	pending := func(reqID *ua.NodeID, err error) *PendingRequest {
+		t.Helper()
+		require.NoError(t, err)
+		reqs := e.gds.Requests()
+		i := slices.IndexFunc(reqs, func(r *PendingRequest) bool { return r.ID == e.gds.RequestID(reqID) })
+		require.GreaterOrEqual(t, i, 0)
+		return reqs[i]
+	}
+	r := pending(self.StartSigningRequest(ctx, appID, nil, nil, csr))
+	require.Equal(t, `CN=Another\, system,O=o`, r.SubjectName)
+	require.Equal(t, csr, r.CertificateRequest)
+	r.CertificateRequest[0] ^= 0xff
+	require.NoError(t, e.gds.ApproveRequest(ctx, r.ID, true))
+	res, err := self.FinishRequest(ctx, appID, ua.NewGUIDNodeID(e.gds.Namespace(), r.ID))
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(res.Certificate)
+	require.NoError(t, err)
+	require.Equal(t, r.SubjectName, cert.Subject.String())
+
+	r = pending(self.StartNewKeyPairRequest(ctx, appID, &gds.NewKeyPairRequest{SubjectName: "CN=Box/O=o", PrivateKeyPassword: "secret"}))
+	require.True(t, r.NewKeyPair)
+	require.Equal(t, "CN=Box/O=o", r.SubjectName)
+	require.Nil(t, r.CertificateRequest)
+	require.NotContains(t, fmt.Sprintf("%+v", r), "secret")
+	r = pending(self.StartNewKeyPairRequest(ctx, appID, nil))
+	require.Empty(t, r.SubjectName)
 }
 
 func TestCertificates_SigningRequestErrors(t *testing.T) {

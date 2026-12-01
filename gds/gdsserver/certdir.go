@@ -766,6 +766,15 @@ type PendingRequest struct {
 	// DomainNames are the host names and IP addresses the certificate
 	// gets (Request.DomainNames).
 	DomainNames []string
+	// SubjectName is the subject of the certificate: the one
+	// StartNewKeyPairRequest names, or that of the CertificateRequest
+	// (RFC 2253); empty when the request has none, and the certificate gets the
+	// first name of the application. The GDS does not compare it with the
+	// record of the application: whoever approves the request does.
+	SubjectName string
+	// CertificateRequest is the PKCS #10 request (DER) of a
+	// StartSigningRequest.
+	CertificateRequest []byte
 }
 
 // Requests returns the open certificate requests, oldest first.
@@ -782,6 +791,14 @@ func (g *GDS) Requests() []*PendingRequest {
 			Created:          r.Created,
 			NewKeyPair:       len(r.CertificateRequest) == 0,
 			DomainNames:      slices.Clone(r.DomainNames),
+			SubjectName:      r.SubjectName,
+
+			CertificateRequest: slices.Clone(r.CertificateRequest),
+		}
+		if !p.NewKeyPair {
+			if csr, err := parseCSR(r.CertificateRequest); err == nil {
+				p.SubjectName = csr.Subject.String()
+			}
 		}
 		if a := g.apps[r.ApplicationID]; a != nil {
 			p.ApplicationURI = a.Record.ApplicationURI
