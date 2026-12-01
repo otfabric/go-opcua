@@ -5,6 +5,7 @@ package fxcm
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -41,7 +42,7 @@ func TestMonitorDropsObservationAcrossRun(t *testing.T) {
 		s.mu.Unlock()
 		return 0, false, nil // gone, as read before the run
 	}
-	m.monitorSet(context.Background(), s)
+	m.monitorSet(context.Background(), s, addr)
 	s.mu.Lock()
 	require.Same(t, r, s.records[k], "the record is not deleted")
 	require.False(t, r.monitored, "nor marked")
@@ -56,12 +57,79 @@ func TestMonitorDropsObservationAcrossRun(t *testing.T) {
 	m.statusOf = func(context.Context, *record) (uafx.ConnectionEndpointStatus, bool, error) {
 		return uafx.ConnectionEndpointOperational, true, nil
 	}
-	m.monitorSet(context.Background(), s)
+	m.monitorSet(context.Background(), s, addr)
 	s.mu.Lock()
 	require.True(t, r.monitored)
 	require.Equal(t, uafx.ConnectionEndpointOperational, r.state)
 	s.mu.Unlock()
 	require.Equal(t, EventMonitor, (<-events).Kind)
+}
+
+// TestMonitorOtherServers: a server that does not answer delays neither the
+// endpoints of the same set on another server nor those of other sets, and is
+// not asked again before it answered.
+func TestMonitorOtherServers(t *testing.T) {
+	t.Parallel()
+	events := make(chan Event, 16)
+	m, err := New(Options{Dialer: offline{}, ApplicationURI: cmURI, Observer: ObserverFunc(func(e Event) { events <- e })})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = m.Close() })
+	m.opts.Monitor = &MonitorOptions{} // without its goroutine
+	stalled, answering := ServerAddress{Address: "opc.tcp://stalled:4840"}, ServerAddress{Address: "opc.tcp://answering:4840"}
+	fe := ua.NewStringNodeID(1, "fe")
+	add := func(in, name string, addr ServerAddress) {
+		key := SetKey{Name: in}
+		s := m.sets[keyString(key)]
+		if s == nil {
+			s = &set{cfg: &Config{key: key}, records: map[string]*record{}}
+			m.sets[keyString(key)] = s
+		}
+		s.records[recordKey(addr, fe, name)] = &record{EndpointRecord: EndpointRecord{Set: key, FunctionalEntity: fe, Name: name,
+			NodeID: ua.NewStringNodeID(1, name), Class: KnownOwned}, addr: addr}
+	}
+	add("One", "1", stalled)
+	add("One", "2", answering)
+	add("Two", "3", answering)
+
+	asked, release := make(chan struct{}, 16), make(chan struct{})
+	m.statusOf = func(ctx context.Context, r *record) (uafx.ConnectionEndpointStatus, bool, error) {
+		if r.addr == stalled {
+			asked <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return 0, false, ctx.Err()
+			}
+		}
+		return uafx.ConnectionEndpointReady, true, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	idle := func(addr ServerAddress) bool {
+		m.monitorMu.Lock()
+		defer m.monitorMu.Unlock()
+		return !m.monitored[addr]
+	}
+	next := func() string {
+		select {
+		case e := <-events:
+			return e.Record.Name
+		case <-ctx.Done():
+			return "nothing"
+		}
+	}
+	for range 2 {
+		m.monitorOnce(ctx)
+		require.ElementsMatch(t, []string{"2", "3"}, []string{next(), next()})
+		require.Eventually(t, func() bool { return idle(answering) }, 10*time.Second, time.Millisecond)
+	}
+	<-asked
+	require.Empty(t, asked, "asked once")
+	close(release)
+	require.Equal(t, "1", next())
+	require.Eventually(t, func() bool { return idle(stalled) }, 10*time.Second, time.Millisecond)
+	m.monitorOnce(ctx)
+	require.ElementsMatch(t, []string{"1", "2", "3"}, []string{next(), next(), next()})
 }
 
 // TestStateChanges: an Event with a Record has the change of its Connection

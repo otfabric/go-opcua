@@ -18,10 +18,14 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - A client with AutoReconnect takes a new server certificate from GetEndpoints only when it is for the application it knows, from its configuration or from its first session, and for the host of the endpoint. It keeps the last certificate and endpoint list until a session with the new one is created. With `InsecureSkipVerify` it keeps the certificate it was given.
 - `Node.References` and `Client.BrowseAll` return at most 1048576 references (`Bad_ResponseTooLarge` beyond, `Node.BrowseAll` streams more); a server may return 1000 results without a reference in a row.
 - The client slows down when the server answers every Publish request with a fault, recreates a subscription that ends again at most once per `ReconnectInterval`, and asks for at most 10000 missed notification messages in one recovery.
+- UAFX: two addresses are aliases of one server for `fxcm.Manager` only when the ApplicationUri of both is known (authenticated or configured), or only reported by both.
+- UAFX: `fxcm.Manager` refuses a run on a server whose NamespaceArray has more than 512 entries or 32 KiB (`FxErrorResolvingNamespacesError`, `Bad_EncodingLimitsExceeded`).
 - UAFX: for a ServerAddress or SecurityKeyServer without a ServerUri the sessions of `fxcm.ClientDialer` go to the host of the Address, whatever host GetEndpoints names, and over a secured channel the certificate of the server has to be for it (`Bad_CertificateHostNameInvalid`). Its `Options`, `opcua.InsecureNoSecurity` among them, no longer make the channel less secure than the SecurityMode of the ServerAddress asks for.
 
 ### Fixed
 
+- UAFX: the monitor of `fxcm.Manager` polls every server by itself, so that one that does not answer does not delay the others.
+- UAFX: an operation of `fxcm.Manager` that waits for the session another one dials ends with its own context, and dials itself when the dial failed only because the other one ended.
 - A session whose server certificate the client refuses is closed on the server.
 - A server certificate that is refused, or seen in a CreateSession, on a channel that was replaced meanwhile does not count for the channel that replaced it.
 

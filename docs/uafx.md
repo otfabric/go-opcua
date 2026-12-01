@@ -1357,7 +1357,13 @@ with an unknown outcome and its run ends in Error.
   (§6.2.5.2); readers and writers a set adds without linking them to an
   endpoint stay on the AutomationComponent, and establishing the set again
   collides with them.
-- The monitor polls the Status with Read; it does not subscribe.
+- The monitor polls the Status with Read; it does not subscribe. It polls
+  every server by itself: one that does not answer does not delay the others.
+- The NamespaceArray of an AutomationComponent has at most 512 entries and
+  32 KiB in all: the Manager keeps it with its records, whose Store is
+  limited. A run on a server with more fails
+  (`FxErrorResolvingNamespacesError`, `Bad_EncodingLimitsExceeded`) before
+  any call that changes it.
 
 ### The SecurityKeyServer of a set
 
@@ -1711,15 +1717,20 @@ The fence is checked again before every state-changing call is
 journaled, under the lock every intent is written with, so that no other
 set writes an intent between the check and the write: an intent is not
 written, and its call not sent, while another set has unended work on its
-server (by Address, or by the ApplicationUri the intent records),
+server (by Address, or by the ApplicationUri of the server, see below),
 including a call of a run still active whose outcome is unknown. Two
 FunctionalEntities of one AutomationComponent may share PubSub
 components: an ambiguous call fences the whole server, and the calls in
 flight of runs on other FunctionalEntities are serialized by the
 AutomationComponent, which changes its PubSub configuration one
-transaction at a time (library interpretation). Addresses are aliases of one server when records or
-intents made over them have the same ApplicationUri: an owed call on one
-fences the sets on every other. An alias that no record or intent of the
+transaction at a time (library interpretation). Addresses are aliases of one
+server when records or intents made over them have the same ApplicationUri:
+an owed call on one fences the sets on every other. An ApplicationUri that is
+known, from the authenticated certificate of the server or from the ServerUri
+of the ServerAddress, makes an alias only of one that is known as well; one
+that a server only reports (Server.ServerArray, over a session that did not
+authenticate it) only of one reported too, so that a server that reports the
+ApplicationUri of another one does not hold up its sets. An alias that no record or intent of the
 store has made yet is not known as one (LIMITATIONS.md). The background
 verification of a server takes the lock of each FunctionalEntity whose
 endpoints it decides, as a run does, so that it never decides a record

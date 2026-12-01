@@ -14,6 +14,7 @@ in minor releases, and most have no option to restore the behaviour before.
 | A client that reconnects takes a new server certificate only when it is for the ApplicationUri it knows and the host of the endpoint URL, and for a trusted server. With `InsecureSkipVerify` it takes none ([security guide](security.md#certificates-of-open-connections)) | Issue server certificates with the ApplicationUri and every name or address clients use. After a change of the ApplicationUri or the name, and with `InsecureSkipVerify`, create a new `Client` |
 | `Node.References` and `Client.BrowseAll` fail for more than 1048576 references | Use `Node.BrowseAll` |
 | A UAFX ConnectionManager with a `fxcm.ClientDialer` and a ServerAddress or SecurityKeyServer without ServerUri connects to the host of the Address, not to the one its server returns, and over a secured channel refuses a certificate that is not for it. `opcua.InsecureNoSecurity` in the `Options` of the dialer does not turn off the security that the SecurityMode asks for | Set the ServerUri, the ApplicationUri of the server, or issue its certificate with the host name or IP address of the Address ([UAFX guide](uafx.md#running-a-connectionmanager)) |
+| A UAFX ConnectionManager fails a run on a server whose NamespaceArray has more than 512 entries or 32 KiB | Nothing for other servers; use fewer namespaces |
 
 ## To v1.44.0
 

@@ -193,6 +193,14 @@ func (c *resolutionCache) put(key string, n *ua.NodeID) {
 	c.nodes[key] = n
 }
 
+// maxNamespaces and maxNamespaceBytes bound the NamespaceArray of a server:
+// the Manager keeps it, with every record of an endpoint and of a call, in a
+// Store of limited size.
+const (
+	maxNamespaces     = 512
+	maxNamespaceBytes = 32 << 10
+)
+
 // open reads the NamespaceArray and the NamespacePublicationDates of the
 // server of t (§13.3.2, §13.3.3) and checks the cache against them.
 func (t *target) open(ctx context.Context) error {
@@ -200,6 +208,14 @@ func (t *target) open(ctx context.Context) error {
 	if err != nil {
 		f := failureOf(err, uafx.FxErrorResolvingNamespacesError)
 		return failure(f.FxError, f.Status, "NamespaceArray of %s: %v", t.addr.Address, err)
+	}
+	size := 0
+	for _, u := range nsa {
+		size += len(u)
+	}
+	if len(nsa) > maxNamespaces || size > maxNamespaceBytes {
+		return failure(uafx.FxErrorResolvingNamespacesError, ua.StatusBadEncodingLimitsExceeded,
+			"NamespaceArray of %s: %d entries of %d bytes, at most %d of %d", t.addr.Address, len(nsa), size, maxNamespaces, maxNamespaceBytes)
 	}
 	t.nsa = nsa
 	t.idx = make(map[string]uint16, len(nsa))

@@ -268,6 +268,9 @@ type pooled struct {
 	ready chan struct{}
 	s     Session
 	err   error
+	// ended says that the context of the caller that dialed ended: err is of
+	// that caller alone.
+	ended bool
 }
 
 func newPool(d Dialer) *pool {
@@ -275,7 +278,8 @@ func newPool(d Dialer) *pool {
 }
 
 // get returns the session of addr, dialing it when there is none. Callers
-// that ask while a dial is in progress wait for it.
+// that ask while a dial is in progress wait for it, and dial themselves when it
+// failed because the context of the caller that dialed ended.
 func (p *pool) get(ctx context.Context, addr ServerAddress) (Session, error) {
 	s, _, err := p.reuse(ctx, addr)
 	return s, err
@@ -284,10 +288,20 @@ func (p *pool) get(ctx context.Context, addr ServerAddress) (Session, error) {
 // reuse is get, and reports whether the session was dialed before this
 // call: such a session may have gone with its server while it was idle.
 func (p *pool) reuse(ctx context.Context, addr ServerAddress) (Session, bool, error) {
+	for {
+		s, dialed, again, err := p.use(ctx, addr)
+		if !again {
+			return s, dialed, err
+		}
+	}
+}
+
+// use is reuse, with again when the dial it waited for tells nothing about addr.
+func (p *pool) use(ctx context.Context, addr ServerAddress) (s Session, dialed, again bool, err error) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		return nil, false, managerError(ua.StatusBadShutdown, "the ConnectionManager is closed")
+		return nil, false, false, managerError(ua.StatusBadShutdown, "the ConnectionManager is closed")
 	}
 	e := p.sessions[addr]
 	if e == nil {
@@ -295,7 +309,7 @@ func (p *pool) reuse(ctx context.Context, addr ServerAddress) (Session, bool, er
 		p.sessions[addr] = e
 		p.mu.Unlock()
 		e.s, e.err = p.dialer.Dial(ctx, addr)
-		close(e.ready)
+		e.ended = e.err != nil && ctx.Err() != nil
 		p.mu.Lock()
 		closed := p.closed
 		if e.err != nil || closed {
@@ -304,19 +318,20 @@ func (p *pool) reuse(ctx context.Context, addr ServerAddress) (Session, bool, er
 			}
 		}
 		p.mu.Unlock()
+		close(e.ready)
 		if closed && e.err == nil {
 			_ = e.s.Close(context.WithoutCancel(ctx))
-			return nil, false, managerError(ua.StatusBadShutdown, "the ConnectionManager is closed")
+			return nil, false, false, managerError(ua.StatusBadShutdown, "the ConnectionManager is closed")
 		}
-		return e.s, false, e.err
+		return e.s, false, false, e.err
 	}
 	p.mu.Unlock()
 	select {
 	case <-e.ready:
 	case <-ctx.Done():
-		return nil, false, ctx.Err()
+		return nil, false, false, ctx.Err()
 	}
-	return e.s, true, e.err
+	return e.s, true, e.ended, e.err
 }
 
 // drop closes s and forgets it, if it is still the session of addr.
