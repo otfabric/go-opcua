@@ -270,13 +270,14 @@ func (s *Subscription) dropEventQueue(item *MonitoredItem) {
 // the order they were queued, at most limit of them and as many as l has room
 // for beside used bytes. more
 // reports whether events are left (Part 4 §5.14.1.3 MoreNotifications). An
-// event that the session may not receive any more is left out, and the values
+// event that the session may not receive any more is left out, as is one with
+// Changes of a Node that it may not browse any more, and the values
 // that it may not see any more are; sent has those it may.
 func (s *Subscription) takeEvents(limit int, l messageLimits, used int) (out []*ua.EventFieldList, sent []sentItem, more bool) {
 	taken, more := s.takeQueued(limit, l, used)
 	for _, e := range taken {
 		if e.event != nil {
-			if !s.srv.srv.mayReceiveNow(e.item, e.event) {
+			if !s.srv.srv.mayReceiveNow(e.item, e.event) || !s.srv.srv.mayStillSee(e.item, e.event) {
 				continue
 			}
 			if !s.srv.srv.maySeeNow(e.item, e.event) {

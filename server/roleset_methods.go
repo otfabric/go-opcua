@@ -27,13 +27,44 @@ import (
 // authorizeSession checks a session that changes the roles through method:
 // a session on an encrypted channel (Part 18 §4.4.1) with the SecurityAdmin role, or
 // what the Authorizer allows.
-func (rs *RoleSet) authorizeSession(ctx context.Context, sess *session, method string) ua.StatusCode {
+func (rs *RoleSet) authorizeSession(ctx context.Context, sess *session, method string) (*roleCaller, ua.StatusCode) {
 	if sess == nil {
-		return ua.StatusBadUserAccessDenied
+		return nil, ua.StatusBadUserAccessDenied
 	}
 	ctx = rs.s.withMethodCaller(ctx, sess, sess.channel.Load())
 	c, _ := MethodCallerFromContext(ctx)
-	return rs.authorize(ctx, c, method)
+	return &roleCaller{sess: sess, roles: c.Roles}, rs.authorize(ctx, c, method)
+}
+
+// roleCaller is the session that a change of the RoleSet is made for.
+type roleCaller struct {
+	sess *session // nil: closed
+	// roles are the Roles it was authorized with.
+	roles []*ua.NodeID
+}
+
+// mayChangeLocked checks, with opMu held, that by may still change the RoleSet: its
+// session is open, and has the SecurityAdmin role, or the Roles that the Authorizer
+// was asked about, by the configuration of the roles at the time. by is nil for the
+// application.
+func (rs *RoleSet) mayChangeLocked(by *roleCaller) error {
+	if by == nil {
+		return nil
+	}
+	if !rs.s.sb.has(by.sess) {
+		return ua.StatusBadSessionClosed
+	}
+	by.sess.rolesMu.RLock()
+	roles := by.sess.roles
+	if f := by.sess.roleFacts; f != nil {
+		roles = rs.s.grantedRoles(by.sess.mappedRoles, f)
+	}
+	by.sess.rolesMu.RUnlock()
+	if rs.authorizer == nil && !slices.ContainsFunc(roles, ua.RoleSecurityAdmin.NodeID().Equal) ||
+		rs.authorizer != nil && !sameRoles(roles, by.roles) {
+		return ua.StatusBadUserAccessDenied
+	}
+	return nil
 }
 
 // authorize checks the caller of a RoleSet Method.
@@ -54,9 +85,9 @@ func (rs *RoleSet) authorize(ctx context.Context, c *MethodCaller, method string
 	return ua.StatusOK
 }
 
-// roleCall is the implementation of a RoleSet Method: the output arguments
-// and the result.
-type roleCall func(ctx context.Context, object *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
+// roleCall is the implementation of a RoleSet Method, called by a session: the
+// output arguments and the result.
+type roleCall func(ctx context.Context, by *roleCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 
 // handler wraps a RoleSet Method with authorize and the audit event of the
 // call.
@@ -65,7 +96,7 @@ func (rs *RoleSet) handler(name string, f roleCall) MethodHandler {
 		c, _ := MethodCallerFromContext(ctx)
 		out, sc := []*ua.Variant(nil), rs.authorize(ctx, c, name)
 		if sc == ua.StatusOK {
-			out, sc = f(ctx, object, args)
+			out, sc = f(ctx, &roleCaller{sess: rs.s.sb.byID(c.SessionID), roles: c.Roles}, args)
 		}
 		rs.audit(ctx, name, object, method, args, out, sc)
 		return out, sc
@@ -118,54 +149,54 @@ func (rs *RoleSet) roleMethod(r *managedRole, name string) MethodHandler {
 	var f roleCall
 	switch name {
 	case "AddIdentity":
-		f = func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		f = func(ctx context.Context, by *roleCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			in, sc := unpackArguments[uamethod.RoleTypeAddIdentityInput](ctx, uamethod.RoleTypeAddIdentity, args)
 			if sc != ua.StatusOK {
 				return nil, sc
 			}
-			return nil, methodargs.OutOfRange(ctx, roleStatus(rs.AddIdentity(role, in.Rule)), uamethod.RoleTypeAddIdentity, "Rule")
+			return nil, methodargs.OutOfRange(ctx, roleStatus(rs.addIdentity(by, role, in.Rule)), uamethod.RoleTypeAddIdentity, "Rule")
 		}
 	case "RemoveIdentity":
-		f = func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		f = func(ctx context.Context, by *roleCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			// A null rule is one that "does not exist" (§4.4.6).
 			in, sc := unpackArguments[uamethod.RoleTypeRemoveIdentityInput](ctx, uamethod.RoleTypeRemoveIdentity, args, "Rule")
 			if sc != ua.StatusOK {
 				return nil, sc
 			}
-			return nil, roleStatus(rs.RemoveIdentity(role, in.Rule))
+			return nil, roleStatus(rs.removeIdentity(by, role, in.Rule))
 		}
 	case "AddApplication":
-		f = func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		f = func(ctx context.Context, by *roleCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			in, sc := unpackArguments[uamethod.RoleTypeAddApplicationInput](ctx, uamethod.RoleTypeAddApplication, args)
 			if sc != ua.StatusOK {
 				return nil, sc
 			}
-			return nil, methodargs.OutOfRange(ctx, roleStatus(rs.AddApplication(role, in.ApplicationURI)), uamethod.RoleTypeAddApplication, "ApplicationUri")
+			return nil, methodargs.OutOfRange(ctx, roleStatus(rs.addApplication(by, role, in.ApplicationURI)), uamethod.RoleTypeAddApplication, "ApplicationUri")
 		}
 	case "RemoveApplication":
-		f = func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		f = func(ctx context.Context, by *roleCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			in, sc := unpackArguments[uamethod.RoleTypeRemoveApplicationInput](ctx, uamethod.RoleTypeRemoveApplication, args)
 			if sc != ua.StatusOK {
 				return nil, sc
 			}
-			return nil, roleStatus(rs.RemoveApplication(role, in.ApplicationURI))
+			return nil, roleStatus(rs.removeApplication(by, role, in.ApplicationURI))
 		}
 	case "AddEndpoint":
-		f = func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		f = func(ctx context.Context, by *roleCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			in, sc := unpackArguments[uamethod.RoleTypeAddEndpointInput](ctx, uamethod.RoleTypeAddEndpoint, args)
 			if sc != ua.StatusOK {
 				return nil, sc
 			}
-			return nil, methodargs.OutOfRange(ctx, roleStatus(rs.AddEndpoint(role, in.Endpoint)), uamethod.RoleTypeAddEndpoint, "Endpoint")
+			return nil, methodargs.OutOfRange(ctx, roleStatus(rs.addEndpoint(by, role, in.Endpoint)), uamethod.RoleTypeAddEndpoint, "Endpoint")
 		}
 	case "RemoveEndpoint":
-		f = func(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		f = func(ctx context.Context, by *roleCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			// A null Endpoint is one that is not assigned (§4.4.10).
 			in, sc := unpackArguments[uamethod.RoleTypeRemoveEndpointInput](ctx, uamethod.RoleTypeRemoveEndpoint, args, "Endpoint")
 			if sc != ua.StatusOK {
 				return nil, sc
 			}
-			return nil, roleStatus(rs.RemoveEndpoint(role, in.Endpoint))
+			return nil, roleStatus(rs.removeEndpoint(by, role, in.Endpoint))
 		}
 	default:
 		return nil
@@ -174,12 +205,12 @@ func (rs *RoleSet) roleMethod(r *managedRole, name string) MethodHandler {
 }
 
 // callAddRole implements AddRole (OPC 10000-18 §4.2.2).
-func (rs *RoleSet) callAddRole(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (rs *RoleSet) callAddRole(ctx context.Context, by *roleCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	in, sc := unpackArguments[uamethod.RoleSetTypeAddRoleInput](ctx, uamethod.RoleSetTypeAddRole, args)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	nid, err := rs.AddRole(in.RoleName, in.NamespaceURI)
+	nid, err := rs.addRole(by, in.RoleName, in.NamespaceURI)
 	if err != nil {
 		// "The RoleName or NamespaceUri is not valid." A name of the OPC UA
 		// namespace is one of the well-known roles.
@@ -193,10 +224,10 @@ func (rs *RoleSet) callAddRole(ctx context.Context, _ *ua.NodeID, args []*ua.Var
 }
 
 // callRemoveRole implements RemoveRole (OPC 10000-18 §4.2.3).
-func (rs *RoleSet) callRemoveRole(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+func (rs *RoleSet) callRemoveRole(ctx context.Context, by *roleCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	in, sc := unpackArguments[uamethod.RoleSetTypeRemoveRoleInput](ctx, uamethod.RoleSetTypeRemoveRole, args)
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	return nil, roleStatus(rs.RemoveRole(in.RoleNodeID))
+	return nil, roleStatus(rs.removeRole(by, in.RoleNodeID))
 }

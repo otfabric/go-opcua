@@ -38,7 +38,8 @@ import (
 type HistoricalEvent struct {
 	Fields map[string]*ua.Variant
 	// Audit is set for an event that was reported as an audit event
-	// ([Server.ReportAuditEvent]), whatever its EventType: who may read it
+	// ([Server.ReportAuditEvent]), whatever its EventType, and for one whose
+	// EventType is an AuditEventType: who may read it, and which of its values,
 	// depends on that. A provider stores it with the Fields.
 	Audit bool
 }
@@ -128,7 +129,8 @@ func (e *HistoricalEvent) eventTypeID() *ua.NodeID { return e.EventType() }
 
 // replacing returns e as the replacement of old. A Replace replaces the fields
 // that e gives (Part 11 §6.9.4.3); an Update replaces the event (§6.9.4.4), with
-// the EventId, EventType and Time of old that e does not give.
+// the EventId, EventType and Time of old that e does not give. An audit event keeps
+// its EventType, SourceNode and AttributeId, or has none of them as before.
 func (e *HistoricalEvent) replacing(old *HistoricalEvent, perform ua.PerformUpdateType) *HistoricalEvent {
 	f := make(map[string]*ua.Variant, len(e.Fields)+len(old.Fields))
 	if perform == ua.PerformUpdateTypeReplace {
@@ -143,9 +145,14 @@ func (e *HistoricalEvent) replacing(old *HistoricalEvent, perform ua.PerformUpda
 		}
 	}
 	if old.Audit {
-		// Who may read an audit event does not change.
-		for _, name := range []string{"EventType", "SourceNode"} {
-			f[name] = old.Fields[name]
+		// Who may read an audit event and the values in it (auditValuesOf) does
+		// not change.
+		for _, name := range []string{"EventType", "SourceNode", "AttributeId"} {
+			if v := old.Fields[name]; v != nil {
+				f[name] = v
+			} else {
+				delete(f, name)
+			}
 		}
 	}
 	return &HistoricalEvent{Fields: f, Audit: old.Audit}
@@ -369,6 +376,7 @@ func (s *Server) recordEventHistory(notifier *ua.NodeID, event *BaseEvent) {
 		return
 	}
 	he := NewHistoricalEvent(event)
+	he.Audit = he.Audit || s.isAuditEventType(he.EventType())
 	if keys := storedFields(filter); keys != nil {
 		for k := range he.Fields {
 			if !keys[k] {
@@ -435,7 +443,7 @@ func checkReadEventDetails(d *ua.ReadEventDetails) ua.StatusCode {
 // HistoricalEventNode whose history the session may read or, with another
 // permission than ReadHistory required, change. The status of a refusal is the result of the
 // operation.
-func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType) (*Node, ua.StatusCode) {
+func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType, over *operationsOver) (*Node, ua.StatusCode) {
 	if nodeID == nil {
 		return nil, ua.StatusBadNodeIDInvalid
 	}
@@ -443,7 +451,7 @@ func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, s
 	if n == nil {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
-	if st := s.checkHistory(ctx, sess, nodeID, required); st != ua.StatusOK {
+	if st := s.checkHistory(ctx, sess, nodeID, required, over); st != ua.StatusOK {
 		return nil, st
 	}
 	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
@@ -490,20 +498,25 @@ const maxHistoryRangeBytes = 16 << 20
 // (Part 11 §5.4.1). TimestampsToReturn applies to fields of type DataValue
 // only (Part 11 §6.5.2.2); the history holds none, so it is ignored.
 func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, p EventHistoryProvider, release func(cp []byte), d *ua.ReadEventDetails, nodeID *ua.NodeID, nodes int, continuationPoint []byte) *ua.HistoryReadResult {
-	n, st := s.srv.eventHistoryNode(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory)
+	n, st := s.srv.eventHistoryNode(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory, nil)
 	if st != ua.StatusOK {
 		return &ua.HistoryReadResult{StatusCode: st}
 	}
 	stored := storedFields(s.srv.storageFilter(nodeID, n))
 	where, like := d.Filter.WhereClause, &likePatterns{}
 	left, enough := nodeShare(maxHistoryFilterSteps, maxHistoryFilterSteps, nodes), true
+	access := changesAccess{ctx: ctx, sc: sc, sess: sess, known: true}
 	match := func(e *HistoricalEvent) bool {
+		visible, ok := s.srv.seesChanges(e, access)
+		if !ok {
+			return false
+		}
 		if where != nil && len(where.Elements) > 0 {
 			if !enough {
 				return false
 			}
 			var pass bool
-			if pass, enough = s.srv.passes(s.srv.seenBy(ctx, sess, e, s.srv.auditValuesOf(e)), where, like, &left); !pass || !enough {
+			if pass, enough = s.srv.passes(s.srv.seenBy(ctx, sess, visible, s.srv.auditValuesOf(e)), where, like, &left); !pass || !enough {
 				return false
 			}
 		}
@@ -524,7 +537,11 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 		return &ua.HistoryReadResult{StatusCode: ua.StatusBadTooManyOperations}
 	}
 	lists := s.srv.eventFieldLists(events, d.Filter.SelectClauses, stored, nodeShare(maxHistoryRangeBytes, maxHistoryRangeBytes, nodes), func(e eventView, x *auditValues) eventView {
-		return s.srv.seenBy(ctx, sess, e, x)
+		if visible, ok := s.srv.seesChanges(e, access); ok {
+			return s.srv.seenBy(ctx, sess, visible, x)
+		}
+		// A provider that does not ask match, or rights that have changed since.
+		return s.srv.seenBy(ctx, sess, &changesView{eventView: e}, x)
 	})
 	return &ua.HistoryReadResult{
 		StatusCode:        st,
@@ -588,12 +605,12 @@ func (s *Server) mayReadEvent(ctx context.Context, ch channelsec.Security, sess 
 //
 // a gets the EventIds of the events the provider inserted (Part 11 §5.8.1)
 // and, when the server audits, the events before the update (§5.8.2).
-func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.UpdateEventDetails, a *historyUpdateAudit) *ua.HistoryUpdateResult {
+func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.UpdateEventDetails, a *historyUpdateAudit, over *operationsOver) *ua.HistoryUpdateResult {
 	up, ok := h.(EventHistoryUpdater)
 	if !ok {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 	}
-	n, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, historyUpdatePermission(d.PerformInsertReplace))
+	n, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, historyUpdatePermission(d.PerformInsertReplace), over)
 	if st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
@@ -697,7 +714,10 @@ func (s *Server) oldEvents(h HistoryProvider, d *ua.UpdateEventDetails, stored m
 	}
 	return s.eventFieldLists(old, d.Filter.SelectClauses, stored, maxHistoryRangeBytes, func(e eventView, x *auditValues) eventView {
 		// Who gets them may read this history, not the node whose values an
-		// event in it has.
+		// event in it has, nor the Nodes of its Changes.
+		if changesOf(e) != nil {
+			e = &changesView{eventView: e}
+		}
 		return x.redact(e)
 	})
 }
@@ -1071,12 +1091,12 @@ func (s *Server) fieldTakes(typ *ua.NodeID, path []*ua.QualifiedName, v *ua.Vari
 }
 
 // deleteEventHistory serves DeleteEventDetails (Part 11 §6.9.7).
-func (s *AttributeService) deleteEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.DeleteEventDetails) *ua.HistoryUpdateResult {
+func (s *AttributeService) deleteEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.DeleteEventDetails, over *operationsOver) *ua.HistoryUpdateResult {
 	del, ok := h.(EventHistoryDeleter)
 	if !ok {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 	}
-	if _, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, ua.PermissionTypeDeleteHistory); st != ua.StatusOK {
+	if _, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, ua.PermissionTypeDeleteHistory, over); st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
 	res := del.DeleteEvents(d.NodeID, d.EventIDs)

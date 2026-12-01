@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -278,7 +280,8 @@ func TestRoleSetStoreRestore(t *testing.T) {
 	require.Equal(t, uint16(1), pad)
 	p, err := rs2.AddRole("Plant", "urn:pad")
 	require.NoError(t, err)
-	require.Equal(t, "1:Plant#2", p.StringID())
+	require.NotEqual(t, a.StringID(), p.StringID())
+	require.True(t, strings.HasPrefix(p.StringID(), "1:Plant#"), p.StringID())
 	p3, err := rs2.AddRole("Plant", "urn:app")
 	require.ErrorIs(t, err, ua.StatusBadAlreadyExists, "the restored role has the BrowseName")
 	require.Nil(t, p3)
@@ -439,4 +442,28 @@ func TestRoleSetStoreConcurrent(t *testing.T) {
 		}
 	}
 	require.Equal(t, want, got)
+}
+
+// The NodeId of a role that was removed is not that of a role added later, whatever
+// the store holds of it.
+func TestRoleSetStoreNewNodeIDs(t *testing.T) {
+	t.Parallel()
+	st := &memRoleStore{}
+	s1 := newRoleSetTestServer(t, RoleManagement{}, WithRoleSetStore(st))
+	first, err := s1.RoleSet().AddRole("Maintainer", "")
+	require.NoError(t, err)
+	require.Equal(t, strconv.Itoa(int(first.Namespace()))+":Maintainer", first.StringID())
+	require.NoError(t, s1.RoleSet().RemoveRole(first))
+
+	s2 := newRoleSetTestServer(t, RoleManagement{}, WithRoleSetStore(st))
+	second, err := s2.RoleSet().AddRole("Maintainer", "")
+	require.NoError(t, err)
+	require.Equal(t, first.Namespace(), second.Namespace())
+	require.NotEqual(t, first.StringID(), second.StringID())
+
+	// It keeps its own.
+	s3 := newRoleSetTestServer(t, RoleManagement{}, WithRoleSetStore(st))
+	require.NoError(t, s3.RoleSet().restore())
+	_, ok := s3.RoleSet().Role(second)
+	require.True(t, ok)
 }

@@ -136,6 +136,9 @@ type EventHistoryProvider interface {
 //   - Update: when an event has the EventId "the Event will be deleted and the
 //     new Event will be inserted (retaining the EventId)" (§6.9.4.4,
 //     Good_EntryReplaced), else insert (Good_EntryInserted)
+//   - Replace and Update of an event with Audit: it stays one, and keeps its
+//     EventType, SourceNode and AttributeId, on which depends who may read it
+//     and the values in it
 type EventHistoryUpdater interface {
 	UpdateEvents(notifier *ua.NodeID, perform ua.PerformUpdateType, events []*HistoricalEvent) *ua.HistoryUpdateResult
 }

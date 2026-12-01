@@ -27,11 +27,11 @@ import (
 // which may serve history of nodes of its own, once the AccessController
 // and the defaults of its namespace have allowed it. The [Historian] serves no
 // history of a node whose Node was deleted (Bad_NodeIdUnknown).
-func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType) ua.StatusCode {
+func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType, over *operationsOver) ua.StatusCode {
 	if nodeID == nil {
 		return ua.StatusBadNodeIDInvalid
 	}
-	if st := s.checkHistory(ctx, sess, nodeID, required); st != ua.StatusOK {
+	if st := s.checkHistory(ctx, sess, nodeID, required, over); st != ua.StatusOK {
 		return st
 	}
 	n := s.Node(nodeID)

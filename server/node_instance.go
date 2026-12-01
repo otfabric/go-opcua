@@ -3,10 +3,12 @@
 package server
 
 import (
+	"context"
 	"slices"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uasc"
 )
 
 // The instances of TypeDefinitionNodes that AddNodes adds (Part 3 §6.4, Part 4
@@ -141,12 +143,13 @@ func modellingRule(n *Node) *ua.NodeID {
 // addInstances adds the Nodes of children beneath parent, in the namespace ns.
 // "The Nodes within the newly created hierarchy may be copies of the
 // InstanceDeclarations, the InstanceDeclaration itself or another Node" (Part 3
-// §6.4.2): a Method is the InstanceDeclaration, the others are copies.
-func (s *Server) addInstances(parent *Node, ns *NodeNameSpace, children []*instance, mc *modelChanges) {
+// §6.4.2): a Method is the InstanceDeclaration, the others are copies, with the
+// Values that initialOf returns.
+func (s *Server) addInstances(parent *Node, ns *NodeNameSpace, children []*instance, mc *modelChanges, initialOf func(*Node) ValueFunc) {
 	for _, c := range children {
 		n := c.decl
 		if n.NodeClass() != ua.NodeClassMethod {
-			n = copyDeclaration(ns.freeNodeID(), c.decl)
+			n = copyDeclaration(ns.freeNodeID(), c.decl, initialOf(c.decl))
 			ns.addNode(n)
 			mc.noteAdded(n)
 			if c.typ != nil {
@@ -155,7 +158,7 @@ func (s *Server) addInstances(parent *Node, ns *NodeNameSpace, children []*insta
 			parent.mu.Lock()
 			parent.instances = append(parent.instances, n)
 			parent.mu.Unlock()
-			s.addInstances(n, ns, c.children, mc)
+			s.addInstances(n, ns, c.children, mc, initialOf)
 		}
 		for _, typ := range c.refs {
 			mc.addRef(parent, n, typ)
@@ -165,11 +168,10 @@ func (s *Server) addInstances(parent *Node, ns *NodeNameSpace, children []*insta
 
 // copyDeclaration returns a copy of decl with the NodeId nid: "the Attribute
 // values of the InstanceDeclarations are used as the initial values" (Part 3
-// §6.4.2).
-func copyDeclaration(nid *ua.NodeID, decl *Node) *Node {
+// §6.4.2). A Variable has the Value value, null for nil.
+func copyDeclaration(nid *ua.NodeID, decl *Node, value ValueFunc) *Node {
 	attributes := decl.cloneAttr()
 	delete(attributes, ua.AttributeIDNodeID)
-	value := initialValue(decl)
 	if value == nil && decl.NodeClass() == ua.NodeClassVariable {
 		null := DataValueFromValue(nil)
 		value = func() *ua.DataValue { return null }
@@ -181,6 +183,19 @@ func copyDeclaration(nid *ua.NodeID, decl *Node) *Node {
 	n.noDefaultPermissions, n.inheritRestrictions = decl.noDefaultPermissions, decl.inheritRestrictions
 	n.minPermissions, n.minRestrictions = decl.minPermissions, decl.minRestrictions
 	return n
+}
+
+// readableValues returns initialValue for a Node whose Value sess may read over sc,
+// nil for another one: the user of an instance reads the Value that it begins with.
+func (s *Server) readableValues(ctx context.Context, sc *uasc.SecureChannel, sess *session) func(*Node) ValueFunc {
+	return func(n *Node) ValueFunc {
+		v := initialValue(n)
+		if v == nil || s.checkRead(ctx, sess, n.ID()) != ua.StatusOK || s.checkAccessRestrictions(sc, n) != ua.StatusOK ||
+			n.AccessStatus(ua.AccessLevelTypeCurrentRead) != ua.StatusOK {
+			return nil
+		}
+		return v
+	}
 }
 
 // initialValue returns the Value an instance of the declaration or type n

@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -47,30 +48,10 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 
 	for i, m := range req.MethodsToCall {
 		m = s.srv.instanceMethod(m)
-		done := noDone
-		mctx := s.srv.withMethodCaller(ctx, sess, sc)
-		if caller, ok := MethodCallerFromContext(mctx); ok && req.RequestHeader != nil {
-			caller.AuditEntryID = req.RequestHeader.AuditEntryID
-			caller.SpanContext = spanContextOf(req.RequestHeader)
-		}
-		refuse := func(st ua.StatusCode) *ua.CallMethodResult {
-			return s.srv.refuseCall(mctx, m, &ua.CallMethodResult{StatusCode: st})
-		}
-		if m.MethodID != nil {
-			var allowed ua.StatusCode
-			outside(mctx, func(ctx context.Context) { allowed = s.srv.checkCall(ctx, sess, m.ObjectID, m.MethodID) })
-			if allowed == ua.StatusOK {
-				allowed = s.srv.callable(s.srv.requestSecurity(sess, sc), m.ObjectID, m.MethodID)
-			}
-			if allowed != ua.StatusOK {
-				results[i] = refuse(allowed)
-				continue
-			}
-			var st ua.StatusCode
-			if st, done = s.srv.guardCall(ctx, sess, m.ObjectID, m.MethodID); st != ua.StatusOK {
-				results[i] = refuse(st)
-				continue
-			}
+		mctx, done, st := s.authorizeCall(ctx, sess, sc, req.RequestHeader, m)
+		if st != ua.StatusOK {
+			results[i] = s.srv.refuseCall(mctx, m, &ua.CallMethodResult{StatusCode: st})
+			continue
 		}
 		results[i] = s.callMethodDone(mctx, m, done)
 	}
@@ -87,6 +68,54 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
 	}, nil
+}
+
+// maxCallChecks is how often a call is authorized again because the Roles of the
+// session changed meanwhile.
+const maxCallChecks = 4
+
+// authorizeCall authorizes the call m by sess over sc. It returns the context of
+// the handler, whose MethodCaller has the Roles that the session has now, and done,
+// which tells the OperationGuards that the call is over. The AccessController is
+// asked while other requests are handled: a call by a session that was closed
+// meanwhile is refused, and one whose Roles changed is authorized again.
+func (s *MethodService) authorizeCall(ctx context.Context, sess *session, sc *uasc.SecureChannel, hdr *ua.RequestHeader, m *ua.CallMethodRequest) (context.Context, func(), ua.StatusCode) {
+	var mctx context.Context
+	for range maxCallChecks {
+		mctx = s.srv.withMethodCaller(ctx, sess, sc)
+		caller, _ := MethodCallerFromContext(mctx)
+		if hdr != nil {
+			caller.AuditEntryID, caller.SpanContext = hdr.AuditEntryID, spanContextOf(hdr)
+		}
+		if m.MethodID == nil {
+			return mctx, noDone, ua.StatusOK // refused by callMethod
+		}
+		var st ua.StatusCode
+		outside(mctx, func(ctx context.Context) { st = s.srv.checkCall(ctx, sess, m.ObjectID, m.MethodID) })
+		if st == ua.StatusOK {
+			st = s.srv.callable(s.srv.requestSecurity(sess, sc), m.ObjectID, m.MethodID)
+		}
+		done := noDone
+		if st == ua.StatusOK {
+			st, done = s.srv.guardCall(ctx, sess, m.ObjectID, m.MethodID)
+		}
+		switch {
+		case st != ua.StatusOK || sess == nil:
+			return mctx, done, st
+		case !s.srv.sb.has(sess):
+			done()
+			return mctx, noDone, ua.StatusBadSessionClosed
+		case sameRoles(sess.currentRoles(), caller.Roles):
+			return mctx, done, ua.StatusOK
+		}
+		done()
+	}
+	return mctx, noDone, ua.StatusBadUserAccessDenied
+}
+
+// sameRoles reports whether a and b are the same Roles.
+func sameRoles(a, b []*ua.NodeID) bool {
+	return slices.EqualFunc(a, b, func(x, y *ua.NodeID) bool { return x.Equal(y) })
 }
 
 // callMethodDone is callMethod, then done.

@@ -18,6 +18,13 @@ in minor releases, and most have no option to restore the behaviour before.
 | Nonces of an RSA SecurityPolicy have exactly its SecureChannelNonceLength: 16 bytes with Basic128Rsa15, 32 with the others, otherwise `Bad_NonceInvalid` | Nothing with conformant peers; correct one that sends another length |
 | A NodeId with the NamespaceUri or ServerIndex flag, which only an ExpandedNodeId has, is refused | Send an ExpandedNodeId where the type is ExpandedNodeId, a NodeId elsewhere |
 | An `ua.XMLElement` that is not well-formed, or that has `<?xml … ?>` or a DOCTYPE, cannot be encoded in UA XML | Give the XMLElement the content of an element: text and whole elements |
+| An audit event in an event history keeps its EventType, SourceNode and AttributeId when it is replaced | A provider of your own that implements `EventHistoryUpdater` keeps these fields of an event with `Audit` |
+| A Method call whose session lost a Role or was closed while the `AccessController` was asked is refused, and the controller and the Guards can be asked more than once for a call | None, unless they count calls |
+| A Write that waits for a `ValueWriter` is refused when its session ended or lost the right to write the Variable, and the `AccessController` is asked for it again | None |
+| A Variable that a client adds with AddNodes begins with null when its user may not read the Value of the VariableType or InstanceDeclaration | Give the Value in the NodeAttributes, or the Role the Read permission of the type |
+| DeleteNodes of a node with a NodeVersion Property is refused when the user may not delete the Property; a `NodeManagementAccessController` is asked for it, and another `AccessController` gets a `CheckWrite` for it | Give the Roles that delete such nodes DeleteNode of the Property, or the DefaultRolePermissions of the namespace |
+| A Role that AddRole adds after a RemoveRole, or to a RoleSet restored from its store, has a NodeId with a UUID | Use the NodeId that AddRole returns, not one built from the name; stored Roles keep theirs |
+| ModelChangeEvents and SemanticChangeEvents have the Changes of the nodes that the session may browse, in a HistoryRead only of nodes that are still there, and `CheckBrowse` is asked for these nodes | Give the Roles that follow the address space Browse of its nodes |
 
 ## To v1.44.0
 

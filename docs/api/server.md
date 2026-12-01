@@ -239,7 +239,7 @@ Each method is called before the corresponding service executes. Return [ua.Stat
 
 CheckRead is also asked for every data MonitoredItem: when it is created, when it is sampled and when its values are put into a Publish or Republish response, outside of a request and concurrently, also without [WithParallelSessions](#func-withparallelsessions). An item that it denies with [ua.StatusBadUserAccessDenied](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadUserAccessDenied) or [ua.StatusBadNotReadable](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadNotReadable) is created and reports the status (Part 4 §5.13.2.1). The items report a change of what it answers with their next sample or Publish response; call [Server.ChangeNotification](#func-server-changenotification) for the node to have it reported at once. The server itself sees to it when the user, the roles or the channel of a session change.
 
-CheckBrowse is asked for the Node of a Browse, BrowseNext, Query or TranslateBrowsePathsToNodeIds and for the target of each Reference that these return or follow: the References to a Node it denies are left out (Part 3 §8.55, Browse).
+CheckBrowse is asked for the Node of a Browse, BrowseNext, Query or TranslateBrowsePathsToNodeIds and for the target of each Reference that these return or follow: the References to a Node it denies are left out (Part 3 §8.55, Browse). It is also asked for the Nodes that the Changes of ModelChangeEvents and SemanticChangeEvents name, when they are reported, sent and read from a history, and those it denies are left out.
 
 The server checks the AccessRestrictions and the RolePermissions of the nodes, their own or the DefaultRolePermissions of the namespace, itself, whatever the controller: "If this Attribute is available for a Node, then Client access to the Node shall be limited to the Permissions granted by this Attribute and any AccessLevels or AccessRestrictions that are set" (Part 3 §5.2.9). An operation needs the RolePermissions, the AccessController and the \[Guard]s to allow it: a controller narrows the access and never grants what the RolePermissions refuse. A node without RolePermissions is up to the controller.
 
@@ -641,6 +641,8 @@ type BaseEvent struct {
 
 	// values are those that the queued fields of an audit event have of a node
 	// (accessFields), nil for none.
+
+	// gone are the Nodes of the Changes that the update deleted.
 
 }
 ```
@@ -1657,6 +1659,7 @@ Semantics, per event (OperationResults):
   - Insert: Bad\_EntryExists when an event with the EventId exists; else insert, Good\_EntryInserted
   - Replace: Bad\_NoEntryExists when no event has the EventId; else replace the fields given in the event, the others stay ("intended to replace fields in existing Event entries", §6.9.4.3), Good\_EntryReplaced
   - Update: when an event has the EventId "the Event will be deleted and the new Event will be inserted (retaining the EventId)" (§6.9.4.4, Good\_EntryReplaced), else insert (Good\_EntryInserted)
+  - Replace and Update of an event with Audit: it stays one, and keeps its EventType, SourceNode and AttributeId, on which depends who may read it and the values in it
 
 ### type EventMonitoredItem
 
@@ -1997,7 +2000,7 @@ type Guard interface {
 
 A Guard vets the changes clients make to the address space, after the [AccessController](#type-accesscontroller) allowed them. Where the AccessController decides who may do what, a Guard decides what the state of the server allows at the time, such as the locks of the LockingServices of OPC 10000-100 §7, which reject the modifications of a locked element by other applications with Bad\_Locked (§7.5).
 
-The server consults its Guards, in the order they were added, for every Variable value a client writes (the Write service and [Server.WriteValue](#func-server-writevalue)), with CheckWrite also for every node that the Node Management services add a node or Reference to or remove one from, and for every Method a client calls (the Call service). A Guard returns [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the change or the Bad StatusCode to reject it with. The [Session](#type-session) is that of the request (nil without one, as for the Method of a PubSub Action); ctx is that of the request, or of the Method call for [Server.WriteValue](#func-server-writevalue).
+The server consults its Guards, in the order they were added, for every Variable value a client writes (the Write service and [Server.WriteValue](#func-server-writevalue)), with CheckWrite also for every node that the Node Management services add a node or Reference to or remove one from and whose history a client updates, and for every Method a client calls (the Call service). A Guard returns [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the change or the Bad StatusCode to reject it with. The [Session](#type-session) is that of the request (nil without one, as for the Method of a PubSub Action); ctx is that of the request, or of the Method call for [Server.WriteValue](#func-server-writevalue).
 
 A Guard is called on the goroutine of the request and must not block. A Guard that also implements [SessionEndGuard](#type-sessionendguard) learns when sessions end, one that implements [OperationGuard](#type-operationguard) when the operations it allowed are over.
 
@@ -2307,7 +2310,8 @@ UpdateEvents implements EventHistoryUpdater. A replaced event takes the fields g
 type HistoricalEvent struct {
 	Fields map[string]*ua.Variant
 	// Audit is set for an event that was reported as an audit event
-	// ([Server.ReportAuditEvent]), whatever its EventType: who may read it
+	// ([Server.ReportAuditEvent]), whatever its EventType, and for one whose
+	// EventType is an AuditEventType: who may read it, and which of its values,
 	// depends on that. A provider stores it with the Fields.
 	Audit bool
 }
@@ -2804,8 +2808,8 @@ type MethodCaller struct {
 	Identity ua.IdentityToken
 	// userID is the ClientUserId of the session for audit events.
 
-	// Roles are the role NodeIds granted to the session (see
-	// [Session.Roles]), Anonymous among them for every session.
+	// Roles are the role NodeIds granted to the session when the call was
+	// allowed (see [Session.Roles]), Anonymous among them for every session.
 	Roles []*ua.NodeID
 	// AuditEntryID is the AuditEntryId of the request header (Part 4
 	// §7.32), which audit events report as ClientAuditEntryId.
@@ -3453,7 +3457,7 @@ SetValueFunc makes the node serve its Value attribute from f, whatever its acces
 func (n *Node) SetValueWriter(fn ValueWriter)
 ```
 
-SetValueWriter sets the writer that takes clients' Writes of the Value of this Variable (nil: the server stores a written value, the default). The AccessLevel, UserAccessLevel, AccessRestrictions and the AccessController are applied before the writer is called, as for a stored value.
+SetValueWriter sets the writer that takes clients' Writes of the Value of this Variable (nil: the server stores a written value, the default). The AccessLevel, UserAccessLevel, AccessRestrictions and the AccessController are applied before the writer is called, as for a stored value, and once more when the Write waited for an earlier one of its session: it is Bad\_SessionClosed once the session ended.
 
 #### func (Node) Value
 
@@ -3823,7 +3827,7 @@ type OperationGuard interface {
 }
 ```
 
-OperationGuard is a [Guard](#type-guard) that is told when a write or call it allowed is over, so that it knows which operations are active: OPC 10000-100 §7.2 rejects a lock request while operations are active that the lock would prevent. The server calls WriteDone, with the arguments of CheckWrite, at the end of the Write request, of the Node Management operation or of [Server.WriteValue](#func-server-writevalue), and CallDone when the Method returned; a Guard that allowed an operation another Guard rejected is told right away. They must not block.
+OperationGuard is a [Guard](#type-guard) that is told when a write or call it allowed is over, so that it knows which operations are active: OPC 10000-100 §7.2 rejects a lock request while operations are active that the lock would prevent. The server calls WriteDone, with the arguments of CheckWrite, at the end of the Write request, of the Node Management operation, of [Server.WriteValue](#func-server-writevalue) or of the HistoryUpdate operation, once the HistoryProvider returned, and CallDone when the Method returned; a Guard that allowed an operation another Guard rejected is told right away. They must not block.
 
 ### type OperationalLimits
 
@@ -3937,7 +3941,9 @@ EnableNodeManagement lets clients change the address space with the AddNodes, Ad
 
 The node at the other end of a Reference is authorized as well where that end changes (AddReferences, DeleteReferences with deleteBidirectional, DeleteNodes with deleteTargetReferences): by AddReference or RemoveReference, if the node has RolePermissions, and by CheckWrite under an AccessController that is no NodeManagementAccessController, outside of namespace 0. DeleteNodes leaves a Reference that the user may not remove and answers Uncertain\_ReferenceNotDeleted. The AccessRestrictions of all these nodes apply (Part 3 §8.56), and the \[Guard]s are asked CheckWrite for each.
 
-The TypeDefinitionNode of a node that AddNodes adds has to be one that the user may browse, as the node gets its Attributes and hierarchy (Bad\_TypeDefinitionInvalid).
+The TypeDefinitionNode of a node that AddNodes adds has to be one that the user may browse, as the node gets its Attributes and hierarchy (Bad\_TypeDefinitionInvalid). Its Variables begin with the Values of their VariableType and InstanceDeclarations that the user may read, with null otherwise.
+
+DeleteNodes deletes the NodeVersion Property of a node with it. Its deletion is authorized as that of the node, and neither is deleted if one of them is refused.
 
 The diagnostics nodes of sessions are never changed. A refused operation answers Bad\_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 
@@ -5600,12 +5606,14 @@ So the Anonymous role is no proof that a session is anonymous; its permissions a
 type RoleSet struct {
 
 	// opMu serializes the changes, which add and delete nodes; mu guards
-	// roles, which the Properties read. opMu is taken before mu, and
-	// before the rolesMu of a session no lock of the RoleSet is held.
+	// roles, which the Properties read. opMu is taken before the rolesMu of
+	// a session and that before mu.
 
 	// ns is the namespace of the roles AddRole adds, nil before the first.
 
 	// restored: the roles of WithRoleSetStore were restored; under opMu.
+
+	// past: AddRole has to give NodeIds that no role had before; under opMu.
 
 }
 ```

@@ -61,6 +61,7 @@ func newPushServer(t *testing.T, pm PushManagement, opts ...Option) *Server {
 // security mode and roles.
 func pushCallerCtx(s *Server, mode ua.MessageSecurityMode, roles ...*ua.NodeID) (context.Context, *session) {
 	sess := s.sb.NewSession()
+	sess.setRoles(roles)
 	c := &MethodCaller{SessionID: sess.ID, SecurityMode: mode, Roles: roles}
 	return context.WithValue(context.Background(), methodCallerKey{}, c), sess
 }

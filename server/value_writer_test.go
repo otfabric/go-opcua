@@ -326,3 +326,78 @@ func TestClientCertificateValidator(t *testing.T) {
 	_, err = server.New(server.InsecureNoSecurity(), server.WithClientCertificateValidator(validate), server.WithPushManagement(server.PushManagement{}))
 	require.Error(t, err, "push management validates against its own trust list")
 }
+
+// TestValueWriter_CheckedWhenCalled: a Write that waits for an earlier one of its
+// session is checked again when its writer is called.
+func TestValueWriter_CheckedWhenCalled(t *testing.T) {
+	access := server.DataValueFromValue(uint8(ua.AccessLevelTypeCurrentRead))
+	for name, tc := range map[string]struct {
+		change func(t *testing.T, f *enforcement, sess *ua.NodeID, n *server.Node)
+		want   ua.StatusCode
+	}{
+		"same": {func(*testing.T, *enforcement, *ua.NodeID, *server.Node) {}, ua.StatusOK},
+		"roles": {func(t *testing.T, _ *enforcement, _ *ua.NodeID, n *server.Node) {
+			permit(t, n, ua.RoleEngineer, ^ua.PermissionType(0))
+		}, ua.StatusBadUserAccessDenied},
+		"restrictions": {func(t *testing.T, _ *enforcement, _ *ua.NodeID, n *server.Node) {
+			restrict(t, n, ua.AccessRestrictionTypeEncryptionRequired)
+		}, ua.StatusBadSecurityModeInsufficient},
+		"access": {func(t *testing.T, _ *enforcement, _ *ua.NodeID, n *server.Node) {
+			require.NoError(t, n.SetAttribute(ua.AttributeIDUserAccessLevel, access))
+		}, ua.StatusBadUserAccessDenied},
+		"deleted": {func(t *testing.T, f *enforcement, _ *ua.NodeID, n *server.Node) {
+			require.Equal(t, ua.StatusOK, f.ns.DeleteNode(n.ID()))
+		}, ua.StatusBadNodeIDUnknown},
+		"closed": {func(t *testing.T, f *enforcement, sess *ua.NodeID, _ *server.Node) {
+			require.NoError(t, f.srv.CloseSession(sess))
+		}, ua.StatusBadSessionClosed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var first, second *server.Node
+			f := newEnforcement(t, func(f *enforcement) {
+				all := server.DataValueFromValue(uint8(ua.AccessLevelTypeCurrentRead | ua.AccessLevelTypeCurrentWrite))
+				for i, n := range []**server.Node{&first, &second} {
+					*n = f.ns.AddNode(server.NewVariableNode(ua.NewNumericNodeID(f.ns.ID(), uint32(1000+i)), "v", int32(1)))
+					require.NoError(t, (*n).SetAttribute(ua.AttributeIDAccessLevel, all))
+					require.NoError(t, (*n).SetAttribute(ua.AttributeIDUserAccessLevel, all))
+				}
+			}, server.WithAuditing(true))
+			entered, release := make(chan struct{}), make(chan struct{})
+			var calls atomic.Int32
+			first.SetValueWriter(func(context.Context, *server.ValueWrite) ua.StatusCode {
+				close(entered)
+				<-release
+				return ua.StatusOK
+			})
+			second.SetValueWriter(func(context.Context, *server.ValueWrite) ua.StatusCode { calls.Add(1); return ua.StatusOK })
+			c := f.client(t, "bob")
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			sess := c.Session().SessionID()
+			status := make(chan ua.StatusCode, 1)
+			go func() {
+				// The second of the request, which is deferred together.
+				res, err := c.Write(ctx, &ua.WriteRequest{NodesToWrite: []*ua.WriteValue{
+					{NodeID: first.ID(), AttributeID: ua.AttributeIDValue, Value: int32Value(5)},
+					{NodeID: second.ID(), AttributeID: ua.AttributeIDValue, Value: int32Value(6)},
+				}})
+				if err != nil {
+					status <- ua.StatusBadSessionClosed
+					return
+				}
+				status <- res.Results[1]
+			}()
+			<-entered
+			tc.change(t, f, sess, second)
+			close(release)
+			require.Equal(t, tc.want, <-status)
+			require.NoError(t, f.srv.Close()) // the writers have returned
+			want := int32(0)
+			if tc.want == ua.StatusOK {
+				want = 1
+			}
+			require.Equal(t, want, calls.Load())
+		})
+	}
+}

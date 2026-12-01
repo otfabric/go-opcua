@@ -307,7 +307,7 @@ func (s *Subscription) resendable(seq uint32) *ua.NotificationMessage {
 		ok := true
 		switch {
 		case x.event != nil:
-			ok = s.srv.srv.mayReceiveNow(x.item, x.event) && s.srv.srv.maySeeNow(x.item, x.event)
+			ok = s.srv.srv.mayReceiveNow(x.item, x.event) && s.srv.srv.mayStillSee(x.item, x.event) && s.srv.srv.maySeeNow(x.item, x.event)
 		case !checked[x.item]:
 			checked[x.item] = true
 			ok = s.srv.srv.MonitoredItemService.itemAccess(x.item) == ua.StatusOK

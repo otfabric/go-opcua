@@ -178,8 +178,8 @@ func (s *Server) compareView(view *ua.NodeID) {
 
 // reportToViews reports an update in the context of the Views that have one of
 // the Nodes of it. changes are those of the Nodes with a NodeVersion; a
-// BaseModelChangeEvent has none.
-func (mc *modelChanges) reportToViews(changes []*ua.ModelChangeStructureDataType) {
+// BaseModelChangeEvent has none. gone are the Nodes that were deleted.
+func (mc *modelChanges) reportToViews(changes []*ua.ModelChangeStructureDataType, gone []*Node) {
 	const nodes = ua.ModelChangeStructureVerbMaskNodeAdded | ua.ModelChangeStructureVerbMaskNodeDeleted
 	for _, view := range mc.s.viewTracker.touched(mc.nodes) {
 		before, after := mc.s.lookAtView(view)
@@ -199,7 +199,7 @@ func (mc *modelChanges) reportToViews(changes []*ua.ModelChangeStructureDataType
 			mc.s.bumpViewVersion(view)
 		}
 		if len(list) > 0 {
-			mc.s.emitViewEvent(view, modelChangeEvent(list, mc.base))
+			mc.s.emitViewEvent(view, modelChangeEvent(list, gone, mc.base))
 		}
 	}
 }

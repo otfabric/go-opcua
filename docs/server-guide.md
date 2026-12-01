@@ -814,7 +814,9 @@ A StatusCode or timestamps in the DataValue, which the server refuses for a
 value it stores (`Bad_WriteNotSupported`, Part 4 §5.11.4), are the writer's
 to take or refuse: some clients (asyncua) send a Good StatusCode with every
 write. AccessLevel, UserAccessLevel, AccessRestrictions and the
-`AccessController` are applied before the writer is called.
+`AccessController` are applied before the writer is called, and once more when
+the Write waited for an earlier one of its session: its user, and the session
+(`Bad_SessionClosed`), are those of the time.
 
 Writers run off the goroutine that handles the request, so a
 slow writer holds up only the Write request it serves; that request keeps its
@@ -890,7 +892,9 @@ A Node of any NodeClass is added with the NodeAttributes it specifies (Part 4
 §7.24) and the defaults for the others, for a Variable those of its VariableType,
 below its parent by a ReferenceType of any namespace and with its TypeDefinition. A
 VariableType of a NodeSet has the IsAbstract, DataType, ValueRank, ArrayDimensions and
-Value that the NodeSet gives it (Part 3 §5.6.5). Attributes that do not belong to the NodeClass are `Bad_NodeAttributesInvalid`, a
+Value that the NodeSet gives it (Part 3 §5.6.5). A Variable begins with the Value of
+its VariableType or InstanceDeclaration only if the user may read it there, with null
+otherwise. Attributes that do not belong to the NodeClass are `Bad_NodeAttributesInvalid`, a
 ReferenceType that is abstract or not hierarchical `Bad_ReferenceNotAllowed`, no
 parent `Bad_ParentNodeIdInvalid`, a BrowseName that the parent has already by this
 ReferenceType `Bad_BrowseNameDuplicated`, and a TypeDefinition that is missing for
@@ -1435,6 +1439,9 @@ is a decimal counter (a value that is not a number becomes `1`); the
 AffectedType is the TypeDefinition of an Object or Variable, otherwise
 null (Part 5 §12.16); `ImportNodeSetXML` reports nothing.
 
+A session gets the Changes of the nodes that it may browse, and no event that has no
+others ([security](security.md)).
+
 When the Value of a Property with the SemanticChange bit (`0x10`) of its
 AccessLevel changes, by Write or `Node.SetAttribute`, the server emits a
 SemanticChangeEvent whose Affected is the node owning the Property (the
@@ -1864,7 +1871,8 @@ _ = s.EmitBaseEvent(pumpID, &server.BaseEvent{ /* ... */ })
   with the ReceiveEvents permission of their EventType and SourceNode, which an
   `EventSourceAccessController` or `EventAccessController` may narrow.
 - Updates match events by EventId (Part 11 §6.9.4, §6.9.7). Insert and Update need
-  EventType and Time selected, Replace EventId; the WhereClause must be empty.
+  EventType and Time selected, Replace EventId; the WhereClause must be empty. An audit
+  event keeps its EventType, SourceNode and AttributeId.
 - `RecordEvent(notifier, server.NewHistoricalEvent(ev))` seeds a history directly.
 - Your own store implements `EventHistoryProvider` (and optionally
   `EventHistoryUpdater` / `EventHistoryDeleter`) on the value given to `SetHistorian`.
@@ -2653,7 +2661,7 @@ maintainer, err := srv.RoleSet().AddRole("Maintainer", "") // in server.RolesNam
 
 | Topic | Behaviour |
 |-------|-----------|
-| Roles | The 12 well-known roles of the NodeSet (Anonymous, AuthenticatedUser, Observer, Operator, Engineer, Supervisor, ConfigureAdmin, SecurityAdmin, SecurityKeyServerAdmin, TrustedApplication and the SKS roles), and up to `MaxRoles` (default 64) added by AddRole (§4.2.2) as Objects of RoleType below the RoleSet, with the String NodeId `<namespace index of the BrowseName>:<RoleName>` in the namespace `server.RolesNamespaceURI` (added at the first AddRole). An empty NamespaceUri qualifies the BrowseName with that namespace, any other must be in the NamespaceArray (`Bad_InvalidArgument`); a well-known name with the OPC UA namespace URI is `Bad_AlreadyExists` |
+| Roles | The 12 well-known roles of the NodeSet (Anonymous, AuthenticatedUser, Observer, Operator, Engineer, Supervisor, ConfigureAdmin, SecurityAdmin, SecurityKeyServerAdmin, TrustedApplication and the SKS roles), and up to `MaxRoles` (default 64) added by AddRole (§4.2.2) as Objects of RoleType below the RoleSet, with the String NodeId `<namespace index of the BrowseName>:<RoleName>` in the namespace `server.RolesNamespaceURI` (added at the first AddRole); once a role was removed, or roles were restored from the store, with `#` and a UUID after it, so that no role gets the NodeId of an earlier one. Use the NodeId that AddRole returns or the RoleSet shows. An empty NamespaceUri qualifies the BrowseName with that namespace, any other must be in the NamespaceArray (`Bad_InvalidArgument`); a well-known name with the OPC UA namespace URI is `Bad_AlreadyExists` |
 | Defaults | §4.3: Anonymous has the rules Anonymous and AuthenticatedUser, AuthenticatedUser the rule AuthenticatedUser, TrustedApplication the rule TrustedApplication; these three cannot be changed (`Bad_RequestNotAllowed`; their NodeSet Objects have no Methods). The other roles start without Identities, and with ApplicationsExclude and EndpointsExclude TRUE |
 | Methods | AddRole, RemoveRole (§4.2.3); AddIdentity, RemoveIdentity, AddApplication, RemoveApplication, AddEndpoint, RemoveEndpoint (§4.4.5 to §4.4.10), with their results: `Bad_InvalidArgument`, `Bad_AlreadyExists`, `Bad_NotFound`, `Bad_NodeIdUnknown`, `Bad_RequestNotAllowed`, `Bad_NotSupported` (no more roles), `Bad_ResourceUnavailable` (more than `MaxEntries`, default 256, Identities, Applications or Endpoints of a role) |
 | Properties | Identities, Applications, ApplicationsExclude, Endpoints and EndpointsExclude show the configuration (§4.4.1) and report a data change when it changes; CustomConfiguration is TRUE with a `RoleMapper` ("the assignment of the Role to Sessions is vendor specific") and FALSE for the three roles of §4.3 the server assigns itself and without a `RoleMapper`; ApplicationsExclude and EndpointsExclude are written with the Write service |
@@ -2661,7 +2669,8 @@ maintainer, err := srv.RoleSet().AddRole("Maintainer", "") // in server.RolesNam
 | Granting | At ActivateSession a session gets the roles of the `RoleMapper`, then every role whose Identities match its identity token and whose Applications and Endpoints allow its Client Certificate and Endpoint (§4.4.1), each role once, and Anonymous, AuthenticatedUser and TrustedApplication by its authentication. A change of a role is applied at once to the active sessions (§4.4.1); the `RoleMapper` is not called again for them |
 | Identity rules | UserName (the user name), Thumbprint (SHA-1 of the user certificate, upper-case hex), X509Subject (the subject or the issuer name of the user certificate, `CN="..."/O="..."` in the order of §4.4.3 Table 10), Application (the ApplicationUri of a trusted Client Certificate), Anonymous, AuthenticatedUser, TrustedApplication, Role and GroupId (the `roles` and `groups` claims of a JWT, prefixed with `iss/`, with `WithIssuedTokenPolicy(server.IssuedTokenTypeJWT, …)` only, `Bad_NotSupported` without). A rule of another form is `Bad_InvalidArgument`; an Anonymous rule for SecurityAdmin, ConfigureAdmin or SecurityKeyServerAdmin is `Bad_RequestNotAllowed` |
 | Applications and Endpoints | An include list grants the role only to those, an exclude list to all others; a role with Applications needs a signed channel and a Client Certificate the server validated (a trust list, a validator or push management). An Endpoint matches the endpointUrl of CreateSession and the SecurityPolicy, the SecurityMode and the transport (with or without a secure conversation) of the channel; fields left at their default are ignored (§4.4.2) |
-| RemoveRole | Removes the role's nodes, its RolePermissions on every node and in the DefaultRolePermissions of every namespace (§4.2.3), and the role from the sessions. Roles of namespace 0 are not removable (`Bad_RequestNotAllowed`) |
+| RemoveRole | Removes the role's nodes, its RolePermissions on every node and in the DefaultRolePermissions of every namespace (§4.2.3), and the role from the sessions. Permissions that a `NameSpace` or an `AccessController` of the application keeps itself stay; no later role has the NodeId they are for. Roles of namespace 0 are not removable (`Bad_RequestNotAllowed`) |
+| Administrators | The last rule of SecurityAdmin can be removed too: the role may also come from the `RoleMapper`. Without another one the RoleSet Methods have no caller left, and the application gives the role again with `Server.RoleSet().AddIdentity`, as above |
 | Audit | With auditing on, a change by a Role Method reports a RoleMappingRuleChangedAuditEventType event (§4.5); AddRole, RemoveRole and refused calls an AuditUpdateMethodEventType event |
 | Persistence | None by default: the configuration starts from the defaults with each `New` and is lost when the process ends. `WithRoleSetStore` with `rolestore.OpenDir` keeps it in a directory, one atomic write per change, restored at `Start` (see below) |
 

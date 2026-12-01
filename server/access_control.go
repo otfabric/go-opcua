@@ -30,7 +30,9 @@ import (
 // CheckBrowse is asked for the Node of a Browse, BrowseNext, Query or
 // TranslateBrowsePathsToNodeIds and for the target of each Reference that
 // these return or follow: the References to a Node it denies are left out
-// (Part 3 §8.55, Browse).
+// (Part 3 §8.55, Browse). It is also asked for the Nodes that the Changes of
+// ModelChangeEvents and SemanticChangeEvents name, when they are reported, sent
+// and read from a history, and those it denies are left out.
 //
 // The server checks the AccessRestrictions and the RolePermissions of the
 // nodes, their own or the DefaultRolePermissions of the namespace, itself,

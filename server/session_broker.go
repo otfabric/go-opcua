@@ -565,15 +565,18 @@ func (sb *sessionBroker) reapExpired(now time.Time) []*session {
 
 // hasID reports whether the broker keeps the session with the given
 // SessionId.
-func (sb *sessionBroker) hasID(sessionID *ua.NodeID) bool {
+func (sb *sessionBroker) hasID(sessionID *ua.NodeID) bool { return sb.byID(sessionID) != nil }
+
+// byID returns the session with the given SessionId, or nil.
+func (sb *sessionBroker) byID(sessionID *ua.NodeID) *session {
 	sb.mu.Lock()
 	defer sb.mu.Unlock()
 	for _, s := range sb.s {
 		if s.ID.Equal(sessionID) {
-			return true
+			return s
 		}
 	}
-	return false
+	return nil
 }
 
 // boundTo reports whether a request that arrived on sc may use the session:

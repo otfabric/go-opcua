@@ -23,6 +23,14 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - UA Binary: a NodeId with the flags of an ExpandedNodeId, or with a format that OPC 10000-6 §5.2.2.9 does not have, is refused; the encoder writes no flags in a NodeId.
 - UA XML: an XmlElement, or the XML body of an ExtensionObject, that is not well-formed or has a declaration of a document is an encoding error (`Bad_EncodingError`).
 - The work to decrypt the blocks of a Basic128Rsa15 ciphertext does not depend on which of them is invalid.
+- An audit event in an event history keeps its EventType, SourceNode and AttributeId in a HistoryUpdate Replace or Update, and `server.HistoricalEvent.Audit` is set for every event of an AuditEventType.
+- A Method is called with the Roles that the session has once the call is allowed: the AccessController and the Guards are asked again when the Roles changed meanwhile, and the call of a session that was closed is Bad_SessionClosed. The RoleSet checks its caller with the configuration it changes.
+- A Write that waits for an earlier one of its session before a ValueWriter gets it is checked again then: the session (Bad_SessionClosed), the Variable and the rights to write it.
+- An OperationGuard learns that a HistoryUpdate is over (WriteDone) once the HistoryProvider returned.
+- A Variable that AddNodes adds begins with the Value of its VariableType or InstanceDeclaration if the user may read it there, with null otherwise.
+- DeleteNodes authorizes the deletion of the NodeVersion Property of a node as that of the node, and deletes neither if one is refused.
+- A Role that AddRole adds never has the NodeId of a Role that was removed, which permissions may be configured for: after a RemoveRole, and in a RoleSet restored from its store, the NodeId ends with a UUID.
+- The Changes of ModelChangeEvents and SemanticChangeEvents are those of the nodes that the session may browse, also in a HistoryRead; an event without others is not sent.
 
 ### Fixed
 

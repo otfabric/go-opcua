@@ -269,7 +269,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 				if p, ok := historian.(EventHistoryProvider); ok && eventSupported {
 					result = s.readEventHistory(ctx, sc, sess, p, historian.ReleaseContinuation, eventDetails, n.NodeID, len(req.NodesToRead), providerCP)
 				}
-			} else if st := s.srv.checkDataHistory(ctx, sc, sess, n.NodeID, ua.PermissionTypeReadHistory); st != ua.StatusOK {
+			} else if st := s.srv.checkDataHistory(ctx, sc, sess, n.NodeID, ua.PermissionTypeReadHistory, nil); st != ua.StatusOK {
 				result = &ua.HistoryReadResult{StatusCode: st}
 			} else if n.IndexRange != "" {
 				// "If the Historian does not support index ranges, but an
@@ -390,7 +390,7 @@ func (s *AttributeService) historyReadData(ctx context.Context, sc *uasc.SecureC
 	if p, ok := h.(AnnotationHistoryProvider); ok {
 		if d := rawModifiedDetails(details); d != nil {
 			if owner := s.srv.annotationsPropertyOwner(nodeID); owner != nil {
-				if st := s.srv.checkDataHistory(ctx, sc, sess, owner, ua.PermissionTypeReadHistory); st != ua.StatusOK {
+				if st := s.srv.checkDataHistory(ctx, sc, sess, owner, ua.PermissionTypeReadHistory, nil); st != ua.StatusOK {
 					return &ua.HistoryReadResult{StatusCode: st}, 0, nil
 				}
 				if d.IsReadModified {
@@ -632,6 +632,10 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 	}
 	if len(jobs) > 0 {
 		if reply := answerLater(ctx); reply != nil {
+			for i := range jobs {
+				nid := jobs[i].write.NodeID
+				jobs[i].check = func(ctx context.Context) ua.StatusCode { return s.srv.mayStillWrite(ctx, sc, sess, nid) }
+			}
 			answeredLater = true
 			s.srv.runValueWriters(ctx, sess, req.RequestHeader, jobs, status, func(results []ua.StatusCode) {
 				finish()
@@ -933,8 +937,11 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 	if detailEO == nil || detailEO.Value == nil || h == nil {
 		return unsupported
 	}
+	// The OperationGuards learn that the update is over when it is.
+	over := &operationsOver{}
+	defer over.done()
 	if nodeID, required, ok := historyUpdateNodeID(detailEO.Value); ok {
-		if st := s.srv.checkDataHistory(ctx, sc, sess, nodeID, required); st != ua.StatusOK {
+		if st := s.srv.checkDataHistory(ctx, sc, sess, nodeID, required, over); st != ua.StatusOK {
 			return &ua.HistoryUpdateResult{StatusCode: st}
 		}
 	}
@@ -959,7 +966,7 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 		return updater.UpdateData(v.NodeID, v.PerformInsertReplace, v.UpdateValues)
 	case *ua.UpdateStructureDataDetails:
 		var res *ua.HistoryUpdateResult
-		res, a.newValues, a.oldValues = s.updateAnnotations(ctx, sc, sess, h, v)
+		res, a.newValues, a.oldValues = s.updateAnnotations(ctx, sc, sess, h, v, over)
 		return res
 	case *ua.DeleteRawModifiedDetails:
 		deleter, ok := h.(RawHistoryDeleter)
@@ -983,9 +990,9 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 		}
 		return deleter.DeleteAtTime(v.NodeID, v.ReqTimes)
 	case *ua.UpdateEventDetails:
-		return s.updateEventHistory(ctx, sc, sess, h, v, a)
+		return s.updateEventHistory(ctx, sc, sess, h, v, a, over)
 	case *ua.DeleteEventDetails:
-		return s.deleteEventHistory(ctx, sc, sess, h, v)
+		return s.deleteEventHistory(ctx, sc, sess, h, v, over)
 	default:
 		return unsupported
 	}

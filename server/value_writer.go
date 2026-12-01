@@ -45,7 +45,9 @@ type ValueWriter func(ctx context.Context, w *ValueWrite) ua.StatusCode
 // SetValueWriter sets the writer that takes clients' Writes of the Value of
 // this Variable (nil: the server stores a written value, the default). The
 // AccessLevel, UserAccessLevel, AccessRestrictions and the AccessController
-// are applied before the writer is called, as for a stored value.
+// are applied before the writer is called, as for a stored value, and once more
+// when the Write waited for an earlier one of its session: it is Bad_SessionClosed
+// once the session ended.
 func (n *Node) SetValueWriter(fn ValueWriter) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -102,6 +104,27 @@ type valueWriteJob struct {
 	index  int
 	writer ValueWriter
 	write  *ValueWrite
+	// check checks a Write that may have waited again, nil for none.
+	check func(ctx context.Context) ua.StatusCode
+}
+
+// mayStillWrite checks whether sess may write the Value of nid over sc, as the
+// Write service did before. The Guards were told of the Write, which is not over.
+func (s *Server) mayStillWrite(ctx context.Context, sc *uasc.SecureChannel, sess *session, nid *ua.NodeID) ua.StatusCode {
+	if !s.sb.has(sess) {
+		return ua.StatusBadSessionClosed
+	}
+	n := s.Node(nid)
+	if n == nil {
+		return ua.StatusBadNodeIDUnknown
+	}
+	if st := s.mayWriteAttribute(ctx, sess, nid, ua.AttributeIDValue); st != ua.StatusOK {
+		return st
+	}
+	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
+		return st
+	}
+	return n.AccessStatus(ua.AccessLevelTypeCurrentWrite)
 }
 
 // writeQueue orders the deferred Writes of one session.
@@ -156,7 +179,7 @@ func (s *Server) runValueWriters(ctx context.Context, sess *session, hdr *ua.Req
 	}()
 }
 
-// callValueWriter calls one writer. A panic fails the operation with
+// callValueWriter calls one writer, unless its check refuses the Write. A panic fails the operation with
 // Bad_InternalError, an expired ctx with Bad_Timeout before the call.
 func (s *Server) callValueWriter(ctx context.Context, j valueWriteJob) (st ua.StatusCode) {
 	if ctx.Err() != nil {
@@ -168,5 +191,10 @@ func (s *Server) callValueWriter(ctx context.Context, j valueWriteJob) (st ua.St
 			st = ua.StatusBadInternalError
 		}
 	}()
+	if j.check != nil {
+		if st := j.check(ctx); st != ua.StatusOK {
+			return st
+		}
+	}
 	return j.writer(ctx, j.write)
 }

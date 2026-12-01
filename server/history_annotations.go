@@ -162,8 +162,8 @@ func (s *Server) annotationsOwner(p *Node) *Node {
 // Property, the node that has the Property when nodeID is one, nodeID for a
 // node the address space does not hold. Bad_HistoryOperationUnsupported
 // for a node of the address space without Annotations.
-func (s *Server) annotationsTarget(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType) (*ua.NodeID, ua.StatusCode) {
-	if st := s.checkDataHistory(ctx, sc, sess, nodeID, required); st != ua.StatusOK {
+func (s *Server) annotationsTarget(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType, over *operationsOver) (*ua.NodeID, ua.StatusCode) {
+	if st := s.checkDataHistory(ctx, sc, sess, nodeID, required, over); st != ua.StatusOK {
 		return nil, st
 	}
 	n := s.Node(nodeID)
@@ -177,7 +177,7 @@ func (s *Server) annotationsTarget(ctx context.Context, sc *uasc.SecureChannel, 
 	if owner == nil {
 		return nil, ua.StatusBadHistoryOperationUnsupported
 	}
-	if st := s.checkDataHistory(ctx, sc, sess, owner.ID(), required); st != ua.StatusOK {
+	if st := s.checkDataHistory(ctx, sc, sess, owner.ID(), required, over); st != ua.StatusOK {
 		return nil, st
 	}
 	return owner.ID(), ua.StatusOK
@@ -259,12 +259,12 @@ func historyUser(sess *session) string {
 // values that pass, an Annotation and its timestamp each; old holds the
 // Annotations they replace or remove, read before when the update is
 // audited (see auditHistoryUpdate).
-func (s *AttributeService) updateAnnotations(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.UpdateStructureDataDetails) (res *ua.HistoryUpdateResult, newValues, oldValues []*ua.DataValue) {
+func (s *AttributeService) updateAnnotations(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, d *ua.UpdateStructureDataDetails, over *operationsOver) (res *ua.HistoryUpdateResult, newValues, oldValues []*ua.DataValue) {
 	p, ok := h.(AnnotationHistoryProvider)
 	if !ok {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil, nil
 	}
-	target, st := s.srv.annotationsTarget(ctx, sc, sess, d.NodeID, historyUpdatePermission(d.PerformInsertReplace))
+	target, st := s.srv.annotationsTarget(ctx, sc, sess, d.NodeID, historyUpdatePermission(d.PerformInsertReplace), over)
 	if st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}, nil, nil
 	}
@@ -352,7 +352,7 @@ func (s *AttributeService) readAnnotations(ctx context.Context, sc *uasc.SecureC
 	if !ok {
 		return &ua.HistoryReadResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}, nil
 	}
-	target, st := s.srv.annotationsTarget(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory)
+	target, st := s.srv.annotationsTarget(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory, nil)
 	if st != ua.StatusOK {
 		return &ua.HistoryReadResult{StatusCode: st}, nil
 	}
