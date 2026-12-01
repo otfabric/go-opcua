@@ -769,7 +769,7 @@ func (k *KeyExchange) Symmetric(remoteNonce []byte) (*EncryptionAlgorithm, error
 
 Symmetric completes the negotiation with the nonce received from the peer and returns the symmetric algorithm for the new SecurityToken.
 
-For an ECC policy the peer's nonce is validated as a public key on the curve of the policy; an invalid key fails the negotiation.
+For an ECC policy the peer's nonce is validated as a public key on the curve of the policy; an invalid key fails the negotiation. For an RSA policy it has the length of the SecureChannelNonceLength of the policy.
 
 It is SymmetricChained for the first exchange of a channel. A renewal of a channel whose policy has SecureChannelEnhancements needs SymmetricChained.
 

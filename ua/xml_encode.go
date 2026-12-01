@@ -245,6 +245,9 @@ func (e *xmlEncoder) builtin(x *xmlElem, typ TypeID, v reflect.Value) error {
 			v = v.Elem()
 		}
 		x.text, x.raw = v.String(), true
+		if !xmlFragment(x.text) {
+			return errXMLFragment
+		}
 		if !e.o.xmlNoNS {
 			x.text = xmlFragmentOutsideDefaultNamespace(x.text)
 		}
@@ -298,6 +301,9 @@ func (e *xmlEncoder) extensionObject(x *xmlElem, p *ExtensionObject) error {
 		typeID(wireID)
 		body := x.add("Body")
 		if isXML {
+			if !xmlFragment(string(opaque)) {
+				return errXMLFragment
+			}
 			body.text, body.raw = string(opaque), true
 		} else {
 			body.addText("ByteString", base64.StdEncoding.EncodeToString(opaque))
@@ -498,6 +504,28 @@ func isNullValue(v reflect.Value) bool {
 		return v.IsNil()
 	default:
 		return false
+	}
+}
+
+var errXMLFragment = codecError(StatusBadEncodingError, "xml", "", "an XmlElement or an XML body that is not well-formed")
+
+// xmlFragment reports whether the value of an XmlElement may be the content of
+// an element: text and whole elements, without a declaration of a document.
+func xmlFragment(s string) bool {
+	dec := xml.NewDecoder(strings.NewReader(s))
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return err == io.EOF
+		}
+		switch t := tok.(type) {
+		case xml.Directive:
+			return false
+		case xml.ProcInst:
+			if strings.EqualFold(t.Target, "xml") {
+				return false
+			}
+		}
 	}
 }
 

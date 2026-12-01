@@ -1158,6 +1158,11 @@ func (s *SecureChannel) open(ctx context.Context, instance *channelInstance, req
 		if !ok {
 			return fmt.Errorf("%w: got %T", errors.ErrInvalidResponseType, v)
 		}
+		// A renewal is of the SecureChannel that it was requested for (Part 4
+		// §5.6.2.2).
+		if requestType == ua.SecurityTokenRequestTypeRenew && resp.SecurityToken.ChannelID != instance.secureChannelID {
+			return fmt.Errorf("sechan: renewal of SecureChannel %d answered with %d: %w", instance.secureChannelID, resp.SecurityToken.ChannelID, ua.StatusBadSecureChannelIDInvalid)
+		}
 		return s.handleOpenSecureChannelResponse(resp, kx, opening)
 	})
 }
@@ -1754,6 +1759,12 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 	for i, chunk := range chunks {
 		select {
 		case <-ctx.Done():
+			if i > 0 {
+				_ = s.c.SetWriteDeadline(time.Now().Add(timeout))
+				s.abortMessage(instance, m)
+				_ = s.c.SetWriteDeadline(time.Time{})
+				seq, seqStarted = instance.sequenceNumber, instance.seqStarted
+			}
 			return fail(ctx.Err())
 		default:
 		}
@@ -1923,6 +1934,11 @@ func (s *SecureChannel) sendResponseWithContext(ctx context.Context, instance *c
 	for i, chunk := range chunks {
 		select {
 		case <-ctx.Done():
+			if i > 0 {
+				_ = s.c.SetWriteDeadline(time.Now().Add(closeErrorTimeout))
+				s.abortMessage(instance, m)
+				_ = s.c.SetWriteDeadline(time.Time{})
+			}
 			return ctx.Err()
 		default:
 		}
@@ -2195,6 +2211,25 @@ func (s *SecureChannel) abortResponse(ctx context.Context, instance *channelInst
 	return err
 }
 
+// abortMessage sends the abort chunk for m, of which chunks have been sent: the
+// receiver "should discard the previous chunks" (Part 6 §6.7.3). Without it
+// nothing can be sent after them, and the connection is closed. The caller holds
+// the instance lock.
+func (s *SecureChannel) abortMessage(instance *channelInstance, m *Message) {
+	m.SequenceNumber = instance.nextSequenceNumber()
+	chunk, err := m.encodeAbort(ua.StatusBadRequestInterrupted, "cancelled")
+	if err == nil {
+		chunk, err = instance.signAndEncrypt(m, chunk)
+	}
+	if err == nil {
+		_, err = s.c.Write(chunk)
+	}
+	if err != nil {
+		s.cfg.Logger.Warn("cannot abort a message, closing the connection", "channel_id", s.c.ID(), "request_id", m.RequestID, "error", err)
+		_ = s.c.Close()
+	}
+}
+
 // maxAbortedChunks bounds the number of refused messages whose remaining
 // chunks are waited for. A peer that never sends their final chunks cannot
 // make the set grow: one of the marks is forgotten to make room.
@@ -2226,8 +2261,8 @@ func mergeChunks(chunks []*MessageChunk) []byte {
 
 	var b []byte
 	var seqnr uint32
-	for _, c := range chunks {
-		if c.SequenceNumber == seqnr {
+	for i, c := range chunks {
+		if i > 0 && c.SequenceNumber == seqnr {
 			continue // duplicate chunk
 		}
 		seqnr = c.SequenceNumber

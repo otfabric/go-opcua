@@ -434,6 +434,15 @@ func TestMergeChunks(t *testing.T) {
 			t.Errorf("mergeChunks multiple = %v, want %v", got, want)
 		}
 	})
+	t.Run("first sequence number 0", func(t *testing.T) {
+		mkChunk := func(data []byte, seqnr uint32) *MessageChunk {
+			return &MessageChunk{MessageHeader: &MessageHeader{SequenceHeader: &SequenceHeader{SequenceNumber: seqnr}}, Data: data}
+		}
+		got := mergeChunks([]*MessageChunk{mkChunk([]byte{1, 2}, 0), mkChunk([]byte{1, 2}, 0), mkChunk([]byte{3}, 1)})
+		if want := []byte{1, 2, 3}; string(got) != string(want) {
+			t.Errorf("mergeChunks = %v, want %v", got, want)
+		}
+	})
 	t.Run("duplicate chunk skipped", func(t *testing.T) {
 		mkChunk := func(data []byte, seqnr uint32) *MessageChunk {
 			return &MessageChunk{

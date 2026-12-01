@@ -103,7 +103,11 @@ func NewByteStringExpandedNodeID(ns uint16, id []byte) *ExpandedNodeID {
 func (e *ExpandedNodeID) Decode(b []byte) (int, error) {
 	buf := NewBuffer(b)
 	e.NodeID = new(NodeID)
-	buf.ReadStruct(e.NodeID)
+	n, err := e.NodeID.decode(b, nodeIDFlags)
+	if err != nil {
+		return n, err
+	}
+	buf.ReadN(n)
 	if e.HasNamespaceURI() {
 		e.NamespaceURI = buf.ReadString()
 	}
@@ -125,16 +129,19 @@ func (e *ExpandedNodeID) Encode() ([]byte, error) {
 		buf.WriteInt16(0)
 		return buf.Bytes(), buf.Error()
 	}
-	n := *e.NodeID
-	n.mask &^= 0xC0 // the flags of the NamespaceURI and the ServerIndex
+	n, flags := *e.NodeID, NodeIDType(0)
 	if e.NamespaceURI != "" {
-		n.SetURIFlag()
+		flags |= 0x80
 		n.ns = 0
 	}
 	if e.ServerIndex != 0 {
-		n.SetIndexFlag()
+		flags |= 0x40
 	}
-	buf.WriteStruct(&n)
+	b, err := n.encode(flags)
+	if err != nil {
+		return nil, err
+	}
+	buf.Write(b)
 	if e.NamespaceURI != "" {
 		buf.WriteString(e.NamespaceURI)
 	}

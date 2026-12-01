@@ -27,31 +27,29 @@ func (s *PKCS1v15) Decrypt(src []byte) ([]byte, error) {
 		return nil, ua.StatusBadSecurityChecksFailed
 	}
 
-	rng := rand.Reader
-
-	var plaintext []byte
-
-	blockSize := s.PrivateKey.Size()
-	srcRemaining := len(src)
-	start := 0
-
-	for srcRemaining > 0 {
-		end := start + blockSize
-		if end > len(src) {
-			end = len(src)
-		}
-
+	return decryptBlocks(src, s.PrivateKey.Size(), func(block []byte) ([]byte, error) {
 		//lint:ignore SA1019 required by SecurityPolicy Basic128Rsa15
-		p, err := rsa.DecryptPKCS1v15(rng, s.PrivateKey, src[start:end]) //nolint:staticcheck // SA1019: required by SecurityPolicy Basic128Rsa15
-		if err != nil {
-			return nil, err
+		return rsa.DecryptPKCS1v15(rand.Reader, s.PrivateKey, block) //nolint:staticcheck // SA1019: required by SecurityPolicy Basic128Rsa15
+	})
+}
+
+// decryptBlocks decrypts every block of src, also those after one that fails: the
+// work does not tell which one it was. The error is that of the first.
+func decryptBlocks(src []byte, size int, decrypt func(block []byte) ([]byte, error)) ([]byte, error) {
+	var plaintext []byte
+	var failed error
+	for len(src) > 0 {
+		n := min(size, len(src))
+		p, err := decrypt(src[:n])
+		if err != nil && failed == nil {
+			failed = err
 		}
-
 		plaintext = append(plaintext, p...)
-		start = end
-		srcRemaining = len(src) - start
+		src = src[n:]
 	}
-
+	if failed != nil {
+		return nil, failed
+	}
 	return plaintext, nil
 }
 

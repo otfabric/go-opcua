@@ -318,13 +318,21 @@ func (n *NodeID) String() string {
 	return "ns=" + strconv.FormatUint(uint64(n.ns), 10) + ";" + string(kind) + "=" + id
 }
 
-func (n *NodeID) Decode(b []byte) (int, error) {
+// nodeIDFlags are the NamespaceUri and the ServerIndex flag of the first byte of
+// an ExpandedNodeId (Part 6 §5.2.2.9 Table 17, §5.2.2.10).
+const nodeIDFlags = 0xC0
+
+// Decode reads a NodeId. One with a flag of an ExpandedNodeId, or with a format
+// that Part 6 §5.2.2.9 Table 17 does not have, is an error.
+func (n *NodeID) Decode(b []byte) (int, error) { return n.decode(b, 0) }
+
+// decode is Decode of a NodeId that may have flags.
+func (n *NodeID) decode(b []byte, flags NodeIDType) (int, error) {
 	buf := NewBuffer(b)
 
 	n.mask = NodeIDType(buf.ReadUint8())
-	typ := n.mask & 0xf
 
-	switch typ {
+	switch typ := n.mask &^ flags; typ {
 	case NodeIDTypeTwoByte:
 		n.nid = uint32(buf.ReadUint8())
 		return buf.Pos(), buf.Error()
@@ -355,7 +363,11 @@ func (n *NodeID) Decode(b []byte) (int, error) {
 	}
 }
 
-func (n *NodeID) Encode() ([]byte, error) {
+// Encode writes a NodeId, without the flags of an ExpandedNodeId that n may have.
+func (n *NodeID) Encode() ([]byte, error) { return n.encode(0) }
+
+// encode is Encode with the flags of an ExpandedNodeId.
+func (n *NodeID) encode(flags NodeIDType) ([]byte, error) {
 	buf := NewBuffer(nil)
 	if n == nil {
 		// OPC UA null NodeID: two-byte form id=0. Preserves wire layout for optional fields.
@@ -363,7 +375,7 @@ func (n *NodeID) Encode() ([]byte, error) {
 		_ = buf.WriteByte(0)
 		return buf.Bytes(), buf.Error()
 	}
-	_ = buf.WriteByte(byte(n.mask))
+	_ = buf.WriteByte(byte(n.Type() | flags))
 
 	switch n.Type() {
 	case NodeIDTypeTwoByte:

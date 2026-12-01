@@ -201,7 +201,8 @@ func (k *KeyExchange) Nonce() []byte {
 // and returns the symmetric algorithm for the new SecurityToken.
 //
 // For an ECC policy the peer's nonce is validated as a public key on the
-// curve of the policy; an invalid key fails the negotiation.
+// curve of the policy; an invalid key fails the negotiation. For an RSA policy
+// it has the length of the SecureChannelNonceLength of the policy.
 //
 // It is SymmetricChained for the first exchange of a channel. A renewal of a
 // channel whose policy has SecureChannelEnhancements needs SymmetricChained.
@@ -225,8 +226,11 @@ func (k *KeyExchange) SymmetricChained(remoteNonce, chain []byte) (algo *Encrypt
 	if k.policy.ecc != nil {
 		return k.policy.ecc.symmetricKeys(k.ephemeral, remoteNonce, k.role, chain, k.mode == ua.MessageSecurityModeSign)
 	}
-	if k.uri != ua.SecurityPolicyURINone && (k.nonce == nil || remoteNonce == nil) {
-		return nil, nil, fmt.Errorf("%w: both nonces required", errors.ErrInvalidSecurityConfig)
+	// The length of a nonce is the SecureChannelNonceLength of the policy (Part
+	// 4 §5.6.2.2, Part 6 §6.7.4), which is that of its own one. "The Nonces are
+	// ignored" with SecurityPolicy None.
+	if k.uri != ua.SecurityPolicyURINone && len(remoteNonce) != len(k.nonce) {
+		return nil, nil, fmt.Errorf("%w: a nonce of %d bytes, not %d: %w", errors.ErrInvalidSecurityConfig, len(remoteNonce), len(k.nonce), ua.StatusBadNonceInvalid)
 	}
 	algo, err = k.policy.symmetric(k.nonce, remoteNonce)
 	return algo, nil, err

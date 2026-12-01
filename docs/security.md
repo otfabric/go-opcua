@@ -82,7 +82,7 @@ c, err := opcua.NewClient(ep.EndpointURL,
 |---|---|---|
 | Application certificate | RSA | ECDSA on P-256 / P-384 |
 | OpenSecureChannel messages | signed and encrypted (RSA) | signed (ECDSA); not encrypted |
-| Nonces | random bytes | ephemeral ECDH public keys |
+| Nonces | random bytes, of the SecureChannelNonceLength of the policy; another length of the peer is `Bad_NonceInvalid` (§5.6.2.2 of Part 4) | ephemeral ECDH public keys |
 | Symmetric keys | P_SHA256 over both nonces | HKDF over the ECDH shared secret |
 | Forward secrecy | no | yes: fresh ephemeral keys for every SecurityToken, including renewals |
 | Passwords and issued tokens | passwords RSA encrypted (§7.40.2.2 of Part 4), those of more than 64 bytes and issued tokens in an `RsaEncryptedSecret` (§7.40.2.4) | `EccEncryptedSecret`: ephemeral key agreement + ECDSA signature |
@@ -1547,7 +1547,8 @@ certificate before it answers it. It is the validation of a new connection,
 with the current trust list, the current time and the options in force, so a
 certificate, an issuer or a revocation list that has expired, and a certificate that was revoked, end the connection at the next
 renewal. There is no option to leave the check out other than those that
-validate less to begin with (`InsecureSkipVerify`, no server validator).
+validate less to begin with (`InsecureSkipVerify`, no server validator). A client
+refuses a renewal that is answered for another SecureChannel.
 
 A certificate that is no longer accepted closes the channel: applications
 "shall never communicate with another application that they do not trust"

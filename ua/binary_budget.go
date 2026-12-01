@@ -83,7 +83,7 @@ var (
 	variantMemory        = int(reflect.TypeFor[Variant]().Size())
 	dataValueMemory      = int(reflect.TypeFor[DataValue]().Size())
 	diagnosticInfoMemory = int(reflect.TypeFor[DiagnosticInfo]().Size())
-	// with its TypeID
+	// An ExtensionObject is counted with its TypeID.
 	extensionObjectMemory = int(reflect.TypeFor[ExtensionObject]().Size()) +
 		int(reflect.TypeFor[ExpandedNodeID]().Size()) + int(reflect.TypeFor[NodeID]().Size())
 

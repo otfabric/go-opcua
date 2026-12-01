@@ -572,6 +572,27 @@ func TestNodeID_URIAndIndexFlags(t *testing.T) {
 	}
 }
 
+// The flags of the first byte are those of an ExpandedNodeId (Part 6 §5.2.2.9,
+// §5.2.2.10): a NodeId has none, and the encoder writes none.
+func TestNodeID_FlagsInBinary(t *testing.T) {
+	for _, flag := range []byte{0x80, 0x40, 0x20, 0x10} {
+		b := []byte{0x03 | flag, 1, 0, 1, 0, 0, 0, 'x', 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0}
+		_, err := new(NodeID).Decode(b)
+		require.ErrorIs(t, err, errors.ErrInvalidNodeID)
+		_, err = new(ExpandedNodeID).Decode(b)
+		if flag >= 0x40 {
+			require.NoError(t, err)
+		} else {
+			require.ErrorIs(t, err, errors.ErrInvalidNodeID)
+		}
+	}
+	n := NewExpandedNodeID(NewStringNodeID(1, "x"), "urn:x", 1).NodeID
+	require.True(t, n.URIFlag() && n.IndexFlag())
+	b, err := n.Encode()
+	require.NoError(t, err)
+	require.Equal(t, []byte{3, 1, 0, 1, 0, 0, 0, 'x'}, b)
+}
+
 func TestNodeID_UnmarshalXML(t *testing.T) {
 	// Valid XML with numeric ID
 	input := `<NodeID>i=1234</NodeID>`

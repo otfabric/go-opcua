@@ -882,6 +882,18 @@ func TestClientOpen_Responses(t *testing.T) {
 			want:  ua.StatusBadNonceInvalid,
 		},
 		{
+			name:  "short server nonce",
+			pol:   covRSA,
+			reply: func(t *testing.T) []byte { return covServerOPN(t, covRSA, good(60_000, nonce[:31]), false) },
+			want:  ua.StatusBadNonceInvalid,
+		},
+		{
+			name:  "long server nonce",
+			pol:   covRSA,
+			reply: func(t *testing.T) []byte { return covServerOPN(t, covRSA, good(60_000, make([]byte, 33)), false) },
+			want:  ua.StatusBadNonceInvalid,
+		},
+		{
 			name:  "bad signature",
 			pol:   covRSASign,
 			reply: func(t *testing.T) []byte { return covServerOPN(t, covRSASign, good(60_000, nonce), true) },

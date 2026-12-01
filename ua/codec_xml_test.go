@@ -427,6 +427,24 @@ func TestXMLDecodeStandardNodeSet(t *testing.T) {
 	t.Logf("decoded %d values, %d of them structures or arrays of structures", n, structures)
 }
 
+// TestXMLElementNotWellFormed: the content of an XmlElement, or of an XML body,
+// stays within its element.
+func TestXMLElementNotWellFormed(t *testing.T) {
+	for _, s := range []string{
+		`<a><b></a>`, `<a>`, `</XmlElement><XmlElement>`, `a & b`, `a < b`, `&x;`, `<!DOCTYPE a>`, `<?xml version="1.0"?><a/>`, `<!-- `, "\x00",
+	} {
+		x := XMLElement(s)
+		for _, v := range []any{x, &x, MustVariant([]XMLElement{"<a/>", x}), &ExtensionObject{TypeID: NewTwoByteExpandedNodeID(7), EncodingMask: ExtensionObjectXML, Value: &x}} {
+			for _, opts := range [][]CodecOption{nil, {WithoutXMLNamespace()}} {
+				_, err := EncodeXML(v, opts...)
+				require.ErrorIs(t, err, StatusBadEncodingError, "%q in %T", s, v)
+			}
+		}
+	}
+	_, err := EncodeXML(XMLElement(`t<?pi x?><!-- c --><a b="&#x41;"><![CDATA[<]]></a>`))
+	require.NoError(t, err)
+}
+
 // TestXMLElementNamespace is the regression test for an interop finding
 // (Eclipse Milo): the content of an XmlElement must not inherit the default
 // namespace of the OPC UA document it is embedded in.
@@ -445,7 +463,6 @@ func TestXMLElementNamespace(t *testing.T) {
 		{"prefixed", `<x:a xmlns:x="urn:x"><x:b/></x:a>`, `<x:a xmlns:x="urn:x"><x:b/></x:a>`},
 		{"text only", `plain`, `plain`},
 		{"empty", ``, ``},
-		{"not well-formed", `<a><b></a>`, `<a><b></a>`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -458,9 +475,6 @@ func TestXMLElementNamespace(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, `<XmlElement>`+tc.fragment+`</XmlElement>`, string(plain))
 
-			if tc.name == "not well-formed" {
-				return
-			}
 			var back XMLElement
 			require.NoError(t, DecodeXML(got, &back))
 			require.Equal(t, XMLElement(tc.fragment), back)

@@ -12,6 +12,15 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 
 - UA Binary: the memory of the values of a message is bounded by its length, 16 bytes for each byte and 16 MiB more; a message beyond it is `Bad_EncodingLimitsExceeded`. Messages with a value in a few bytes are within it up to some 100000 values. The binary bodies in a JSON or XML document, the matrices of a JSON document and the arrays of dynamic Structures count too, and elements of a Structure without fields count 256 bytes ([docs/encodings.md](docs/encodings.md#limits-and-hostile-input)).
 - The encrypted chunks of an OpenSecureChannel exchange have at most 64 blocks of the key together.
+- The nonces of an OpenSecureChannel exchange with an RSA policy have its SecureChannelNonceLength (OPC 10000-4 §5.6.2.2, OPC 10000-6 §6.7.4), otherwise `Bad_NonceInvalid`. A client refuses a renewal that is answered for another SecureChannel (`Bad_SecureChannelIdInvalid`).
+- UA Binary: a NodeId with the flags of an ExpandedNodeId, or with a format that OPC 10000-6 §5.2.2.9 does not have, is refused; the encoder writes no flags in a NodeId.
+- UA XML: an XmlElement, or the XML body of an ExtensionObject, that is not well-formed or has a declaration of a document is an encoding error (`Bad_EncodingError`).
+- The work to decrypt the blocks of a Basic128Rsa15 ciphertext does not depend on which of them is invalid.
+
+### Fixed
+
+- A request or response whose context ends between its chunks is aborted on the wire (OPC 10000-6 §6.7.3), and the SecureChannel goes on.
+- The first chunk of a message with sequence number 0 is part of it.
 
 ---
 

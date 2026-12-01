@@ -182,3 +182,23 @@ func TestDecodedSize(t *testing.T) {
 		}
 	}
 }
+
+// The elements of an array and the body of an ExtensionObject are counted before
+// they are allocated: each budget below that of a value refuses it.
+func TestBinaryBudget_Spent(t *testing.T) {
+	for _, v := range []depthDecoder{MustVariant([]string{"a", "b", "c", "d"}), NewExtensionObject(&Argument{Name: "a"})} {
+		b, err := v.(BinaryEncoder).Encode()
+		require.NoError(t, err)
+		fresh := func() depthDecoder { return reflect.New(reflect.TypeOf(v).Elem()).Interface().(depthDecoder) }
+		const plenty = 1000
+		left := plenty
+		_, err = fresh().decodeDepth(b, 0, &left)
+		require.NoError(t, err)
+		need := plenty - left
+		require.Greater(t, need, 1)
+		for n := range need {
+			_, err = fresh().decodeDepth(b, 0, &n)
+			require.ErrorIs(t, err, StatusBadEncodingLimitsExceeded, "%d of %d in %T", n, need, v)
+		}
+	}
+}

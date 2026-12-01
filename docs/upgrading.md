@@ -13,6 +13,9 @@ in minor releases, and most have no option to restore the behaviour before.
 |---|---|
 | UA Binary messages whose values take more memory than 16 bytes for each byte and 16 MiB more are `Bad_EncodingLimitsExceeded` ([encodings.md](encodings.md#limits-and-hostile-input)) | Nothing, unless a message has hundreds of thousands of values of one or two bytes: read or write fewer at once |
 | The encrypted chunks of an OpenSecureChannel exchange have at most 64 blocks of the key together | Nothing: a message has some six |
+| Nonces of an RSA SecurityPolicy have exactly its SecureChannelNonceLength: 16 bytes with Basic128Rsa15, 32 with the others, otherwise `Bad_NonceInvalid` | Nothing with conformant peers; correct one that sends another length |
+| A NodeId with the NamespaceUri or ServerIndex flag, which only an ExpandedNodeId has, is refused | Send an ExpandedNodeId where the type is ExpandedNodeId, a NodeId elsewhere |
+| An `ua.XMLElement` that is not well-formed, or that has `<?xml … ?>` or a DOCTYPE, cannot be encoded in UA XML | Give the XMLElement the content of an element: text and whole elements |
 
 ## To v1.44.0
 

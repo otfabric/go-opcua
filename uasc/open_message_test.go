@@ -3,6 +3,7 @@
 package uasc
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/ua"
@@ -354,5 +356,132 @@ func TestReceive_DecodeBudget(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.EqualValues(t, 5, p.waitSrvErr(t, ua.StatusBadEncodingLimitsExceeded).RequestID)
+	p.read(t, 1)
+}
+
+// The nonce of a client has the length of the security policy.
+func TestServerOPN_NonceLength(t *testing.T) {
+	pki, err := testpki.Get()
+	require.NoError(t, err)
+	for _, n := range []int{0, 31, 33} {
+		p := newCovPair(t, covRSA, covOpts{noOpen: true})
+		req := issue(covRSA.mode)
+		req.ClientNonce = make([]byte, n)
+		p.sendSideOPN(t, covSideOPN{uri: covRSA.uri, mode: covRSA.mode, cert: pki.ClientCert, key: pki.ClientKey,
+			remote: &pki.ServerKey.PublicKey, channelID: 7, req: req})
+		p.waitSrvErr(t, ua.StatusBadNonceInvalid)
+		c, _ := token(p.server)
+		require.Zero(t, c)
+	}
+}
+
+// A renewal is answered for the channel that is renewed.
+func TestClientRenewal_OtherChannel(t *testing.T) {
+	p := stalledClient(t, nil)
+	renewed := make(chan error, 1)
+	go func() { renewed <- p.client.Renew(context.Background()) }()
+	_, err := p.serverConn.Receive()
+	require.NoError(t, err)
+	_, err = p.serverConn.Write(covOPNChunk(t, covNone.uri, 2, &ua.OpenSecureChannelResponse{
+		ResponseHeader: covRespHeader(ua.StatusOK),
+		SecurityToken:  &ua.ChannelSecurityToken{ChannelID: 8, TokenID: 4, CreatedAt: time.Now(), RevisedLifetime: 60_000},
+	}))
+	require.NoError(t, err)
+	require.ErrorIs(t, result(t, renewed), ua.StatusBadSecureChannelIDInvalid)
+	c, tok := token(p.client)
+	require.EqualValues(t, 7, c)
+	require.EqualValues(t, 3, tok)
+}
+
+// A message whose first chunk has the sequence number 0 is complete.
+func TestReceive_SequenceNumberZero(t *testing.T) {
+	nodes := make(chan int, 1)
+	p := newCovPair(t, covNone, covOpts{handle: func(_ *covPair, msg *MessageBody) bool {
+		nodes <- len(msg.Request().(*ua.ReadRequest).NodesToRead)
+		return true
+	}})
+	req := covReadRequest(3)
+	req.RequestHeader = covReqHeader(5)
+	body := covEncodeService(t, req)
+	channelID, tokenID := token(p.client)
+	for i, part := range [][]byte{body[:20], body[20:]} {
+		_, err := p.clientConn.Write(covRawChunk("MSG", []byte{ChunkTypeIntermediate, ChunkTypeFinal}[i], channelID, tokenID, uint32(i), 5, part))
+		require.NoError(t, err)
+	}
+	select {
+	case n := <-nodes:
+		require.Equal(t, 3, n)
+	case msg := <-p.srvErrs:
+		require.NoError(t, msg.Err)
+	}
+}
+
+// endsAfter is a context that is done when Done has been called n times.
+type endsAfter struct {
+	context.Context
+	n    int
+	done func()
+}
+
+func (c *endsAfter) Done() <-chan struct{} {
+	ch := make(chan struct{})
+	if c.n--; c.n < 0 {
+		if c.done != nil {
+			c.done()
+		}
+		close(ch)
+	}
+	return ch
+}
+
+func (c *endsAfter) Err() error { return context.Canceled }
+
+// A message that is cancelled after some of its chunks were sent is aborted, and
+// the channel goes on.
+func TestSend_CancelledBetweenChunks(t *testing.T) {
+	for _, pol := range []covPolicy{covNone, covRSA, covAEAD} {
+		t.Run(pol.name, func(t *testing.T) {
+			ids := make(chan uint32, 4)
+			p := newCovPair(t, pol, covOpts{handle: func(p *covPair, msg *MessageBody) bool {
+				if len(msg.Request().(*ua.ReadRequest).NodesToRead) == 2 {
+					ids <- msg.RequestID
+					return true
+				}
+				return false
+			}})
+			big := covReadRequest(16000)
+			require.ErrorIs(t, p.client.SendRequest(&endsAfter{Context: context.Background(), n: 1}, big, nil, nil), context.Canceled)
+			require.NotZero(t, p.waitSrvErr(t, ua.StatusBadRequestInterrupted).RequestID)
+			p.read(t, 1)
+
+			pending := p.asyncRead(context.Background(), 2)
+			err := p.server.SendResponseWithContext(&endsAfter{Context: context.Background(), n: 2}, recv(t, ids), readResponse(big))
+			require.ErrorIs(t, err, context.Canceled)
+			require.ErrorIs(t, result(t, pending), ua.StatusBadRequestInterrupted)
+			p.read(t, 1)
+			require.Zero(t, p.handlerCount())
+
+			// The abort cannot be sent.
+			ctx := &endsAfter{Context: context.Background(), n: 1, done: func() { _ = p.clientConn.Close() }}
+			require.ErrorIs(t, p.client.SendRequest(ctx, big, nil, nil), context.Canceled)
+			p.waitSrvDone(t)
+		})
+	}
+}
+
+// A NodeId with the flags of an ExpandedNodeId is malformed.
+func TestReceive_NodeIDFlags(t *testing.T) {
+	p := newCovPair(t, covNone, covOpts{})
+	req := covReadRequest(1)
+	req.RequestHeader = covReqHeader(5)
+	body := covEncodeService(t, req)
+	node, err := req.NodesToRead[0].NodeID.Encode()
+	require.NoError(t, err)
+	at := bytes.LastIndex(body, node)
+	body[at] |= 0x40
+	channelID, tokenID := token(p.client)
+	_, err = p.clientConn.Write(covRawChunk("MSG", ChunkTypeFinal, channelID, tokenID, 1, 5, body))
+	require.NoError(t, err)
+	require.EqualValues(t, 5, p.waitSrvErr(t, errors.ErrInvalidNodeID).RequestID)
 	p.read(t, 1)
 }

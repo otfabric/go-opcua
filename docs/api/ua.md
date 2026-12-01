@@ -464,6 +464,8 @@ type Buffer struct {
 	// DiagnosticInfo and ExtensionObject values while decoding or
 	// encoding; see [MaxBinaryNestingDepth].
 
+	// left is the budget of the message while decoding; see decodeBudget.
+
 }
 ```
 
@@ -1145,7 +1147,7 @@ func (s *DynamicTypes) DecodeExtensionObject(eo *ExtensionObject) error
 
 DecodeExtensionObject decodes the binary body of eo, which the binary decoder kept in RawBody because no Go type is registered for its TypeId (the JSON and XML decoders keep a binary body as a \[]byte Value), with the Structure of the set whose DefaultEncodingId is the TypeId, and sets Value to the [\*DynamicStructure](#type-dynamicstructure). The TypeId is the DataType if eo is from a JSON message whose DataType was not known (OPC 10000-6 §5.4.2.16); it gets the DefaultEncodingId. It does nothing for an ExtensionObject that has a Value. An ExtensionObject of a type the set does not have, or whose body does not match the definition, is left as it is and the error says why: StatusBadDataTypeIDUnknown or StatusBadDecodingError.
 
-The fields of the Structures that a body holds are bounded by its length and 2^20 more; the error is StatusBadEncodingLimitsExceeded beyond. Structures that are nested deeper than MaxBinaryNestingDepth are refused as well, but for those in ExtensionObjects, which stay undecoded. These are limits of this library.
+The fields of the Structures that a body holds are bounded by its length and 2^20 more, 16 bytes of memory of its other values counting as a field; the error is StatusBadEncodingLimitsExceeded beyond. Structures that are nested deeper than MaxBinaryNestingDepth are refused as well, but for those in ExtensionObjects, which stay undecoded. These are limits of this library.
 
 #### func (DynamicTypes) New
 
@@ -1831,11 +1833,15 @@ StandardNodeID returns the namespace-0 NodeID for a well-known standard node nam
 func (n *NodeID) Decode(b []byte) (int, error)
 ```
 
+Decode reads a NodeId. One with a flag of an ExpandedNodeId, or with a format that Part 6 §5.2.2.9 Table 17 does not have, is an error.
+
 #### func (NodeID) Encode
 
 ```go
 func (n *NodeID) Encode() ([]byte, error)
 ```
+
+Encode writes a NodeId, without the flags of an ExpandedNodeId that n may have.
 
 #### func (NodeID) EncodingMask
 
