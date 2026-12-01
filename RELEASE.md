@@ -17,6 +17,7 @@ The rights of a server's clients are those of the time of the operation. Check [
 - A Variable that AddNodes adds begins with the Value of its VariableType or InstanceDeclaration if the user may read it there, with null otherwise.
 - DeleteNodes authorizes the deletion of the NodeVersion Property of a node as that of the node, and deletes neither if one is refused.
 - A Role that AddRole adds never has the NodeId of a Role that was removed, which permissions may be configured for: after a RemoveRole, and in a RoleSet restored from its store, the NodeId ends with a UUID.
+- The Changes of ModelChangeEvents and SemanticChangeEvents are those of the nodes that the session may browse, also in a HistoryRead; an event without others is not sent.
 
 ---
 

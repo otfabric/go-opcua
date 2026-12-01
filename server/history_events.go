@@ -505,13 +505,18 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 	stored := storedFields(s.srv.storageFilter(nodeID, n))
 	where, like := d.Filter.WhereClause, &likePatterns{}
 	left, enough := nodeShare(maxHistoryFilterSteps, maxHistoryFilterSteps, nodes), true
+	access := changesAccess{ctx: ctx, sc: sc, sess: sess, known: true}
 	match := func(e *HistoricalEvent) bool {
+		visible, ok := s.srv.seesChanges(e, access)
+		if !ok {
+			return false
+		}
 		if where != nil && len(where.Elements) > 0 {
 			if !enough {
 				return false
 			}
 			var pass bool
-			if pass, enough = s.srv.passes(s.srv.seenBy(ctx, sess, e, s.srv.auditValuesOf(e)), where, like, &left); !pass || !enough {
+			if pass, enough = s.srv.passes(s.srv.seenBy(ctx, sess, visible, s.srv.auditValuesOf(e)), where, like, &left); !pass || !enough {
 				return false
 			}
 		}
@@ -532,7 +537,11 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 		return &ua.HistoryReadResult{StatusCode: ua.StatusBadTooManyOperations}
 	}
 	lists := s.srv.eventFieldLists(events, d.Filter.SelectClauses, stored, nodeShare(maxHistoryRangeBytes, maxHistoryRangeBytes, nodes), func(e eventView, x *auditValues) eventView {
-		return s.srv.seenBy(ctx, sess, e, x)
+		if visible, ok := s.srv.seesChanges(e, access); ok {
+			return s.srv.seenBy(ctx, sess, visible, x)
+		}
+		// A provider that does not ask match, or rights that have changed since.
+		return s.srv.seenBy(ctx, sess, &changesView{eventView: e}, x)
 	})
 	return &ua.HistoryReadResult{
 		StatusCode:        st,
@@ -705,7 +714,10 @@ func (s *Server) oldEvents(h HistoryProvider, d *ua.UpdateEventDetails, stored m
 	}
 	return s.eventFieldLists(old, d.Filter.SelectClauses, stored, maxHistoryRangeBytes, func(e eventView, x *auditValues) eventView {
 		// Who gets them may read this history, not the node whose values an
-		// event in it has.
+		// event in it has, nor the Nodes of its Changes.
+		if changesOf(e) != nil {
+			e = &changesView{eventView: e}
+		}
 		return x.redact(e)
 	})
 }

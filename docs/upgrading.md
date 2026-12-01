@@ -17,6 +17,7 @@ in minor releases, and most have no option to restore the behaviour before.
 | A Variable that a client adds with AddNodes begins with null when its user may not read the Value of the VariableType or InstanceDeclaration | Give the Value in the NodeAttributes, or the Role the Read permission of the type |
 | DeleteNodes of a node with a NodeVersion Property is refused when the user may not delete the Property; a `NodeManagementAccessController` is asked for it, and another `AccessController` gets a `CheckWrite` for it | Give the Roles that delete such nodes DeleteNode of the Property, or the DefaultRolePermissions of the namespace |
 | A Role that AddRole adds after a RemoveRole, or to a RoleSet restored from its store, has a NodeId with a UUID | Use the NodeId that AddRole returns, not one built from the name; stored Roles keep theirs |
+| ModelChangeEvents and SemanticChangeEvents have the Changes of the nodes that the session may browse, in a HistoryRead only of nodes that are still there, and `CheckBrowse` is asked for these nodes | Give the Roles that follow the address space Browse of its nodes |
 
 ## To v1.44.0
 

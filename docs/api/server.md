@@ -239,7 +239,7 @@ Each method is called before the corresponding service executes. Return [ua.Stat
 
 CheckRead is also asked for every data MonitoredItem: when it is created, when it is sampled and when its values are put into a Publish or Republish response, outside of a request and concurrently, also without [WithParallelSessions](#func-withparallelsessions). An item that it denies with [ua.StatusBadUserAccessDenied](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadUserAccessDenied) or [ua.StatusBadNotReadable](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadNotReadable) is created and reports the status (Part 4 §5.13.2.1). The items report a change of what it answers with their next sample or Publish response; call [Server.ChangeNotification](#func-server-changenotification) for the node to have it reported at once. The server itself sees to it when the user, the roles or the channel of a session change.
 
-CheckBrowse is asked for the Node of a Browse, BrowseNext, Query or TranslateBrowsePathsToNodeIds and for the target of each Reference that these return or follow: the References to a Node it denies are left out (Part 3 §8.55, Browse).
+CheckBrowse is asked for the Node of a Browse, BrowseNext, Query or TranslateBrowsePathsToNodeIds and for the target of each Reference that these return or follow: the References to a Node it denies are left out (Part 3 §8.55, Browse). It is also asked for the Nodes that the Changes of ModelChangeEvents and SemanticChangeEvents name, when they are reported, sent and read from a history, and those it denies are left out.
 
 The server checks the AccessRestrictions and the RolePermissions of the nodes, their own or the DefaultRolePermissions of the namespace, itself, whatever the controller: "If this Attribute is available for a Node, then Client access to the Node shall be limited to the Permissions granted by this Attribute and any AccessLevels or AccessRestrictions that are set" (Part 3 §5.2.9). An operation needs the RolePermissions, the AccessController and the \[Guard]s to allow it: a controller narrows the access and never grants what the RolePermissions refuse. A node without RolePermissions is up to the controller.
 
@@ -641,6 +641,8 @@ type BaseEvent struct {
 
 	// values are those that the queued fields of an audit event have of a node
 	// (accessFields), nil for none.
+
+	// gone are the Nodes of the Changes that the update deleted.
 
 }
 ```

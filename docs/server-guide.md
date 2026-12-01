@@ -1439,6 +1439,9 @@ is a decimal counter (a value that is not a number becomes `1`); the
 AffectedType is the TypeDefinition of an Object or Variable, otherwise
 null (Part 5 §12.16); `ImportNodeSetXML` reports nothing.
 
+A session gets the Changes of the nodes that it may browse, and no event that has no
+others ([security](security.md)).
+
 When the Value of a Property with the SemanticChange bit (`0x10`) of its
 AccessLevel changes, by Write or `Node.SetAttribute`, the server emits a
 SemanticChangeEvent whose Affected is the node owning the Property (the

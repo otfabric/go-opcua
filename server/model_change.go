@@ -48,7 +48,8 @@ import (
 //   - The events in the context of the whole AddressSpace go to the Server
 //     Object, the notifier of the default View (Part 3 §9.32.3). SourceNode is
 //     the Server Object and SourceName "Server" (Part 5 §6.4.31); Severity is 1.
-//     view_events.go has those in the context of other Views.
+//     view_events.go has those in the context of other Views. A session gets the
+//     Changes of the Nodes it may browse (event_changes.go).
 //   - ImportNodeSetXML reports nothing: the import is not a change of nodes
 //     that existed, and the nodes it brings carry the NodeVersion of the
 //     NodeSet.
@@ -239,7 +240,11 @@ func (mc *modelChanges) flush() {
 		return
 	}
 	var changes []*ua.ModelChangeStructureDataType
+	var gone []*Node
 	for _, n := range mc.nodes {
+		if mc.verbs[n]&ua.ModelChangeStructureVerbMaskNodeDeleted != 0 {
+			gone = append(gone, n)
+		}
 		vid := n.nodeVersionID()
 		if vid == nil {
 			continue
@@ -259,20 +264,21 @@ func (mc *modelChanges) flush() {
 		for i, c := range changes {
 			list[i] = ua.NewExtensionObject(c)
 		}
-		mc.s.emitEvent(ua.NewNumericNodeID(0, id.Server), modelChangeEvent(list, mc.base), false)
+		mc.s.emitEvent(ua.NewNumericNodeID(0, id.Server), modelChangeEvent(list, gone, mc.base), false)
 	}
-	mc.reportToViews(changes)
+	mc.reportToViews(changes, gone)
 	mc.nodes, mc.verbs = nil, nil
 }
 
 // modelChangeEvent returns the ModelChangeEvent of changes, which a
-// BaseModelChangeEvent (base) does not have.
-func modelChangeEvent(changes []*ua.ExtensionObject, base bool) *BaseEvent {
+// BaseModelChangeEvent (base) does not have. gone are the nodes that were deleted.
+func modelChangeEvent(changes []*ua.ExtensionObject, gone []*Node, base bool) *BaseEvent {
 	if base {
 		return changeEvent(id.BaseModelChangeEventType, "The address space changed")
 	}
 	ev := changeEvent(id.GeneralModelChangeEventType, "The address space changed")
-	ev.Fields = map[string]*ua.Variant{"Changes": ua.MustVariant(changes)}
+	ev.Fields = map[string]*ua.Variant{changesField: ua.MustVariant(changes)}
+	ev.gone = gone
 	return ev
 }
 
@@ -484,7 +490,7 @@ func (s *Server) semanticChange(p *Node) {
 	}
 	event := func() *BaseEvent {
 		ev := changeEvent(id.SemanticChangeEventType, "The semantics of a node changed")
-		ev.Fields = map[string]*ua.Variant{"Changes": ua.MustVariant([]*ua.ExtensionObject{
+		ev.Fields = map[string]*ua.Variant{changesField: ua.MustVariant([]*ua.ExtensionObject{
 			ua.NewExtensionObject(&ua.SemanticChangeStructureDataType{Affected: owner.ID(), AffectedType: affectedType(owner)}),
 		})}
 		return ev

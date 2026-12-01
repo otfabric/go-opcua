@@ -143,6 +143,8 @@ type BaseEvent struct {
 	// values are those that the queued fields of an audit event have of a node
 	// (accessFields), nil for none.
 	values *auditValues
+	// gone are the Nodes of the Changes that the update deleted.
+	gone []*Node
 }
 
 // fieldReceiveTime is the BrowseName of the ReceiveTime of BaseEventType.
@@ -552,9 +554,13 @@ func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWher
 	if emi == nil || item.Sub == nil || !s.mayReceiveNow(item, event) {
 		return
 	}
-	sess, _ := item.Sub.access()
+	sess, sc := item.Sub.access()
+	visible, ok := s.seesChanges(event, changesAccess{ctx: context.Background(), sc: sc, sess: sess, gone: event.gone})
+	if !ok {
+		return
+	}
 	values := s.auditValuesOf(event)
-	seen := s.seenBy(context.Background(), sess, event, values)
+	seen := s.seenBy(context.Background(), sess, visible, values)
 	left := budget.of(sess)
 	if !bypassWhere {
 		if emi.WhereClause != nil {
@@ -578,6 +584,6 @@ func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWher
 	item.Sub.queueEvent(item, &ua.EventFieldList{
 		ClientHandle: item.Req.RequestedParameters.ClientHandle,
 		EventFields:  fields,
-	}, refresh, event.accessFields(values.shownFields(seen, emi.SelectClauses)))
+	}, refresh, event.accessFields(values.shownFields(seen, emi.SelectClauses), changesOf(visible)))
 	s.MonitoredItemService.trigger(item)
 }
