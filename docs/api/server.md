@@ -5611,6 +5611,8 @@ type RoleSet struct {
 
 	// restored: the roles of WithRoleSetStore were restored; under opMu.
 
+	// past: AddRole has to give NodeIds that no role had before; under opMu.
+
 }
 ```
 

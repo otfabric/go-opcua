@@ -16,6 +16,7 @@ The rights of a server's clients are those of the time of the operation. Check [
 - An OperationGuard learns that a HistoryUpdate is over (WriteDone) once the HistoryProvider returned.
 - A Variable that AddNodes adds begins with the Value of its VariableType or InstanceDeclaration if the user may read it there, with null otherwise.
 - DeleteNodes authorizes the deletion of the NodeVersion Property of a node as that of the node, and deletes neither if one is refused.
+- A Role that AddRole adds never has the NodeId of a Role that was removed, which permissions may be configured for: after a RemoveRole, and in a RoleSet restored from its store, the NodeId ends with a UUID.
 
 ---
 

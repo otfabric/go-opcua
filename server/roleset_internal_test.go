@@ -652,9 +652,17 @@ func TestRoleSetAddRemoveRole(t *testing.T) {
 	}
 	require.ErrorIs(t, rs.RemoveRole(nid), ua.StatusBadNodeIDUnknown)
 
-	// Room for another role again.
-	_, err = rs.AddRole("Third", "")
+	// Room for another role again. It has not the NodeId of the one before, also
+	// with its name.
+	again, err := rs.AddRole("Maintainer", "")
 	require.NoError(t, err)
+	require.False(t, again.Equal(nid))
+	require.NotNil(t, s.Node(again))
+	require.NoError(t, rs.RemoveRole(again))
+	third, err := rs.AddRole("Maintainer", "")
+	require.NoError(t, err)
+	require.False(t, third.Equal(nid))
+	require.False(t, third.Equal(again))
 }
 
 // nodeIDs returns the NodeIds AddRole gave the children of the role nid.

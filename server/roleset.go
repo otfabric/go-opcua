@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/google/uuid"
+
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/server/attrs"
 	"github.com/otfabric/go-opcua/ua"
@@ -56,7 +58,10 @@ import (
 //     refuse a change of them with Bad_RequestNotAllowed.
 //   - AddRole puts the role Objects in the namespace [RolesNamespaceURI],
 //     which the server adds at the first AddRole, with the String NodeId
-//     "<namespace index of the BrowseName>:<RoleName>". An empty
+//     "<namespace index of the BrowseName>:<RoleName>". After a RemoveRole,
+//     and after the restore of a RoleSet that the store held, AddRole appends
+//     "#" and a UUID to it: the NodeId of a role is never that of one removed
+//     before, for which permissions may be configured elsewhere. An empty
 //     NamespaceUri qualifies the BrowseName with that namespace; any other
 //     NamespaceUri has to be in the NamespaceArray (Bad_InvalidArgument).
 //     An application that registered RolesNamespaceURI itself with a
@@ -201,6 +206,8 @@ type RoleSet struct {
 	ns *NodeNameSpace
 	// restored: the roles of WithRoleSetStore were restored; under opMu.
 	restored bool
+	// past: AddRole has to give NodeIds that no role had before; under opMu.
+	past bool
 }
 
 // managedRole is a role of the RoleSet. The slices are replaced, never
@@ -820,20 +827,21 @@ func (rs *RoleSet) addRoleLocked(name, namespaceURI string) (*ua.NodeID, error) 
 	return r.id, nil
 }
 
-// newRoleID returns the String NodeId ident in the namespace ns, with a
-// suffix "#<n>" when a role has it already. A role the store of
-// WithRoleSetStore restored keeps its NodeId, "a Server shall persist the
-// identifierType and identifier NodeId elements of a Node as well as the
-// Namespace Uri which the namespaceIndex NodeId element references" (OPC
-// 10000-3 §5.2.2), while the namespace index in ident may have changed
-// since; without a store the NodeIds of the roles never collide. rs.opMu
-// must be held.
+// newRoleID returns a String NodeId in the namespace ns that no role has or had:
+// ident, with the suffix "#<UUID>" once a role was removed or roles of the store of
+// WithRoleSetStore were restored. All permissions of a removed role "shall be
+// deleted" (OPC 10000-18 §4.2.3), which the server does in its own nodes; a role
+// added later must not get those that a NameSpace or AccessController of the
+// application has for that NodeId. A restored role keeps its NodeId, "a Server shall
+// persist the identifierType and identifier NodeId elements of a Node as well as the
+// Namespace Uri which the namespaceIndex NodeId element references" (OPC 10000-3
+// §5.2.2), while the namespace index in ident may have changed since. rs.opMu must
+// be held.
 func (rs *RoleSet) newRoleID(ns uint16, ident string) *ua.NodeID {
-	nid := ua.NewStringNodeID(ns, ident)
-	for i := 2; rs.findLocked(nid) != nil; i++ {
-		nid = ua.NewStringNodeID(ns, ident+"#"+strconv.Itoa(i))
+	if rs.past {
+		ident += "#" + uuid.NewString()
 	}
-	return nid
+	return ua.NewStringNodeID(ns, ident)
 }
 
 // namespace returns the namespace of the roles AddRole adds, adding it;
@@ -1071,6 +1079,7 @@ func (rs *RoleSet) removeRoleLocked(role *ua.NodeID) error {
 	if err := rs.persistLocked(next); err != nil {
 		return err
 	}
+	rs.past = true
 	rs.mu.Lock()
 	rs.roles = next
 	rs.mu.Unlock()

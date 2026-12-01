@@ -147,6 +147,7 @@ func (rs *RoleSet) restoreLocked() ([]*ua.NodeID, error) {
 		rs.mu.Unlock()
 	}
 	rs.restored = true
+	rs.past = rs.past || len(stored) > 0
 	return props, nil
 }
 

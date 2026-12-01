@@ -191,8 +191,9 @@ listens or at the first change before it, and fails them while it cannot
 run (fail closed). A record names its namespaces by URI, so that a role
 keeps the identifier of its NodeId when its namespace moves (Part 3
 §5.2.2); the identifier of a role AddRole adds holds the index of the
-namespace of its BrowseName at that time, and AddRole gives a new role a
-suffix when a restored role has its NodeId already.
+namespace of its BrowseName at that time. AddRole adds a UUID to it once a
+role was removed or roles were restored, so that no role has the NodeId of
+an earlier one.
 
 ---
 
