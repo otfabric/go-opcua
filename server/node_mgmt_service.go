@@ -64,6 +64,9 @@ type NodeManagementService struct {
 // VariableType and InstanceDeclarations that the user may read, with null
 // otherwise.
 //
+// DeleteNodes deletes the NodeVersion Property of a node with it. Its deletion is
+// authorized as that of the node, and neither is deleted if one of them is refused.
+//
 // The diagnostics nodes of sessions are never changed. A refused
 // operation answers Bad_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 func EnableNodeManagement() Option {
@@ -748,19 +751,22 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 	}, nil
 }
 
-// deleteItem deletes the node of a DeleteNodesItem, if the user may.
+// deleteItem deletes the node of a DeleteNodesItem, if the user may, with its
+// NodeVersion Property, which the user has to be allowed to delete, too: neither
+// goes without the other.
 func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureChannel, sess *session, item *ua.DeleteNodesItem, mc *modelChanges) ua.StatusCode {
-	st, done := s.checkNodeManagement(ctx, sc, sess, nodeManagementOp{
-		node:     item.NodeID,
-		created:  item.NodeID,
-		required: ua.PermissionTypeDeleteNode,
-		controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
-			return c.CheckDeleteNodes(ctx, h, item)
-		},
-	})
+	st, done := s.checkDelete(ctx, sc, sess, item)
 	defer done()
 	if st != ua.StatusOK {
 		return st
+	}
+	version := s.nodeVersionOf(item.NodeID)
+	if version != nil {
+		st, done := s.checkDelete(ctx, sc, sess, &ua.DeleteNodesItem{NodeID: version, DeleteTargetReferences: item.DeleteTargetReferences})
+		defer done()
+		if st != ua.StatusOK {
+			return st
+		}
 	}
 	ns, err := s.srv.Namespace(int(item.NodeID.Namespace()))
 	if err != nil {
@@ -774,7 +780,7 @@ func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureC
 	if n != nil && item.DeleteTargetReferences {
 		sources = n.allRefs()
 	}
-	if st = s.deleteNode(ns, n, item.NodeID, mc); st != ua.StatusGood {
+	if st = s.deleteNode(ns, n, item.NodeID, version, mc); st != ua.StatusGood {
 		return st
 	}
 	self := ua.NewExpandedNodeID(item.NodeID, "", 0)
@@ -807,6 +813,32 @@ func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureC
 	return st
 }
 
+// checkDelete authorizes the deletion of the node of item.
+func (s *NodeManagementService) checkDelete(ctx context.Context, sc *uasc.SecureChannel, sess *session, item *ua.DeleteNodesItem) (ua.StatusCode, func()) {
+	return s.checkNodeManagement(ctx, sc, sess, nodeManagementOp{
+		node:     item.NodeID,
+		created:  item.NodeID,
+		required: ua.PermissionTypeDeleteNode,
+		controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
+			return c.CheckDeleteNodes(ctx, h, item)
+		},
+	})
+}
+
+// nodeVersionOf returns the NodeId of the NodeVersion Property that is deleted with
+// the node nid: one of a NodeNameSpace that a node of a NodeNameSpace has.
+func (s *NodeManagementService) nodeVersionOf(nid *ua.NodeID) *ua.NodeID {
+	n := s.srv.Node(nid)
+	if _, ok := n.nodeNamespace(); !ok {
+		return nil
+	}
+	vid := n.nodeVersionID()
+	if _, ok := s.srv.Node(vid).nodeNamespace(); !ok {
+		return nil
+	}
+	return vid
+}
+
 // checkEnd authorizes the removal of a Reference from a node to one that is
 // deleted.
 func (s *NodeManagementService) checkEnd(ctx context.Context, sc *uasc.SecureChannel, sess *session, nid *ua.NodeID) (ua.StatusCode, func()) {
@@ -836,31 +868,30 @@ func (s *NodeManagementService) deleteInstances(ctx context.Context, sc *uasc.Se
 }
 
 // deleteNode deletes the node nid, n (nil if unknown), of the namespace ns
-// and notes the change in mc. A NodeVersion Property that n has, which
-// WithNodeVersionOnAddNodes may have given it, is deleted with it, and so are
-// the handlers of its Methods, or of it as a Method (unregisterMethodsOf).
-func (s *NodeManagementService) deleteNode(ns NameSpace, n *Node, nid *ua.NodeID, mc *modelChanges) ua.StatusCode {
+// and notes the change in mc. Its NodeVersion Property version, which
+// WithNodeVersionOnAddNodes may have given it, is deleted with it (nil for none),
+// and so are the handlers of its Methods, or of it as a Method
+// (unregisterMethodsOf).
+func (s *NodeManagementService) deleteNode(ns NameSpace, n *Node, nid, version *ua.NodeID, mc *modelChanges) ua.StatusCode {
 	keys := s.srv.methodKeysOf(n)
-	st := s.deleteNamespaceNode(ns, n, nid, mc)
+	st := s.deleteNamespaceNode(ns, nid, version, mc)
 	if st == ua.StatusGood {
 		s.srv.unregisterMethodsOf(nid, keys)
 	}
 	return st
 }
 
-func (s *NodeManagementService) deleteNamespaceNode(ns NameSpace, n *Node, nid *ua.NodeID, mc *modelChanges) ua.StatusCode {
+func (s *NodeManagementService) deleteNamespaceNode(ns NameSpace, nid, version *ua.NodeID, mc *modelChanges) ua.StatusCode {
 	nns, ok := ns.(*NodeNameSpace)
 	if !ok {
 		return ns.DeleteNode(nid)
 	}
 	st := nns.deleteNode(nid, mc)
-	if st != ua.StatusGood || n == nil {
+	if st != ua.StatusGood {
 		return st
 	}
-	if vid := n.nodeVersionID(); vid != nil {
-		if vns, ok := s.srv.Node(vid).nodeNamespace(); ok {
-			_ = vns.deleteNode(vid, nil)
-		}
+	if vns, ok := s.srv.Node(version).nodeNamespace(); ok {
+		_ = vns.deleteNode(version, nil)
 	}
 	return st
 }

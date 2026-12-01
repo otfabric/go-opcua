@@ -15,6 +15,7 @@ in minor releases, and most have no option to restore the behaviour before.
 | A Method call whose session lost a Role or was closed while the `AccessController` was asked is refused, and the controller and the Guards can be asked more than once for a call | None, unless they count calls |
 | A Write that waits for a `ValueWriter` is refused when its session ended or lost the right to write the Variable, and the `AccessController` is asked for it again | None |
 | A Variable that a client adds with AddNodes begins with null when its user may not read the Value of the VariableType or InstanceDeclaration | Give the Value in the NodeAttributes, or the Role the Read permission of the type |
+| DeleteNodes of a node with a NodeVersion Property is refused when the user may not delete the Property; a `NodeManagementAccessController` is asked for it, and another `AccessController` gets a `CheckWrite` for it | Give the Roles that delete such nodes DeleteNode of the Property, or the DefaultRolePermissions of the namespace |
 
 ## To v1.44.0
 

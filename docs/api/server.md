@@ -3941,6 +3941,8 @@ The node at the other end of a Reference is authorized as well where that end ch
 
 The TypeDefinitionNode of a node that AddNodes adds has to be one that the user may browse, as the node gets its Attributes and hierarchy (Bad\_TypeDefinitionInvalid). Its Variables begin with the Values of their VariableType and InstanceDeclarations that the user may read, with null otherwise.
 
+DeleteNodes deletes the NodeVersion Property of a node with it. Its deletion is authorized as that of the node, and neither is deleted if one of them is refused.
+
 The diagnostics nodes of sessions are never changed. A refused operation answers Bad\_UserAccessDenied (Part 4 §5.8.2 to §5.8.5).
 
 #### func EnableSecurity

@@ -15,6 +15,7 @@ The rights of a server's clients are those of the time of the operation. Check [
 - A Write that waits for an earlier one of its session before a ValueWriter gets it is checked again then: the session (Bad_SessionClosed), the Variable and the rights to write it.
 - An OperationGuard learns that a HistoryUpdate is over (WriteDone) once the HistoryProvider returned.
 - A Variable that AddNodes adds begins with the Value of its VariableType or InstanceDeclaration if the user may read it there, with null otherwise.
+- DeleteNodes authorizes the deletion of the NodeVersion Property of a node as that of the node, and deletes neither if one is refused.
 
 ---
 

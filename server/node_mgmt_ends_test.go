@@ -327,3 +327,53 @@ func TestDeleteReference_Invalid(t *testing.T) {
 		require.Equal(t, want, svc.deleteReference(item, nil))
 	}
 }
+
+// TestDeleteNodes_NodeVersion: the NodeVersion Property is deleted with its node
+// where the user may delete it (DeleteNode, Part 3 §8.55), and the node is not
+// deleted without it.
+func TestDeleteNodes_NodeVersion(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  func(f *endsFixture, p *Node)
+		want ua.StatusCode
+	}{
+		"granted": {func(f *endsFixture, p *Node) { grantOnly(f.t, p, ua.RoleOperator, ua.PermissionTypeDeleteNode) }, ua.StatusOK},
+		"open":    {func(*endsFixture, *Node) {}, ua.StatusOK},
+		"role permissions": {func(f *endsFixture, p *Node) {
+			grantOnly(f.t, p, ua.RoleSecurityAdmin, ua.PermissionTypeDeleteNode)
+		}, ua.StatusBadUserAccessDenied},
+		"restrictions": {func(f *endsFixture, p *Node) {
+			f.restrict(p, ua.AccessRestrictionTypeSigningRequired)
+		}, ua.StatusBadSecurityModeInsufficient},
+		"access controller": {func(f *endsFixture, _ *Node) {
+			f.srv.cfg.accessController = deleteOnly{f.mine.ID()}
+		}, ua.StatusBadUserAccessDenied},
+		"RBAC": {func(f *endsFixture, p *Node) {
+			f.srv.cfg.accessController = NewRBACAccessController(f.srv)
+			grantOnly(f.t, p, ua.RoleOperator, ua.PermissionTypeRead)
+		}, ua.StatusBadUserAccessDenied},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newEndsFixture(t)
+			grantOnly(t, f.mine, ua.RoleOperator, ua.PermissionTypeDeleteNode)
+			p := f.mine.ns.(*NodeNameSpace).AddNodeVersion(f.mine)
+			tc.set(f, p)
+			require.Equal(t, tc.want, f.del(f.mine))
+			if tc.want == ua.StatusOK {
+				require.Nil(t, f.srv.Node(f.mine.ID()))
+				require.Nil(t, f.srv.Node(p.ID()))
+				return
+			}
+			require.Same(t, f.mine, f.srv.Node(f.mine.ID()))
+			require.Same(t, p, f.srv.Node(p.ID()))
+			require.True(t, f.has(f.mine, p))
+		})
+	}
+
+	// A NodeVersion that is not in the address space.
+	f := newEndsFixture(t)
+	p := NewVariableNode(ua.NewStringNodeID(f.theirs.ID().Namespace(), "version"), "", "0")
+	require.NoError(t, p.SetAttribute(ua.AttributeIDBrowseName, DataValueFromValue(&ua.QualifiedName{Name: "NodeVersion"})))
+	f.theirs.AddRef(p, id.HasProperty, true)
+	require.True(t, f.theirs.nodeVersionID().Equal(p.ID()))
+	require.Equal(t, ua.StatusOK, f.del(f.theirs))
+}
