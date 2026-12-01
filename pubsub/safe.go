@@ -149,6 +149,44 @@ func (s safeSource) RequestKeys() {
 	}
 }
 
+// usedKeys is the KeySource of a decoder, which remembers what the decoder took
+// from it.
+type usedKeys struct {
+	safeSource
+	group  string
+	asked  bool // the decoder came to the security of the message
+	policy security.Policy
+	keys   *security.Keys
+}
+
+// keysFor returns the KeySource of a SecurityGroup for one decoder, nil without one.
+func (p *PubSub) keysFor(securityGroupID string) *usedKeys {
+	ks := p.KeySource(securityGroupID)
+	if ks == nil {
+		return nil
+	}
+	return &usedKeys{safeSource: safeSource{p: p, ks: ks}, group: securityGroupID}
+}
+
+func (u *usedKeys) Policy() security.Policy {
+	u.asked, u.policy = true, u.safeSource.Policy()
+	return u.policy
+}
+
+func (u *usedKeys) KeysForToken(tokenID uint32) (*security.Keys, error) {
+	k, err := u.safeSource.KeysForToken(tokenID)
+	u.keys = k
+	return k, err
+}
+
+// ungated is the KeySource without its restart gate.
+func (u *usedKeys) ungated() security.KeySource {
+	if g, ok := u.ks.(*gatedSource); ok {
+		return safeSource{p: u.p, ks: g.KeySource}
+	}
+	return u.safeSource
+}
+
 // requestKeys asks the KeySource of a SecurityGroup for new keys if a
 // received message says that its keys will be invalid: "This bit is set if
 // all keys will be made invalid. ... The Publisher needs to give Subscribers

@@ -812,7 +812,10 @@ SecurityGroups of its sets to an SKS, and AutomationComponents with
 - **Channels.** Both sides talk to the SKS over SignAndEncrypt only
   (Part 81 §9.3; Part 14 §6.2.5.4 Table 40), with the SecurityPolicyUri of
   the set, and check the ServerUri of the set against the ApplicationUri of
-  the SKS endpoint (`Bad_ServerUriInvalid`). Their `Options` must trust the
+  the SKS endpoint (`Bad_ServerUriInvalid`). `sks.EndpointDialer` for an SKS
+  without an ApplicationUri connects to the host of its URL and wants a
+  certificate for that host (`Bad_CertificateHostNameInvalid`), since
+  GetEndpoints is not secured. Their `Options` must trust the
   certificate of the SKS like any client.
 - **Identities.** The ConnectionManager's session (`fxcm.RemoteSKS.Dialer`)
   calls AddSecurityGroup, GetSecurityGroup and RemoveSecurityGroup, and for

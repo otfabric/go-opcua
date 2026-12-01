@@ -171,3 +171,160 @@ func TestSecuredMetaDataFirst(t *testing.T) {
 		require.Equal(t, int32(0x10002), d.Fields[0].Value.Value.Value())
 	}
 }
+
+// rawSigned is a signed message of publisher 8, writer group 1, writer 1 with one
+// RawData Int32; without keys it is not signed.
+func rawSigned(t *testing.T, src security.KeySource, seq uint16, v int32) []byte {
+	t.Helper()
+	opts := &uadp.EncodeOptions{MetaData: func(message.PublisherID, uint16, uint16) *ua.DataSetMetaDataType {
+		return MetaData("pds", Field{Name: "a", Type: ua.TypeIDInt32})
+	}}
+	if src != nil {
+		opts.SecurityMode, opts.Keys, opts.NonceSequence = ua.MessageSecurityModeSign, src, uint32(seq)
+	}
+	b, err := uadp.Encode(&message.NetworkMessage{
+		Type: message.NetworkMessageDataSet, UADPMask: DefaultUADPNetworkMessageContentMask,
+		PublisherID: message.NewPublisherID(message.PublisherIDUInt16, 8),
+		GroupHeader: message.GroupHeader{WriterGroupID: 1, SequenceNumber: seq},
+		Messages: []*message.DataSetMessage{{
+			DataSetWriterID: 1, Type: message.DataSetMessageKeyFrame, Valid: true, FieldEncoding: message.FieldEncodingRawData,
+			UADPMask: ua.UADPDataSetMessageContentMaskSequenceNumber, SequenceNumber: uint32(seq),
+			Fields: []*message.Field{{Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(v)}}},
+		}},
+	}, opts)
+	require.NoError(t, err)
+	return b
+}
+
+// TestMetaDataOfTheSecurity: RawData is decoded with the DataSetMetaData of a
+// reader that takes the message, a secured one first: an unsecured reader with a
+// more specific filter, whose DataSetMetaData anybody can send, does not decide,
+// and neither does a reader that requires more security.
+func TestMetaDataOfTheSecurity(t *testing.T) {
+	t.Parallel()
+	ks := regressKeys(t, "sg", "other")
+	src := regressSource(t, ks, "sg")
+	two := func() *ua.DataSetMetaDataType {
+		return MetaData("two", Field{Name: "a", Type: ua.TypeIDUint16}, Field{Name: "b", Type: ua.TypeIDUint16})
+	}
+	one := func() *ua.DataSetMetaDataType { return MetaData("pds", Field{Name: "a", Type: ua.TypeIDInt32}) }
+	for name, tc := range map[string]struct {
+		groups []*ua.ReaderGroupDataType
+		keys   security.KeySource
+		want   int
+	}{
+		"specific unsecured reader": {[]*ua.ReaderGroupDataType{
+			ReaderGroup("open", DataSetReader("ro", uint16(8), 1, 1, two())),
+			Secure(ReaderGroup("rg", DataSetReader("rs", uint16(8), 0, 0, one())), ua.MessageSecurityModeSign, "sg"),
+		}, src, 2},
+		"secured reader without DataSetMetaData": {[]*ua.ReaderGroupDataType{
+			ReaderGroup("open", DataSetReader("ro", uint16(8), 1, 1, two())),
+			Secure(ReaderGroup("rg", DataSetReader("rs", uint16(8), 1, 1, nil)), ua.MessageSecurityModeSign, "sg"),
+		}, src, 0},
+		"specific reader of another group": {[]*ua.ReaderGroupDataType{
+			Secure(ReaderGroup("rg", DataSetReader("rs", uint16(8), 0, 0, one())), ua.MessageSecurityModeSign, "sg"),
+			Secure(ReaderGroup("ro", DataSetReader("ro", uint16(8), 1, 1, two())), ua.MessageSecurityModeSign, "other"),
+		}, src, 1},
+		"specific secured reader": {[]*ua.ReaderGroupDataType{
+			Secure(ReaderGroup("rg", DataSetReader("rs", uint16(8), 1, 1, two())), ua.MessageSecurityModeSign, "sg"),
+			ReaderGroup("open", DataSetReader("ro", uint16(8), 0, 0, one())),
+		}, nil, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			url := memURL(t)
+			rec := &recorder{}
+			sub := newRuntime(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", url, nil), tc.groups...)),
+				WithDataSetHandler(rec.handler), WithKeySource("sg", src), WithKeySource("other", regressSource(t, ks, "other")))
+			require.Eventually(t, func() bool { return bus.subscribers(url) > 0 }, 5*time.Second, time.Millisecond)
+			bus.inject(url, "", rawSigned(t, tc.keys, 1, 0x10002))
+			if tc.want == 0 {
+				require.Eventually(t, func() bool { return counters(t, sub).DecodeErrors > 0 }, 5*time.Second, time.Millisecond)
+				require.Empty(t, rec.dataSets())
+				return
+			}
+			require.Eventually(t, func() bool { return len(rec.dataSets()) == tc.want }, 5*time.Second, time.Millisecond)
+			for _, d := range rec.dataSets() {
+				require.Equal(t, int32(0x10002), d.Fields[0].Value.Value.Value())
+			}
+		})
+	}
+}
+
+// TestKeysOfEveryReader: of several readers that match a message, the one whose
+// keys verify it takes it, whatever their order, and a SecurityGroup without keys
+// is no obstacle. A message that no keys verify is a decode error.
+func TestKeysOfEveryReader(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	ks := regressKeys(t, "A", "B", "C")
+	a, b, c := regressSource(t, ks, "A"), regressSource(t, ks, "B"), regressSource(t, ks, "C")
+	md := MetaData("pds", Field{Name: "a", Type: ua.TypeIDInt32})
+	group := func(g string) *ua.ReaderGroupDataType {
+		return Secure(ReaderGroup("rg"+g, DataSetReader("r"+g, uint16(8), 1, 1, md)), ua.MessageSecurityModeSign, g)
+	}
+	rec := &recorder{}
+	sub := newRuntime(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", url, nil), group("X"), group("A"), group("B"))),
+		WithDataSetHandler(rec.handler), WithKeySource("A", a), WithKeySource("B", b))
+	require.Eventually(t, func() bool { return bus.subscribers(url) > 0 }, 5*time.Second, time.Millisecond)
+	for i, x := range []struct {
+		keys   security.KeySource
+		reader string
+	}{{b, "rB"}, {a, "rA"}, {b, "rB"}} {
+		bus.inject(url, "", rawSigned(t, x.keys, uint16(i+1), int32(i)))
+		require.Eventually(t, func() bool { return len(rec.dataSets()) == i+1 }, 5*time.Second, time.Millisecond)
+		require.Equal(t, x.reader, rec.dataSets()[i].ReaderName)
+		require.Equal(t, int32(i), rec.dataSets()[i].Fields[0].Value.Value.Value())
+	}
+	require.Zero(t, counters(t, sub).DecodeErrors)
+	bus.inject(url, "", rawSigned(t, c, 9, 9))
+	require.Eventually(t, func() bool { return counters(t, sub).DecodeErrors == 1 }, 5*time.Second, time.Millisecond)
+	bus.inject(url, "", rawSigned(t, nil, 10, 10))
+	require.Eventually(t, func() bool { return counters(t, sub).DecodeErrors == 2 }, 5*time.Second, time.Millisecond)
+	st, err := sub.Status(mustID(t, sub, KindConnection, Root, "sub"))
+	require.NoError(t, err)
+	require.ErrorIs(t, st.LastError, uadp.ErrSecurityMode)
+	require.Len(t, rec.dataSets(), 3)
+	require.Zero(t, counters(t, sub).NonceSequenceDiscards)
+}
+
+// TestKeysOfEveryActionWriter: so it is with an ActionRequest that may be for the
+// writers of several groups.
+func TestKeysOfEveryActionWriter(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	ks := regressKeys(t, "A", "B", "C")
+	opts := []Option{}
+	cfg := responderConfig(url, 50*time.Millisecond, ua.MessageSecurityModeNone)
+	cfg.Connections[0].WriterGroups = nil
+	for i, g := range []string{"A", "B"} {
+		opts = append(opts, WithKeySource(g, regressSource(t, ks, g)))
+		AttachWriterGroups(cfg.Connections[0], Secure(WriterGroup("Actions"+g, uint16(10+i), 50*time.Millisecond,
+			DataSetWriter("Writer"+g, uint16(100+i), "Calc")), ua.MessageSecurityModeSign, g))
+	}
+	resp := startReal(t, cfg, opts...)
+	waitRunning(t, resp, "Responder")
+	waitResponder(t, resp)
+	request := func(g string) []byte {
+		// Without a DataSetWriterId: it is for any writer.
+		parts, err := resp.encodeAction(&actionSend{ctx: context.Background(), enc: encUADP, mode: ua.MessageSecurityModeSign, groupID: g,
+			nm: &message.NetworkMessage{
+				Type: message.NetworkMessageDataSet, PublisherID: message.NewPublisherID(message.PublisherIDUInt16, 1),
+				UADPMask: ua.UADPNetworkMessageContentMaskPublisherID,
+				Messages: []*message.DataSetMessage{{Type: message.DataSetMessageActionRequest, Valid: true, ActionTargetID: 1, ActionState: ua.ActionStateExecuting}},
+				Action:   &message.ActionHeader{Type: message.ActionRequest, CorrelationData: []byte(g)},
+			}}, 0)
+		require.NoError(t, err)
+		return parts[0]
+	}
+	for i, g := range []string{"B", "A"} {
+		bus.inject(url, "", request(g))
+		require.Eventually(t, func() bool { return counters(t, resp).ActionRequestsRejected == uint64(i+1) }, 5*time.Second, time.Millisecond,
+			"it is verified; no writer has the DataSetWriterId 0")
+	}
+	require.Zero(t, counters(t, resp).DecodeErrors)
+	resp.SetKeySource("C", regressSource(t, ks, "C"))
+	bus.inject(url, "", request("C"))
+	require.Eventually(t, func() bool { return counters(t, resp).DecodeErrors == 1 }, 5*time.Second, time.Millisecond)
+	require.EqualValues(t, 2, counters(t, resp).ActionRequestsRejected)
+}

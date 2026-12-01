@@ -339,7 +339,9 @@ func TestOpenErrors(t *testing.T) {
 		_, err := Open(context.Background(), transport.Config{URL: url})
 		require.Error(t, err, url)
 	}
-	_, err := Open(context.Background(), transport.Config{URL: "opc.udp://127.0.0.1:4840", Interface: "no-such-if0"})
+	_, err := Open(context.Background(), transport.Config{URL: "mqtt://u:hunter2@broker"})
+	require.EqualError(t, err, `pubsub/transport/udp: "mqtt://u@broker" is not an opc.udp:// URL`)
+	_, err = Open(context.Background(), transport.Config{URL: "opc.udp://127.0.0.1:4840", Interface: "no-such-if0"})
 	require.Error(t, err)
 	// The BSDs took the low byte of it: 0, which does not leave the host.
 	_, err = Open(context.Background(), transport.Config{URL: "opc.udp://224.0.2.14:4840", MulticastTTL: 256})

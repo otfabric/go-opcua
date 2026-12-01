@@ -9,6 +9,7 @@ import (
 
 	"github.com/otfabric/go-opcua/filetransfer"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/nsindex"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 )
@@ -50,7 +51,9 @@ func (r *Client) configFile() *filetransfer.Object {
 const maxConfigFile = 16 << 20
 
 // ReadConfiguration reads the PubSubConfiguration file: the configuration of
-// the server. A file of more than 16 MiB is an error. A server may ask for an
+// the server, with the NamespaceIndexes of its NamespaceArray. A file of more than
+// 16 MiB is an error, and so is one with an index that has no namespace in its
+// Namespaces or in the NamespaceArray. A server may ask for an
 // encrypted channel, as that of this module does (Bad_SecurityModeInsufficient).
 func (r *Client) ReadConfiguration(ctx context.Context) (*ua.PubSubConfiguration2DataType, error) {
 	b, err := r.configFile().ReadAll(ctx, maxConfigFile)
@@ -64,11 +67,38 @@ func (r *Client) ReadConfiguration(ctx context.Context) (*ua.PubSubConfiguration
 	if fd.Body != nil {
 		if eo, ok := fd.Body.Value().(*ua.ExtensionObject); ok && eo != nil {
 			if cfg, ok := eo.Value.(*ua.PubSubConfiguration2DataType); ok && cfg != nil {
-				return cfg, nil
+				return r.indexed(ctx, cfg, fd.Namespaces)
 			}
 		}
 	}
 	return nil, fmt.Errorf("remote: the PubSubConfiguration file has no PubSubConfiguration2DataType: %w", ua.StatusBadTypeMismatch)
+}
+
+// indexed returns cfg, of a file with the namespaces, with the NamespaceIndexes of
+// the NamespaceArray. The first namespace is that of index 1 (OPC 10000-5 §12.31);
+// go-opcua servers write that of index 0 as well. Without namespaces the indexes are
+// those of the server.
+func (r *Client) indexed(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, namespaces []string) (*ua.PubSubConfiguration2DataType, error) {
+	if len(namespaces) == 0 {
+		return cfg, nil
+	}
+	if table := nsindex.Table(nil); namespaces[0] != table[0] {
+		namespaces = append(table, namespaces...)
+	}
+	array, err := r.c.NamespaceArray(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := nsindex.New(namespaces, array)
+	if !m.Identity() {
+		cfg, err = nsindex.Copy(m, cfg)
+	} else if !nsindex.Within(cfg, len(namespaces)) {
+		err = nsindex.ErrNamespace
+	}
+	if err != nil {
+		return nil, fmt.Errorf("remote: the PubSubConfiguration file: %w", err)
+	}
+	return cfg, nil
 }
 
 // ReservedIDs is the result of ReserveIDs.

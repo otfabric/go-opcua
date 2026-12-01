@@ -58,6 +58,12 @@ in minor releases, and most have no option to restore the behaviour before.
 | `filetransfer` `ReadAll` and `ReadAllAndClose` with a limit of 0 or less read at most 64 MiB | Give the limit of larger files |
 | A QueryFirst has at most 100 NodeTypes and 1000 DataToReturn, and its responses about 1 MiB of values | Follow the continuation points with QueryNext |
 | SetPublishingMode, TransferSubscriptions and DeleteSubscriptions take at most as many SubscriptionIds as `WithMaxSubscriptions`, at least 1024 | None |
+| A PubSub connection ignores the secured messages of a new sender when it has 4096 others of the kind and SecurityGroup (16384 ActionRequests without RequestorId), and forgets none for it | Let Requestors send a RequestorId; set the MessageReceiveTimeout of readers whose publishers come and go ([pubsub guide](pubsub.md)) |
+| RawData of a secured message is decoded with the DataSetMetaData of a secured reader that takes it, if there is one, not with that of an unsecured reader | Give the secured readers their DataSetMetaData |
+| A Responder of Actions over a broker does not answer at a topic its runtime publishes or takes requests at, nor at one that begins with `$` | Nothing. Limit the topics further with `pubsub.WithActionResponseTopics` ([pubsub guide](pubsub.md)) |
+| `remote.Client.ReadConfiguration` returns the NamespaceIndexes of the NamespaceArray and refuses a file with an index that has no namespace; `remote.Client` takes Methods, Status and State with a BrowseName of namespace 0 only | Nothing, unless you mapped the Namespaces of the file yourself |
+| `sks.EndpointDialer` for an SKS without an ApplicationUri connects to the host of its URL and wants a certificate for that host (`Bad_CertificateHostNameInvalid`) | Set the ApplicationUri in the SecurityKeyServices, as Part 14 has it, or use a host name of the certificate in the URL |
+| `sks.KeySource` waits at least `Config.MinRetry` (1 s by default) between two scheduled calls | Set it for an SKS with a KeyLifetime below 2 s |
 
 ## To v1.44.0
 

@@ -60,6 +60,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/internal/goid"
 	"github.com/otfabric/go-opcua/pubsub/transport"
 )
@@ -280,7 +281,7 @@ func networkBroadcast(n net.Addr) netip.Addr {
 func parseURL(url string) (host string, port uint16, zone string, err error) {
 	rest, ok := strings.CutPrefix(url, Scheme+"://")
 	if !ok {
-		return "", 0, "", fmt.Errorf("pubsub/transport/udp: %q is not an %s:// URL", url, Scheme)
+		return "", 0, "", fmt.Errorf("pubsub/transport/udp: %q is not an %s:// URL", credentials.URL(url), Scheme)
 	}
 	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
 		rest = rest[:i]

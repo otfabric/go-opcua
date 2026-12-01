@@ -41,7 +41,8 @@ type Config struct {
 	NoFutureKeys bool
 
 	// MinRetry and MaxRetry bound the exponential backoff after a failed
-	// fetch (defaults DefaultMinRetry, DefaultMaxRetry).
+	// fetch (defaults DefaultMinRetry, DefaultMaxRetry). MinRetry is also the
+	// least time between two fetches of the background refresh.
 	MinRetry, MaxRetry time.Duration
 	// Timeout bounds one fetch (default DefaultTimeout).
 	Timeout time.Duration
@@ -273,7 +274,8 @@ func (s *KeySource) install(r *Result, received time.Time) error {
 // nextFetch is the delay until the next fetch: half the KeyLifetime after the
 // last one (Part 14 §8.3.2), or just after the next key change if that is
 // earlier and leaves the ring with at most one future key, when the SKS has the
-// next one. Zero means no rotation: no scheduled fetch.
+// next one. It is at least MinRetry after the last one, whatever the KeyLifetime the
+// SKS gives. Zero means no rotation: no scheduled fetch.
 func (s *KeySource) nextFetch() time.Duration {
 	life := s.ring.KeyLifetime()
 	if life <= 0 {
@@ -287,7 +289,7 @@ func (s *KeySource) nextFetch() time.Duration {
 		guard := min(max(life/20, time.Millisecond), 2*time.Second)
 		d = min(d-guard, ttnk) + guard
 	}
-	return max(d, 1)
+	return max(d, time.Until(s.fetched.Add(s.cfg.MinRetry)), 1)
 }
 
 // nextRetry is the delay after a failed fetch that followed one tried after

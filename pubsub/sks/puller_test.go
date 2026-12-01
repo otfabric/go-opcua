@@ -4,6 +4,9 @@ package sks
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"math"
@@ -113,6 +116,97 @@ func TestEndpointDialer(t *testing.T) {
 	bad := &EndpointDialer{Options: []opcua.Option{opcua.AutoReconnect(false), opcua.AuthUsername("pub", "wrong")}, AuthType: ua.UserTokenTypeUserName}
 	_, err = bad.Dial(ctx, pullEndpoint(s.url))
 	assert.Error(t, err, "a session the SKS refuses")
+}
+
+// activated gives the EndpointUrl of every session a client activates.
+type activated struct {
+	server.BaseSessionObserver
+	urls chan string
+}
+
+func (a *activated) OnSessionActivated(i server.SessionInfo) { a.urls <- i.EndpointURL }
+
+// TestEndpointDialerHost: without an ApplicationUri the client connects to the
+// host of the DiscoveryUrl, not to the one GetEndpoints names, and the
+// certificate of the SKS has to be for it. No option makes the channel less than
+// the endpoint.
+func TestEndpointDialerHost(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	tmpl := testpki.CertTemplate("sks-host", testpki.ServerAppURI)
+	tmpl.IPAddresses = nil // localhost alone
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	obs := &activated{urls: make(chan string, 16)}
+	srv, err := server.New(
+		server.EndPoint("localhost", 0), server.ListenOn("0.0.0.0:0"), server.ApplicationURI(testpki.ServerAppURI),
+		server.Certificate(der), server.PrivateKey(key),
+		server.InsecureNoSecurity(),
+		server.EnableSecurity(policy256, encrypt),
+		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+		server.WithSessionObserver(obs),
+	)
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	require.NoError(t, srv.Start(ctx))
+	cleanup.Register(t, func() { _ = srv.Close() })
+	// Its EndpointUrls name localhost.
+	byIP, byName := fmt.Sprintf("opc.tcp://127.0.0.1:%d", srv.Port()), fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
+
+	p, err := testpki.Get()
+	require.NoError(t, err)
+	d := &EndpointDialer{Certificate: p.ClientCert, Options: []opcua.Option{
+		opcua.AutoReconnect(false), opcua.InsecureNoSecurity(),
+		opcua.Certificate(p.ClientCert), opcua.PrivateKey(p.ClientKey), opcua.TrustedCertificates(cert),
+	}}
+	dial := func(url, uri string) (string, error) {
+		ep := pullEndpoint(url)
+		ep.Server.ApplicationURI = uri
+		c, err := d.Dial(ctx, ep)
+		if err != nil {
+			return "", err
+		}
+		assert.True(t, c.ChannelEncrypted())
+		require.NoError(t, c.Close(ctx))
+		return <-obs.urls, nil
+	}
+	_, err = dial(byIP, "")
+	require.ErrorIs(t, err, ua.StatusBadCertificateHostNameInvalid)
+	require.Empty(t, obs.urls, "no session is activated")
+	got, err := dial(byName, "")
+	require.NoError(t, err)
+	require.Equal(t, byName, got)
+	got, err = dial(byIP, testpki.ServerAppURI)
+	require.NoError(t, err)
+	require.Equal(t, byName, got, "the ApplicationUri verifies the SKS")
+}
+
+func TestEndpointURL(t *testing.T) {
+	for _, tc := range []struct{ discovery, ep, want string }{
+		{"opc.tcp://sks:4840", "opc.tcp://SKS:4841/x", "opc.tcp://SKS:4841/x"},
+		{"opc.tcp://sks:4840/d", "opc.tcp://other:4841/x", "opc.tcp://sks:4841/x"},
+		{"opc.tcp://sks:4840", "opc.tcp://other", "opc.tcp://sks"},
+		{"opc.tcp://sks", "opc.tcp://other:4841", "opc.tcp://sks:4841"},
+		{"opc.tcp://[::1]:4840", "opc.tcp://other:4841/x", "opc.tcp://[::1]:4841/x"},
+		{"opc.tcp://[::1]:4840", "opc.tcp://other/x", "opc.tcp://[::1]/x"},
+		{"opc.tcp://sks:4840", "", "opc.tcp://sks:4840"},
+		{"opc.tcp://sks:4840", "opc.tcp:other", "opc.tcp://sks:4840"},
+		{"opc.tcp://sks:4840", "opc.tcp://%zz", "opc.tcp://sks:4840"},
+	} {
+		assert.Equal(t, tc.want, endpointURL(tc.discovery, tc.ep), "%+v", tc)
+	}
+	p, err := testpki.Get()
+	require.NoError(t, err)
+	for url, want := range map[string]bool{
+		"opc.tcp://LOCALHOST:4840": true, "opc.tcp://127.0.0.1": true, "opc.tcp://127.0.0.2": false,
+		"opc.tcp://other": false, "opc.tcp:": false, "opc.tcp://%zz": false,
+	} {
+		assert.Equal(t, want, forHost(p.ServerCert, url), url)
+	}
+	assert.False(t, forHost([]byte{1}, "opc.tcp://localhost"), "no certificate")
 }
 
 // TestEndpointDialer_KeyCredential: the user name and password of an SKS with

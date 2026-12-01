@@ -5,6 +5,7 @@ package pubsub
 import (
 	"context"
 	"encoding/binary"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -145,24 +146,41 @@ func TestNonceTrackerSequenceRules(t *testing.T) {
 		require.NotEqual(t, uint32(1), key.token)
 	}
 
-	// The records are bounded.
+	// The records are bounded: a new sender is ignored, none is forgotten for it.
 	tr2 := newNonceTracker(nil)
-	for i := range maxNonceRecords + 10 {
-		require.True(t, tr2.accept(nonceKey{kind: nonceDataSet, corr: string(rune(i)), token: 3}, ring, 1, 0, now.Add(time.Duration(i))))
+	sender := func(i int) nonceKey { return nonceKey{kind: nonceDataSet, sender: strconv.Itoa(i), token: 3} }
+	for i := range maxNonceRecords {
+		require.True(t, tr2.accept(sender(i), ring, 1, time.Minute, now))
+	}
+	now = now.Add(time.Second)
+	for i := range 10 {
+		require.False(t, tr2.accept(sender(maxNonceRecords+i), ring, 1, time.Minute, now))
+		require.False(t, tr2.accept(sender(i), ring, 1, time.Minute, now), "a copy of the first message")
+		require.True(t, tr2.accept(sender(i), ring, 2, time.Minute, now))
 	}
 	require.Equal(t, maxNonceRecords, tr2.len())
 	require.Len(t, tr2.senders, maxNonceRecords)
-	require.True(t, tr2.accept(nonceKey{kind: nonceDataSet, corr: string(rune(9)), token: 3}, ring, 1, 0, now), "the first records made room")
-	require.False(t, tr2.accept(nonceKey{kind: nonceDataSet, corr: string(rune(100)), token: 3}, ring, 1, 0, now))
+	// Between two sweeps: the record that took a message least recently is
+	// dropped once it expired.
+	tr2.lastSweep = now.Add(59 * time.Second)
+	now = now.Add(59 * time.Second)
+	require.True(t, tr2.accept(sender(maxNonceRecords), ring, 1, time.Minute, now))
+	require.Equal(t, maxNonceRecords, tr2.len())
+	require.Nil(t, tr2.records[sender(10)])
+	// And when its token is gone.
+	tr2.source = func(string) security.KeySource { return security.NewKeyRing("sg", security.Aes128CTR()) }
+	tr2.lastSweep, now = now.Add(-time.Second/2), now.Add(-time.Second/2)
+	require.True(t, tr2.accept(sender(maxNonceRecords+1), ring, 1, time.Minute, now))
+	require.Nil(t, tr2.records[sender(11)])
 
 	// A nil tracker, and messages of other policies, are not checked.
 	var nilTracker *nonceTracker
 	require.True(t, nilTracker.accept(k, ring, 1, 0, now))
 	_, ok := nonceSequence(&message.SecurityHeader{Signed: true, MessageNonce: make([]byte, 8)}, nil)
 	require.False(t, ok)
-	_, ok = nonceSequence(&message.SecurityHeader{Signed: true, MessageNonce: make([]byte, 4)}, ring)
+	_, ok = nonceSequence(&message.SecurityHeader{Signed: true, MessageNonce: make([]byte, 4)}, ring.Policy())
 	require.False(t, ok)
-	seq, ok := nonceSequence(&message.SecurityHeader{Signed: true, MessageNonce: []byte{1, 2, 3, 4, 5, 0, 0, 0}}, ring)
+	seq, ok := nonceSequence(&message.SecurityHeader{Signed: true, MessageNonce: []byte{1, 2, 3, 4, 5, 0, 0, 0}}, ring.Policy())
 	require.True(t, ok)
 	require.Equal(t, uint32(5), seq)
 }

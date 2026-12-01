@@ -132,7 +132,9 @@ func sentSequences(t *testing.T, url string, ring *security.KeyRing) []sequence 
 			continue
 		}
 		x := sequence{dataSet: nm.Messages[0].SequenceNumber, network: nm.GroupHeader.SequenceNumber}
-		x.nonce, _ = nonceSequence(nm.Security, ring)
+		if ring != nil {
+			x.nonce, _ = nonceSequence(nm.Security, ring.Policy())
+		}
 		out = append(out, x)
 	}
 	return out

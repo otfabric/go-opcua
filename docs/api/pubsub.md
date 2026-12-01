@@ -1383,6 +1383,14 @@ func WithActionOptions(o ActionOptions) Option
 
 WithActionOptions sets the limits of the PubSub Actions.
 
+#### func WithActionResponseTopics
+
+```go
+func WithActionResponseTopics(filters ...string) Option
+```
+
+WithActionResponseTopics sets the topics of a message broker a Responder answers Action requests at, as MQTT topic filters (+ and #) or, on AMQP, addresses: a request with another ResponseAddress is ignored. The action-response topic of the request queue is always one of them, and without filters the only one. Without the option it is any topic but those the runtime itself publishes and takes requests at and those that begin with $, which are never one.
+
 #### func WithChunkReassembly
 
 ```go

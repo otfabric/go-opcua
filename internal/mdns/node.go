@@ -46,6 +46,10 @@ const (
 	goodbyeGrace        = time.Second
 	resolveAttempts     = 3
 	rateLimit           = time.Second
+
+	// minAskTTL is the least TTL, in seconds, of the records of an instance the
+	// browser asks for: a response with a shorter one does not make it send more.
+	minAskTTL = 10
 )
 
 // PacketConn is the datagram transport of a [Node]: one multicast capable
@@ -172,7 +176,7 @@ type remote struct {
 	b    *browse
 
 	ptrExp, srvExp, txtExp time.Time
-	ptrTTL                 uint32
+	ptrTTL, srvTTL, txtTTL uint32 // 0: no record
 	srv                    *SRV
 	txt                    []string
 	txtKnown               bool
@@ -602,13 +606,23 @@ func (n *Node) nextDeadline() time.Time {
 // resolving reports whether the SRV or TXT record of the instance is still
 // missing and worth asking for.
 func (r *remote) resolving() bool {
-	return (r.srv == nil || !r.txtKnown) && r.resolves < resolveAttempts && r.goodbyeAt.IsZero()
+	return (r.srv == nil || !r.txtKnown) && r.resolves < resolveAttempts && r.goodbyeAt.IsZero() && !r.brief()
+}
+
+// brief reports whether a record of the instance has a TTL below minAskTTL.
+func (r *remote) brief() bool {
+	for _, ttl := range []uint32{r.ptrTTL, r.srvTTL, r.txtTTL} {
+		if ttl > 0 && ttl < minAskTTL {
+			return true
+		}
+	}
+	return false
 }
 
 // refreshing reports whether a refresh query is still to be sent in the
 // current lifetime of the instance.
 func (r *remote) refreshing() bool {
-	return !r.resolving() && r.srv != nil && r.stage < 2 && r.goodbyeAt.IsZero()
+	return !r.resolving() && r.srv != nil && r.stage < 2 && r.goodbyeAt.IsZero() && !r.brief()
 }
 
 // lifeEnd is when the instance leaves the cache: when the first of its
@@ -1063,9 +1077,9 @@ func (n *Node) absorb(now time.Time, rec *Record) *remote {
 			return nil
 		}
 		srv := *rec.SRV
-		r.srv, r.srvExp = &srv, exp
+		r.srv, r.srvExp, r.srvTTL = &srv, exp, rec.TTL
 	case TypeTXT:
-		r.txt, r.txtKnown, r.txtExp = slices.Clone(rec.TXT), true, exp
+		r.txt, r.txtKnown, r.txtExp, r.txtTTL = slices.Clone(rec.TXT), true, exp, rec.TTL
 	}
 	r.lifeStart, r.goodbyeAt, r.stage = now, time.Time{}, 0
 	return r

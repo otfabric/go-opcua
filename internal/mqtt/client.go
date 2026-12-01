@@ -302,7 +302,7 @@ type Client struct {
 	deliverDone chan struct{}
 	deliverID   atomic.Uint64
 
-	writeMu sync.Mutex
+	writing chan struct{} // holds an element while a packet is written
 
 	mu        sync.Mutex
 	closed    bool
@@ -388,6 +388,7 @@ func newClient(opts Options) (*Client, error) {
 		done:        make(chan struct{}),
 		deliver:     make(chan *Message, 256),
 		deliverDone: make(chan struct{}),
+		writing:     make(chan struct{}, 1),
 		inflight:    map[uint16]*pending{},
 		acks:        map[uint16]chan Packet{},
 		subs:        map[string]*subEntry{},
@@ -1048,6 +1049,13 @@ func (c *Client) allocID() (uint16, bool) {
 // write sends a packet on l. A packet above the broker's Maximum Packet
 // Size is not sent (ErrNotSupported) and the connection stays up.
 func (c *Client) write(l *link, p Packet) error {
+	return c.writeContext(context.Background(), l, p)
+}
+
+// writeContext is write until ctx ends: a packet that waits for the write of
+// another one is then not sent, one that is being written is written by a
+// goroutine, the only one that writes.
+func (c *Client) writeContext(ctx context.Context, l *link, p Packet) error {
 	b, err := EncodeVersion(p, l.version)
 	if err != nil {
 		return err
@@ -1055,11 +1063,51 @@ func (c *Client) write(l *link, p Packet) error {
 	if l.maxOut > 0 && len(b) > l.maxOut {
 		return fmt.Errorf("%w: packet of %d bytes, the broker's Maximum Packet Size is %d", ErrNotSupported, len(b), l.maxOut)
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	if ctx.Done() == nil {
+		c.writing <- struct{}{}
+		defer func() { <-c.writing }()
+		return c.writeLocked(l, b)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case c.writing <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	written := make(chan error, 1)
+	write := func() {
+		defer func() { <-c.writing }()
+		written <- c.writeLocked(l, b)
+	}
+	if !c.start(write) {
+		<-c.writing
+		return ErrClosed
+	}
+	select {
+	case err := <-written:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// start runs f in a goroutine that Close waits for, unless the client is closed.
+func (c *Client) start(f func()) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return false
+	}
+	c.wg.Go(f)
+	return true
+}
+
+// writeLocked writes an encoded packet. The caller holds c.writing.
+func (c *Client) writeLocked(l *link, b []byte) error {
 	_ = l.conn.SetWriteDeadline(time.Now().Add(max(c.keepAlive, 10*time.Second)))
-	_, err = l.conn.Write(b)
-	if err != nil {
+	if _, err := l.conn.Write(b); err != nil {
 		_ = l.conn.Close() // the reader notices and the client reconnects
 		return err
 	}
@@ -1466,8 +1514,9 @@ func (c *Client) Publish(ctx context.Context, topic string, payload []byte, qos 
 // acknowledged it (PUBACK) and QoS 2 when the exchange is complete
 // (PUBCOMP); while the client reconnects, or the broker's Receive Maximum
 // is reached, the message waits and is sent when it can. If ctx ends first
-// the call returns; a message not yet sent is dropped, one already sent is
-// still completed with the broker (it may have been delivered).
+// the call returns, also while the broker does not read; a message not yet sent is
+// dropped, one already sent or being written is still completed with the broker
+// (it may have been delivered).
 func (c *Client) PublishWith(ctx context.Context, topic string, payload []byte, opts PublishOptions) error {
 	if !ValidTopicName(topic) {
 		return fmt.Errorf("mqtt: invalid topic name %q", topic)
@@ -1507,7 +1556,7 @@ func (c *Client) PublishWith(ctx context.Context, topic string, payload []byte, 
 		if l == nil {
 			return ErrNotConnected
 		}
-		return c.write(l, pkt)
+		return c.writeContext(ctx, l, pkt)
 	}
 	id, ok := c.allocID()
 	if !ok || len(c.inflight) >= maxInflight {
@@ -1531,7 +1580,13 @@ func (c *Client) PublishWith(ctx context.Context, topic string, payload []byte, 
 	}
 	c.mu.Unlock()
 	if send != nil {
-		c.sendPending(l, pd, send) // on a write failure it is resent after the reconnect
+		// On a write failure it is resent after the reconnect. The write goes on
+		// when ctx ends.
+		if f := func() { c.sendPending(l, pd, send) }; ctx.Done() == nil {
+			f()
+		} else {
+			c.start(f)
+		}
 	}
 	select {
 	case err := <-pd.done:
@@ -1635,7 +1690,7 @@ func (c *Client) SubscribeWith(ctx context.Context, filter string, opts Subscrib
 	c.acks[id] = ch
 	c.mu.Unlock()
 
-	_ = c.write(l, &Subscribe{PacketID: id, Topics: []TopicFilter{tf}, Props: Properties{User: opts.UserProperties}})
+	_ = c.writeContext(ctx, l, &Subscribe{PacketID: id, Topics: []TopicFilter{tf}, Props: Properties{User: opts.UserProperties}})
 	select {
 	case p, ok := <-ch:
 		if !ok {
@@ -1712,12 +1767,21 @@ func (s *Subscription) Unsubscribe(ctx context.Context) error {
 		ch := make(chan Packet, 1)
 		c.acks[id] = ch
 		c.mu.Unlock()
-		if err = c.write(l, &Unsubscribe{PacketID: id, Filters: []string{s.filter}}); err != nil {
-			c.dropAck(id)
-			err = nil // the next session starts without the subscription
-			return
+		// The write goes on when ctx ends.
+		unsent := make(chan struct{})
+		write := func() {
+			if c.write(l, &Unsubscribe{PacketID: id, Filters: []string{s.filter}}) != nil {
+				close(unsent)
+			}
+		}
+		if ctx.Done() == nil {
+			write()
+		} else {
+			c.start(write)
 		}
 		select {
+		case <-unsent:
+			c.dropAck(id) // the next session starts without the subscription
 		case p, ok := <-ch:
 			if a, _ := p.(*Ack); ok && a != nil && len(a.ReasonCodes) > 0 && a.ReasonCodes[0] >= 0x80 {
 				err = reasonErr(ErrUnsubscribeRefused, s.filter, a.ReasonCodes[0], &a.Props)

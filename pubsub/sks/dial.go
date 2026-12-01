@@ -6,11 +6,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uapolicy"
 )
 
 // ErrEndpoint is in the chain of the error of EndpointDialer.Dial for an
@@ -32,10 +36,17 @@ var ErrKeyCredential = errors.New("pubsub/sks: no KeyCredential for the SKS")
 // ApplicationUri of its Server, the main key of the SKS. Table 40 leaves
 // the EndpointUrl empty; one that is set is tried when there are no
 // DiscoveryUrls (a tolerance).
+//
+// GetEndpoints is not secured. Without an ApplicationUri, which says what SKS it
+// is, the client therefore connects to the host of that URL, with the port and
+// path of the endpoint, and the certificate of the endpoint has to be for that
+// host (Part 4 §6.1.3 Table 100, Host Name), Bad_CertificateHostNameInvalid
+// otherwise.
 type EndpointDialer struct {
 	// Options are the options of every client: the certificate, key and
 	// trust of the application and the user identity the SKS grants
-	// the keys to. The security of the selected endpoint is added.
+	// the keys to. The security of the selected endpoint is added; its
+	// SecurityPolicy and SecurityMode take precedence over those in Options.
 	Options []opcua.Option
 	// Certificate is the DER certificate given in Options, used to
 	// select an endpoint whose policy can use it.
@@ -83,39 +94,86 @@ func (d *EndpointDialer) Dial(ctx context.Context, ep *ua.EndpointDescription) (
 	return nil, errors.Join(errs...)
 }
 
-func (d *EndpointDialer) dial(ctx context.Context, url string, want *ua.EndpointDescription) (*opcua.Client, error) {
-	eps, err := opcua.GetEndpoints(ctx, url, d.Options...)
+func (d *EndpointDialer) dial(ctx context.Context, discovery string, want *ua.EndpointDescription) (*opcua.Client, error) {
+	eps, err := opcua.GetEndpoints(ctx, discovery, d.Options...)
 	if err != nil {
-		if cred, _ := d.credential(want, url); cred != nil {
+		if cred, _ := d.credential(want, discovery); cred != nil {
 			attempted(ctx, cred, err)
 		}
-		return nil, fmt.Errorf("pubsub/sks: GetEndpoints %s: %w", url, err)
+		return nil, fmt.Errorf("pubsub/sks: GetEndpoints %s: %w", discovery, err)
 	}
 	ep, err := opcua.SelectEndpoint(eps, want.SecurityPolicyURI, ua.MessageSecurityModeSignAndEncrypt, d.Certificate)
 	if err != nil {
-		return nil, fmt.Errorf("pubsub/sks: %s: no SignAndEncrypt endpoint for %q: %w", url, want.SecurityPolicyURI, err)
+		return nil, fmt.Errorf("pubsub/sks: %s: no SignAndEncrypt endpoint for %q: %w", discovery, want.SecurityPolicyURI, err)
 	}
-	if uri := want.Server.ApplicationURI; uri != "" && (ep.Server == nil || ep.Server.ApplicationURI != uri) {
-		return nil, fmt.Errorf("pubsub/sks: %s is not the SKS %q: %w", url, uri, ua.StatusBadServerURIInvalid)
+	address := ep.EndpointURL
+	if uri := want.Server.ApplicationURI; uri != "" {
+		if ep.Server == nil || ep.Server.ApplicationURI != uri {
+			return nil, fmt.Errorf("pubsub/sks: %s is not the SKS %q: %w", discovery, uri, ua.StatusBadServerURIInvalid)
+		}
+	} else {
+		// The client accepts no other certificate than that of the endpoint.
+		address = endpointURL(discovery, ep.EndpointURL)
+		if !forHost(ep.ServerCertificate, discovery) {
+			return nil, fmt.Errorf("pubsub/sks: the certificate is not for the host of %s: %w", discovery, ua.StatusBadCertificateHostNameInvalid)
+		}
 	}
 	cred, err := d.credential(want, ep.EndpointURL)
 	if err != nil {
 		return nil, err
 	}
+	// The endpoint is SignAndEncrypt. Its security is set last again: no option
+	// of the application makes it less.
 	if cred == nil {
-		return openSession(ctx, ep.EndpointURL, append([]opcua.Option{opcua.SecurityFromEndpoint(ep, d.AuthType)}, d.Options...))
+		return openSession(ctx, address, slices.Concat([]opcua.Option{opcua.SecurityFromEndpoint(ep, d.AuthType)}, d.Options,
+			[]opcua.Option{opcua.SecurityPolicy(ep.SecurityPolicyURI), opcua.SecurityMode(ep.SecurityMode)}))
 	}
 	if err := takesUserName(ep); err != nil {
 		attempted(ctx, cred, err)
-		return nil, fmt.Errorf("pubsub/sks: %s: %w", url, err)
+		return nil, fmt.Errorf("pubsub/sks: %s: %w", discovery, err)
 	}
-	// The endpoint is SignAndEncrypt. It is set last again: no option of the
-	// application makes it less.
 	sec := opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeUserName)
-	c, err := openSession(ctx, ep.EndpointURL, slices.Concat([]opcua.Option{sec}, d.Options,
+	c, err := openSession(ctx, address, slices.Concat([]opcua.Option{sec}, d.Options,
 		[]opcua.Option{sec, opcua.AuthUsername(cred.CredentialID, cred.Secret)}))
 	attempted(ctx, cred, err)
 	return c, err
+}
+
+// endpointURL is the EndpointUrl ep with the host of the URL discovery, and
+// discovery if ep is none.
+func endpointURL(discovery, ep string) string {
+	u, err := url.Parse(ep)
+	d, derr := url.Parse(discovery)
+	if err != nil || derr != nil || u.Host == "" {
+		return discovery
+	}
+	if strings.EqualFold(u.Hostname(), d.Hostname()) {
+		return ep
+	}
+	host := strings.TrimSuffix(d.Host, ":"+d.Port())
+	if p := u.Port(); p != "" {
+		host += ":" + p
+	}
+	u.Host = host
+	return u.String()
+}
+
+// forHost reports whether the certificate der is for the host of the URL address:
+// one of its DNS names and IP addresses.
+func forHost(der []byte, address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	c, err := uapolicy.LeafCertificate(der)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if ip := net.ParseIP(host); ip != nil && slices.ContainsFunc(c.IPAddresses, ip.Equal) {
+		return true
+	}
+	return slices.ContainsFunc(c.DNSNames, func(n string) bool { return strings.EqualFold(n, host) })
 }
 
 // attempted reports the result of an attempt to open a session with cred, unless

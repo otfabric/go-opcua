@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -187,6 +188,16 @@ func (o ActionOptions) normalized() ActionOptions {
 // WithActionOptions sets the limits of the PubSub Actions.
 func WithActionOptions(o ActionOptions) Option {
 	return func(opts *options) { opts.actions = o }
+}
+
+// WithActionResponseTopics sets the topics of a message broker a Responder answers
+// Action requests at, as MQTT topic filters (+ and #) or, on AMQP, addresses: a
+// request with another ResponseAddress is ignored. The action-response topic of the
+// request queue is always one of them, and without filters the only one. Without the
+// option it is any topic but those the runtime itself publishes and takes requests
+// at and those that begin with $, which are never one.
+func WithActionResponseTopics(filters ...string) Option {
+	return func(o *options) { o.responseTopics = append([]string{}, filters...) }
 }
 
 // WithActionHandler registers the handler of the Action target
@@ -649,7 +660,10 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 			}
 		}
 	}
+	// keyGroup, tried and used are as in receiveOn.
 	var keyGroup string
+	var tried []string
+	var used *usedKeys
 	// unknown is set for a request to this PublisherId for none of its
 	// running Action writers: it is rejected (counted, not answered).
 	unknown := false
@@ -663,18 +677,20 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 			return found
 		},
 		// The least security a writer or call the message may be for
-		// requires, verified with the keys of the first secured one;
+		// requires, verified with the keys of the secured ones in turn;
 		// each DataSetMessage is then checked against its own.
 		Security: func(h *message.NetworkMessage) (ua.MessageSecurityMode, security.KeySource, error) {
 			mode := ua.MessageSecurityModeInvalid
 			var ks security.KeySource
+			keyGroup, used = "", nil
 			forUs(h, func(m ua.MessageSecurityMode, groupID string) {
 				if mode == ua.MessageSecurityModeInvalid || m < mode {
 					mode = m
 				}
-				if m > ua.MessageSecurityModeNone && ks == nil {
-					ks = p.source(groupID)
-					keyGroup = groupID
+				if m > ua.MessageSecurityModeNone && used == nil && !slices.Contains(tried, groupID) {
+					if used = p.keysFor(groupID); used != nil {
+						ks, keyGroup = used, groupID
+					}
 				}
 			})
 			return max(mode, ua.MessageSecurityModeNone), ks, nil
@@ -699,8 +715,14 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 	}
 	cd := p.codecs(enc)
 	nm, err := cd.Decode(m.Payload, opts)
+	for first := err; isSecurityError(err) && used != nil && used.asked; {
+		tried = append(tried, keyGroup)
+		if nm, err = cd.Decode(m.Payload, opts); isSecurityError(err) {
+			err = first
+		}
+	}
 	if err == nil && nm.Action != nil {
-		if !p.freshNonce(c, gen, nm, keyGroup, 0, time.Now()) {
+		if !p.freshNonce(c, gen, nm, used, 0, time.Now()) {
 			return
 		}
 		p.requestKeys(nm, keyGroup)
@@ -1066,17 +1088,20 @@ func actionInputs(md *ua.DataSetMetaDataType, dsm *message.DataSetMessage) ([]*u
 // the default of the transport (§7.3.4.7.10: the action-response topic of
 // the action-request topic; §7.3.2.3: the sender). A datagram ResponseAddress must be the host
 // the request came from or a multicast group, so that requests cannot direct
-// responses at third parties. p.mu is held.
+// responses at third parties, that of a broker a topic for responses
+// ([WithActionResponseTopics]). p.mu is held.
 func (p *PubSub) replyAddress(c *connection, enc encoding, nm *message.NetworkMessage, m *transport.Message) (replyTo, bool) {
 	r := replyTo{enc: enc, corr: nm.Action.CorrelationData, requestor: nm.Action.RequestorID}
 	addr := nm.Action.ResponseAddress
 	if c.broker {
-		r.topic = addr
-		if r.topic == "" {
-			r.topic = defaultResponseTopic(m.Topic)
-		}
+		def := defaultResponseTopic(m.Topic)
+		r.topic = cmp.Or(addr, def)
 		if r.topic == "" || strings.ContainsAny(r.topic, "+#") {
 			p.log.Debug("pubsub: no address for the response to an Action request", "connection", c.name, "topic", m.Topic)
+			return r, false
+		}
+		if strings.HasPrefix(r.topic, "$") || p.usesTopic(c, r.topic) || r.topic != def && !p.responseTopic(r.topic) {
+			p.log.Debug("pubsub: Action ResponseAddress refused", "connection", c.name, "address", r.topic, "topic", m.Topic)
 			return r, false
 		}
 		return r, true
@@ -1096,6 +1121,34 @@ func (p *PubSub) replyAddress(c *connection, enc encoding, nm *message.NetworkMe
 	}
 	r.dest = addr
 	return r, true
+}
+
+// responseTopic tells whether the configuration of the runtime has topic for
+// responses ([WithActionResponseTopics]).
+func (p *PubSub) responseTopic(topic string) bool {
+	return p.opts.responseTopics == nil ||
+		slices.ContainsFunc(p.opts.responseTopics, func(filter string) bool { return topicMatch(filter, topic) })
+}
+
+// usesTopic tells whether the runtime publishes its messages or takes Action
+// requests at topic of the broker of c. p.mu is held.
+func (p *PubSub) usesTopic(c *connection, topic string) bool {
+	for _, x := range p.conns {
+		if !x.broker || x.url != c.url {
+			continue
+		}
+		for _, g := range x.wgs {
+			if g.brokerTS != nil && (topic == g.brokerTS.QueueName || topic == responderTopic(g.brokerTS.QueueName)) {
+				return true
+			}
+			for _, w := range g.writers {
+				if w.brokerTS != nil && (topic == w.brokerTS.QueueName || topic == w.brokerTS.MetaDataQueueName) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // senderAddress is where the responses to a request without ResponseAddress go

@@ -99,9 +99,10 @@ type nonceKey struct {
 	wg      uint16
 	// writers are the DataSetWriterIds of a message without
 	// WriterGroupId; corr the CorrelationData of an ActionRequest without
-	// RequestorId.
+	// RequestorId, for which single is set.
 	writers string
 	corr    string
+	single  bool
 	group   string
 	token   uint32
 	// keys are the keys of the token: an SKS that lost its state gives a
@@ -115,13 +116,26 @@ func (k nonceKey) of() nonceKey {
 	return k
 }
 
-// nonceTable is what the bound maxNonceRecords is for.
+// nonceTable is what a bound on the records is for.
 type nonceTable struct {
 	group string
 	kind  nonceKind
+	// single is set for the ActionRequests without RequestorId, each of
+	// which is a sender of its own.
+	single bool
 }
 
-func (k nonceKey) table() nonceTable { return nonceTable{group: k.group, kind: k.kind} }
+func (k nonceKey) table() nonceTable {
+	return nonceTable{group: k.group, kind: k.kind, single: k.single}
+}
+
+// limit is the number of records of a table.
+func (t nonceTable) limit() int {
+	if t.single {
+		return maxSingleRecords
+	}
+	return maxNonceRecords
+}
 
 type nonceRecord struct {
 	ks   security.KeySource
@@ -146,9 +160,10 @@ type nonceSender struct {
 
 const (
 	// maxNonceRecords bounds the records of a connection for the messages
-	// of a kind of one SecurityGroup; the record that took a message least
-	// recently makes room for a new one.
-	maxNonceRecords = 4096
+	// of a kind of one SecurityGroup, maxSingleRecords those for its
+	// ActionRequests without RequestorId.
+	maxNonceRecords  = 4096
+	maxSingleRecords = 16384
 	// nonceSweepInterval is how often the records of tokens that left
 	// their KeyRing, and expired ones, are dropped. Whether the token of a
 	// record is still held is asked once the record had no message for
@@ -188,11 +203,10 @@ func newNonceTracker(source func(group string) security.KeySource) *nonceTracker
 // nonceSequence returns the SequenceNumber of the MessageNonce of a
 // received message secured with a policy whose nonce has the layout of
 // Table 156.
-func nonceSequence(h *message.SecurityHeader, ks security.KeySource) (uint32, bool) {
-	if h == nil || !h.Signed || ks == nil || len(h.MessageNonce) != security.MessageNonceLength {
+func nonceSequence(h *message.SecurityHeader, p security.Policy) (uint32, bool) {
+	if h == nil || !h.Signed || len(h.MessageNonce) != security.MessageNonceLength {
 		return 0, false
 	}
-	p := ks.Policy()
 	if p == nil || (p.URI() != security.PolicyURIAes128CTR && p.URI() != security.PolicyURIAes256CTR) {
 		return 0, false
 	}
@@ -213,6 +227,10 @@ func nonceSequence(h *message.SecurityHeader, ks security.KeySource) (uint32, bo
 // sequence (random, as a sender that does not implement Table 156 makes
 // them). Its messages are taken and no longer checked under this record,
 // instead of ignoring three quarters of them.
+//
+// A message of a new sender is ignored while its table is full of records that
+// still count: none is given up for it, as a copy of a message of its sender would
+// then be taken again.
 func (t *nonceTracker) accept(key nonceKey, ks security.KeySource, seq uint32, expiry time.Duration, now time.Time) bool {
 	if t == nil {
 		return true
@@ -228,6 +246,9 @@ func (t *nonceTracker) accept(key nonceKey, ks security.KeySource, seq uint32, e
 		r = nil
 	}
 	if r == nil {
+		if !t.roomLocked(key.table(), now) {
+			return false
+		}
 		r = t.addLocked(key)
 	} else {
 		switch d := seq - r.last; {
@@ -244,12 +265,25 @@ func (t *nonceTracker) accept(key nonceKey, ks security.KeySource, seq uint32, e
 	return true
 }
 
+// roomLocked reports whether a table has room for a record. In a full one the
+// record that took a message least recently is dropped if it no longer counts.
+func (t *nonceTracker) roomLocked(tab nonceTable, now time.Time) bool {
+	o := t.order[tab]
+	if o == nil || o.Len() < tab.limit() {
+		return true
+	}
+	key := o.Front().Value.(nonceKey)
+	r := t.records[key]
+	if !t.expiredLocked(key, r, now) && t.heldLocked(key, r, t.sourceLocked(key.group)) {
+		return false
+	}
+	t.removeLocked(key)
+	return o.Len() < tab.limit()
+}
+
 // addLocked adds a record, the last one of its table.
 func (t *nonceTracker) addLocked(key nonceKey) *nonceRecord {
 	tab := key.table()
-	if o := t.order[tab]; o != nil && o.Len() >= maxNonceRecords {
-		t.removeLocked(o.Front().Value.(nonceKey))
-	}
 	r := &nonceRecord{}
 	t.records[key] = r
 	s := t.senders[key.of()]
@@ -266,7 +300,8 @@ func (t *nonceTracker) addLocked(key nonceKey) *nonceRecord {
 }
 
 // mergedNonces returns a tracker with the records of several, the number of a
-// record several of them have being the newest one.
+// record several of them have being the newest one. It has all of them, also more
+// than the limit of a table.
 func mergedNonces(source func(group string) security.KeySource, trackers []*nonceTracker) *nonceTracker {
 	records := map[nonceKey]nonceRecord{}
 	for _, t := range trackers {
@@ -336,23 +371,35 @@ func (t *nonceTracker) sweepLocked(now time.Time) {
 		}
 		ks, ok := sources[k.group]
 		if !ok {
-			if t.source != nil {
-				ks = t.source(k.group)
-			}
+			ks = t.sourceLocked(k.group)
 			sources[k.group] = ks
 		}
-		if ks == nil {
-			ks = r.ks
-		}
-		keys, err := ks.KeysForToken(k.token)
-		if errors.Is(err, security.ErrKeyExpired) {
-			// Still held: SetKeys may make it usable again.
-			continue
-		}
-		if err != nil || keys == nil {
+		if !t.heldLocked(k, r, ks) {
 			t.removeLocked(k)
 		}
 	}
+}
+
+// sourceLocked returns the KeySource a SecurityGroup has now, nil for none.
+func (t *nonceTracker) sourceLocked(group string) security.KeySource {
+	if t.source == nil {
+		return nil
+	}
+	return t.source(group)
+}
+
+// heldLocked reports whether ks, or the last KeySource the record had if it is
+// nil, has the token of a record.
+func (t *nonceTracker) heldLocked(key nonceKey, r *nonceRecord, ks security.KeySource) bool {
+	if ks == nil {
+		ks = r.ks
+	}
+	keys, err := ks.KeysForToken(key.token)
+	if errors.Is(err, security.ErrKeyExpired) {
+		// Still held: SetKeys may make it usable again.
+		return true
+	}
+	return err == nil && keys != nil
 }
 
 // len returns the number of records.
@@ -378,20 +425,21 @@ func publisherKey(id message.PublisherID) (string, message.PublisherIDType) {
 
 // freshNonce applies the MessageNonce sequence check to a received secured
 // UADP NetworkMessage (a chunk too) verified with the keys of keyGroup. It
-// returns false, and counts the message, if the message is to be ignored.
+// returns false, and counts the message, if the message is to be ignored. used is
+// the KeySource its decoder had: the one of the group may be another one by now, or
+// none.
 // expiry is how long the record of the sender stays without a message it
 // took: two MessageReceiveTimeouts of the readers for DataSetMessages, the
 // time after which §7.2.3 discards the sequence records.
-func (p *PubSub) freshNonce(c *connection, gen uint64, nm *message.NetworkMessage, keyGroup string, expiry time.Duration, now time.Time) bool {
-	if nm == nil || nm.Security == nil || !nm.Security.Signed || keyGroup == "" {
+func (p *PubSub) freshNonce(c *connection, gen uint64, nm *message.NetworkMessage, used *usedKeys, expiry time.Duration, now time.Time) bool {
+	if nm == nil || used == nil {
 		return true
 	}
-	ks := p.ungatedSource(keyGroup)
-	seq, ok := nonceSequence(nm.Security, ks)
+	seq, ok := nonceSequence(nm.Security, used.policy)
 	if !ok {
 		return true
 	}
-	key := nonceKey{kind: nonceDataSet, token: nm.Security.SecurityTokenID, group: keyGroup}
+	key := nonceKey{kind: nonceDataSet, token: nm.Security.SecurityTokenID, group: used.group, keys: fingerprint(used.keys)}
 	if nm.UADPMask&ua.UADPNetworkMessageContentMaskPublisherID != 0 {
 		key.sender, key.senderT = publisherKey(nm.PublisherID)
 	}
@@ -419,18 +467,14 @@ func (p *PubSub) freshNonce(c *connection, gen uint64, nm *message.NetworkMessag
 			} else {
 				// Without a RequestorId the requests of several
 				// Requestors cannot be told apart by sender.
-				key.corr = string(a.CorrelationData)
+				key.corr, key.single = string(a.CorrelationData), true
 			}
 		} else {
 			key.kind = nonceActionResponse
 		}
 	}
-	// Without the keys the token left its KeySource meanwhile.
-	if keys, err := ks.KeysForToken(key.token); err == nil && keys != nil {
-		key.keys = fingerprint(keys)
-		if tracker.accept(key, ks, seq, expiry, now) {
-			return true
-		}
+	if tracker.accept(key, used.ungated(), seq, expiry, now) {
+		return true
 	}
 	p.lock()
 	if c.gen == gen {
@@ -440,7 +484,7 @@ func (p *PubSub) freshNonce(c *connection, gen uint64, nm *message.NetworkMessag
 		}
 	}
 	p.unlock()
-	p.log.Debug("pubsub: secured message with an old MessageNonce sequence number ignored", "connection", c.name, "sequence", seq, "token", key.token)
+	p.log.Debug("pubsub: secured message ignored, its MessageNonce sequence number is not newer or there are too many senders", "connection", c.name, "sequence", seq, "token", key.token)
 	return false
 }
 

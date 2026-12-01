@@ -88,7 +88,8 @@ type Config struct {
 	NoFutureKeys bool
 
 	// MinRetry and MaxRetry bound the exponential backoff after a failed
-	// fetch (defaults DefaultMinRetry, DefaultMaxRetry).
+	// fetch (defaults DefaultMinRetry, DefaultMaxRetry). MinRetry is also the
+	// least time between two fetches of the background refresh.
 	MinRetry, MaxRetry time.Duration
 	// Timeout bounds one fetch (default DefaultTimeout).
 	Timeout time.Duration
@@ -115,7 +116,8 @@ Config configures a KeySource.
 type EndpointDialer struct {
 	// Options are the options of every client: the certificate, key and
 	// trust of the application and the user identity the SKS grants
-	// the keys to. The security of the selected endpoint is added.
+	// the keys to. The security of the selected endpoint is added; its
+	// SecurityPolicy and SecurityMode take precedence over those in Options.
 	Options []opcua.Option
 	// Certificate is the DER certificate given in Options, used to
 	// select an endpoint whose policy can use it.
@@ -139,6 +141,8 @@ type EndpointDialer struct {
 ```
 
 EndpointDialer opens a session with the SKS an element of the SecurityKeyServices of a PubSubGroup or DataSetReader describes (Part 14 §6.2.5.4 Table 40): GetEndpoints on its Server.DiscoveryUrls in order, the SignAndEncrypt endpoint of its SecurityPolicyUri (the best policy both support when it is empty), and a check that the endpoint has the ApplicationUri of its Server, the main key of the SKS. Table 40 leaves the EndpointUrl empty; one that is set is tried when there are no DiscoveryUrls (a tolerance).
+
+GetEndpoints is not secured. Without an ApplicationUri, which says what SKS it is, the client therefore connects to the host of that URL, with the port and path of the endpoint, and the certificate of the endpoint has to be for that host (Part 4 §6.1.3 Table 100, Host Name), Bad\_CertificateHostNameInvalid otherwise.
 
 #### func (EndpointDialer) Dial
 

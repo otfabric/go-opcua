@@ -23,6 +23,7 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - `server.WithMaxQueuedPerSession`: what the queues of the event and data items of a session hold together, 4194304 fields by default.
 - `server.Historian.SetMaxBytes` and `server.DefaultHistoryMaxBytes`: the bytes of one history.
 - `server.MemoryDirectory.MaxEntries`, `MaxBytes` and `MaxFileSize`, `server.DefaultMemoryFileSize`, `DefaultMemoryDirectoryEntries` and `DefaultMemoryDirectoryBytes`; `filetransfer.DefaultReadLimit`.
+- `pubsub.WithActionResponseTopics`: the topics of a broker a Responder of Actions may answer at.
 
 ### Changed
 
@@ -75,6 +76,10 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - `filetransfer` `ReadAll` and `ReadAllAndClose` without a limit read at most 64 MiB.
 - The server finds the subtypes of a type once, not for each question about them.
 - Imports of NodeSets run one after the other, a namespace that the program adds meanwhile does not get the nodes of the document, and its nodes have the defaults of their Model from the beginning.
+- PubSub: a new sender of secured messages no longer takes the MessageNonce record of another one: beyond 4096 senders (16384 ActionRequests without RequestorId) per connection, kind of message and SecurityGroup the messages of a new one are ignored.
+- Actions over a broker: a request whose ResponseAddress is a topic the runtime of the Responder publishes or takes requests at, or begins with `$`, is ignored.
+- `sks.EndpointDialer`: for an SKS without an ApplicationUri the client connects to the host of its URL, not to another one GetEndpoints names, and the certificate of the SKS has to be for that host (`Bad_CertificateHostNameInvalid`). Its Options no longer make the channel less secure than SignAndEncrypt.
+- `sks.KeySource` waits at least `Config.MinRetry` between two scheduled GetSecurityKeys calls, whatever KeyLifetime the SKS gives.
 
 ### Fixed
 
@@ -96,6 +101,11 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - A change of the PubSub configuration that is refused and undone delivers nothing to the targets of the DataSetReaders it added, and its Responders execute no Action requests: they wait until the change stands, as its WriterGroups do.
 - Inline credentials are null in the audit events of the UAFX Methods, of the calls of a ConnectionManager and in the Events of an `fxcm.Observer`, at any depth in those of the PubSub Methods, also of refused calls. The password in the URL of a broker is not in errors, logs, the Variable Url and discovery announcements.
 - `GetEndpoints`, `FindServers`, `FindServersOnNetwork` and `DiscoverServers` with one slice of options may be called at the same time: they wrote to its spare capacity.
+- PubSub: the MessageNonce of a message is checked with the KeySource that verified it, also when that is removed or replaced meanwhile.
+- PubSub: where several secured readers match a message, the keys of each of their SecurityGroups are tried, not those of the first alone; the same for Action messages. RawData is decoded with the DataSetMetaData of a reader that takes the message, a secured one first.
+- mDNS: the browser sends no queries for an instance with a record TTL below 10 s.
+- `remote.Client`: `ReadConfiguration` maps the NamespaceIndexes of the file, which are those of its Namespaces, to the NamespaceArray and refuses one without namespace. Methods, Status and State are those with a BrowseName of namespace 0, and the NodeIds of the Methods are looked up again in another session.
+- MQTT: Publish, Subscribe and Unsubscribe return when their ctx ends while the broker does not read.
 
 ---
 

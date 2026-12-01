@@ -274,6 +274,7 @@ func TestRemoteMalformedServer(t *testing.T) {
 	status := object("Status")
 	comp.AddRef(status, id.HasComponent, true)
 	state := ns.AddNewVariableStringNode("State", "operational?")
+	state.SetBrowseName("State")
 	status.AddRef(state, id.HasComponent, true)
 
 	c := testutil.NewTestClient(t, url)

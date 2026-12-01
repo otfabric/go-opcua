@@ -7,6 +7,8 @@ import (
 	"net"
 	"strconv"
 	"strings"
+
+	"github.com/otfabric/go-opcua/internal/credentials"
 )
 
 // Address is the address of an Ethernet connection, the part of an
@@ -50,7 +52,7 @@ const MaxVID = 4094
 func ParseURL(url string) (Address, error) {
 	rest, ok := strings.CutPrefix(url, Scheme+"://")
 	if !ok {
-		return Address{}, fmt.Errorf("pubsub/transport/eth: %q is not an %s:// URL", url, Scheme)
+		return Address{}, fmt.Errorf("pubsub/transport/eth: %q is not an %s:// URL", credentials.URL(url), Scheme)
 	}
 	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
 		rest = rest[:i]

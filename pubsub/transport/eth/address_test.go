@@ -45,6 +45,7 @@ func TestParseURL(t *testing.T) {
 func TestParseURLErrors(t *testing.T) {
 	for _, tc := range []struct{ url, msg string }{
 		{"opc.udp://01-23-45-67-89-ab", "not an opc.eth:// URL"},
+		{"mqtt://u:hunter2@broker", `"mqtt://u@broker" is not an opc.eth:// URL`},
 		{"opc.eth://01:23:45:67:89:ab", "written with hyphens"},
 		{"opc.eth://[::1]:4840", "written with hyphens"},
 		{"opc.eth://host.example.com", "resolving host names"},

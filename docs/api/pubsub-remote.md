@@ -8,7 +8,7 @@ import "github.com/otfabric/go-opcua/pubsub/remote"
 
 Package remote configures the PubSub of an OPC UA server through the methods of its PublishSubscribe information model (Part 14 §9): AddConnection, AddWriterGroup, AddDataSetWriter, AddReaderGroup, AddDataSetReader, AddPublishedDataItems, their Remove counterparts and the Enable and Disable methods of the PubSubStatus objects.
 
-It works with any server that implements the model: the methods are looked up by BrowseName below the object they are called on, so both the NodeIds of the type's method declarations (open62541, this module's server) and instance method nodes are found.
+It works with any server that implements the model: the methods are looked up by BrowseName, of namespace 0, below the object they are called on, so both the NodeIds of the type's method declarations (open62541, this module's server) and instance method nodes are found.
 
 ## Variables
 
@@ -46,7 +46,9 @@ Ref returns the reference of an element operation of UpdateConfiguration: op is 
 
 ```go
 type Client struct {
-	// contains filtered or unexported fields
+
+	// of methods
+
 }
 ```
 
@@ -162,7 +164,7 @@ Enable enables a component (connection, group, writer, reader, or the PublishSub
 func (r *Client) Property(ctx context.Context, component *ua.NodeID, name string) (*ua.Variant, error)
 ```
 
-Property reads a property (or variable component) of a component, for example "PublisherId" of a connection or "DataSetMetaData" of a reader.
+Property reads a property (or variable component) of a component, for example "PublisherId" of a connection or "DataSetMetaData" of a reader: that with the BrowseName name of namespace 0, or of another one if there is none.
 
 #### func (Client) PublishedDataSets
 
@@ -178,7 +180,7 @@ PublishedDataSets lists the published data sets of the server.
 func (r *Client) ReadConfiguration(ctx context.Context) (*ua.PubSubConfiguration2DataType, error)
 ```
 
-ReadConfiguration reads the PubSubConfiguration file: the configuration of the server. A file of more than 16 MiB is an error. A server may ask for an encrypted channel, as that of this module does (Bad\_SecurityModeInsufficient).
+ReadConfiguration reads the PubSubConfiguration file: the configuration of the server, with the NamespaceIndexes of its NamespaceArray. A file of more than 16 MiB is an error, and so is one with an index that has no namespace in its Namespaces or in the NamespaceArray. A server may ask for an encrypted channel, as that of this module does (Bad\_SecurityModeInsufficient).
 
 #### func (Client) ReaderGroups
 

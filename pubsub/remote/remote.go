@@ -7,7 +7,7 @@
 // the Enable and Disable methods of the PubSubStatus objects.
 //
 // It works with any server that implements the model: the methods are
-// looked up by BrowseName below the object they are called on, so both the
+// looked up by BrowseName, of namespace 0, below the object they are called on, so both the
 // NodeIds of the type's method declarations (open62541, this module's
 // server) and instance method nodes are found.
 package remote
@@ -43,12 +43,13 @@ type Client struct {
 	c *opcua.Client
 
 	mu      sync.Mutex
+	session *opcua.Session // of methods
 	methods map[string]*ua.NodeID
 }
 
 // New returns a Client that uses the session of c.
 func New(c *opcua.Client) *Client {
-	return &Client{c: c, methods: map[string]*ua.NodeID{}}
+	return &Client{c: c}
 }
 
 // Component is a PubSub component found in the address space.
@@ -58,10 +59,15 @@ type Component struct {
 }
 
 // method finds the method name of an object: a forward HasComponent
-// reference to a Method with that BrowseName, or the fallback.
+// reference to a Method with that BrowseName, or the fallback. It is known for the
+// session: NodeIds may change with the server of the next one.
 func (r *Client) method(ctx context.Context, obj *ua.NodeID, name string, fallback uint32) (*ua.NodeID, error) {
 	key := obj.String() + "\x00" + name
+	s := r.c.Session()
 	r.mu.Lock()
+	if r.session != s {
+		r.session, r.methods = s, map[string]*ua.NodeID{}
+	}
 	m := r.methods[key]
 	r.mu.Unlock()
 	if m != nil {
@@ -73,13 +79,15 @@ func (r *Client) method(ctx context.Context, obj *ua.NodeID, name string, fallba
 	}
 	m = ua.NewNumericNodeID(0, fallback)
 	for _, ref := range refs {
-		if n := nodeids.Target(ref); n != nil && ref.BrowseName != nil && ref.BrowseName.Name == name {
+		if n := nodeids.Target(ref); n != nil && ref.BrowseName != nil && *ref.BrowseName == (ua.QualifiedName{Name: name}) {
 			m = n
 			break
 		}
 	}
 	r.mu.Lock()
-	r.methods[key] = m
+	if r.session == s {
+		r.methods[key] = m
+	}
 	r.mu.Unlock()
 	return m, nil
 }
@@ -304,16 +312,25 @@ func (r *Client) RemovePublishedDataSet(ctx context.Context, dataSet *ua.NodeID)
 }
 
 // child returns the target of a forward hierarchical reference of obj with
-// the given BrowseName.
-func (r *Client) child(ctx context.Context, obj *ua.NodeID, name string) (*ua.NodeID, error) {
+// the given BrowseName of namespace 0, or of another one if anyNamespace.
+func (r *Client) child(ctx context.Context, obj *ua.NodeID, name string, anyNamespace bool) (*ua.NodeID, error) {
 	refs, err := r.c.Node(obj).References(ctx, id.HierarchicalReferences, ua.BrowseDirectionForward, ua.NodeClassAll, true)
 	if err != nil {
 		return nil, err
 	}
+	var other *ua.NodeID
 	for _, ref := range refs {
-		if n := nodeids.Target(ref); n != nil && ref.BrowseName != nil && ref.BrowseName.Name == name {
+		n := nodeids.Target(ref)
+		switch {
+		case n == nil || ref.BrowseName == nil || ref.BrowseName.Name != name:
+		case ref.BrowseName.NamespaceIndex == 0:
 			return n, nil
+		case anyNamespace && other == nil:
+			other = n
 		}
+	}
+	if other != nil {
+		return other, nil
 	}
 	return nil, fmt.Errorf("remote: %v has no child %q: %w", obj, name, ua.StatusBadNotFound)
 }
@@ -322,7 +339,7 @@ func (r *Client) status(ctx context.Context, component *ua.NodeID) (*ua.NodeID, 
 	if component == nil {
 		component = PublishSubscribe
 	}
-	return r.child(ctx, component, "Status")
+	return r.child(ctx, component, "Status", false)
 }
 
 // Enable enables a component (connection, group, writer, reader, or the
@@ -352,7 +369,7 @@ func (r *Client) State(ctx context.Context, component *ua.NodeID) (ua.PubSubStat
 	if err != nil {
 		return 0, err
 	}
-	state, err := r.child(ctx, st, "State")
+	state, err := r.child(ctx, st, "State", false)
 	if err != nil {
 		return 0, err
 	}
@@ -370,9 +387,10 @@ func (r *Client) State(ctx context.Context, component *ua.NodeID) (ua.PubSubStat
 }
 
 // Property reads a property (or variable component) of a component, for
-// example "PublisherId" of a connection or "DataSetMetaData" of a reader.
+// example "PublisherId" of a connection or "DataSetMetaData" of a reader: that with
+// the BrowseName name of namespace 0, or of another one if there is none.
 func (r *Client) Property(ctx context.Context, component *ua.NodeID, name string) (*ua.Variant, error) {
-	n, err := r.child(ctx, component, name)
+	n, err := r.child(ctx, component, name, true)
 	if err != nil {
 		return nil, err
 	}

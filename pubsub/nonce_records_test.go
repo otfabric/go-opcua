@@ -60,7 +60,7 @@ func TestNonceRecordsPerGroupAndKind(t *testing.T) {
 	require.True(t, tr.accept(kb, b, 7, 0, now))
 	require.True(t, tr.accept(kd, a, 7, 0, now))
 	for i := range maxNonceRecords + 1 {
-		require.True(t, tr.accept(nonceKey{kind: nonceActionRequest, sender: strconv.Itoa(i), token: 1, group: "A"}, a, 1, 0, now.Add(time.Millisecond)))
+		require.Equal(t, i < maxNonceRecords, tr.accept(nonceKey{kind: nonceActionRequest, sender: strconv.Itoa(i), token: 1, group: "A"}, a, 1, 0, now.Add(time.Millisecond)))
 	}
 	require.Equal(t, maxNonceRecords+2, tr.len())
 	require.False(t, tr.accept(kb, b, 7, 0, now.Add(2*time.Millisecond)))
@@ -129,14 +129,86 @@ func TestNonceRecordOfOtherKeys(t *testing.T) {
 	bus.inject(url, "", first)
 	require.Eventually(t, func() bool { return nonceDiscards(t, sub, cid) == 1 }, 3*time.Second, time.Millisecond)
 
-	// A message whose token left the KeySource meanwhile is not taken.
+	// A message that was decoded without keys is not checked.
 	c := sub.conns[0]
-	require.False(t, sub.freshNonce(c, c.gen, &message.NetworkMessage{
-		Security: &message.SecurityHeader{Signed: true, SecurityTokenID: 9, MessageNonce: make([]byte, security.MessageNonceLength)},
-	}, "sg", 0, time.Now()))
-	require.True(t, sub.freshNonce(c, c.gen, &message.NetworkMessage{
-		Security: &message.SecurityHeader{Signed: true, SecurityTokenID: 1, MessageNonce: make([]byte, security.MessageNonceLength)},
-	}, "other", 0, time.Now()), "without a KeySource nothing is checked")
+	require.True(t, sub.freshNonce(c, c.gen, &message.NetworkMessage{Security: &message.SecurityHeader{}}, nil, 0, time.Now()))
+}
+
+// hookedSource calls hook once it gave the keys of a received message.
+type hookedSource struct {
+	security.KeySource
+	hook atomic.Pointer[func()]
+}
+
+func (s *hookedSource) KeysForToken(tokenID uint32) (*security.Keys, error) {
+	k, err := s.KeySource.KeysForToken(tokenID)
+	if h := s.hook.Swap(nil); h != nil {
+		(*h)()
+	}
+	return k, err
+}
+
+// TestNonceOfTheKeySourceUsed: a message is checked with the KeySource it was
+// verified with, also when the SecurityGroup has another one, or none, right after.
+func TestNonceOfTheKeySourceUsed(t *testing.T) {
+	t.Parallel()
+	ks := regressKeys(t, "sg", "other")
+	for name, next := range map[string]security.KeySource{"none": nil, "another": regressSource(t, ks, "other")} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			url := memURL(t)
+			src := &hookedSource{KeySource: regressSource(t, ks, "sg")}
+			sub, cid, _, rec := signedSubscriber(t, url, 0, WithKeySource("sg", src))
+			first := (&signedSender{t: t, keys: src}).encode(1, 1)
+			hook := func() { sub.SetKeySource("sg", next) }
+			src.hook.Store(&hook)
+			bus.inject(url, "", first)
+			require.Eventually(t, func() bool { return len(rec.dataSets()) == 1 }, 3*time.Second, time.Millisecond)
+			sub.SetKeySource("sg", src)
+			bus.inject(url, "", first)
+			require.Eventually(t, func() bool { return nonceDiscards(t, sub, cid) == 1 }, 3*time.Second, time.Millisecond)
+			require.Len(t, rec.dataSets(), 1)
+
+			// Whether a token is held is asked without the restart gate.
+			require.Equal(t, safeSource{p: sub, ks: src}, sub.keysFor("sg").ungated())
+			sub.GateSecurityGroup("sg")
+			require.Equal(t, safeSource{p: sub, ks: src}, sub.keysFor("sg").ungated())
+			require.Nil(t, sub.keysFor("none"))
+		})
+	}
+}
+
+// TestNonceOfTooManySenders: a message of one sender more than a connection has
+// records for is ignored, and so stay the copies of those of the others.
+func TestNonceOfTooManySenders(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	ks := regressKeys(t, "sg")
+	src := regressSource(t, ks, "sg")
+	sub, cid, _, rec := signedSubscriber(t, url, 0, WithKeySource("sg", src))
+	s := &signedSender{t: t, keys: src}
+	first := s.encode(1, 1)
+	bus.inject(url, "", first)
+	require.Eventually(t, func() bool { return len(rec.dataSets()) == 1 }, 3*time.Second, time.Millisecond)
+	// Other senders: their writer groups are not those of the reader, but a
+	// reader without a filter would hear them.
+	c := sub.conns[0]
+	for i := range maxNonceRecords - 1 {
+		require.True(t, c.nonces.accept(nonceKey{kind: nonceDataSet, sender: strconv.Itoa(i), token: 1, group: "sg"}, src, 1, 0, time.Now()))
+	}
+	require.False(t, c.nonces.accept(nonceKey{kind: nonceDataSet, sender: "new", token: 1, group: "sg"}, src, 1, 0, time.Now()))
+	bus.inject(url, "", first)
+	require.Eventually(t, func() bool { return nonceDiscards(t, sub, cid) == 1 }, 3*time.Second, time.Millisecond)
+	bus.inject(url, "", s.encode(2, 2))
+	require.Eventually(t, func() bool { return len(rec.dataSets()) == 2 }, 3*time.Second, time.Millisecond)
+
+	// ActionRequests without RequestorId, each a sender, have a table of their own.
+	tr := newNonceTracker(nil)
+	require.True(t, tr.accept(nonceKey{kind: nonceActionRequest, sender: "r", token: 1, group: "sg"}, src, 1, 0, time.Now()))
+	for i := range maxSingleRecords + 1 {
+		require.Equal(t, i < maxSingleRecords, tr.accept(nonceKey{kind: nonceActionRequest, corr: strconv.Itoa(i), single: true, token: 1, group: "sg"}, src, 1, 0, time.Now()))
+	}
+	require.True(t, tr.accept(nonceKey{kind: nonceActionRequest, sender: "s", token: 1, group: "sg"}, src, 1, 0, time.Now()))
 }
 
 // TestNonceOldTokenAfterKeyChange: copies of messages under a past key are
@@ -435,15 +507,17 @@ func TestMergedNonces(t *testing.T) {
 	require.False(t, m.accept(key("one"), ks, 1<<31+5, 0, now))
 	require.True(t, m.accept(key("both"), ks, 1, 0, now))
 
-	// The bound.
+	// All are kept, also more than the limit.
 	a, b = newNonceTracker(nil), newNonceTracker(nil)
 	for i := range maxNonceRecords {
 		require.True(t, a.accept(key(fmt.Sprint("a", i)), ks, 1, 0, now.Add(time.Duration(i))))
 	}
 	require.True(t, b.accept(key("b"), ks, 1, 0, now.Add(time.Hour)))
 	m = mergedNonces(nil, []*nonceTracker{b, a})
-	require.Equal(t, maxNonceRecords, m.len())
-	require.False(t, m.accept(key("b"), ks, 1, 0, now))
-	require.False(t, m.accept(key("a1"), ks, 1, 0, now))
-	require.True(t, m.accept(key("a0"), ks, 1, 0, now), "the first one made room")
+	require.Equal(t, maxNonceRecords+1, m.len())
+	for _, sender := range []string{"b", "a0", "a1"} {
+		require.False(t, m.accept(key(sender), ks, 1, 0, now))
+	}
+	require.False(t, m.accept(key("new"), ks, 1, 0, now))
+	require.True(t, m.accept(key("a0"), ks, 2, 0, now))
 }

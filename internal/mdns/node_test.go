@@ -676,6 +676,41 @@ func TestBrowser_ResolvesMissingRecords(t *testing.T) {
 	require.Equal(t, []string{"caps=LDS"}, ev[0].Instance.Text)
 }
 
+// TestBrowser_BriefInstances: the browser reports instances with records of a
+// short TTL, but sends no queries for them.
+func TestBrowser_BriefInstances(t *testing.T) {
+	for _, tc := range []struct {
+		ttl  uint32
+		asks bool
+	}{{1, false}, {minAskTTL - 1, false}, {minAskTTL, true}} {
+		b := newBench(t)
+		b.browse()
+		b.step()
+		asked := 0
+		count := func(msgs []*Message) {
+			for _, m := range msgs {
+				for _, q := range m.Questions {
+					if q.Type == TypeSRV {
+						asked++
+					}
+				}
+			}
+		}
+		for i := range defaultMaxInstances {
+			name := fmt.Sprintf("i%d", i)
+			m := announcement(name, "host1.local.", 4840, tc.ttl)
+			if i%2 == 0 {
+				m.Answers = m.Answers[:1] // its SRV and TXT records are missing
+			}
+			count(b.receive(m, peer))
+		}
+		require.Len(t, b.takeEvents(), defaultMaxInstances/2)
+		count(b.runUntil(20 * time.Second))
+		require.Equal(t, tc.asks, asked > 0, "TTL %d: %d queries", tc.ttl, asked)
+		require.Empty(t, b.n.cache, "they expire")
+	}
+}
+
 func TestBrowser_Goodbye(t *testing.T) {
 	b := newBench(t)
 	b.browse()

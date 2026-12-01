@@ -332,10 +332,12 @@ func TestParseResult(t *testing.T) {
 }
 
 // TestNextFetch: a fetch half a KeyLifetime after the last one (Part 14 §8.3.2),
-// or just after a key change that leaves at most one future key.
+// or just after a key change that leaves at most one future key, and never less
+// than MinRetry after the last one.
 func TestNextFetch(t *testing.T) {
 	const life = 100 * time.Second
 	const guard = 2 * time.Second
+	const minRetry = 15 * time.Second
 	for name, tc := range map[string]struct {
 		future     int
 		ttnk, life time.Duration
@@ -344,18 +346,21 @@ func TestNextFetch(t *testing.T) {
 		"half the KeyLifetime":               {3, life, life, 0, life / 2},
 		"a fetch a while ago":                {3, life, life, 20 * time.Second, 30 * time.Second},
 		"overdue":                            {3, life, life, life, 1},
-		"a key change with keys left":        {3, 10 * time.Second, life, 0, life / 2},
-		"a key change that leaves one":       {2, 10 * time.Second, life, 0, 10*time.Second + guard},
-		"a key change that leaves none":      {1, 10 * time.Second, life, 0, 10*time.Second + guard},
-		"the end of the only key":            {0, 10 * time.Second, life, 0, 10*time.Second + guard},
+		"a key change with keys left":        {3, 20 * time.Second, life, 0, life / 2},
+		"a key change that leaves one":       {2, 20 * time.Second, life, 0, 20*time.Second + guard},
+		"a key change that leaves none":      {1, 20 * time.Second, life, 0, 20*time.Second + guard},
+		"the end of the only key":            {0, 20 * time.Second, life, 0, 20*time.Second + guard},
 		"a key change after half of it":      {0, life, life, 0, life / 2},
-		"a KeyLifetime below the resolution": {3, 1, 1, time.Second, 1},
+		"a KeyLifetime below the resolution": {3, 1, 1, time.Second, minRetry - time.Second},
+		"a KeyLifetime of a millisecond":     {1, time.Millisecond, time.Millisecond, 0, minRetry},
+		"a key change below MinRetry":        {1, time.Millisecond, life, 0, minRetry},
+		"a fetch MinRetry ago":               {1, time.Millisecond, time.Millisecond, minRetry, 1},
 		"the longest KeyLifetime":            {0, math.MaxInt64, math.MaxInt64, 0, math.MaxInt64 / 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			now := time.Unix(1_000_000, 0)
 			ring := security.NewKeyRing("sg", security.Aes128CTR(), security.WithClock(func() time.Time { return now }))
-			s := &KeySource{ring: ring}
+			s := &KeySource{ring: ring, cfg: Config{MinRetry: minRetry}}
 			require.Zero(t, s.nextFetch(), "no keys, no rotation")
 			keys := make([][]byte, tc.future+1)
 			for i := range keys {

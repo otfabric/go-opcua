@@ -336,9 +336,10 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 	}
 	cd := p.codecs(enc)
 	// keyGroup is the SecurityGroup whose keys verified the message, tried are
-	// those whose keys did not.
+	// those whose keys did not, and used is the KeySource of keyGroup.
 	var keyGroup string
 	var tried []string
+	var used *usedKeys
 	// hdr are the readers whose filter the header of the message matched,
 	// for the diagnostics.
 	var hdr []*readerSnap
@@ -367,12 +368,13 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 			return len(hdr) > 0
 		},
 		// The decoder requires the least security a matching reader
-		// requires and verifies with the keys of the first secured one;
+		// requires and verifies with the keys of the secured ones in turn;
 		// every reader then only takes what satisfies its own security
 		// (readerSnap.secured).
 		Security: func(h *message.NetworkMessage) (ua.MessageSecurityMode, security.KeySource, error) {
 			mode := ua.MessageSecurityModeInvalid
 			var ks security.KeySource
+			keyGroup, used = "", nil
 			for i := range snap {
 				s := &snap[i]
 				if !s.matches(h, nil, enc, m.Topic) {
@@ -381,9 +383,10 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 				if rm := max(s.mode, ua.MessageSecurityModeNone); mode == ua.MessageSecurityModeInvalid || rm < mode {
 					mode = rm
 				}
-				if s.mode > ua.MessageSecurityModeNone && ks == nil && !slices.Contains(tried, s.groupID) {
-					ks = p.source(s.groupID)
-					keyGroup = s.groupID
+				if s.mode > ua.MessageSecurityModeNone && used == nil && !slices.Contains(tried, s.groupID) {
+					if used = p.keysFor(s.groupID); used != nil {
+						ks, keyGroup = used, s.groupID
+					}
 				}
 			}
 			return max(mode, ua.MessageSecurityModeNone), ks, nil
@@ -457,15 +460,19 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 		}
 	}
 	nm, err := cd.Decode(m.Payload, opts)
+	// The header of a message does not name its SecurityGroup, and several
+	// readers may match it: the keys of each are tried.
+	for first := err; isSecurityError(err) && used != nil && used.asked; {
+		tried = append(tried, keyGroup)
+		if nm, err = cd.Decode(m.Payload, opts); isSecurityError(err) {
+			err = first
+		}
+	}
 	// A secured announcement does not name the group it is for before it is
 	// decrypted: it matches the readers of its publisher whatever their group
-	// (readerSnap.matches). The keys of each are tried, and one for a group
-	// without reader here is not a failure.
+	// (readerSnap.matches), and one for a group without reader here is not a
+	// failure.
 	announcement := head != nil && head.Type == message.NetworkMessageDiscoveryResponse
-	for announcement && isSecurityError(err) && keyGroup != "" {
-		tried, keyGroup = append(tried, keyGroup), ""
-		nm, err = cd.Decode(m.Payload, opts)
-	}
 	if announcement && isSecurityError(err) && securityOf(head) != ua.MessageSecurityModeNone {
 		p.log.Debug("pubsub: announcement secured with other keys ignored", "connection", c.name, "error", err)
 		return
@@ -508,7 +515,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 		if p.opts.nonceForToken {
 			expiry = 0
 		}
-		if !p.freshNonce(c, gen, nm, keyGroup, expiry, recv) {
+		if !p.freshNonce(c, gen, nm, used, expiry, recv) {
 			return
 		}
 		p.requestKeys(nm, keyGroup)
@@ -781,16 +788,16 @@ func (p *PubSub) decodeFailed(c *connection, gen uint64, snap []readerSnap, hdr 
 
 // lookupMetaData returns the DataSetMetaData of the reader that takes the
 // messages of a writer. Without a PayloadHeader the writer id is 0. got and
-// keyGroup are the security of the message: of readers with the same filter, a
-// secured one that takes it comes first, whose DataSetMetaData is of its
-// SecurityGroup.
+// keyGroup are the security of the message: the DataSetMetaData is that of a reader
+// that takes it, and of a secured one, whose DataSetMetaData is of its SecurityGroup,
+// if there is one.
 func (p *PubSub) lookupMetaData(snap []readerSnap, enc encoding, pub message.PublisherID, wgid, dswid uint16, got ua.MessageSecurityMode, keyGroup string) *ua.DataSetMetaDataType {
 	p.lock()
 	defer p.unlock()
 	// The reader with the most specific filter: an unfiltered reader may
 	// have learned the metadata of any writer.
 	var best *ua.DataSetMetaDataType
-	bestScore := -1
+	bestScore, bestSecured := -1, false
 	for i := range snap {
 		s := &snap[i]
 		if s.hasPub && !samePublisher(s.pub, pub, enc) {
@@ -807,6 +814,13 @@ func (p *PubSub) lookupMetaData(snap []readerSnap, enc encoding, pub message.Pub
 			// the payload, that of this reader at its DataSetOffset.
 			continue
 		}
+		secured := s.mode > ua.MessageSecurityModeNone
+		if !s.secured(got, keyGroup) || bestSecured && !secured {
+			continue
+		}
+		if secured && !bestSecured {
+			best, bestScore, bestSecured = nil, -1, true
+		}
 		if s.r.md == nil || len(s.r.md.Fields) == 0 {
 			// No DataSetMetaData yet (a reader configured without
 			// it has an empty one): nothing to decode against.
@@ -820,10 +834,6 @@ func (p *PubSub) lookupMetaData(snap []readerSnap, enc encoding, pub message.Pub
 			score++
 		}
 		if s.dswid != 0 {
-			score++
-		}
-		score *= 2
-		if s.mode > ua.MessageSecurityModeNone && s.secured(got, keyGroup) {
 			score++
 		}
 		if score > bestScore {

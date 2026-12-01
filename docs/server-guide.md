@@ -2293,7 +2293,7 @@ multicast capable, except loopback and point-to-point interfaces, with IPv4
 
 | RFC 6762 / 6763 | |
 |---|---|
-| Implemented | Announcements on start (two, one second apart); answers to PTR, SRV, TXT, A, AAAA and ANY questions and to the service type enumeration; additional records; known-answer suppression; legacy unicast responses; cache-flush bit; one-second rate limit per record and interface; goodbye packets on unregistration and `Close`; continuous queries with exponential back-off; TTL expiry with refresh at 80 % and 90 %; goodbye grace period of one second; source-address check (on-link only); name compression. |
+| Implemented | Announcements on start (two, one second apart); answers to PTR, SRV, TXT, A, AAAA and ANY questions and to the service type enumeration; additional records; known-answer suppression; legacy unicast responses; cache-flush bit; one-second rate limit per record and interface; goodbye packets on unregistration and `Close`; continuous queries with exponential back-off; TTL expiry with refresh at 80 % and 90 % (no queries for an instance with a TTL below 10 s); goodbye grace period of one second; source-address check (on-link only); name compression. |
 | Not implemented | Probing and conflict resolution (a conflict is logged); the random response delay; truncated (TC) queries; the unicast-response (QU) bit; NSEC; address records of other hosts (a discovered server is reported with the host name of its SRV record, e.g. `opc.tcp://press7.local:4841`, which the client must be able to resolve). |
 | Deviation | Responses and queries from a UDP source port other than 5353 are accepted as multicast traffic: open62541 sends from an ephemeral port. |
 

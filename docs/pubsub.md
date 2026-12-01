@@ -255,7 +255,8 @@ A connection that is lost is made again at once, after a DISCONNECT of the broke
 or a protocol error with backoff (100 ms to 30 s). A message with more than 1024
 User Properties is acknowledged and dropped. A connection that is disabled,
 removed or closed unsubscribes for at most 2 s before its transport is closed. The
-write deadline is the keep-alive of the client, 10 s at least. The numbers are
+write deadline is the keep-alive of the client, 10 s at least; a Publish or Subscribe
+over MQTT whose ctx ends before returns then. The numbers are
 limits of this library.
 
 ## UDP addresses
@@ -628,6 +629,9 @@ res, err := r.UpdateConfiguration(ctx, &ua.PubSubConfiguration2DataType{
 cfg, err := r.ReadConfiguration(ctx)
 ```
 
+- `ReadConfiguration` maps the NamespaceIndexes of the file, which are those of its
+  Namespaces (Part 5 §12.31), to the NamespaceArray of the server; an index without
+  a namespace is an error.
 - **Open** accepts Read (0x01), Read + Write (0x03) and Write +
   EraseExisting (0x06). Readers share the file and see the configuration at
   Open; a writer is exclusive (Bad_NotWritable / Bad_NotReadable otherwise).
@@ -862,7 +866,9 @@ Pass it with `pubsub.WithKeySource(id, ks)` or `pubsub.WithKeySourceLookup`.
 `sks.KeySource` calls GetSecurityKeys with StartingTokenId 0 "at a period of half
 the KeyLifetime" (Part 14 §8.3.2), also for Subscribers, and right after a key
 change that leaves it at most one future key; a failed call is tried again with
-backoff (`MinRetry` to `MaxRetry`).
+backoff (`MinRetry` to `MaxRetry`). Two calls are at least `MinRetry` apart,
+whatever KeyLifetime the SKS gives; with one below two times `MinRetry` (1 s by
+default), set it.
 A secured writer group sends nothing until it has keys; a reader requires at
 least the security mode of its group and rejects messages with unknown tokens,
 bad signatures or weaker security.
@@ -886,8 +892,21 @@ exchange. The connection counter `NonceSequenceDiscards` counts these
 messages; ignored ActionRequests count in `ActionRequestsRejected` as well.
 The records of a token are dropped when the token leaves the KeySource the
 SecurityGroup has. A connection keeps 4096 records for each of the three kinds of
-messages of a SecurityGroup; beyond that the one that took a message least
-recently makes room. Discovery messages are not checked.
+messages of a SecurityGroup, and 16384 for its ActionRequests without RequestorId,
+one each. When they are full, the messages of a sender without a record are ignored
+until a record is dropped (that of a silent publisher after two
+MessageReceiveTimeouts, the others with their token): no record is given up for
+them, as copies of the messages of its sender would be taken again. This is a limit
+of this library: let Requestors send their RequestorId, as `CallAction` does, and
+set a MessageReceiveTimeout where publishers come and go. Discovery messages are not
+checked.
+
+The header of a message does not name its SecurityGroup. Where the filters of several
+secured readers (or Action writers, or calls) match it, the keys of each of their
+SecurityGroups are tried, and those whose SecurityGroup verified it take it. RawData is
+decoded with the DataSetMetaData of a reader that takes the message: of a secured one,
+if there is one, as anybody can send the DataSetMetaData of the others; of these the
+one with the most specific filter.
 
 For DataSetMessages the record of a publisher is discarded like the
 sequence numbers of a reader: after two MessageReceiveTimeouts of its
@@ -936,7 +955,10 @@ usual `Dial`: GetEndpoints on the DiscoveryUrls of the element (its
 EndpointUrl without them), the SignAndEncrypt endpoint of its
 SecurityPolicyUri (`opcua.SelectEndpoint`), its ApplicationUri checked
 against the endpoint's (`Bad_ServerUriInvalid`); an element that is not a
-pull SKS is `sks.ErrEndpoint`. With `EndpointDialer.KeyCredentials`
+pull SKS is `sks.ErrEndpoint`. Without an ApplicationUri the client connects to
+the host of the DiscoveryUrl, with the port and path of the endpoint, and the
+certificate of the endpoint has to be for that host
+(`Bad_CertificateHostNameInvalid`, Part 4 §6.1.3 Table 100). With `EndpointDialer.KeyCredentials`
 (`Server.KeyCredentials`) an element that has USERNAME in its
 UserIdentityTokens is called with the user name and password of the
 KeyCredential whose ResourceUri is the ApplicationUri of the SKS and whose
@@ -2251,6 +2273,12 @@ res, err := requestor.CallAction(ctx, pubsub.ActionTarget{
   Responder's writer group (`ActionRequestTopic` gives the default
   `<prefix>/<encoding>/action-request/<responder>/<group>`), the responses to
   the ResponseAddress of the request or the matching `action-response` topic.
+  A Responder does not answer at a topic its runtime publishes or takes requests
+  at on that broker, nor at one that begins with `$`. Every other one is taken,
+  unless `pubsub.WithActionResponseTopics` lists the topics it may answer at
+  besides the `action-response` topic of its request queue. A request with
+  another ResponseAddress is ignored and counted as rejected. It is a safeguard
+  of this library; set the rights of the Responder at the broker as well.
   On UDP the requests go to the connection address of the Responder
   (`ActionTarget.RequestAddress`, default the Requestor's own address, e.g. a
   shared multicast group) and the responses to the ResponseAddress, which a

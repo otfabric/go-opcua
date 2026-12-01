@@ -5,6 +5,7 @@ package pubsub
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"strings"
 	"sync"
@@ -214,6 +215,80 @@ func TestE2EActionMQTT5(t *testing.T) {
 			defer mu.Unlock()
 			require.Equal(t, map[string]bool{want: true}, types)
 		})
+	}
+}
+
+// TestActionResponseTopics: a Responder answers at no topic of its own, at none that
+// begins with $, and with WithActionResponseTopics at no other one than those and
+// the action-response topic of the request queue.
+func TestActionResponseTopics(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	topics := map[string]int{}
+	b := mqttbroker.New(mqttbroker.Options{OnPublish: func(_ string, p *imqtt.Publish) {
+		mu.Lock()
+		defer mu.Unlock()
+		topics[p.Topic]++
+	}})
+	require.NoError(t, b.Start())
+	cleanup.Register(t, b.Close)
+	queue := ActionRequestTopic("rt", MappingJSON, "1", "Actions")
+	rcfg, qcfg := brokerActionPair(MQTTConnection("Responder", b.URL(), uint16(1), MappingJSON), MQTTConnection("Requestor", b.URL(), uint16(2), MappingJSON), MappingJSON, queue)
+	pds := PublishedDataItems("Data", Var("a", nodeA, ua.TypeIDInt32))
+	rcfg.PublishedDataSets = append(rcfg.PublishedDataSets, pds)
+	other := AttachWriterGroups(MQTTConnection("Data", b.URL(), uint16(3), MappingJSON),
+		JSONWriterGroup("Data", 20, time.Hour, "rt/data", SetWriterQueue(DataSetWriter("Data", 1, "Data"), "rt/own", "rt/meta")))
+	rcfg.Connections = append(rcfg.Connections, other,
+		// The topics of another broker are not those of this one.
+		AttachWriterGroups(MQTTConnection("Elsewhere", "mqtt://127.0.0.1:1", uint16(4), MappingJSON),
+			JSONWriterGroup("Data", 21, time.Hour, "replies/elsewhere")))
+	resp := startReal(t, rcfg, WithActionHandler("Calc", 1, addHandler),
+		WithActionResponseTopics("replies/+", "rt/#", "$SYS/#"))
+	req := startReal(t, qcfg)
+	tg := calcTarget()
+	tg.RequestAddress = queue
+	for _, address := range []string{"", ActionResponseTopic("rt", MappingJSON, "1", "Actions"), "replies/2", "replies/elsewhere"} {
+		tg.ResponseAddress = address
+		e2eCall(t, resp, req, tg)
+	}
+
+	conn := mustID(t, resp, KindConnection, Root, "Responder")
+	tg.RequestMetaData = MetaData("CalcRequest", Field{Name: "A", Type: ua.TypeIDInt32}, Field{Name: "B", Type: ua.TypeIDInt32})
+	tg.Timeout = 100 * time.Millisecond
+	refused := []string{"rt/data", "rt/own", "rt/meta", "rt/json/action-responder/1", queue, "$SYS/x", "elsewhere"}
+	for i, address := range refused {
+		mu.Lock()
+		before := topics[address]
+		mu.Unlock()
+		tg.ResponseAddress = address
+		_, err := req.CallAction(context.Background(), tg, int32s(1, 2))
+		require.Error(t, err, address)
+		require.Eventually(t, func() bool { return actCounters(resp, conn).ActionRequestsRejected == uint64(i+1) }, 10*time.Second, time.Millisecond, address)
+		mu.Lock()
+		if address == queue {
+			before++ // the request
+		}
+		require.Equal(t, before, topics[address], address)
+		mu.Unlock()
+	}
+
+	// Without the option any other topic, with no filters none.
+	m := &transport.Message{Topic: queue}
+	nm := &message.NetworkMessage{Action: &message.ActionHeader{ResponseAddress: "elsewhere"}}
+	c := &connection{broker: true}
+	for _, tc := range []struct {
+		opts []Option
+		ok   bool
+	}{{nil, true}, {[]Option{WithActionResponseTopics()}, false}} {
+		p := &PubSub{log: slog.New(slog.DiscardHandler)}
+		for _, o := range tc.opts {
+			o(&p.opts)
+		}
+		_, ok := p.replyAddress(c, encJSON, nm, m)
+		require.Equal(t, tc.ok, ok)
+		to, ok := p.replyAddress(c, encJSON, &message.NetworkMessage{Action: &message.ActionHeader{}}, m)
+		require.True(t, ok)
+		require.Equal(t, defaultResponseTopic(queue), to.topic)
 	}
 }
 
