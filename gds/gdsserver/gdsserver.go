@@ -346,6 +346,7 @@ func (g *GDS) load(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("%w: %w", errAttach, err)
 		}
+		c.complete(g.apps)
 		if c.crl == nil || !bytes.Equal(c.crl.RawIssuer, c.cert.RawSubject) {
 			if err := c.makeCRL(g.now(), g.cfg.CRLLifetime, false); err != nil {
 				return fmt.Errorf("%w: the CRL of the %s CA: %w", errAttach, name, err)

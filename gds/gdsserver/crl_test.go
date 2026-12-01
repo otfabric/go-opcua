@@ -131,8 +131,9 @@ func (e *env) onCRL(cert []byte) bool {
 
 func (e *env) requireRevoked(certs ...[]byte) {
 	e.t.Helper()
+	c := e.anonymous()
 	for _, cert := range certs {
-		status, _, err := e.anonymous().CheckRevocationStatus(ctxT(e.t), cert)
+		status, _, err := c.CheckRevocationStatus(ctxT(e.t), cert)
 		require.NoError(e.t, err)
 		require.Equal(e.t, ua.StatusBadCertificateRevoked, status)
 	}
@@ -327,6 +328,64 @@ func TestCRL_EarlierVersion(t *testing.T) {
 	clk.advance(DefaultCRLLifetime / 2)
 	require.False(t, e.onCRL(cert))
 	e.requireRevoked(cert, other)
+}
+
+// TestCRL_UnknownExpiry: an expiry that a record of an earlier version does not
+// have is taken from the certificates of the applications, of the same CA.
+func TestCRL_UnknownExpiry(t *testing.T) {
+	t.Parallel()
+	clk := newFixedClock()
+	store := NewMemoryStore()
+	e := newEnv(t, Config{Store: store, AutoApprove: true, Now: clk.now, CertificateLifetime: 48 * time.Hour, CertificateTypes: []*ua.NodeID{
+		ua.NewNumericNodeID(0, id.EccNistP256ApplicationCertificateType), ua.NewNumericNodeID(0, id.EccNistP384ApplicationCertificateType),
+	}})
+	appID := e.registerClient()
+	certs := [][]byte{e.issueOne(appID), e.issueOne(appID), e.issueOne(appID)}
+	ctx := ctxT(t)
+	require.NoError(t, e.caAdmin().RevokeCertificate(ctx, appID, certs[0]))
+	require.NoError(t, e.caAdmin().RevokeCertificate(ctx, appID, certs[1]))
+	require.NoError(t, e.caAdmin().RevokeCertificate(ctx, appID, certs[2]))
+	parsed := make([]*big.Int, 3)
+	for i := range certs {
+		c, err := uapolicy.ParseCertificate(certs[i])
+		require.NoError(t, err)
+		parsed[i] = c.SerialNumber
+	}
+	st, err := store.Load(ctx)
+	require.NoError(t, err)
+	for _, iss := range st.Issuers {
+		if iss.Name == "NistP256" {
+			require.Len(t, iss.Revoked, 3)
+			for _, r := range iss.Revoked {
+				r.NotAfter = time.Time{}
+			}
+		} else {
+			// The serial number of another CA.
+			iss.Revoked = []*RevokedCertificate{{SerialNumber: parsed[0].Bytes(), RevokedAt: clk.now()}}
+		}
+		require.NoError(t, store.PutIssuer(ctx, iss))
+	}
+	// The application no longer has one of them, and has one that cannot be read.
+	app := st.Applications[0]
+	require.Len(t, app.Certificates, 3)
+	app.Certificates = append([]*IssuedCertificate{{Certificate: []byte("no certificate")}}, app.Certificates[:2]...)
+	require.NoError(t, store.PutApplication(ctx, app))
+	e.restart()
+	st, err = store.Load(ctx)
+	require.NoError(t, err)
+	for _, iss := range st.Issuers {
+		for _, r := range iss.Revoked {
+			want := iss.Name == "NistP256" && r.key() != serialKey(parsed[2])
+			require.Equal(t, want, !r.NotAfter.IsZero(), iss.Name)
+		}
+	}
+	for range 3 {
+		clk.advance(DefaultCRLLifetime)
+		e.gds.TrustList()
+	}
+	e.requireRevoked(certs...)
+	require.False(t, e.onCRL(certs[0]) || e.onCRL(certs[1]))
+	require.True(t, e.onCRL(certs[2]), "its expiry is not known")
 }
 
 // TestCRL_StoreFails: a CRL that is not stored changes nothing.

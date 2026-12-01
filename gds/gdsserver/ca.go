@@ -260,6 +260,30 @@ func (c *ca) index() {
 	}
 }
 
+// complete adds the NotAfter to the revocations that an earlier version made
+// without it, of the certificates that the applications have.
+func (c *ca) complete(apps map[string]*Application) {
+	unknown := map[string]*RevokedCertificate{}
+	for _, r := range c.rec.Revoked {
+		if r.NotAfter.IsZero() {
+			unknown[r.key()] = r
+		}
+	}
+	for _, a := range apps {
+		for _, ic := range a.Certificates {
+			if len(unknown) == 0 {
+				return
+			}
+			if cert, err := uapolicy.ParseCertificate(ic.Certificate); err == nil {
+				if r := unknown[serialKey(cert.SerialNumber)]; r != nil && c.issues(cert) {
+					r.NotAfter = cert.NotAfter
+					delete(unknown, r.key())
+				}
+			}
+		}
+	}
+}
+
 // key is the serialKey of the certificate.
 func (r *RevokedCertificate) key() string {
 	return serialKey(new(big.Int).SetBytes(r.SerialNumber))
