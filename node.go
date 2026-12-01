@@ -500,73 +500,44 @@ func (n *Node) ReferencedNodes(ctx context.Context, refs uint32, dir ua.BrowseDi
 }
 
 // References returns all references for the node, automatically
-// following continuation points for large result sets.
+// following continuation points for large result sets. A node with more than
+// 1048576 references, which are all held in memory, is an error that matches
+// ua.StatusBadResponseTooLarge; [Node.BrowseAll] streams them.
 //
 // A Bad StatusCode of the BrowseResult or of a BrowseNext result (e.g.
 // Bad_NodeIdUnknown for an unknown node, Part 4 §5.9.2.4) is returned as the
 // error, a [ua.StatusCode].
 func (n *Node) References(ctx context.Context, refType uint32, dir ua.BrowseDirection, mask ua.NodeClass, includeSubtypes bool) ([]*ua.ReferenceDescription, error) {
-	if refType == 0 {
-		refType = id.References
-	}
-	if mask == 0 {
-		mask = ua.NodeClassAll
-	}
-
-	desc := &ua.BrowseDescription{
-		NodeID:          n.ID,
-		BrowseDirection: dir,
-		ReferenceTypeID: ua.NewNumericNodeID(0, refType),
-		IncludeSubtypes: includeSubtypes,
-		NodeClassMask:   uint32(mask),
-		ResultMask:      uint32(ua.BrowseResultMaskAll),
-	}
-
-	req := &ua.BrowseRequest{
-		View: &ua.ViewDescription{
-			ViewID: ua.NewTwoByteNodeID(0),
-		},
-		RequestedMaxReferencesPerNode: 0,
-		NodesToBrowse:                 []*ua.BrowseDescription{desc},
-	}
-
-	resp, err := n.c.Browse(ctx, req)
+	refs, err := collectReferences(n.BrowseAll(ctx, refType, dir, mask, includeSubtypes), maxReferences)
 	if err != nil {
 		return nil, err
 	}
-	return n.browseNext(ctx, resp.Results)
+	return refs, nil
 }
 
-func (n *Node) browseNext(ctx context.Context, results []*ua.BrowseResult) ([]*ua.ReferenceDescription, error) {
-	// A server that answers without the one result asked for would make
-	// results[0] panic.
-	if len(results) != 1 || results[0] == nil {
-		return nil, ua.StatusBadUnknownResponse
-	}
-	if err := browseResultError(results[0]); err != nil {
-		return nil, err
-	}
-	refs := results[0].References
-	for len(results[0].ContinuationPoint) > 0 {
-		req := &ua.BrowseNextRequest{
-			ContinuationPoints:        [][]byte{results[0].ContinuationPoint},
-			ReleaseContinuationPoints: false,
-		}
-		resp, err := n.c.BrowseNext(ctx, req)
+// collectReferences returns the references of seq up to the first error, at most limit.
+func collectReferences(seq iter.Seq2[*ua.ReferenceDescription, error], limit int) ([]*ua.ReferenceDescription, error) {
+	var refs []*ua.ReferenceDescription
+	for ref, err := range seq {
 		if err != nil {
-			return nil, err
+			return refs, err
 		}
-		results = resp.Results
-		if len(results) != 1 || results[0] == nil {
-			return nil, ua.StatusBadUnknownResponse
+		if len(refs) == limit {
+			return refs, fmt.Errorf("opcua: the node has more than %d references, see Node.BrowseAll: %w", limit, ua.StatusBadResponseTooLarge)
 		}
-		if err := browseResultError(results[0]); err != nil {
-			return nil, err
-		}
-		refs = append(refs, results[0].References...)
+		refs = append(refs, ref)
 	}
 	return refs, nil
 }
+
+const (
+	// maxReferences is how many references of a node are collected in memory.
+	maxReferences = 1 << 20
+	// maxEmptyBrowseResults is how many results without a reference, but
+	// with a continuation point, a server may return in a row: it may have
+	// to search for long before it finds the next one.
+	maxEmptyBrowseResults = 1000
+)
 
 // browseResultError returns the StatusCode of a Browse or BrowseNext result
 // as the error when it is Bad. Part 4 §5.9.2.4 / §5.9.3.4: a Bad result
@@ -636,7 +607,14 @@ func (n *Node) BrowseAll(ctx context.Context, refType uint32, dir ua.BrowseDirec
 			}
 		}
 
+		empty := 0
 		for len(result.ContinuationPoint) > 0 {
+			if len(result.References) > 0 {
+				empty = 0
+			} else if empty++; empty > maxEmptyBrowseResults {
+				yield(nil, fmt.Errorf("opcua: the server returned %d results without a reference: %w", empty, ua.StatusBadUnknownResponse))
+				return
+			}
 			nextReq := &ua.BrowseNextRequest{
 				ContinuationPoints:        [][]byte{result.ContinuationPoint},
 				ReleaseContinuationPoints: false,

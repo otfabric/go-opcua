@@ -11,6 +11,8 @@ in minor releases, and most have no option to restore the behaviour before.
 
 | Change | What to do |
 |---|---|
+| A client that reconnects takes a new server certificate only when it is for the ApplicationUri it knows and the host of the endpoint URL, and for a trusted server. With `InsecureSkipVerify` it takes none ([security guide](security.md#certificates-of-open-connections)) | Issue server certificates with the ApplicationUri and every name or address clients use. After a change of the ApplicationUri or the name, and with `InsecureSkipVerify`, create a new `Client` |
+| `Node.References` and `Client.BrowseAll` fail for more than 1048576 references | Use `Node.BrowseAll` |
 | An audit event in an event history keeps its EventType, SourceNode and AttributeId when it is replaced | A provider of your own that implements `EventHistoryUpdater` keeps these fields of an event with `Audit` |
 | A Method call whose session lost a Role or was closed while the `AccessController` was asked is refused, and the controller and the Guards can be asked more than once for a call | None, unless they count calls |
 | A Write that waits for a `ValueWriter` is refused when its session ended or lost the right to write the Variable, and the `AccessController` is asked for it again | None |

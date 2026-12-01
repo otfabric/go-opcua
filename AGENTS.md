@@ -37,6 +37,7 @@ This repository follows **otfabric/engineering policy 1.6**, profile **protocol-
 | without Docker | `make vet test coverage-pkg-check` |
 | reconnect, subscriptions, concurrency | `make chaos` |
 | generated code inputs | `make check-gen` |
+| exported API, example programs, RELEASE.md | `make api-check` (after the commit) |
 | interop-relevant behaviour | `make interop` (Docker), then `make coverage-ledger` |
 | PubSub over Ethernet | the `pubsub-eth` CI job (`GO_OPCUA_ETH_REQUIRE=1`, needs root) |
 

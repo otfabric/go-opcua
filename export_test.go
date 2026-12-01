@@ -234,10 +234,17 @@ func (c *Client) TestingRefetchServerCertificate(ctx context.Context) []byte {
 	return c.cfg.sechan.RemoteCertificate
 }
 
-// TestingUseRefetchedCertificate is useRefetchedCertificate; it returns the
-// certificate the next connection uses.
-func (c *Client) TestingUseRefetchedCertificate(eps []*ua.EndpointDescription) []byte {
-	c.useRefetchedCertificate(eps)
+// TestingUseRefetched is useRefetched; it returns the certificate the next
+// connection uses.
+func (c *Client) TestingUseRefetched(eps []*ua.EndpointDescription) []byte {
+	c.useRefetched(eps)
+	return c.cfg.sechan.RemoteCertificate
+}
+
+// TestingDropCandidate is dropCandidate; it returns the certificate the next
+// connection uses.
+func (c *Client) TestingDropCandidate() []byte {
+	c.dropCandidate()
 	return c.cfg.sechan.RemoteCertificate
 }
 

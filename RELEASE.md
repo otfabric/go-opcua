@@ -6,10 +6,17 @@
 **Date:** 2026-12-01
 **Previous release:** v1.44.0
 
-The rights of a server's clients are those of the time of the operation. Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
+Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
+
+### Added
+
+- `Subscription.ID`: the id of a subscription, which may be read while it is recreated.
 
 ### Changed
 
+- A client with AutoReconnect takes a new server certificate from GetEndpoints only when it is for the application it knows, from its configuration or from its first session, and for the host of the endpoint. It keeps the last certificate and endpoint list until a session with the new one is created. With `InsecureSkipVerify` it keeps the certificate it was given.
+- `Node.References` and `Client.BrowseAll` return at most 1048576 references (`Bad_ResponseTooLarge` beyond, `Node.BrowseAll` streams more); a server may return 1000 results without a reference in a row.
+- The client slows down when the server answers every Publish request with a fault, recreates a subscription that ends again at most once per `ReconnectInterval`, and asks for at most 10000 missed notification messages in one recovery.
 - An audit event in an event history keeps its EventType, SourceNode and AttributeId in a HistoryUpdate Replace or Update, and `server.HistoricalEvent.Audit` is set for every event of an AuditEventType.
 - A Method is called with the Roles that the session has once the call is allowed: the AccessController and the Guards are asked again when the Roles changed meanwhile, and the call of a session that was closed is Bad_SessionClosed. The RoleSet checks its caller with the configuration it changes.
 - A Write that waits for an earlier one of its session before a ValueWriter gets it is checked again then: the session (Bad_SessionClosed), the Variable and the rights to write it.
@@ -18,6 +25,11 @@ The rights of a server's clients are those of the time of the operation. Check [
 - DeleteNodes authorizes the deletion of the NodeVersion Property of a node as that of the node, and deletes neither if one is refused.
 - A Role that AddRole adds never has the NodeId of a Role that was removed, which permissions may be configured for: after a RemoveRole, and in a RoleSet restored from its store, the NodeId ends with a UUID.
 - The Changes of ModelChangeEvents and SemanticChangeEvents are those of the nodes that the session may browse, also in a HistoryRead; an event without others is not sent.
+
+### Fixed
+
+- A session whose server certificate the client refuses is closed on the server.
+- A server certificate that is refused, or seen in a CreateSession, on a channel that was replaced meanwhile does not count for the channel that replaced it.
 
 ---
 
