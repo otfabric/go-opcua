@@ -6,15 +6,19 @@
 **Date:** 2026-12-01
 **Previous release:** v1.44.0
 
-Safeguards of certificate management. Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
+Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 
 ### Added
 
+- `Subscription.ID`: the id of a subscription, which may be read while it is recreated.
 - `gdsserver.PendingRequest.SubjectName` and `CertificateRequest`: what an administrator compares with the record of the application before `GDS.ApproveRequest`. The GDS does not compare them.
 - `gdsserver.Issuer.History` and `ScheduledCRL`, `RevokedCertificate.Listed`, `Config.RevocationRetention` (`DefaultRevocationRetention`, 10 years).
 
 ### Changed
 
+- A client with AutoReconnect takes a new server certificate from GetEndpoints only when it is for the application it knows, from its configuration or from its first session, and for the host of the endpoint. It keeps the last certificate and endpoint list until a session with the new one is created. With `InsecureSkipVerify` it keeps the certificate it was given.
+- `Node.References` and `Client.BrowseAll` return at most 1048576 references (`Bad_ResponseTooLarge` beyond, `Node.BrowseAll` streams more); a server may return 1000 results without a reference in a row.
+- The client slows down when the server answers every Publish request with a fault, recreates a subscription that ends again at most once per `ReconnectInterval`, and asks for at most 10000 missed notification messages in one recovery.
 - `gds.PullClient` does not call StartSigningRequest, StartNewKeyPairRequest and FinishRequest, and `gds.Client` not UpdateCertificate, CreateSigningRequest and the Methods of the KeyCredentials, on a channel that is not encrypted (OPC 10000-12 §7.9.3 to §7.9.5, §7.10.5, §7.10.10, §8.6.3, §8.6.6 to §8.6.8), whatever the arguments. `gds.ErrNotEncrypted` names the way out, and is `Bad_SecurityModeInsufficient`, the status of servers for such a call. There is no option to turn it off.
 - GDS: RegisterApplication, and UpdateApplication with another ApplicationUri, refuse an ApplicationUri that is not in the form that a certificate of it has (`URN:a`, which is `urn:a`), and one that a record has written in another way (`Bad_EntryExists`). A stored record with such a URI is found, read, updated and unregistered, but gets no certificate (`Bad_RequestNotAllowed`).
 - GDS: RevokeCertificate ends the open requests of the application, and FinishRequest checks the rights of its caller, and the request, when the certificate is issued too.
@@ -22,6 +26,11 @@ Safeguards of certificate management. Check [docs/upgrading.md](docs/upgrading.m
 - GDS: a revoked certificate that has expired leaves the CRL once a regularly scheduled CRL that was signed after its expiry listed it (RFC 5280 §3.3). The CRL that a revocation makes is not one, and does not delay the next. What the CRL lists no longer stays revoked in a record of its own, after a restart too, and is listed again when the clock was set back. An expiry that a record of an earlier version does not have is completed from the certificates of the registered applications.
 - GDS: a CA of `Config.Issuers` with the key of the stored one, as that of a renewed certificate, keeps its revocations and goes on with its CRL number. The revocations of a CA that one with another key replaces stay in the Store and go on when the key is configured again.
 - `gds.DecodePrivateKey` refuses an encrypted PEM key of more than 2000000 PBKDF2 iterations (10000000 before).
+
+### Fixed
+
+- A session whose server certificate the client refuses is closed on the server.
+- A server certificate that is refused, or seen in a CreateSession, on a channel that was replaced meanwhile does not count for the channel that replaced it.
 
 ---
 

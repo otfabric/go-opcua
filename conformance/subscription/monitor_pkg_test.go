@@ -255,6 +255,8 @@ func TestSubscription_Stats(t *testing.T) {
 	require.NoError(t, err)
 	b, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: time.Hour}, make(chan *opcua.PublishNotificationData, 4))
 	require.NoError(t, err)
+	require.Equal(t, a.SubscriptionID, a.ID())
+	require.NotEqual(t, a.ID(), b.ID())
 
 	mu.Lock()
 	diag = []*ua.ExtensionObject{
