@@ -10,10 +10,14 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 
 ### Added
 
+- `Subscription.ID`: the id of a subscription, which may be read while it is recreated.
 - `server.WithMaxConnections`: the SecureChannels, and the connections of opc.https and of opcua+uajson, that a server keeps (1000).
 
 ### Changed
 
+- A client with AutoReconnect takes a new server certificate from GetEndpoints only when it is for the application it knows, from its configuration or from its first session, and for the host of the endpoint. It keeps the last certificate and endpoint list until a session with the new one is created. With `InsecureSkipVerify` it keeps the certificate it was given.
+- `Node.References` and `Client.BrowseAll` return at most 1048576 references (`Bad_ResponseTooLarge` beyond, `Node.BrowseAll` streams more); a server may return 1000 results without a reference in a row.
+- The client slows down when the server answers every Publish request with a fault, recreates a subscription that ends again at most once per `ReconnectInterval`, and asks for at most 10000 missed notification messages in one recovery.
 - At the limit of its connections a server closes the oldest unused SecureChannel that has no Session (OPC 10000-4 §5.6.2.1), or the connection of opc.https or opcua+uajson that has had no request for the longest time; without one it refuses the new connection, with `Bad_TcpServerTooBusy` on opc.tcp and opc.wss. A listener has at most 256 connections in the handshake.
 - opc.https and opcua+uajson: the requests of Sessions and the others have shares of their own of what may be in flight, and bounded backlogs (`Bad_ResourceUnavailable` beyond); the requests that are read and decoded at the same time are bounded too (HTTP status 503). A request never gets the id of one that the server has not answered yet.
 - A Session is kept alive by the requests on its own channel only, and by an ActivateSession that succeeds; 10 in a row that fail close it.
@@ -21,6 +25,8 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 
 ### Fixed
 
+- A session whose server certificate the client refuses is closed on the server.
+- A server certificate that is refused, or seen in a CreateSession, on a channel that was replaced meanwhile does not count for the channel that replaced it.
 - opc.https: the answer to a request that is refused has a write timeout too.
 
 ---

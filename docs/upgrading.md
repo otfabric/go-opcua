@@ -11,6 +11,8 @@ in minor releases, and most have no option to restore the behaviour before.
 
 | Change | What to do |
 |---|---|
+| A client that reconnects takes a new server certificate only when it is for the ApplicationUri it knows and the host of the endpoint URL, and for a trusted server. With `InsecureSkipVerify` it takes none ([security guide](security.md#certificates-of-open-connections)) | Issue server certificates with the ApplicationUri and every name or address clients use. After a change of the ApplicationUri or the name, and with `InsecureSkipVerify`, create a new `Client` |
+| `Node.References` and `Client.BrowseAll` fail for more than 1048576 references | Use `Node.BrowseAll` |
 | A server has at most 1000 SecureChannels, and as many connections of opc.https and of opcua+uajson. At the limit the oldest unused SecureChannel without a Session is closed | Raise `server.WithMaxConnections` above what your clients need, together with `WithMaxSessions` |
 | opc.https and opcua+uajson: requests beyond the backlog of their Session or network address are refused with `Bad_ResourceUnavailable`, or the HTTP status 503 | Clients behind one proxy share the share of its address until their Sessions are activated: raise `WithMaxPendingResponses` for many of them |
 | A Session is closed after 10 ActivateSession requests in a row that fail | A client with another password creates a new Session; its subscriptions are transferred |

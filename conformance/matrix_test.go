@@ -90,6 +90,7 @@ var nodeCoverage = map[string]string{
 
 // subscriptionCoverage does the same for *opcua.Subscription.
 var subscriptionCoverage = map[string]string{
+	"ID":                   "TestSubscription_Stats",
 	"Cancel":               "TestSubscription_HighLevelItemLifecycle",
 	"ConditionRefresh":     "TestAlarms_ConditionRefresh",
 	"ConditionRefresh2":    "TestAlarms_ConditionRefreshErrors",

@@ -349,6 +349,10 @@ type republishResult struct {
 // more messages to restore. It returns a republishResult describing what
 // happened so the caller can surface a SubscriptionRecoveryEvent.
 func (c *Client) sendRepublishRequests(ctx context.Context, sub *Subscription, availableSeq []uint32) (republishResult, error) {
+	return c.sendRepublishRequestsUpTo(ctx, maxRepublish, sub, availableSeq)
+}
+
+func (c *Client) sendRepublishRequestsUpTo(ctx context.Context, limit int, sub *Subscription, availableSeq []uint32) (republishResult, error) {
 	var result republishResult
 
 	// Republishing reads and advances the subscription's sequence numbers and
@@ -365,7 +369,7 @@ func (c *Client) sendRepublishRequests(ctx context.Context, sub *Subscription, a
 		result.gapDetected = true
 	}
 
-	for {
+	for range limit {
 		req := &ua.RepublishRequest{
 			SubscriptionID:           sub.id(),
 			RetransmitSequenceNumber: sub.nextSeq,
@@ -447,7 +451,15 @@ func (c *Client) sendRepublishRequests(ctx context.Context, sub *Subscription, a
 			return result, err
 		}
 	}
+	// What the server still has is not asked for.
+	c.cfg.logger.Warn("republishing subscription given up", "sub_id", sub.id(), "republished", limit)
+	result.gapDetected = true
+	return result, nil
 }
+
+// maxRepublish is how many notification messages of a subscription are asked for
+// in one recovery, more than a server keeps for retransmission.
+const maxRepublish = 10_000
 
 // retransmissionGap reports whether notification messages from nextSeq on
 // were lost: the server's retransmission queue (the available sequence
@@ -972,13 +984,41 @@ func (c *Client) publish(ctx context.Context) error {
 		return err
 
 	default:
+		c.publishFaults.Store(0)
 		c.noteActivity(p.res)
 		if orphan := c.deliverReceived(ctx, p); orphan != 0 {
 			c.deleteOrphanSubscription(ctx, orphan)
 		}
 	}
-
+	if err != nil && !errors.Is(err, ua.StatusBadTooManyPublishRequests) {
+		return c.delayPublish(ctx)
+	}
 	return nil
+}
+
+// delayPublish waits before the Publish request that follows one that failed
+// without a pause of the publish loop. The first ones are not held up, a
+// server that answers every one with a fault is asked once a second.
+func (c *Client) delayPublish(ctx context.Context) error {
+	d := publishDelay(c.publishFaults.Add(1))
+	if d == 0 {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+// publishDelay is the delay after faults failed Publish requests in a row.
+func publishDelay(faults uint32) time.Duration {
+	const free, first = 3, 10 * time.Millisecond
+	if faults <= free {
+		return 0
+	}
+	return min(first<<min(faults-free-1, 10), time.Second)
 }
 
 // endsPublishing reports whether err is the answer of the server to a Publish
@@ -1147,21 +1187,40 @@ func (c *Client) markSubscriptionsBrokenNeedsSubMuxLock() int {
 //
 // It runs on the connection monitor's goroutine, so it cannot overlap with a
 // reconnect. A subscription that cannot be recreated stays marked and is
-// tried again by the next recovery; its consumer receives the error.
+// tried again by the next recovery; its consumer receives the error. One that
+// ends right after it was recreated waits for the next recovery too, so that
+// a server that ends every subscription is not asked for new ones all the time.
 func (c *Client) recoverBrokenSubscriptions(ctx context.Context) {
 	_, broken := c.partitionSubscriptions()
 	for _, id := range broken {
 		if ctx.Err() != nil {
 			return
 		}
+		sub, ended := c.endedAgain(id)
+		if ended {
+			c.cfg.logger.Debug("subscription ended again, waiting to recreate it", "sub_id", id)
+			continue
+		}
 		missing, err := c.recreateSubscription(ctx, id)
 		if err != nil {
 			c.cfg.logger.Debug("recreating ended subscription failed", "sub_id", id, "error", err)
 			continue
 		}
+		c.subMux.Lock()
+		sub.recreated = time.Now()
+		c.subMux.Unlock()
 		c.notifyRecoveryFromMonitor(recreatedEvent(id,
 			"subscription ended on the server (lifetime expired or deleted); recreated as new, previous notification history lost", missing))
 	}
+}
+
+// endedAgain returns the subscription id, and reports whether it was recreated
+// after it had ended less than ReconnectInterval ago.
+func (c *Client) endedAgain(id uint32) (*Subscription, bool) {
+	c.subMux.RLock()
+	defer c.subMux.RUnlock()
+	sub := c.subs[id]
+	return sub, sub != nil && !sub.recreated.IsZero() && time.Since(sub.recreated) < c.cfg.sechan.ReconnectInterval
 }
 
 // maxAckRetries is how often an acknowledgement the server refused is sent again.

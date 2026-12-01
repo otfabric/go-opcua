@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	opcuaerrors "github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
@@ -581,7 +583,7 @@ func TestIsSecurityFailure(t *testing.T) {
 // TestClientRefetchServerCertificate: the certificate of the endpoint with
 // the security of the client is taken over, if there is one, and only after
 // a security failure; a client that validates no certificate keeps the one it
-// was given until the server says it has another.
+// was given.
 func TestClientRefetchServerCertificate(t *testing.T) {
 	t.Parallel()
 	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
@@ -594,18 +596,12 @@ func TestClientRefetchServerCertificate(t *testing.T) {
 	require.True(t, c.TestingRefetchAfter(ua.StatusBadCertificateRevoked))
 	require.False(t, c.TestingRefetchAfter(io.EOF))
 	require.Equal(t, p.server.Cert, c.TestingRefetchServerCertificate(ctx))
-
-	malformed := *ep
-	malformed.ServerCertificate = p.root.Cert[1:]
-	require.Equal(t, p.server.Cert, c.TestingUseRefetchedCertificate([]*ua.EndpointDescription{&malformed}), "no certificate is taken over")
+	require.Equal(t, p.root.Cert, c.TestingDropCandidate(), "no session verified it")
+	require.Equal(t, p.root.Cert, c.TestingDropCandidate())
 
 	skip := newCovClient(t, url, renewalClientOpts(t, &stale, opcua.InsecureSkipVerify())...)
-	require.True(t, skip.TestingRefetchAfter(ua.StatusBadCertificateInvalid))
+	require.False(t, skip.TestingRefetchAfter(ua.StatusBadCertificateInvalid))
 	require.False(t, skip.TestingRefetchAfter(ua.StatusBadSecurityChecksFailed))
-
-	require.Equal(t, p.server.Cert, skip.TestingRefetchServerCertificate(ctx))
-	require.True(t, skip.TestingRefetchAfter(ua.StatusBadSecurityChecksFailed), "what it fetched is not verified")
-	require.False(t, skip.TestingRefetchAfter(io.EOF))
 
 	other := newCovClient(t, url, renewalClientOpts(t, &stale, opcua.SecurityMode(ua.MessageSecurityModeSign))...)
 	require.Equal(t, p.root.Cert, other.TestingRefetchServerCertificate(ctx), "no endpoint with this security")
@@ -613,6 +609,130 @@ func TestClientRefetchServerCertificate(t *testing.T) {
 	require.NoError(t, srv.Close())
 	c = newCovClient(t, url, renewalClientOpts(t, &stale)...)
 	require.Equal(t, p.root.Cert, c.TestingRefetchServerCertificate(ctx), "the server cannot be reached")
+}
+
+// TestClientRefetchedCandidate: a certificate from GetEndpoints, which came
+// without security, has to pass the validation of a connection, and to be for
+// the host and for the application the client knows.
+func TestClientRefetchedCandidate(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	other := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	self := issueRenewal(t, testpki.CertTemplate("renewal server", renewalServerURI), nil)
+	unnamed := issueRenewal(t, testpki.CertTemplate("renewal server", ""), nil)
+	leaf := func(change func(*x509.Certificate)) []byte {
+		tmpl := testpki.CertTemplate("renewal server", renewalServerURI)
+		change(tmpl)
+		return issueRenewal(t, tmpl, p.inter).Cert
+	}
+	revoked := p.leaf(t, 12*time.Hour)
+	const url = "opc.tcp://localhost:4840"
+	ep := &ua.EndpointDescription{
+		EndpointURL: url, SecurityPolicyURI: ua.SecurityPolicyURIECCNistP256, SecurityMode: ua.MessageSecurityModeSignAndEncrypt,
+		ServerCertificate: p.server.Cert, Server: &ua.ApplicationDescription{ApplicationURI: renewalServerURI},
+	}
+	accept := opcua.InsecureAcceptAnyValidCertificate()
+	for _, tt := range []struct {
+		name  string
+		der   []byte
+		opts  []opcua.Option
+		taken bool
+	}{
+		{"renewed", p.leaf(t, 12*time.Hour).Cert, nil, true},
+		{"untrusted, left to the handler", self.Cert, []opcua.Option{accept}, true},
+		{"untrusted", other.server.Cert, nil, false},
+		{"another application", leaf(func(c *x509.Certificate) { c.URIs = testpki.CertTemplate("", "urn:other:server").URIs }), nil, false},
+		{"no application and untrusted", unnamed.Cert, []opcua.Option{accept}, false},
+		{"another host", leaf(func(c *x509.Certificate) { c.DNSNames, c.IPAddresses = []string{"other"}, nil }), nil, false},
+		{"another use", leaf(func(c *x509.Certificate) { c.KeyUsage = x509.KeyUsageContentCommitment }), nil, false},
+		{"expired", leaf(func(c *x509.Certificate) { c.NotAfter = time.Now().Add(-time.Minute) }), nil, false},
+		{"revoked", revoked.Cert, nil, false},
+		{"malformed", p.server.Cert[1:], nil, false},
+		{"no certificate", nil, nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := newCovClient(t, url, renewalClientOpts(t, ep, append(tt.opts, opcua.TrustList(p.list(t, revoked)))...)...)
+			candidate := *ep
+			candidate.ServerCertificate = tt.der
+			want := p.server.Cert
+			if tt.taken {
+				want = tt.der
+			}
+			require.Equal(t, want, c.TestingUseRefetched([]*ua.EndpointDescription{nil, &candidate}))
+			require.Equal(t, p.server.Cert, c.TestingDropCandidate())
+		})
+	}
+
+	t.Run("no application known", func(t *testing.T) {
+		t.Parallel()
+		unnamed := *ep
+		unnamed.Server = nil
+		c := newCovClient(t, url, renewalClientOpts(t, &unnamed, opcua.TrustList(p.list(t)))...)
+		require.Equal(t, p.server.Cert, c.TestingUseRefetched([]*ua.EndpointDescription{{
+			SecurityPolicyURI: ep.SecurityPolicyURI, SecurityMode: ep.SecurityMode, ServerCertificate: p.leaf(t, 12*time.Hour).Cert,
+		}}))
+	})
+}
+
+// warnings is a slog.Handler that tells of the warnings with a message.
+type warnings struct {
+	msg string
+	got chan struct{}
+}
+
+func (w warnings) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelWarn }
+func (w warnings) WithAttrs([]slog.Attr) slog.Handler           { return w }
+func (w warnings) WithGroup(string) slog.Handler                { return w }
+func (w warnings) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == w.msg {
+		select {
+		case w.got <- struct{}{}:
+		default:
+		}
+	}
+	return nil
+}
+
+// TestClientRecoveryKeepsTheApplication: a client that was given the
+// certificate of its server, and no ApplicationUri, knows it from the session
+// it had. It does not connect with the certificate of another application
+// that the endpoints it fetches after a security failure have, whatever
+// trusts that certificate, and does with a new one of its own server.
+func TestClientRecoveryKeepsTheApplication(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	const otherURI = "urn:other:server"
+	tmpl := testpki.CertTemplate("other server", otherURI)
+	other, renewed := issueRenewal(t, tmpl, p.inter), p.leaf(t, 12*time.Hour)
+	port := testport.TCP(t)
+	start := func(id *testpki.Identity) *server.Server {
+		return startScriptedServer(t, nil, server.EndPoint("localhost", port), server.ApplicationIdentity(id.Cert, id.Key),
+			server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt))
+	}
+	srv := start(p.server)
+	pki, err := testpki.Get()
+	require.NoError(t, err)
+	id := pki.ECC.Client[testpki.CurveP256]
+	refused := warnings{"refusing the server certificate fetched after a security failure", make(chan struct{}, 1)}
+	c := connectCovClient(t, fmt.Sprintf("opc.tcp://localhost:%d", port),
+		opcua.SecurityPolicy(ua.SecurityPolicyURIECCNistP256), opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
+		opcua.RemoteCertificate(p.server.Cert), opcua.Certificate(id.Cert), opcua.PrivateKeySigner(id.Key),
+		opcua.TrustList(p.list(t)), opcua.AutoReconnect(true), opcua.ReconnectInterval(20*time.Millisecond),
+		opcua.DialTimeout(10*time.Second), opcua.WithLogger(slog.New(refused)))
+
+	require.NoError(t, srv.Close())
+	srv = start(other)
+	<-refused.got
+	require.Equal(t, opcua.Reconnecting, c.State())
+
+	require.NoError(t, srv.Close())
+	start(renewed)
+	waitState(t, c, opcua.Connected)
+	require.NoError(t, readCurrentTime(c))
+	pc, ok := c.PeerCertificate()
+	require.True(t, ok)
+	require.Equal(t, renewed.Cert, pc.Certificate)
 }
 
 // TestRecoveryRefetchesEndpoints: the endpoints a client fetches again after a
@@ -655,7 +775,13 @@ func TestRecoveryRefetchesEndpoints(t *testing.T) {
 // and the endpoint of ECC_nistP256.
 func renewalHTTPS(t *testing.T, id *testpki.Identity, opts ...server.Option) (*ua.EndpointDescription, string) {
 	t.Helper()
-	srv, _ := newScriptedServer(t, nil, append([]server.Option{
+	return renewalHTTPSHandlers(t, nil, id, opts...)
+}
+
+// renewalHTTPSHandlers is renewalHTTPS for a server with handlers.
+func renewalHTTPSHandlers(t *testing.T, handlers map[uint16]server.Handler, id *testpki.Identity, opts ...server.Option) (*ua.EndpointDescription, string) {
+	t.Helper()
+	srv, _ := newScriptedServer(t, handlers, append([]server.Option{
 		server.HTTPSEndPoint("localhost", 0), server.TLSConfig(testutil.TLS(t).ServerConfig()),
 		server.ApplicationIdentity(id.Cert, id.Key),
 		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSign),
@@ -754,6 +880,26 @@ func TestClientHTTPSSessionCertificate(t *testing.T) {
 			require.NotEqual(t, id, c.Session().SessionID().String())
 		})
 	}
+}
+
+// TestClientHTTPSRefusedSession: the session of a server whose certificate is
+// refused does not stay on the server.
+func TestClientHTTPSRefusedSession(t *testing.T) {
+	t.Parallel()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, time.Hour, 12*time.Hour)
+	other := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, time.Hour, 12*time.Hour)
+	closed := make(chan struct{}, 1)
+	ep, url := renewalHTTPSHandlers(t, map[uint16]server.Handler{
+		id.CloseSessionRequestEncodingDefaultBinary: func(_ context.Context, _ *uasc.SecureChannel, r ua.Request, _ uint32) (ua.Response, error) {
+			closed <- struct{}{}
+			return &ua.CloseSessionResponse{ResponseHeader: okHeader(r)}, nil
+		},
+	}, other.server)
+	named := *ep
+	named.ServerCertificate = p.server.Cert
+	c := newCovClient(t, url, renewalClientOpts(t, &named, opcua.TLSConfig(testutil.TLS(t).ClientConfig()), opcua.TrustList(p.list(t)))...)
+	require.Error(t, c.Connect(context.Background()))
+	<-closed
 }
 
 // TestClientHTTPSTrustListDuringReconnect: a trust list that comes between the

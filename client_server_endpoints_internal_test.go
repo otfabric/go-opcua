@@ -111,14 +111,29 @@ func TestVerifyServerApplicationURI(t *testing.T) {
 func TestCloseRefused(t *testing.T) {
 	c, err := NewClient("opc.https://localhost:4843")
 	require.NoError(t, err)
-	errs := make(chan error, 1)
-	c.sechanErr = errs
-	for _, refused := range []error{ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateRevoked} {
+	channel := func() (*uasc.SecureChannel, chan error) {
+		errs := make(chan error, 1)
 		sc, err := uasc.NewHTTPSChannel("opc.https://localhost:4843", nil, c.cfg.sechan, errs)
 		require.NoError(t, err)
+		return sc, errs
+	}
+	sc, errs := channel()
+	c.closeRefused(sc, ua.StatusBadCertificateUntrusted)
+	<-sc.Disconnected()
+	require.Empty(t, errs, "not the channel of the client yet")
+
+	sc, errs = channel()
+	c.recordPeer(sc, errs, false)
+	for _, refused := range []error{ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateRevoked} {
 		c.closeRefused(sc, refused)
 		<-sc.Disconnected()
 	}
 	require.Len(t, errs, 1)
+
+	// A channel that was replaced meanwhile says nothing about the new one.
+	next, nextErrs := channel()
+	c.recordPeer(next, nextErrs, false)
+	c.closeRefused(sc, ua.StatusBadCertificateRevoked)
+	require.Empty(t, nextErrs)
 	require.ErrorIs(t, <-errs, ua.StatusBadCertificateUntrusted)
 }

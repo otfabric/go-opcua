@@ -209,6 +209,9 @@ type Client struct {
 	// Bad_TooManyPublishRequests in its session. See publishRequestTarget.
 	publishOutstanding atomic.Int32
 	publishLimit       atomic.Pointer[sessionPublishLimit]
+	// publishFaults counts the Publish requests in a row that failed
+	// without a pause of the publish loop.
+	publishFaults atomic.Uint32
 
 	// subRecoverCh wakes the connection monitor when a subscription was
 	// found to have ended on the server while the connection is fine. See
@@ -298,11 +301,10 @@ type Client struct {
 	returnAt     time.Time
 	pause        reconnectPause
 
-	// refetched is set while the client uses security information it fetched
-	// again after a security failure and no CreateSession has verified; it
-	// came over a channel without security, where anything can have changed
-	// it. Only the monitor uses it.
-	refetched bool
+	// trusted is set while the client connects with security information it
+	// fetched again after a security failure and no CreateSession has
+	// verified (useRefetched): what to go back to. Only the monitor uses it.
+	trusted *securityInfo
 }
 
 // NewClient creates a new Client.
@@ -690,6 +692,7 @@ func (c *Client) monitor(ctx context.Context) {
 
 						c.cfg.logger.Debug("monitor: trying to recreate secure channel")
 						for {
+							c.dropCandidate()
 							if refetch {
 								c.refetchServerCertificate(ctx)
 							}
@@ -832,8 +835,7 @@ func (c *Client) monitor(ctx context.Context) {
 							continue
 						}
 						fullDelay = c.cfg.sechan.ReconnectInterval
-						// CreateSession verified what the client fetched again.
-						c.refetched = false
+						c.keepCandidate()
 						if _, err := c.activateSessionWith(ctx, s, user, token); err != nil {
 							c.cfg.logger.Debug("monitor: reactivate session failed", "error", err)
 							c.discardSession(s)
@@ -1083,7 +1085,7 @@ func (c *Client) Dial(ctx context.Context) error {
 func (c *Client) installChannel(sc *uasc.SecureChannel, errCh chan error) error {
 	c.trustMu.RLock()
 	defer c.trustMu.RUnlock()
-	if err := c.checkPeerLocked(sc); err != nil {
+	if err := c.checkPeerLocked(sc, errCh); err != nil {
 		return err
 	}
 	c.connMu.Lock()
@@ -1167,10 +1169,10 @@ func (c *Client) useDirectChannel(sc *uasc.SecureChannel, errCh chan error) erro
 func (c *Client) installDirectChannel(sc *uasc.SecureChannel, errCh chan error) error {
 	c.trustMu.RLock()
 	defer c.trustMu.RUnlock()
-	if err := c.checkPeerLocked(sc); err != nil {
+	if err := c.checkPeerLocked(sc, errCh); err != nil {
 		return err
 	}
-	c.checkSessionLocked(sc)
+	c.checkSessionLocked(sc, errCh)
 	c.connMu.Lock()
 	c.conn = nil
 	c.activeEndpoint = c.endpointURL
@@ -1470,15 +1472,16 @@ type PeerCertificate struct {
 }
 
 type channelPeer struct {
-	sc *uasc.SecureChannel
-	pc PeerCertificate
+	sc   *uasc.SecureChannel
+	errs chan error // on which sc reports its errors
+	pc   PeerCertificate
 }
 
 // recordPeer records the PeerCertificate of sc, whose server certificate
 // the client has just validated; verified tells whether against its trust
 // list.
-func (c *Client) recordPeer(sc *uasc.SecureChannel, verified bool) {
-	c.peer.Store(&channelPeer{sc: sc, pc: c.peerCertificate(c.cfg.sechan.RemoteCertificate, verified)})
+func (c *Client) recordPeer(sc *uasc.SecureChannel, errs chan error, verified bool) {
+	c.peer.Store(&channelPeer{sc: sc, errs: errs, pc: c.peerCertificate(c.cfg.sechan.RemoteCertificate, verified)})
 }
 
 // peerCertificate is the PeerCertificate of a channel to a server with the
@@ -1712,6 +1715,7 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 
 		// Validate the server certificate from the CreateSession response.
 		if err := c.checkSessionPeer(sc, res.ServerCertificate); err != nil {
+			mismatch = res.AuthenticationToken
 			return err
 		}
 
@@ -1776,6 +1780,7 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 			s.serverEphemeralKey, s.ephemeralKeyPolicy = key, ecdhPolicy
 		}
 
+		c.recordApplication(res.ServerCertificate)
 		return nil
 	})
 	if mismatch != nil {
@@ -3347,20 +3352,13 @@ func (c *Client) WriteValues(ctx context.Context, writes ...*ua.WriteValue) ([]u
 // BrowseAll collects all hierarchical forward references for a node.
 //
 // It automatically follows continuation points until all references are
-// retrieved. Results are accumulated in memory and returned as a slice.
+// retrieved. Results are accumulated in memory and returned as a slice; more
+// than 1048576 references are an error that matches ua.StatusBadResponseTooLarge.
 //
 // For streaming results without accumulating in memory, use
 // [Node.BrowseAll] which returns an [iter.Seq2] iterator.
 func (c *Client) BrowseAll(ctx context.Context, nodeID *ua.NodeID) ([]*ua.ReferenceDescription, error) {
-	n := c.Node(nodeID)
-	var refs []*ua.ReferenceDescription
-	for ref, err := range n.BrowseAll(ctx, id.HierarchicalReferences, ua.BrowseDirectionForward, ua.NodeClassAll, true) {
-		if err != nil {
-			return refs, err
-		}
-		refs = append(refs, ref)
-	}
-	return refs, nil
+	return collectReferences(c.Node(nodeID).BrowseAll(ctx, id.HierarchicalReferences, ua.BrowseDirectionForward, ua.NodeClassAll, true), maxReferences)
 }
 
 // CallMethod calls a method on a server object.
