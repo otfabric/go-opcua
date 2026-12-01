@@ -448,9 +448,10 @@ func masked(r *ua.LogRecord, m ua.LogRecordMask) *ua.LogRecord {
 // MaxStorageDuration and MinimumSeverity Properties, organized by the Logs Object (§7.3) when the server has it.
 // Members the parent has already, from a NodeSet, are taken. The new nodes
 // get string NodeIds in the namespace of parent that start with prefix. It
-// registers GetRecords and returns the NodeIds it added, in their order,
+// registers GetRecords, which it restricts (restrictGetRecords, admin the Role
+// ConnectionAdmin), and returns the NodeIds it added, in their order,
 // with an error too, so that the caller can remove them.
-func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefix string, l *Log) ([]*ua.NodeID, error) {
+func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefix string, l *Log, admin *ua.NodeID) ([]*ua.NodeID, error) {
 	pn := srv.Node(parent)
 	ns, err := srv.Namespace(int(parent.Namespace()))
 	if pn == nil || err != nil {
@@ -498,6 +499,7 @@ func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefi
 		add(method)
 		obj.AddRef(method, server.RefTypeIDHasComponent, true)
 	}
+	restrictGetRecords(srv, method, admin)
 	// InputArguments and OutputArguments of the declaration (Table 4) when
 	// the Method has none.
 	for _, name := range []string{"InputArguments", "OutputArguments"} {
@@ -588,6 +590,41 @@ func property(srv *server.Server, parent *server.Node, nid *ua.NodeID, name stri
 	parent.AddReference(n, ua.NewNumericNodeID(0, id.HasProperty), true)
 	n.AddReference(srv.Node(ua.NewNumericNodeID(0, id.PropertyType)), ua.NewNumericNodeID(0, id.HasTypeDefinition), true)
 	return n
+}
+
+// restrictGetRecords gives the GetRecords Method m the RolePermissions that let
+// the Roles SecurityAdmin, ConfigureAdmin and ConnectionAdmin (admin, nil for
+// none) call it, and all browse it, unless it has RolePermissions, of its own or
+// the default ones of its namespace. "LogObjects that contain security related
+// information should not be made accessible to all users, but only to authorised
+// users" (OPC 10000-26 §5.11): the records are of the calls that are audited,
+// which are for the SecurityAdmin, and of the connections, which the others
+// administer. Library interpretation: no clause names the Roles. The application
+// sets others on the node.
+func restrictGetRecords(srv *server.Server, m *server.Node, admin *ua.NodeID) {
+	if av, err := m.Attribute(ua.AttributeIDRolePermissions); err == nil {
+		if own, ok := av.Value.Value.Value().([]*ua.ExtensionObject); ok && len(own) > 0 {
+			return
+		}
+	}
+	if ns, err := srv.Namespace(int(m.ID().Namespace())); err == nil {
+		if d, ok := srv.NamespaceDefaults(ns.Name()); ok && d.RolePermissions != nil {
+			return
+		}
+	}
+	grant := func(role *ua.NodeID, p ua.PermissionType) *ua.ExtensionObject {
+		return ua.NewExtensionObject(&ua.RolePermissionType{RoleID: role, Permissions: p})
+	}
+	const call = ua.PermissionTypeBrowse | ua.PermissionTypeReadRolePermissions | ua.PermissionTypeCall
+	perms := []*ua.ExtensionObject{
+		grant(ua.RoleAnonymous.NodeID(), ua.PermissionTypeBrowse),
+		grant(ua.RoleSecurityAdmin.NodeID(), call),
+		grant(ConfigureAdmin(), call),
+	}
+	if admin != nil {
+		perms = append(perms, grant(admin, call))
+	}
+	_ = m.SetAttribute(ua.AttributeIDRolePermissions, server.DataValueFromValue(perms))
 }
 
 // childNode returns the hierarchical child of n with the BrowseName bn, nil

@@ -31,7 +31,7 @@ func (c *ConnectionManager) addLog() error {
 		return err
 	}
 	l := newLog(*c.opts.Log)
-	added, err := logNodes(c.srv, c.id, qn(c.ns.CM, "ConnectionManagerLog"), "cm.ConnectionManagerLog", l)
+	added, err := logNodes(c.srv, c.id, qn(c.ns.CM, "ConnectionManagerLog"), "cm.ConnectionManagerLog", l, c.ns.ConnectionAdmin())
 	c.nodes = append(c.nodes, added...)
 	if err != nil {
 		return err

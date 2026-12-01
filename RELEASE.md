@@ -23,6 +23,7 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1450) before the upgrade.
 - UAFX: `fxcm.Manager` refuses a run on a server whose NamespaceArray has more than 512 entries or 32 KiB (`FxErrorResolvingNamespacesError`, `Bad_EncodingLimitsExceeded`).
 - UAFX: `uafx.ReadLog` returns at most 100000 records (`ErrCall` with the records it has beyond), and ends on a server whose continuation points do not go on.
 - UAFX: the ConnectionManagerLog has one record for each set a call names and its result, and one for all the elements that are no set, instead of one for every element.
+- UAFX: the GetRecords Method of an AutomationComponentLog and of the ConnectionManagerLog is for the Roles SecurityAdmin, ConfigureAdmin and ConnectionAdmin (OPC 10000-26 §5.11), unless the application gives it RolePermissions.
 - UAFX: for a ServerAddress or SecurityKeyServer without a ServerUri the sessions of `fxcm.ClientDialer` go to the host of the Address, whatever host GetEndpoints names, and over a secured channel the certificate of the server has to be for it (`Bad_CertificateHostNameInvalid`). Its `Options`, `opcua.InsecureNoSecurity` among them, no longer make the channel less secure than the SecurityMode of the ServerAddress asks for.
 
 ### Fixed

@@ -2385,7 +2385,14 @@ Optional) and has no Bad_NoContinuationPoints. Errors (Table 3):
   (OPC 10000-6 §5.1.9), and of the wrong type for the other arguments.
 
 Access is that of a Method of the server (RolePermissions, the
-AccessController). §5.11 recommends restricting it.
+AccessController). "LogObjects that contain security related information
+should not be made accessible to all users, but only to authorised users"
+(§5.11): unless it has RolePermissions, of its own or the default ones of its
+namespace, the GetRecords Method gets some that let the Roles SecurityAdmin,
+ConfigureAdmin and ConnectionAdmin call it (library interpretation: no clause
+names the Roles); anybody else gets `Bad_UserAccessDenied` and may browse it. For
+other Roles set the RolePermissions of the Method, after `EnableConnections` or
+`EnableConnectionManager` ([security guide](security.md#rolepermissions-what-to-configure)).
 
 The client: `uafx.AutomationComponentLog(ctx, c, ac)` and
 `uafx.ConnectionManagerLog(ctx, c)` find the LogObject by its BrowseName,

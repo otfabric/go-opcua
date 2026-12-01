@@ -736,6 +736,9 @@ type Manager struct {
 	// beforeCommit, set by tests only, runs in updateComplete right before
 	// the batch is applied.
 
+	// monitored are the servers the monitor reads the endpoints of now, under
+	// monitorMu.
+
 	// statusOf reads the Status of an endpoint for the monitor
 	// (readStatus; a test replaces it before the monitor starts).
 
