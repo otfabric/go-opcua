@@ -297,6 +297,7 @@ type GDS struct {
 	// queryWork is the work of a query: maxQueryWork.
 
 	// ApplicationURI → ID
+	// ID → normal form of an ApplicationURI that is not
 
 	// requests FinishRequest is issuing
 

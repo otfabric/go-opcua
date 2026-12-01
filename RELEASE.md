@@ -15,6 +15,7 @@ Safeguards of certificate management. Check [docs/upgrading.md](docs/upgrading.m
 ### Changed
 
 - `gds.PullClient` does not call StartSigningRequest, StartNewKeyPairRequest and FinishRequest, and `gds.Client` not UpdateCertificate, CreateSigningRequest and the Methods of the KeyCredentials, on a channel that is not encrypted (OPC 10000-12 §7.9.3 to §7.9.5, §7.10.5, §7.10.10, §8.6.3, §8.6.6 to §8.6.8), whatever the arguments. `gds.ErrNotEncrypted` names the way out, and is `Bad_SecurityModeInsufficient`, the status of servers for such a call. There is no option to turn it off.
+- GDS: RegisterApplication, and UpdateApplication with another ApplicationUri, refuse an ApplicationUri that is not in the form that a certificate of it has (`URN:a`, which is `urn:a`), and one that a record has written in another way (`Bad_EntryExists`). A stored record with such a URI is found, read, updated and unregistered, but gets no certificate (`Bad_RequestNotAllowed`).
 - GDS: RevokeCertificate ends the open requests of the application, and FinishRequest checks the rights of its caller, and the request, when the certificate is issued too.
 - GDS: QueryApplications and QueryServers do not hold up other calls, and have a bound of work and of the size of the result ([server guide](docs/server-guide.md#global-discovery-server-pull-model)): a page with its NextRecordId, or `Bad_QueryTooComplex`.
 - `gds.DecodePrivateKey` refuses an encrypted PEM key of more than 2000000 PBKDF2 iterations (10000000 before).

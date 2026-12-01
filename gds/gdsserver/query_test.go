@@ -27,8 +27,7 @@ func (e *env) fill(n int, name string, urls ...string) {
 		rec.ApplicationNames = []*ua.LocalizedText{ua.NewLocalizedText(name)}
 		app := &Application{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", i), Record: rec}
 		app.assignRecordIDs(e.gds.meta)
-		e.gds.apps[app.ID] = app
-		e.gds.byURI[rec.ApplicationURI] = app.ID
+		e.gds.indexLocked(app)
 	}
 }
 

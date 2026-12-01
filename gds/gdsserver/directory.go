@@ -75,6 +75,58 @@ func validString(s string) bool { return len(s) <= maxStringLen && utf8.ValidStr
 
 func validURI(s string) bool { return validString(s) && absoluteURI(s) }
 
+// normalURI returns the form of a URI that a certificate of it has, whose URIs
+// are parsed (RFC 3986 §6.2.2: the scheme in lower case, for example).
+func normalURI(s string) string {
+	u, err := url.Parse(s)
+	if err != nil {
+		return s
+	}
+	return u.String()
+}
+
+// isNormal tells whether a certificate has the URI as it is written. A record of
+// another ApplicationUri, of an earlier version of the GDS, gets no certificate.
+func isNormal(uri string) bool { return normalURI(uri) == uri }
+
+// findLocked returns the applications whose ApplicationUri has the normal form
+// of uri: first the one with the normal form itself, then those of earlier
+// versions that have it written in another way.
+func (g *GDS) findLocked(uri string) []*Application {
+	uri = normalURI(uri)
+	var out []*Application
+	for id, n := range g.legacy {
+		if n == uri {
+			out = append(out, g.apps[id])
+		}
+	}
+	slices.SortFunc(out, func(a, b *Application) int { return cmp.Compare(a.RecordID, b.RecordID) })
+	if app := g.apps[g.byURI[uri]]; app != nil {
+		out = slices.Insert(out, 0, app)
+	}
+	return out
+}
+
+// indexLocked makes app the application with its ID.
+func (g *GDS) indexLocked(app *Application) {
+	g.unindexLocked(app.ID)
+	g.apps[app.ID] = app
+	if uri := app.Record.ApplicationURI; isNormal(uri) {
+		g.byURI[uri] = app.ID
+	} else {
+		g.legacy[app.ID] = normalURI(uri)
+	}
+}
+
+// unindexLocked removes the application with the ID.
+func (g *GDS) unindexLocked(id string) {
+	if app := g.apps[id]; app != nil && g.byURI[app.Record.ApplicationURI] == id {
+		delete(g.byURI, app.Record.ApplicationURI)
+	}
+	delete(g.legacy, id)
+	delete(g.apps, id)
+}
+
 // validateRecord checks an ApplicationRecordDataType (Part 12 §6.6.4).
 func validateRecord(r *gds.ApplicationRecord) ua.StatusCode {
 	if !validURI(r.ApplicationURI) {
@@ -162,11 +214,7 @@ func (g *GDS) putApplicationLocked(ctx context.Context, app *Application, meta *
 		g.log.Warn("gds: storing the application failed", "error", err)
 		return ua.StatusBadInternalError
 	}
-	if old := g.apps[app.ID]; old != nil && g.byURI[old.Record.ApplicationURI] == app.ID {
-		delete(g.byURI, old.Record.ApplicationURI)
-	}
-	g.apps[app.ID] = app
-	g.byURI[app.Record.ApplicationURI] = app.ID
+	g.indexLocked(app)
 	return ua.StatusOK
 }
 
@@ -184,7 +232,7 @@ func (g *GDS) findApplications(ctx context.Context, _ *caller, args []*ua.Varian
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	out := []*ua.ExtensionObject{}
-	if app := g.apps[g.byURI[in.ApplicationURI]]; app != nil {
+	for _, app := range g.findLocked(in.ApplicationURI) {
 		eo, err := gds.EncodeApplicationRecord(g.ns, g.recordOf(app))
 		if err != nil {
 			return nil, ua.StatusBadEncodingError
@@ -196,7 +244,8 @@ func (g *GDS) findApplications(ctx context.Context, _ *caller, args []*ua.Varian
 }
 
 // registerApplication is RegisterApplication (OPC 10000-12 §6.5.6): the
-// DiscoveryAdmin role is required.
+// DiscoveryAdmin role is required. The ApplicationUri has the form a certificate
+// of it has ("urn:a", not "URN:a"): another is Bad_InvalidArgument.
 func (g *GDS) registerApplication(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	if sc := c.channelCheck(false); sc != ua.StatusOK {
 		return nil, sc
@@ -212,12 +261,16 @@ func (g *GDS) registerApplication(ctx context.Context, c *caller, args []*ua.Var
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	if sc := methodargs.OutOfRange(ctx, validateRecord(rec), gdsmethod.DirectoryTypeRegisterApplication, "Application"); sc != ua.StatusOK {
+	sc = validateRecord(rec)
+	if sc == ua.StatusOK && !isNormal(rec.ApplicationURI) {
+		sc = ua.StatusBadInvalidArgument
+	}
+	if sc := methodargs.OutOfRange(ctx, sc, gdsmethod.DirectoryTypeRegisterApplication, "Application"); sc != ua.StatusOK {
 		return nil, sc
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if _, dup := g.byURI[rec.ApplicationURI]; dup {
+	if len(g.findLocked(rec.ApplicationURI)) > 0 {
 		return nil, ua.StatusBadEntryExists
 	}
 	if len(g.apps) >= g.cfg.MaxApplications {
@@ -262,17 +315,22 @@ func (g *GDS) updateApplication(ctx context.Context, c *caller, args []*ua.Varia
 	if !admin && rec.ApplicationURI != old.Record.ApplicationURI {
 		return nil, ua.StatusBadUserAccessDenied
 	}
-	if sc := methodargs.OutOfRange(ctx, validateRecord(rec), gdsmethod.DirectoryTypeUpdateApplication, "Application"); sc != ua.StatusOK {
+	changed := rec.ApplicationURI != old.Record.ApplicationURI
+	sc = validateRecord(rec)
+	if sc == ua.StatusOK && changed && !isNormal(rec.ApplicationURI) {
+		sc = ua.StatusBadInvalidArgument
+	}
+	if sc := methodargs.OutOfRange(ctx, sc, gdsmethod.DirectoryTypeUpdateApplication, "Application"); sc != ua.StatusOK {
 		return nil, sc
 	}
-	if other, dup := g.byURI[rec.ApplicationURI]; dup && other != old.ID {
+	if changed && slices.ContainsFunc(g.findLocked(rec.ApplicationURI), func(a *Application) bool { return a.ID != old.ID }) {
 		return nil, ua.StatusBadEntryExists
 	}
 	rec = cloneRecord(rec)
 	rec.ApplicationID = nil
 	app := cloneApplication(old)
 	app.Record = rec
-	if rec.ApplicationURI != old.Record.ApplicationURI {
+	if changed {
 		// The certificate of a request has the ApplicationUri that was
 		// checked and approved.
 		if sc := g.dropRequestsLocked(ctx, old.ID); sc != ua.StatusOK {
@@ -314,8 +372,7 @@ func (g *GDS) unregisterApplication(ctx context.Context, c *caller, args []*ua.V
 		g.log.Warn("gds: deleting the application failed", "error", err)
 		return nil, ua.StatusBadInternalError
 	}
-	delete(g.apps, app.ID)
-	delete(g.byURI, app.Record.ApplicationURI)
+	g.unindexLocked(app.ID)
 	g.log.Info("gds: application unregistered", "application_uri", app.Record.ApplicationURI, "application_id", app.ID)
 	return nil, ua.StatusOK
 }

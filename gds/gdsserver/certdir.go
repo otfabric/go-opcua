@@ -153,6 +153,9 @@ func (g *GDS) startSigningRequest(ctx context.Context, c *caller, args []*ua.Var
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
+	if !isNormal(app.Record.ApplicationURI) {
+		return nil, ua.StatusBadRequestNotAllowed
+	}
 	csr, err := parseCSR(der)
 	if err != nil || !ct.accepts(csr.PublicKey) {
 		return nil, outOfRange(ctx, gdsmethod.CertificateDirectoryTypeStartSigningRequest, "CertificateRequest")
@@ -238,6 +241,9 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
+	if !isNormal(app.Record.ApplicationURI) {
+		return nil, ua.StatusBadRequestNotAllowed
+	}
 	switch {
 	case format == "" || strings.EqualFold(format, gds.PrivateKeyFormatPEM):
 		format = gds.PrivateKeyFormatPEM
@@ -294,7 +300,8 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 // CertificateAuthorityAdmin role or the application itself, over an
 // encrypted channel. It issues the certificate of an approved request and
 // removes the request: Bad_NothingToDo while the request waits for
-// approval, Bad_RequestNotAllowed when it was rejected and
+// approval, Bad_RequestNotAllowed when it was rejected (or is of a record that
+// gets no certificate, see isNormal) and
 // Bad_InvalidArgument for an unknown or completed request. The rights of the
 // caller, and the request, are those when the certificate is issued.
 func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
@@ -324,7 +331,7 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 		sc = outOfRange(ctx, gdsmethod.CertificateDirectoryTypeFinishRequest, "RequestId")
 	case req.State == RequestPending || g.issuing[rid]:
 		sc = ua.StatusBadNothingToDo
-	case req.State == RequestRejected:
+	case req.State == RequestRejected || !isNormal(app.Record.ApplicationURI):
 		sc = ua.StatusBadRequestNotAllowed
 	}
 	if sc != ua.StatusOK {

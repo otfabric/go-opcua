@@ -144,6 +144,7 @@ type GDS struct {
 	mu      sync.Mutex
 	apps    map[string]*Application
 	byURI   map[string]string // ApplicationURI → ID
+	legacy  map[string]string // ID → normal form of an ApplicationURI that is not
 	reqs    map[string]*Request
 	issuing map[string]bool // requests FinishRequest is issuing
 	cas     map[string]*ca
@@ -195,6 +196,7 @@ func Attach(srv *server.Server, cfg Config) (*GDS, error) {
 		log:     cfg.Logger,
 		apps:    map[string]*Application{},
 		byURI:   map[string]string{},
+		legacy:  map[string]string{},
 		reqs:    map[string]*Request{},
 		issuing: map[string]bool{},
 		cas:     map[string]*ca{},
@@ -284,8 +286,11 @@ func (g *GDS) load(ctx context.Context) error {
 		if a == nil || a.Record == nil || a.ID == "" {
 			continue
 		}
-		g.apps[a.ID] = a
-		g.byURI[a.Record.ApplicationURI] = a.ID
+		g.indexLocked(a)
+		if !isNormal(a.Record.ApplicationURI) {
+			g.log.Warn("gds: an application whose ApplicationUri is not in its normal form gets no certificate: unregister it",
+				"application_uri", a.Record.ApplicationURI, "application_id", a.ID)
+		}
 	}
 	for _, r := range st.Requests {
 		if r != nil && r.ID != "" {

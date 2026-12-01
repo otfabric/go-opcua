@@ -287,6 +287,9 @@ func (c *ca) issue(l *leaf) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if u.String() != l.uri {
+			return nil, fmt.Errorf("gdsserver: the ApplicationUri %q is not in its normal form", l.uri)
+		}
 		uris = []*url.URL{u}
 	}
 	usage := x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment
