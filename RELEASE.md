@@ -2,7 +2,6 @@
 
 ## v1.46.0
 
-**Status:** draft
 **Date:** 2026-12-01
 **Previous release:** v1.45.0
 
