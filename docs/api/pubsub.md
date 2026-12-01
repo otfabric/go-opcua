@@ -615,7 +615,7 @@ type Change struct {
 }
 ```
 
-Change is a change of the configuration that is in progress. While there is one, the WriterGroups it adds and those whose DataSetWriters it changes do not publish and are not announced, and what it changes does not use their GroupVersions: a change that is undone before it ends leaves them as they were. The other components go on.
+Change is a change of the configuration that is in progress. While there is one, the WriterGroups it adds and those whose DataSetWriters it changes do not publish, are not announced and execute no Action requests, and what it changes does not use their GroupVersions: a change that is undone before it ends leaves them as they were. The DataSetReaders it adds, also in place of those it changes, stay PreOperational and do not subscribe: one that is undone delivers nothing to their targets. The other components go on.
 
 A Change is for one that changes its configuration in several steps, or that may have to undo it, as the server does that stores it first.
 
@@ -625,7 +625,7 @@ A Change is for one that changes its configuration in several steps, or that may
 func (c *Change) End(publish bool)
 ```
 
-End ends the change. With publish the WriterGroups it held back publish, with the GroupVersion they have now. Without, they stay held back until a later change ends with publish: the caller does not know yet whether the configuration is the one that stands. End does nothing the second time.
+End ends the change. With publish the WriterGroups it held back publish, with the GroupVersion they have now, and the DataSetReaders it held back subscribe. Without, they stay held back until a later change ends with publish: the caller does not know yet whether the configuration is the one that stands. End does nothing the second time.
 
 #### func (Change) Holds
 
@@ -633,7 +633,7 @@ End ends the change. With publish the WriterGroups it held back publish, with th
 func (c *Change) Holds() bool
 ```
 
-Holds reports whether WriterGroups are held back, by this change or one before it that ended without publishing.
+Holds reports whether WriterGroups or DataSetReaders are held back, by this change or one before it that ended without publishing.
 
 ### type ComponentID
 

@@ -254,6 +254,10 @@ func TestConnectionManagerFileChannel(t *testing.T) {
 	require.Equal(t, ua.StatusOK, f.file(t, https, "Close", h).StatusCode)
 	assert.Equal(t, 0, fxserver.CMFileSessions(f.cm))
 
+	// Content that cannot be made.
+	require.ErrorIs(t, fxserver.CMFileOpen(f.cm, func(context.Context) ([]byte, error) { return nil, ua.StatusBadInternalError }), ua.StatusBadInternalError)
+	require.Equal(t, 0, fxserver.CMFileSessions(f.cm))
+
 	// Who may not write it has nothing to hide.
 	viewer := f.client(t, "urn:test:viewer", false)
 	h = open(viewer, 0x01)

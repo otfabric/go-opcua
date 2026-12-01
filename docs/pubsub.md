@@ -538,7 +538,11 @@ store has the change calls `PubSubChange.Unsettled`: the WriterGroups of the
 change do not publish until the store is known to have it, so that a restart
 does not go back behind a GroupVersion that was published. One that changes the
 configuration in several calls and stores it at the end holds the WriterGroups of
-its changes meanwhile (`server.HoldPubSubConfiguration`).
+its changes meanwhile (`server.HoldPubSubConfiguration`). The DataSetReaders that a
+change adds, or puts in place of one it changes, wait with them: they are
+PreOperational and deliver nothing until the change stands, so that one that the
+hook, the store or the Security Key Service refuses has no effect on their targets.
+The WriterGroups held back execute no Action requests either.
 
 An element of CloseAndUpdate, or of `UpdatePubSubConfiguration`, with a WriterGroup whose GroupVersion
 is lower than that of the group with its name or WriterGroupId is
@@ -762,7 +766,11 @@ InvalidateKeys, ForceKeyRotation and TriggerKeyUpdate go on.
   per element (§9.1.3.7.2): each needs what the Methods that make the change
   need, next to what CloseAndUpdate needs. That is the channel (Sign at
   least, or Bad_SecurityModeInsufficient), the Authorizer of the KeyService
-  and the AccessController for the Method:
+  and, for the Method and its Object, the AccessController, the RolePermissions, the
+  AccessRestrictions and the Guards. The Object is the folder of the SecurityGroup or
+  push target, the last of its path that exists for a new one, or the SecurityGroup or
+  push target itself for InvalidateKeys, ConnectSecurityGroups and
+  DisconnectSecurityGroups:
 
   | Element | Operations |
   |---|---|
@@ -1952,8 +1960,9 @@ On the wire and in a server:
 A change in several steps, or one that may have to be undone, goes between
 `BeginChange` (`BeginUndo` to bring back an earlier configuration) and
 `Change.End`. The WriterGroups it adds and those whose DataSetWriters it changes
-neither publish nor are announced meanwhile, the others go on;
-`End(true)` lets them publish with the GroupVersion of the end,
+neither publish nor are announced nor execute Action requests meanwhile, and the
+DataSetReaders it adds stay PreOperational and deliver nothing; the others go on.
+`End(true)` lets them publish with the GroupVersion of the end, and receive;
 `StandingConfiguration` is the configuration before. Every PubSub transaction of
 a server is one. A runtime without a server has no store: an application that
 stores the configuration stores `Configuration`, GroupVersions included, after a

@@ -986,3 +986,111 @@ func TestGroupVersionConcurrent(t *testing.T) {
 		layouts[nm.GroupHeader.GroupVersion] = l
 	}
 }
+
+// TestChangeHoldsReaders: what a change adds delivers nothing and executes nothing
+// before it ends: a change that is refused and undone had no effect on the targets.
+func TestChangeHoldsReaders(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	rec := &recorder{}
+	p := startReal(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", url, nil), ReaderGroup("rg", DataSetReader("old", uint16(1), 1, 1, nil)))),
+		WithDataSetHandler(rec.handler))
+	startReal(t, NewConfiguration([]*ua.PublishedDataSetDataType{PublishedDataItems("ds", PublishedField{Field: Field{Name: "v", Type: ua.TypeIDInt32}, NodeID: ua.NewStringNodeID(1, "v"), Substitute: int32(1)})},
+		AttachWriterGroups(memConnection("pub", url, uint16(1)), WriterGroup("wg", 1, 10*time.Millisecond, DataSetWriter("w", 1, "ds")))))
+	// The old reader takes n more DataSets, whose messages the others had too.
+	got := func(reader string) int {
+		n := 0
+		for _, d := range rec.dataSets() {
+			if d.ReaderName == reader {
+				n++
+			}
+		}
+		return n
+	}
+	more := func() {
+		t.Helper()
+		was := got("old")
+		require.Eventually(t, func() bool { return got("old") >= was+3 }, 10*time.Second, time.Millisecond)
+	}
+	state := func(id ComponentID) ua.PubSubState {
+		s, err := p.State(id)
+		require.NoError(t, err)
+		return s
+	}
+	more()
+	conn := mustID(t, p, KindConnection, Root, "sub")
+
+	c := p.BeginChange()
+	require.False(t, c.Holds())
+	refused, err := p.AddReaderGroup(conn, ReaderGroup("refused", DataSetReader("refused", uint16(1), 1, 1, nil)))
+	require.NoError(t, err)
+	require.True(t, c.Holds())
+	more()
+	require.Equal(t, ua.PubSubStatePreOperational, state(mustID(t, p, KindDataSetReader, refused, "refused")))
+	require.NoError(t, p.RemoveReaderGroup(refused))
+	require.False(t, c.Holds())
+	c.End(true)
+	more()
+	require.Zero(t, got("refused"))
+
+	// One that did not publish, until a later one does.
+	c = p.BeginChange()
+	group := mustID(t, p, KindReaderGroup, conn, "rg")
+	added, err := p.AddDataSetReader(group, DataSetReader("new", uint16(1), 1, 1, nil))
+	require.NoError(t, err)
+	off := DataSetReader("off", uint16(1), 1, 1, nil)
+	off.Enabled = false
+	disabled, err := p.AddDataSetReader(group, off)
+	require.NoError(t, err)
+	c.End(false)
+	require.True(t, c.Holds())
+	require.NoError(t, p.Enable(disabled))
+	more()
+	require.Equal(t, ua.PubSubStatePreOperational, state(added))
+	require.Equal(t, ua.PubSubStatePreOperational, state(disabled))
+	require.Zero(t, got("new")+got("off"))
+	p.BeginChange().End(true)
+	require.Eventually(t, func() bool { return got("new") > 0 && got("off") > 0 }, 10*time.Second, time.Millisecond)
+
+	// Without a change there is nothing to wait for.
+	_, err = p.AddDataSetReader(group, DataSetReader("late", uint16(1), 1, 1, nil))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return got("late") > 0 }, 10*time.Second, time.Millisecond)
+}
+
+// TestChangeHoldsActions: a Responder that a change adds executes no requests
+// before it ends.
+func TestChangeHoldsActions(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	var executed atomic.Int32
+	p := startReal(t, NewConfiguration([]*ua.PublishedDataSetDataType{actionPDS()}, memConnection("Responder", url, uint16(1))),
+		WithActionHandler("Calc", 1, func(ctx context.Context, in []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			executed.Add(1)
+			return addHandler(ctx, in)
+		}))
+	requestor := startReal(t, requestorConfig(url))
+	waitRunning(t, requestor, "Requestor")
+	call := func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, err := requestor.CallAction(ctx, calcTarget(), int32s(1, 2))
+		return err
+	}
+	conn := mustID(t, p, KindConnection, Root, "Responder")
+	c := p.BeginChange()
+	g, err := p.AddWriterGroup(conn, WriterGroup("Actions", 10, 50*time.Millisecond, DataSetWriter("CalcWriter", 100, "Calc")))
+	require.NoError(t, err)
+	waitState(t, p, g, ua.PubSubStateOperational)
+	rejected := func() uint64 { return actCounters(p, conn).ActionRequestsRejected }
+	done := make(chan error, 1)
+	go func() { done <- call() }()
+	require.Eventually(t, func() bool { return rejected() > 0 }, 10*time.Second, time.Millisecond)
+	require.Zero(t, executed.Load())
+	c.End(true)
+	if err := <-done; err != nil { // it may have been repeated after the end
+		t.Log(err)
+	}
+	require.NoError(t, call())
+	require.NotZero(t, executed.Load())
+}

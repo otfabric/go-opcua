@@ -43,6 +43,12 @@ type guardsServer struct {
 // services that need an encrypted channel, and a user alice who may use them.
 func newGuardsServer(t *testing.T) *guardsServer {
 	t.Helper()
+	return newGuardsServerWith(t, newKeyService(t))
+}
+
+// newGuardsServerWith is newGuardsServer with a KeyService.
+func newGuardsServerWith(t *testing.T, ks *pubsubsec.KeyService) *guardsServer {
+	t.Helper()
 	p, err := testpki.Get()
 	require.NoError(t, err)
 	srv, err := server.New(
@@ -68,7 +74,7 @@ func newGuardsServer(t *testing.T) *guardsServer {
 		server.WithPubSub(nil),
 		server.WithManagedKeyCredentials(func(context.Context, []server.KeyCredential) error { return nil }))
 	require.NoError(t, err)
-	_, err = srv.EnableSecurityKeyService(newKeyService(t))
+	_, err = srv.EnableSecurityKeyService(ks)
 	require.NoError(t, err)
 
 	g := &guardsServer{srv: srv, urls: map[string]string{}}

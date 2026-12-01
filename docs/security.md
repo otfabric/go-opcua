@@ -1392,7 +1392,7 @@ An application with an Authorizer of its own does both: the RoleMapper gives its
 | Function | The other Role |
 |---|---|
 | PubSub configuration, SKS administration, SetSecurityKeys | Call in the RolePermissions of the Methods; the Authorizer has to allow the caller |
-| GetSecurityKeys | Call in the RolePermissions of the SecurityGroup (`SecurityGroupConfig.RolePermissions`), and of its Object if that has any: access to the SKS gives the keys of no such group |
+| GetSecurityKeys | Call in the RolePermissions of the SecurityGroup (`SecurityGroupConfig.RolePermissions`), and of its Object if that has any: access to the SKS gives the keys of no such group. The decision is about the SecurityGroup whose keys are handed out: one that is removed, replaced or modified while the Authorizer decides gives none (`KeyService.AuthorizedSecurityKeys`) |
 | Push management, role management | Call in the RolePermissions of the Methods, and `PushManagement.Authorizer`, `RoleManagement.Authorizer`; without an Authorizer it is SecurityAdmin alone |
 | RequestServerStateChange, the KeyCredential Methods | Call in the RolePermissions of the Method, beyond those of the NodeSet |
 | SessionSecurityDiagnosticsArray and the security diagnostics of other sessions; TransactionDiagnostics | Read in the RolePermissions of the Variable |

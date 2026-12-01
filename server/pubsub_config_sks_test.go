@@ -837,3 +837,128 @@ func TestPubSubConfigurationTopLevel(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, sks.Value(), 1)
 }
+
+// objectGuard refuses the calls on one Object.
+type objectGuard struct {
+	mu     sync.Mutex
+	object *ua.NodeID
+	asked  []string
+}
+
+func (*objectGuard) CheckWrite(context.Context, *server.Session, *ua.NodeID) ua.StatusCode {
+	return ua.StatusOK
+}
+
+func (g *objectGuard) CheckCall(_ context.Context, _ *server.Session, object, method *ua.NodeID) ua.StatusCode {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if object.Equal(g.object) {
+		g.asked = append(g.asked, method.String())
+		return ua.StatusBadLocked
+	}
+	return ua.StatusOK
+}
+
+func (g *objectGuard) guard(object *ua.NodeID) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.object, g.asked = object, nil
+}
+
+// TestPubSubConfigurationSKS_Objects: an operation of CloseAndUpdate on a
+// SecurityGroup or push target needs what the call of its Method on its Object
+// does ("may require different user credentials", OPC 10000-14 §9.1.3.7.2): a Guard
+// or the RolePermissions of a folder below the root folder refuse both, also for
+// the folders to make in it and what they are for.
+func TestPubSubConfigurationSKS_Objects(t *testing.T) {
+	ks := newKeyService(t)
+	cfg := pubsubsec.SecurityGroupConfig{SecurityGroupID: "in", SecurityPolicyURI: pubsubsec.PolicyURIAes128CTR, KeyLifetime: time.Minute, SecurityGroupFolder: []string{"a", "b"}}
+	require.NoError(t, ks.AddSecurityGroup(cfg))
+	s := startCfgSKS(t, ks, pubsubsec.KeyPusherConfig{})
+	require.NoError(t, s.p.AddPushTarget(pubsubsec.PushTarget{ApplicationURI: "urn:in", EndpointURL: "opc.tcp://h:4840",
+		SecurityPolicyURI: basic256Sha256, RequestedKeyCount: 3, RetryInterval: time.Minute, Folder: []string{"a", "b"}}))
+	_, err := s.p.ConnectSecurityGroup("urn:in", "sg1")
+	require.NoError(t, err)
+	g := &objectGuard{}
+	s.srv.AddGuard(g)
+	r := s.remote(t, signAndEncrypt, "alice")
+
+	group := func(name, policy string, folder ...string) *ua.PubSubConfiguration2DataType {
+		x := fileGroup(name)
+		x.SecurityPolicyURI, x.SecurityGroupFolder = policy, folder
+		return sgFile(x)
+	}
+	target := func(uri string, groups []string, folder ...string) *ua.PubSubConfiguration2DataType {
+		x := fileTarget(uri, groups...)
+		x.PushTargetFolder = folder
+		return &ua.PubSubConfiguration2DataType{PubSubKeyPushTargets: []*ua.PubSubKeyPushTargetDataType{x}}
+	}
+	folder, ok := s.sks.SecurityGroupFolderNodeID("a", "b")
+	require.True(t, ok)
+	inNode := mustGroupNode(t, s, "in")
+	ns := folder.Namespace()
+	pushFolder, pushNode := ua.NewStringNodeID(ns, "PushTargetFolder/a/b"), ua.NewStringNodeID(ns, "PushTarget/urn:in")
+	require.NotNil(t, s.srv.Node(pushFolder))
+	require.NotNil(t, s.srv.Node(pushNode))
+	const aes128, aes256 = pubsubsec.PolicyURIAes128CTR, pubsubsec.PolicyURIAes256CTR
+	root, pushRoot := groupsID, nid(id.PublishSubscribeKeyPushTargets)
+	for _, tc := range []struct {
+		name   string
+		object *ua.NodeID
+		op     ua.PubSubConfigurationRefMask
+		cfg    *ua.PubSubConfiguration2DataType
+		method uint32
+	}{
+		{"add", folder, refAdd | refSG, group("n", aes128, "a", "b"), id.SecurityGroupFolderTypeAddSecurityGroup},
+		{"add in a new folder", folder, refAdd | refSG, group("n", aes128, "a", "b", "c", "d"), id.SecurityGroupFolderTypeAddSecurityGroup},
+		{"add in a new folder of the root", root, refAdd | refSG, group("n", aes128, "c"), id.SecurityGroupFolderTypeAddSecurityGroup},
+		{"add in the root", root, refAdd | refSG, group("n", aes128), id.PublishSubscribeSecurityGroupsAddSecurityGroup},
+		{"move in", folder, refModify | refSG, group("sg1", aes256, "a", "b"), id.SecurityGroupFolderTypeAddSecurityGroup},
+		{"move out", folder, refModify | refSG, group("in", aes128), id.SecurityGroupFolderTypeRemoveSecurityGroup},
+		{"remove", folder, refRemove | refSG, sgFile(fileGroup("in")), id.SecurityGroupFolderTypeRemoveSecurityGroup},
+		{"new keys", inNode, refModify | refSG, group("in", aes256, "a", "b"), id.SecurityGroupTypeInvalidateKeys},
+		{"add target", pushFolder, refAdd | refTarget, target("urn:n", nil, "a", "b"), id.PubSubKeyPushTargetFolderTypeAddPushTarget},
+		{"add target in a new folder", pushFolder, refAdd | refTarget, target("urn:n", nil, "a", "b", "c"), id.PubSubKeyPushTargetFolderTypeAddPushTarget},
+		{"add target in a new folder of the root", pushRoot, refAdd | refTarget, target("urn:n", nil, "c"), id.PubSubKeyPushTargetFolderTypeAddPushTarget},
+		{"move target out", pushFolder, refModify | refTarget, target("urn:in", []string{"sg1"}), id.PubSubKeyPushTargetFolderTypeRemovePushTarget},
+		{"remove target", pushFolder, refRemove | refTarget, target("urn:in", nil), id.PubSubKeyPushTargetFolderTypeRemovePushTarget},
+		{"connect", pushNode, refModify | refTarget, target("urn:in", []string{"sg1", "in"}, "a", "b"), id.PubSubKeyPushTargetTypeConnectSecurityGroups},
+		{"disconnect", pushNode, refModify | refTarget, target("urn:in", nil, "a", "b"), id.PubSubKeyPushTargetTypeDisconnectSecurityGroups},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g.guard(tc.object)
+			res := updateResult(t, r, tc.cfg, false, remote.Ref(tc.op, 0, 0, 0, 0))
+			require.False(t, res.ChangesApplied)
+			require.Equal(t, []ua.StatusCode{ua.StatusBadLocked}, res.Results)
+			require.Equal(t, []string{nid(tc.method).String()}, g.asked)
+			require.Len(t, ks.SecurityGroups(), 2)
+			require.Len(t, s.p.PushTargets(), 1)
+			g.guard(nil)
+
+			// The RolePermissions of the Object.
+			n := s.srv.Node(tc.object)
+			set := func(role *ua.NodeID) {
+				require.NoError(t, n.SetAttribute(ua.AttributeIDRolePermissions, &ua.DataValue{Value: ua.MustVariant([]*ua.ExtensionObject{
+					ua.NewExtensionObject(&ua.RolePermissionType{RoleID: role, Permissions: ^ua.PermissionType(0)}),
+				})}))
+			}
+			set(ua.RoleOperator.NodeID())
+			res = updateResult(t, r, tc.cfg, false, remote.Ref(tc.op, 0, 0, 0, 0))
+			require.Equal(t, []ua.StatusCode{ua.StatusBadUserAccessDenied}, res.Results)
+			set(ua.RoleSecurityKeyServerAdmin.NodeID())
+		})
+	}
+	// Allowed, with the folder to make: nothing was refused for another reason.
+	for _, tc := range []struct {
+		op  ua.PubSubConfigurationRefMask
+		cfg *ua.PubSubConfiguration2DataType
+	}{
+		{refAdd | refSG, group("n", aes128, "a", "b", "c", "d")},
+		{refModify | refSG, group("in", aes256, "a", "b")},
+		{refAdd | refTarget, target("urn:n", []string{"n"}, "a", "b", "c")},
+		{refModify | refTarget, target("urn:in", []string{"in"}, "a", "b")},
+	} {
+		res := updateResult(t, r, tc.cfg, false, remote.Ref(tc.op, 0, 0, 0, 0))
+		require.Equal(t, []ua.StatusCode{ua.StatusOK}, res.Results)
+	}
+}

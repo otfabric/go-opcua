@@ -60,9 +60,10 @@ func (s *Server) beginPubSubChange() func() {
 
 // Unsettled is for a [PubSubConfigurationHook] that accepts the change and does
 // not know whether its durable records have it, or owes them: the WriterGroups
-// of the change do not publish until settled, which the server calls in the
-// PubSub transaction, returns true. A restart then never finds a GroupVersion
-// below one that was published (Part 14 §6.3.1.1.2, Part 4 §7.43).
+// of the change do not publish, and its DataSetReaders do not receive, until
+// settled, which the server calls in the PubSub transaction, returns true. A
+// restart then never finds a GroupVersion below one that was published (Part 14
+// §6.3.1.1.2, Part 4 §7.43).
 func (ch *PubSubChange) Unsettled(settled func() bool) {
 	if ch.owe != nil {
 		ch.owe(settled)
@@ -72,11 +73,12 @@ func (ch *PubSubChange) Unsettled(settled func() bool) {
 func (s *Server) owePubSub(settled func() bool) { s.ps.owed = append(s.ps.owed, settled) }
 
 // HoldPubSubConfiguration keeps the WriterGroups that changes add, or whose
-// DataSetWriters they change, from publishing until release is called, for a
-// change of several steps whose durable records are written at its end: the
+// DataSetWriters they change, from publishing, and the DataSetReaders they add
+// from receiving, until release is called, for a change of several steps whose
+// durable records are written at its end: the
 // GroupVersions of the steps between are not used, and that of the end is
 // durable before it is published. With a settled function they publish once
-// it returns true, as with [PubSubChange.Unsettled]. The other WriterGroups go
+// it returns true, as with [PubSubChange.Unsettled]. The other components go
 // on. It restores the configuration of [WithPubSubStore] first, and returns the
 // error of that; ua.StatusBadNotSupported without PubSub. release must be called
 // outside of the PubSub transaction.

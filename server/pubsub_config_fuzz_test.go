@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/pubsub"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
@@ -99,8 +100,10 @@ func FuzzPubSubConfigUpdate(f *testing.F) {
 		if err := p.AddPushTarget(pubsubsec.PushTarget{ApplicationURI: "urn:t", EndpointURL: "opc.tcp://h:4840", SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, RequestedKeyCount: 3, RetryInterval: time.Hour}); err != nil {
 			t.Fatal(err)
 		}
-		h := &SecurityKeyService{ks: ks, push: &pushTargets{p: p}}
-		u.sks = h.newUpdate(func(pubsubsec.Operation, string, uint32) ua.StatusCode { return ua.StatusOK })
+		root := func(n uint32) *Node { return NewNode(ua.NewNumericNodeID(0, n), nil, nil, nil) }
+		h := &SecurityKeyService{ks: ks, folders: map[string]*Node{"": root(id.PublishSubscribeSecurityGroups)},
+			push: &pushTargets{p: p, root: root(id.PublishSubscribeKeyPushTargets)}}
+		u.sks = h.newUpdate(func(pubsubsec.Operation, string, *ua.NodeID, uint32) ua.StatusCode { return ua.StatusOK })
 		results := u.run(refs)
 		if len(results) != len(refs) {
 			t.Fatalf("%d results for %d references", len(results), len(refs))

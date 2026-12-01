@@ -82,6 +82,12 @@ func CMFileSessions(c *ConnectionManager) int {
 	return len(c.file.sessions)
 }
 
+// CMFileOpen opens the file of c for Read with the content of content.
+func CMFileOpen(c *ConnectionManager, content func(context.Context) ([]byte, error)) error {
+	_, err := (&cmFileBackend{SnapshotFile: &server.SnapshotFile{Content: content}, f: c.file}).Open(context.Background(), ua.OpenFileModeRead)
+	return err
+}
+
 // SetLockClock replaces the clock of the Locks of the ControlGroups.
 func SetLockClock(c *Connections, now func() time.Time) { c.ctl.clock.Store(&now) }
 

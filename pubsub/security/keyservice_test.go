@@ -312,6 +312,7 @@ func TestAuthorize(t *testing.T) {
 		seen = append(seen, op.String()+":"+id)
 		return nil
 	}))
+	require.NoError(t, ks.AddSecurityGroup(group("g", 1, 1)))
 	for _, op := range []Operation{OpGetSecurityKeys, OpSetSecurityKeys, OpAddSecurityGroup, OpRemoveSecurityGroup, OpGetSecurityGroup} {
 		require.NoError(t, ks.Authorize(ctx, anon, op, "g"))
 	}
@@ -465,4 +466,69 @@ func TestAuthorize_Configuration(t *testing.T) {
 	for _, op := range []Operation{OpGetSecurityKeys, OpSetSecurityKeys, OpGetSecurityGroup} {
 		require.ErrorIs(t, Authorize(ctx, AllowAll, &Caller{SecurityMode: ua.MessageSecurityModeSign}, op, "sg"), ua.StatusBadSecurityModeInsufficient)
 	}
+}
+
+// TestAuthorizedSecurityKeys: the keys are those of the SecurityGroup that the
+// decision was about (OPC 10000-14 §8.3.2): one that the Authorizer sees replaced,
+// modified or removed gives no keys to the caller of before.
+func TestAuthorizedSecurityKeys(t *testing.T) {
+	ctx := context.Background()
+	admin := ua.RoleSecurityAdmin.NodeID()
+	caller := &Caller{SecurityMode: ua.MessageSecurityModeSignAndEncrypt, Identity: &ua.UserNameIdentityToken{UserName: "alice"}, Roles: []*ua.NodeID{ua.RoleObserver.NodeID()}}
+	strict := group("sg", 3, 2)
+	strict.RolePermissions = []*ua.RolePermissionType{{RoleID: admin, Permissions: ua.PermissionTypeCall}}
+	replace := func(ks *KeyService, cfg SecurityGroupConfig) error {
+		if err := ks.RemoveSecurityGroup("sg"); err != nil {
+			return err
+		}
+		return ks.AddSecurityGroup(cfg)
+	}
+	for _, tc := range []struct {
+		name string
+		do   func(ks *KeyService) error
+		want error
+	}{
+		{"as it is", func(*KeyService) error { return nil }, nil},
+		{"new keys", func(ks *KeyService) error { return ks.InvalidateKeys("sg") }, nil},
+		{"removed", func(ks *KeyService) error { return ks.RemoveSecurityGroup("sg") }, ua.StatusBadNotFound},
+		{"replaced by the same", func(ks *KeyService) error { return replace(ks, group("sg", 3, 2)) }, ua.StatusBadUserAccessDenied},
+		{"replaced by a stricter one", func(ks *KeyService) error { return replace(ks, strict) }, ua.StatusBadUserAccessDenied},
+		{"modified", func(ks *KeyService) error {
+			_, err := ks.UpdateConfiguration(nil, ConfigurationUpdate{ModifyGroups: []SecurityGroupConfig{strict}})
+			return err
+		}, ua.StatusBadUserAccessDenied},
+		{"replaced as one", func(ks *KeyService) error {
+			_, err := ks.UpdateConfiguration(nil, ConfigurationUpdate{RemoveGroups: []string{"sg"}, AddGroups: []SecurityGroupConfig{group("sg", 3, 2)}})
+			return err
+		}, ua.StatusBadUserAccessDenied},
+		{"refused", func(*KeyService) error { return ua.StatusBadIdentityTokenRejected }, ua.StatusBadIdentityTokenRejected},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var ks *KeyService
+			ks = NewKeyService(WithAuthorizer(func(context.Context, *Caller, Operation, string) error { return tc.do(ks) }))
+			require.NoError(t, ks.AddSecurityGroup(group("sg", 3, 2)))
+			keys, err := ks.AuthorizedSecurityKeys(ctx, caller, "sg", 0, 1)
+			if tc.want != nil {
+				require.ErrorIs(t, err, tc.want)
+				require.Nil(t, keys)
+				return
+			}
+			require.NoError(t, err)
+			want, err := ks.GetSecurityKeys("sg", 0, 1)
+			require.NoError(t, err)
+			require.Equal(t, want.Keys, keys.Keys)
+		})
+	}
+
+	ks := NewKeyService(WithAuthorizer(AllowAll))
+	require.NoError(t, ks.AddSecurityGroup(strict))
+	_, err := ks.AuthorizedSecurityKeys(ctx, caller, "sg", 0, 1)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	require.ErrorIs(t, ks.Authorize(ctx, caller, OpGetSecurityKeys, "sg"), ua.StatusBadUserAccessDenied)
+	_, err = ks.AuthorizedSecurityKeys(ctx, &Caller{SecurityMode: ua.MessageSecurityModeSign, Roles: []*ua.NodeID{admin}}, "sg", 0, 1)
+	require.ErrorIs(t, err, ua.StatusBadSecurityModeInsufficient)
+	// A group that is not there has no RolePermissions that allow anything.
+	_, err = ks.AuthorizedSecurityKeys(ctx, caller, "none", 0, 1)
+	require.ErrorIs(t, err, ua.StatusBadNotFound)
+	require.ErrorIs(t, ks.Authorize(ctx, caller, OpGetSecurityKeys, "none"), ua.StatusBadNotFound)
 }

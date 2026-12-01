@@ -693,6 +693,7 @@ func TestClientHTTPSCertificate(t *testing.T) {
 	before := checks.Load()
 	require.Eventually(t, func() bool { return checks.Load() >= before+3 }, recoveryTimeout, 5*time.Millisecond, "three checks")
 	require.NoError(t, readCurrentTime(c))
+	require.True(t, c.ChannelEncrypted(), "a SecurityPolicy other than None")
 
 	clock.advance(2 * time.Hour)
 	waitState(t, c, opcua.Reconnecting)

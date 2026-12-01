@@ -495,21 +495,32 @@ func (h *SecurityKeyService) getSecurityKeys(ctx context.Context, _, _ *ua.NodeI
 	if _, ok := h.ks.SecurityGroup(gid); !ok {
 		return nil, ua.StatusBadNotFound
 	}
-	if err := h.ks.Authorize(ctx, c, pubsubsec.OpGetSecurityKeys, gid); err != nil {
-		return nil, pubsubsec.StatusCode(err)
-	}
 	// "... the Call Permission set for the RolePermissions parameter for the
 	// related SecurityGroupType Object" (§8.3.2): the parameter is part of the
-	// configuration, which Authorize checks, and the Object may have
-	// RolePermissions as any other node.
-	if nid, ok := h.SecurityGroupNodeID(gid); ok {
-		if st := h.srv.checkRolePermission(&session{roles: c.Roles}, nid, ua.PermissionTypeCall); st != ua.StatusOK {
-			return nil, st
+	// configuration, which the KeyService checks, and the Object may have
+	// RolePermissions as any other node. They are checked once more with the
+	// keys in hand: what allows the call is there at its end. A group added after
+	// Close has no Object.
+	mayCall := func() (has bool, sc ua.StatusCode) {
+		nid, ok := h.SecurityGroupNodeID(gid)
+		if !ok {
+			return false, ua.StatusOK
 		}
+		return true, h.srv.checkRolePermission(&session{roles: c.Roles}, nid, ua.PermissionTypeCall)
 	}
-	r, err := h.ks.GetSecurityKeys(gid, in.StartingTokenID, in.RequestedKeyCount)
+	had, before := mayCall()
+	r, err := h.ks.AuthorizedSecurityKeys(ctx, c, gid, in.StartingTokenID, in.RequestedKeyCount)
 	if err != nil {
 		return nil, pubsubsec.StatusCode(err)
+	}
+	has, after := mayCall()
+	switch {
+	case before != ua.StatusOK:
+		return nil, before
+	case had && !has: // it was removed meanwhile
+		return nil, ua.StatusBadNotFound
+	case after != ua.StatusOK:
+		return nil, after
 	}
 	out := uamethod.PubSubKeyServiceTypeGetSecurityKeysOutput{
 		SecurityPolicyURI: r.SecurityPolicyURI,

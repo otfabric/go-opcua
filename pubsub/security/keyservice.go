@@ -118,6 +118,7 @@ type sksGroup struct {
 	cur      int
 	curStart time.Time // when the current key became current
 	instance string    // StoredGroup.Instance
+	added    *bool     // tells the group from one added later with its id
 }
 
 type sksKey struct {
@@ -144,15 +145,49 @@ func NewKeyService(opts ...Option) *KeyService {
 // the RolePermissions of the SecurityGroup as well: "If the user used to call
 // this Method does not have the Call Permission set for the RolePermissions
 // parameter for the related SecurityGroupType Object, the Server shall return
-// Bad_UserAccessDenied" (Part 14 §8.3.2).
+// Bad_UserAccessDenied" (Part 14 §8.3.2). OpGetSecurityKeys of an unknown group
+// is Bad_NotFound. The decision is about the group as it is at the call: to read
+// keys with it, use AuthorizedSecurityKeys.
 func (ks *KeyService) Authorize(ctx context.Context, c *Caller, op Operation, securityGroupID string) error {
 	if err := Authorize(ctx, ks.authorizer, c, op, securityGroupID); err != nil || op != OpGetSecurityKeys {
 		return err
 	}
-	if g, _ := ks.SecurityGroup(securityGroupID); !mayCall(g.RolePermissions, c) {
+	g, ok := ks.SecurityGroup(securityGroupID)
+	if !ok {
+		return errGroup(securityGroupID, ua.StatusBadNotFound)
+	}
+	if !mayCall(g.RolePermissions, c) {
 		return ua.StatusBadUserAccessDenied
 	}
 	return nil
+}
+
+// AuthorizedSecurityKeys returns the keys of GetSecurityKeys to a remote caller
+// that Authorize allows OpGetSecurityKeys: the decision and the keys are of one
+// and the same group. The Authorizer is asked without a lock; a group that was
+// removed, added again or modified meanwhile is Bad_UserAccessDenied, since the
+// decision was about another one.
+func (ks *KeyService) AuthorizedSecurityKeys(ctx context.Context, c *Caller, securityGroupID string, startingTokenID, requestedKeyCount uint32) (*SecurityKeys, error) {
+	ks.mu.Lock()
+	asked, ok := ks.groups[securityGroupID]
+	ks.mu.Unlock()
+	if err := Authorize(ctx, ks.authorizer, c, OpGetSecurityKeys, securityGroupID); err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errGroup(securityGroupID, ua.StatusBadNotFound)
+	}
+	now := ks.now()
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	g, ok := ks.groups[securityGroupID]
+	if !ok {
+		return nil, errGroup(securityGroupID, ua.StatusBadNotFound)
+	}
+	if g.added != asked.added || !sameGroupConfig(g.cfg, asked.cfg) || !mayCall(g.cfg.RolePermissions, c) {
+		return nil, errGroup(securityGroupID, ua.StatusBadUserAccessDenied)
+	}
+	return ks.keysLocked(g, startingTokenID, requestedKeyCount, now)
 }
 
 // OnChange registers a function called after a SecurityGroup was added,
@@ -269,7 +304,7 @@ func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.T
 		return nil, err
 	}
 	cfg = cloneConfig(cfg)
-	g := &sksGroup{cfg: cfg, policy: policy, curStart: now}
+	g := &sksGroup{cfg: cfg, policy: policy, curStart: now, added: new(bool)}
 	if g.entries, err = ks.generate(policy, first, uint64(cfg.MaxFutureKeyCount)+1); err != nil {
 		return nil, err
 	}
@@ -338,16 +373,20 @@ func cloneConfig(c SecurityGroupConfig) SecurityGroupConfig {
 //   - FirstTokenID is the token id of the first key returned, TimeToNextKey
 //     the time until the current key changes, KeyLifetime the group's.
 //
-// It does not authorize the caller, see Authorize. An unknown group is
-// Bad_NotFound.
+// It does not authorize the caller, see AuthorizedSecurityKeys. An unknown group
+// is Bad_NotFound.
 func (ks *KeyService) GetSecurityKeys(securityGroupID string, startingTokenID, requestedKeyCount uint32) (*SecurityKeys, error) {
 	now := ks.now()
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
 	g, ok := ks.groups[securityGroupID]
 	if !ok {
-		return nil, fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
+		return nil, errGroup(securityGroupID, ua.StatusBadNotFound)
 	}
+	return ks.keysLocked(g, startingTokenID, requestedKeyCount, now)
+}
+
+func (ks *KeyService) keysLocked(g *sksGroup, startingTokenID, requestedKeyCount uint32, now time.Time) (*SecurityKeys, error) {
 	if err := ks.advanceLocked(g, now); err != nil {
 		return nil, err
 	}

@@ -88,6 +88,7 @@ func TestDynamicTypeDecoding_JSON(t *testing.T) {
 
 			c := dynClient(t, url, append(opts, DynamicTypeDecoding(true))...)
 			require.True(t, c.SecureChannel().IsJSON())
+			require.False(t, c.ChannelEncrypted(), "the SecurityPolicy None")
 			v, err := read(c, dynVarOuter)
 			require.NoError(t, err)
 			require.Equal(t, []any{int32(1), "one"}, v.(*ua.ExtensionObject).Value.(*ua.DynamicStructure).Fields)

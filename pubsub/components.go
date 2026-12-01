@@ -298,6 +298,8 @@ type dataSetReader struct {
 
 	// Subscribing state, guarded by PubSub.mu.
 	running bool
+	// held: the change that added the reader holds it back (Change).
+	held bool
 	// keysExpired: the reader is in Error because its keys expired.
 	keysExpired bool
 	timer       *timerRef
@@ -1261,6 +1263,7 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 		streams: map[streamKey]*stream{},
 		meta:    probing{info: message.InformationDataSetMetaData},
 		conf:    probing{info: message.InformationDataSetWriterConfig},
+		held:    p.changes > 0,
 	}
 	r.pub, r.hasPub, _ = publisherIDOf(cfg.PublisherID)
 	if ms, ok := eoValue(cfg.MessageSettings).(*ua.UADPDataSetReaderMessageDataType); ok {

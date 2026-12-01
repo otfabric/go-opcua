@@ -18,6 +18,9 @@ Safeguards of the PubSub configuration. Check [docs/upgrading.md](docs/upgrading
 ### Fixed
 
 - SetSecurityKeys: the keys of one Security Key Service no longer mix with or replace those of another for the same SecurityGroupId. When the configuration names another one, its first push replaces the whole list.
+- GetSecurityKeys: the decision and the keys are of the same SecurityGroup. One that is removed, replaced or modified while the Authorizer decides gives no keys (`Bad_UserAccessDenied`, `Bad_NotFound`), and an unknown SecurityGroup is `Bad_NotFound` in `KeyService.Authorize` too.
+- CloseAndUpdate: the elements for SecurityGroups and push targets need what a call of their Method on its Object does, in folders below the root folder as well: its RolePermissions, AccessRestrictions, AccessController and Guards.
+- A change of the PubSub configuration that is refused and undone delivers nothing to the targets of the DataSetReaders it added, and its Responders execute no Action requests: they wait until the change stands, as its WriterGroups do.
 - Inline credentials are null in the audit events of the UAFX Methods, of the calls of a ConnectionManager and in the Events of an `fxcm.Observer`, at any depth in those of the PubSub Methods, also of refused calls. The password in the URL of a broker is not in errors, logs, the Variable Url and discovery announcements.
 - `GetEndpoints`, `FindServers`, `FindServersOnNetwork` and `DiscoverServers` with one slice of options may be called at the same time: they wrote to its spare capacity.
 
@@ -25,7 +28,7 @@ Safeguards of the PubSub configuration. Check [docs/upgrading.md](docs/upgrading
 
 - `server.Server.CheckPubSubDisable` and `CheckPubSubRemove`.
 - `opcua.Client.ChannelEncrypted`, `uamethod.ErrNotEncrypted` and `fxcm.EncryptedSession`.
-- `security.KeyRing.ReplaceKeys` and `pubsub.WithDefaultSecurityKeyServices`.
+- `security.KeyRing.ReplaceKeys`, `security.KeyService.AuthorizedSecurityKeys` and `pubsub.WithDefaultSecurityKeyServices`.
 
 ---
 

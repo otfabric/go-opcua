@@ -371,9 +371,11 @@ func (p *PubSub) startVersion(g *writerGroup) error {
 
 // Change is a change of the configuration that is in progress. While there is
 // one, the WriterGroups it adds and those whose DataSetWriters it changes do
-// not publish and are not announced, and what it changes does not use their
-// GroupVersions: a change that is undone before it ends leaves them as they
-// were. The other components go on.
+// not publish, are not announced and execute no Action requests, and what it
+// changes does not use their GroupVersions: a change that is undone before it ends
+// leaves them as they were. The DataSetReaders it adds, also in place of those it
+// changes, stay PreOperational and do not subscribe: one that is undone delivers
+// nothing to their targets. The other components go on.
 //
 // A Change is for one that changes its configuration in several steps, or that
 // may have to undo it, as the server does that stores it first.
@@ -419,8 +421,8 @@ func (p *PubSub) beginChange(undo bool) *Change {
 }
 
 // End ends the change. With publish the WriterGroups it held back publish, with
-// the GroupVersion they have now. Without, they stay held back until a later
-// change ends with publish: the caller does not know yet whether the
+// the GroupVersion they have now, and the DataSetReaders it held back subscribe.
+// Without, they stay held back until a later change ends with publish: the caller does not know yet whether the
 // configuration is the one that stands. End does nothing the second time.
 func (c *Change) End(publish bool) {
 	p := c.p
@@ -455,17 +457,34 @@ func (c *Change) End(publish bool) {
 			p.emit(Event{Type: EventGroupVersionChanged, Component: g.info()})
 		}
 	}
+	for _, r := range p.readers() {
+		r.held = false
+	}
+	if p.running {
+		p.reconcileLocked()
+	}
 	close(p.released)
 	p.released, p.standing = nil, nil
 }
 
-// Holds reports whether WriterGroups are held back, by this change or one
-// before it that ended without publishing.
+// Holds reports whether WriterGroups or DataSetReaders are held back, by this
+// change or one before it that ended without publishing.
 func (c *Change) Holds() bool {
 	p := c.p
 	p.lock()
 	defer p.unlock()
-	return slices.ContainsFunc(p.writerGroups(), func(g *writerGroup) bool { return g.held })
+	return slices.ContainsFunc(p.writerGroups(), func(g *writerGroup) bool { return g.held }) ||
+		slices.ContainsFunc(p.readers(), func(r *dataSetReader) bool { return r.held })
+}
+
+func (p *PubSub) readers() []*dataSetReader {
+	var out []*dataSetReader
+	for _, c := range p.conns {
+		for _, g := range c.rgs {
+			out = append(out, g.readers...)
+		}
+	}
+	return out
 }
 
 func (p *PubSub) writerGroups() []*writerGroup {

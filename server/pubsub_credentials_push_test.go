@@ -163,11 +163,17 @@ func testManagedKeyCredentials(t *testing.T, ctrl server.AccessController) {
 	}
 	dv, _ := status()
 	require.Equal(t, ua.StatusBadWaitingForInitialData, dv.Status)
+	credential := func(secret string) *uamethod.KeyCredentialConfigurationTypeUpdateCredentialInput {
+		return &uamethod.KeyCredentialConfigurationTypeUpdateCredentialInput{CredentialID: "plant", CredentialSecret: []byte(secret)}
+	}
 	update := func(c *opcua.Client, secret string) error {
-		return uamethod.CallKeyCredentialConfigurationTypeUpdateCredential(ctx, c, obj, nil, &uamethod.KeyCredentialConfigurationTypeUpdateCredentialInput{CredentialID: "plant", CredentialSecret: []byte(secret)})
+		return uamethod.CallKeyCredentialConfigurationTypeUpdateCredential(ctx, c, obj, nil, credential(secret))
 	}
 	require.ErrorIs(t, update(bob, "g00d-s3cret"), ua.StatusBadUserAccessDenied)
-	require.ErrorIs(t, update(signed, "g00d-s3cret"), ua.StatusBadSecurityModeInsufficient)
+	// The client does not send it; the server refuses one that does.
+	require.ErrorIs(t, update(signed, "g00d-s3cret"), uamethod.ErrNotEncrypted)
+	require.Equal(t, ua.StatusBadSecurityModeInsufficient,
+		callRaw(t, signed, obj, uamethod.KeyCredentialConfigurationTypeUpdateCredential.NodeID(0), credential("g00d-s3cret").Pack()...).StatusCode)
 	require.NoError(t, update(alice, "wr0ng-s3cret"))
 	require.Eventually(t, func() bool { _, st := status(); return st == ua.StatusBadIdentityTokenRejected }, 20*time.Second, 5*time.Millisecond)
 	require.NoError(t, update(alice, "g00d-s3cret"))
