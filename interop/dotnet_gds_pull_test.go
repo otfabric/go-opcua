@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 // The GDS pull model (Part 12 §6, §7.9) against UA-.NETStandard: the
-// opcua-interop adapter dotnet-gds (opcua-interop v0.22.1, CONTAINER_CONTRACT
+// opcua-interop adapter dotnet-gds (opcua-interop v0.23.1, CONTAINER_CONTRACT
 // §16) runs the stack's Global Discovery Server and GDS client on
 // OPCFoundation.NetStandard.Opc.Ua.Gds.Server / .Gds.Client 2.0.2.
 //
@@ -43,8 +43,8 @@ import (
 const (
 	dotnetGDSEnv = "DOTNET_GDS_IMAGE"
 	// defaultDotnetGDSImage is the dotnet-gds adapter of opcua-interop
-	// v0.22.1, by digest; an opt-in peer until it moves to the pinned peers.
-	defaultDotnetGDSImage = "ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:e5674dbf4f5476163dfefd2617ca019f92006fcfdaf338170f6b2c335062e9fd"
+	// v0.23.1, by digest; an opt-in peer until it moves to the pinned peers.
+	defaultDotnetGDSImage = "ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:86a8e36ef93df043af2e4e07cfb18bc2ca224f9a280ff64a991e0ba648c88c6d"
 
 	// The GDS administrator of the fixture (opcua-interop
 	// fixtures/gds/fixture.json) and of the go GDS.
@@ -54,7 +54,7 @@ const (
 
 func init() {
 	optionalPeerImageEnv[dotnetGDSEnv] = true
-	peerInteropVersion[dotnetGDSEnv] = "v0.22.1"
+	peerInteropVersion[dotnetGDSEnv] = "v0.23.1"
 }
 
 // requireDotnetGDS skips (or fails with OPCUA_INTEROP_REQUIRE_CAPABILITIES=1)
@@ -69,7 +69,7 @@ func requireDotnetGDS(t *testing.T, list string) {
 		have = caps.ClientOperations
 	}
 	if !slices.Contains(have, "gds-pull") {
-		capabilityUnavailable(t, "adapter %s (version %s) has no %s gds-pull (opcua-interop v0.22.1 dotnet-gds)", image, caps.Adapter.Version, list)
+		capabilityUnavailable(t, "adapter %s (version %s) has no %s gds-pull (opcua-interop v0.23.1 dotnet-gds)", image, caps.Adapter.Version, list)
 	}
 }
 

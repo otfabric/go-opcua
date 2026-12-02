@@ -4,7 +4,7 @@
 
 // Harness for the node-opcua (TypeScript / Node.js,
 // https://github.com/node-opcua/node-opcua) adapter of opcua-interop, new in
-// opcua-interop v0.9.0 and pinned at v0.22.1 (node-opcua 2.189.0).
+// opcua-interop v0.9.0 and pinned at v0.23.1 (node-opcua 2.189.0).
 //
 //	NODE_OPCUA_IMAGE   Docker image of the node-opcua adapter (default: defaultNodeOpcuaImage)
 //
@@ -25,7 +25,7 @@
 //
 // node-opcua validates peer certificates against the trusted CA of the
 // adapter's PKI (<pki>/trusted/certs), so the node-opcua-server /
-// node-opcua-client identities of the opcua-interop v0.22.1 test PKI
+// node-opcua-client identities of the opcua-interop v0.23.1 test PKI
 // (certs/generate.sh, or certs/generate.sh --add-node-opcua for an existing
 // PKI) are all the secure tests need.
 package interop
@@ -49,7 +49,7 @@ import (
 // client against the go server, for subtests a shared test builds.
 const dirNodeOpcuaClientToGoServer = "node-opcua-client-to-go-server"
 
-const defaultNodeOpcuaImage = "ghcr.io/otfabric/opcua-interop-node-opcua@sha256:f22b94ca12cbdf20de6fe234d60d3df3c4ed165233551dd08acd3fabcdd8f8ed"
+const defaultNodeOpcuaImage = "ghcr.io/otfabric/opcua-interop-node-opcua@sha256:b6d91252093159e95241d447d704027299d4bfb1d4676215cce374a2e306512b"
 
 // requireNodeOpcuaImage skips (or fails with
 // OPCUA_INTEROP_REQUIRE_CAPABILITIES=1 when NODE_OPCUA_IMAGE is set) when

@@ -9,7 +9,7 @@ ledger row says `unsupported` with the same reason.
 
 Versions: the peers are open62541 1.5.10, Eclipse Milo 1.1.8, async-opcua
 0.19.0, UA-.NETStandard 2.0.2, node-opcua 2.189.0 and opcua-asyncio
-(`asyncua`) 2.1.0, as packaged by opcua-interop v0.22.1. The interop suite runs
+(`asyncua`) 2.1.0, as packaged by opcua-interop v0.23.1. The interop suite runs
 against them for every pull request that changes code: a test that pins a
 deviation fails when the peer no longer has it, one that skips does not. The
 entries were last read one by one against go-opcua v1.31.0 (2026-11-12);
