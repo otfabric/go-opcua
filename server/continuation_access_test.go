@@ -72,11 +72,11 @@ func TestBrowseNext_SessionDiagnostics(t *testing.T) {
 	own := ua.NewNumericNodeID(0, 1)
 	point := func() []byte {
 		cps := svc.cps.begin(sessionKey(sess), 10)
-		return cps.store(browseContinuation{
+		return cps.storeNext(browseContinuation{
 			node: ua.NewNumericNodeID(0, id.ServerServerDiagnosticsSessionsDiagnosticsSummary),
 			refs: []*ua.ReferenceDescription{ref(other), ref(own), ref(own)},
 			max:  2,
-		})
+		}, 0)
 	}
 	next := func() *ua.BrowseResult {
 		t.Helper()

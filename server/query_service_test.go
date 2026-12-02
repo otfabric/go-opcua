@@ -155,7 +155,8 @@ func TestQueryService_DataSetBounds(t *testing.T) {
 
 	scope.references = (maxQueryPageReferences - scope.references) / 2
 	cont := queryContinuation{filter: &ua.ContentFilter{}, left: []queryCandidate{{node: large, td: td, ntd: ntd}, {node: large, td: td, ntd: ntd}}}
-	cp, sets := svc.page(scope, svc.begin(nil), cont)
+	cp, sets, ok := svc.page(scope, svc.begin(nil), cont, false)
+	require.True(t, ok)
 	require.Len(t, sets, 1)
 	require.NotEmpty(t, cp)
 	require.Equal(t, int32(7), sets[0].Values[1].Value())

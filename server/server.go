@@ -137,6 +137,9 @@ type Server struct {
 	// are released with their session (sessionRemoved).
 	view  *ViewService
 	query *QueryService
+	// cpMemory is what the Browse and Query continuation points of all
+	// sessions hold (WithMaxContinuationPointBytes).
+	cpMemory cpMemory
 
 	// eventItems tracks event-monitored-item filter state.
 	eventItems *eventItemRegistry
@@ -301,6 +304,8 @@ type serverConfig struct {
 	maxMonitoredItemsPerSubscription int
 	maxBrowseContinuationPoints      int
 	maxQueryContinuationPoints       int
+	maxContinuationPointBytes        int
+	maxContinuationPointBytesSession int
 
 	// query enables the Query service set (WithQuery).
 	query bool

@@ -445,6 +445,7 @@ application that changes a default documents its own value.
 | Browse continuation points | 10 per Session | `WithMaxBrowseContinuationPoints` | MaxBrowseContinuationPoints |
 | Query continuation points | 5 per Session | `WithMaxQueryContinuationPoints` | MaxQueryContinuationPoints |
 | History continuation points | 100 per Session | | MaxHistoryContinuationPoints |
+| Memory of the Browse and Query continuation points | about 16 MiB per Session for each of the two (the References or nodes not yet returned, and the ContentFilter of a Query), 128 MiB in all; a new point that does not fit without the earlier ones of its Session is refused, a BrowseNext or QueryNext never is | `WithMaxContinuationPointBytesPerSession`, `WithMaxContinuationPointBytes` | |
 | Subscriptions | 1024 in all, 64 per Session | `WithMaxSubscriptions`, `WithMaxSubscriptionsPerSession` | MaxSubscriptions, MaxSubscriptionsPerSession |
 | Publish requests | max(100, MaxSubscriptionsPerSession + 1) queued per Session; the oldest is answered `Bad_TooManyPublishRequests` | follows `WithMaxSubscriptionsPerSession` | |
 | MonitoredItems | 100000 in all, 20000 per Session, 10000 per Subscription | `WithMaxMonitoredItems`, `WithMaxMonitoredItemsPerSession`, `WithMaxMonitoredItemsPerSubscription` | MaxMonitoredItems, MaxMonitoredItemsPerSubscription |

@@ -2003,6 +2003,8 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithMaxMonitoredItemsPerSession(n int)` | Most monitored items of the subscriptions of one session (default 20000); `BadTooManyMonitoredItems` beyond it |
 | `WithMaxBrowseContinuationPoints(n int)` | Browse continuation points one session holds (default 10): a Browse that needs more frees those of earlier requests, and its nodes beyond the limit are `BadNoContinuationPoints`; published as `MaxBrowseContinuationPoints` |
 | `WithMaxQueryContinuationPoints(n int)` | QueryFirst continuation points one session holds (default 5): a QueryFirst that needs one more frees the oldest; published as `MaxQueryContinuationPoints` |
+| `WithMaxContinuationPointBytesPerSession(n int)` | About how many bytes the Browse continuation points of one session hold, and as many its Query points (default 16 MiB): a new point that does not fit frees the earlier ones of the session, the oldest first; when that is not enough the Browse operation is `Bad_NoContinuationPoints`, the QueryFirst `Bad_OutOfMemory`. BrowseNext and QueryNext are never refused |
+| `WithMaxContinuationPointBytes(n int)` | About how many bytes the Browse and Query continuation points of all sessions hold together (default 128 MiB), with the same refusals |
 | `WithQuery(enabled bool)` | Serve QueryFirst / QueryNext (default off: `BadServiceUnsupported`); results honour the access controller and AccessRestrictions as Browse and Read do |
 | `WithMetrics(m ServerMetrics)` | Metrics handler |
 | `WithSessionObserver(o SessionObserver)` | Told about client connections and sessions as they begin and end; see [SessionObserver](#sessionobserver) |
