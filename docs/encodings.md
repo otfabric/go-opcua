@@ -336,7 +336,12 @@ Both decoders are meant to be usable on untrusted input:
   and malformed NodeIds, Guids, DateTimes or base64 are errors;
 - XML DTDs are not processed, only the five predefined entities are known and
   only UTF-8 is accepted;
-- memory use is linear in the size of the document.
+- memory use is linear in the size of the document: a JSON document is parsed
+  into a tree of at most 32 bytes of memory for each byte of the document and
+  16 MiB more, counted before the tree is built, and a document beyond it fails
+  with `StatusBadEncodingLimitsExceeded`. Only a document with hundreds of
+  thousands of values of one character, as `[0,0,0]`, goes beyond it; numbers
+  of more digits, strings and objects stay within it.
 
 The UA Binary codec applies the same nesting limit to Variant, DataValue,
 DiagnosticInfo and ExtensionObject values nested inside each other

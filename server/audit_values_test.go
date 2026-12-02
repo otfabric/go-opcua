@@ -88,10 +88,13 @@ func TestAuditValues_Write(t *testing.T) {
 	e = auditWriteEvent(node, ua.AttributeIDValue)
 	e.EventType = ua.NewNumericNodeID(0, id.SystemEventType)
 	require.Equal(t, []any{value, int32(1), int32(2), nil}, got(e))
-	// One whose node is not known to be readable.
+	// One whose node is not known to be readable: none, or one the address
+	// space does not hold (deleted, or never there), or one of a namespace
+	// the server does not have.
 	ac.set(ua.StatusOK)
 	require.Equal(t, []any{value, denied, denied, nil}, got(auditWriteEvent(nil, ua.AttributeIDValue)))
-	require.Equal(t, []any{value, int32(1), int32(2), nil}, got(auditWriteEvent(f.node("nosuch"), ua.AttributeIDValue)))
+	require.Equal(t, []any{value, denied, denied, nil}, got(auditWriteEvent(f.node("nosuch"), ua.AttributeIDValue)))
+	require.Equal(t, []any{value, denied, denied, nil}, got(auditWriteEvent(ua.NewStringNodeID(999, "x"), ua.AttributeIDValue)))
 
 	// The UserAccessLevel, but not the AccessLevel, is the user's. It is of the
 	// Value only.
@@ -269,4 +272,36 @@ func TestAuditValues_EventHistory(t *testing.T) {
 	}
 	n.rolePermissions[0].Permissions = ^ua.PermissionType(0)
 	require.True(t, s.maySee(context.Background(), sess, values))
+}
+
+// The values of the audit event of a Write of a Node that was deleted since:
+// its rights are unknown, so nobody sees them. Those of a node of a namespace
+// that holds no Nodes are the AccessController's to decide.
+func TestAuditValues_DeletedNode(t *testing.T) {
+	s := newTestServer()
+	ac := &accessSwitch{}
+	s.cfg.accessController = ac
+	ns, _ := addTestNamespace(s)
+	n := ns.Node(ua.NewStringNodeID(ns.ID(), "rw_int32"))
+	require.NotNil(t, n)
+	n.mu.Lock()
+	n.rolePermissions = []*ua.RolePermissionType{{RoleID: ua.RoleSecurityAdmin.NodeID(), Permissions: ^ua.PermissionType(0)}}
+	n.mu.Unlock()
+	reader, auditor := s.sb.NewSession(), s.sb.NewSession()
+	reader.setRoles([]*ua.NodeID{ua.RoleSecurityAdmin.NodeID()})
+	auditor.setRoles(auditorRoles()[1:]) // Operator: no Read of n
+	values := s.auditValuesOf(auditWriteEvent(n.ID(), ua.AttributeIDValue))
+	ctx := context.Background()
+	require.True(t, s.maySee(ctx, reader, values))
+	require.False(t, s.maySee(ctx, auditor, values))
+
+	require.Equal(t, ua.StatusOK, ns.DeleteNode(n.ID()))
+	require.False(t, s.maySee(ctx, auditor, values), "the node was deleted")
+	require.False(t, s.maySee(ctx, reader, values), "the node was deleted")
+
+	m := NewMapNamespace(s, "urn:test:map")
+	values = s.auditValuesOf(auditWriteEvent(ua.NewStringNodeID(m.ID(), "x"), ua.AttributeIDValue))
+	require.True(t, s.maySee(ctx, auditor, values))
+	ac.set(ua.StatusBadUserAccessDenied)
+	require.False(t, s.maySee(ctx, auditor, values))
 }

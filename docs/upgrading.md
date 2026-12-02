@@ -7,6 +7,15 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.49.1
+
+| Change | What to do |
+|---|---|
+| `FileDirectoryConfig.Authorize` is asked for the source of MoveOrCopy as well as for its target: with op `MoveOrCopy`, and for a move also `Delete` | Nothing for an `Authorize` that decides by path. One that allows MoveOrCopy only for certain targets, or refuses `Delete` in a directory where files are renamed, allows the sources it should: check `op` and `path` together |
+| A JSON document whose parse tree would take more than 32 bytes for each byte of it and 16 MiB more is `Bad_EncodingLimitsExceeded` | Nothing, unless a document has hundreds of thousands of values of one character: send fewer at once |
+| The OldValue and NewValue of the audit event of a Write are `Bad_UserAccessDenied` when its SourceNode is no longer in the address space | An auditor that needs the values of deleted nodes takes them from where the application reports audit events itself, such as a log |
+| An event reported with `Server.ReportAuditEvent` is not published by a PubSub PublishedEvents whose filter is narrowed to EventTypes other than the AuditEventType and its subtypes | Report audit events with an EventType of AuditEventType or a subtype, or let the filter of the PublishedEvents through for them |
+
 ## To v1.49.0
 
 | Change | What to do |

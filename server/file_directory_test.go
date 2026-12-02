@@ -759,3 +759,122 @@ func TestFileDirectoryNodeIDs(t *testing.T) {
 		require.Equal(t, ua.StatusOK, sc, name)
 	}
 }
+
+// TestFileDirectoryMoveOrCopyAuthorize: MoveOrCopy asks Authorize for the
+// object it moves or copies as well as for the target, and a move asks
+// Delete for it too, so an Authorize that refuses a path refuses copying
+// out of it and moving out of it.
+func TestFileDirectoryMoveOrCopyAuthorize(t *testing.T) {
+	s := newFileServer(t)
+	ctx, _ := fileSession(s)
+	ns, objects := fileNS(t, s)
+	md := NewMemoryDirectory()
+	require.NoError(t, md.Mkdir("secret"))
+	require.NoError(t, md.WriteFile("secret/key", []byte("k")))
+	require.NoError(t, md.Mkdir("public"))
+
+	under := func(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
+	var (
+		asked  []string
+		refuse func(op, p string) bool
+	)
+	d, err := s.AddFileDirectory(objects, ua.NewStringNodeID(ns.ID(), "fs"), &ua.QualifiedName{Name: "FileSystem"}, FileDirectoryConfig{
+		Backend: md,
+		Authorize: func(_ context.Context, _ *MethodCaller, op, p string) ua.StatusCode {
+			asked = append(asked, op+" "+p)
+			if refuse(op, p) {
+				return ua.StatusBadUserAccessDenied
+			}
+			return ua.StatusOK
+		},
+	})
+	require.NoError(t, err)
+	secret, _, _ := d.Lookup("secret")
+	key, _, _ := d.Lookup("secret/key")
+	public, _, _ := d.Lookup("public")
+
+	unchanged := func(name string) {
+		t.Helper()
+		_, _, ok := d.Lookup("secret/key")
+		require.True(t, ok, name)
+		require.Equal(t, "k", string(md.File("secret/key").(*MemoryFile).Bytes()), name)
+		es, err := md.ReadDir("public")
+		require.NoError(t, err)
+		require.Empty(t, es, name)
+		_, _, ok = d.Lookup("public/key")
+		require.False(t, ok, name)
+	}
+
+	for _, tc := range []struct {
+		name       string
+		refuse     func(op, p string) bool
+		createCopy bool
+		asked      []string
+	}{
+		{
+			name:       "copy out of a refused path",
+			refuse:     func(_, p string) bool { return under(p, "secret") },
+			createCopy: true,
+			asked:      []string{"MoveOrCopy secret/key"},
+		},
+		{
+			name:   "move out of a refused path",
+			refuse: func(_, p string) bool { return under(p, "secret") },
+			asked:  []string{"MoveOrCopy secret/key"},
+		},
+		{
+			name:   "move out of a path where Delete is refused",
+			refuse: func(op, p string) bool { return op == "Delete" && under(p, "secret") },
+			asked:  []string{"MoveOrCopy secret/key", "Delete secret/key"},
+		},
+		{
+			name:       "copy to a refused target",
+			refuse:     func(_, p string) bool { return under(p, "public") },
+			createCopy: true,
+			asked:      []string{"MoveOrCopy secret/key", "MoveOrCopy public/key"},
+		},
+		{
+			name:   "move to a refused target",
+			refuse: func(_, p string) bool { return under(p, "public") },
+			asked:  []string{"MoveOrCopy secret/key", "Delete secret/key", "MoveOrCopy public/key"},
+		},
+	} {
+		asked, refuse = nil, tc.refuse
+		_, sc := methodCall(t, s, ctx, secret, "MoveOrCopy", key, public, tc.createCopy, "")
+		require.Equal(t, ua.StatusBadUserAccessDenied, sc, tc.name)
+		require.Equal(t, tc.asked, asked, tc.name)
+		unchanged(tc.name)
+	}
+
+	// A directory is asked for by its own path.
+	asked, refuse = nil, func(_, p string) bool { return p == "secret" }
+	_, sc := methodCall(t, s, ctx, d.NodeID(), "MoveOrCopy", secret, public, true, "")
+	require.Equal(t, ua.StatusBadUserAccessDenied, sc)
+	require.Equal(t, []string{"MoveOrCopy secret"}, asked)
+	unchanged("a directory")
+
+	// A copy allowed for both paths does not ask Delete; a move does.
+	asked, refuse = nil, func(string, string) bool { return false }
+	_, sc = methodCall(t, s, ctx, secret, "MoveOrCopy", key, public, true, "")
+	require.Equal(t, ua.StatusOK, sc)
+	require.Equal(t, []string{"MoveOrCopy secret/key", "MoveOrCopy public/key"}, asked)
+	require.Equal(t, "k", string(md.File("public/key").(*MemoryFile).Bytes()))
+	_, _, ok := d.Lookup("secret/key")
+	require.True(t, ok, "a copy keeps the source")
+
+	asked = nil
+	out, sc := methodCall(t, s, ctx, secret, "MoveOrCopy", key, public, false, "key2")
+	require.Equal(t, ua.StatusOK, sc)
+	require.Equal(t, []string{"MoveOrCopy secret/key", "Delete secret/key", "MoveOrCopy public/key2"}, asked)
+	require.Equal(t, ua.NewStringNodeID(ns.ID(), "fs/public/key2"), out[0].Value())
+	_, _, ok = d.Lookup("secret/key")
+	require.False(t, ok, "a move removes the source")
+	require.Equal(t, "k", string(md.File("public/key2").(*MemoryFile).Bytes()))
+
+	// The checks of the target come before Authorize.
+	asked, refuse = nil, func(string, string) bool { return true }
+	key2, _, _ := d.Lookup("public/key2")
+	_, sc = methodCall(t, s, ctx, public, "MoveOrCopy", key2, public, true, "key")
+	require.Equal(t, ua.StatusBadBrowseNameDuplicated, sc)
+	require.Empty(t, asked)
+}

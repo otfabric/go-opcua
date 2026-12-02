@@ -30,7 +30,14 @@ type FileDirectoryConfig struct {
 	// Authorize, if set, decides whether the caller may call a Method of a
 	// directory: op is the BrowseName of the Method (CreateDirectory,
 	// CreateFile, Delete, MoveOrCopy) and path the path of the directory or
-	// file it creates or changes. ua.StatusOK allows the call; OPC 10000-20
+	// file it creates, removes, reads or changes. CreateDirectory and
+	// CreateFile ask for the path they create and Delete for the path it
+	// removes. MoveOrCopy asks with op MoveOrCopy for the path of the
+	// object it moves or copies (the source) and for the path it creates
+	// (the target); a move, which removes the source, also asks with op
+	// Delete for the source. The source is asked first, and every question
+	// must be allowed. A directory is asked for by its own path, which
+	// covers what is below it. ua.StatusOK allows the call; OPC 10000-20
 	// §4.3.3 to §4.3.6 give Bad_UserAccessDenied for a refused one. nil
 	// allows every call.
 	Authorize func(ctx context.Context, caller *MethodCaller, op, path string) ua.StatusCode
@@ -349,6 +356,14 @@ func (d *FileDirectory) authorize(ctx context.Context, op, p string) ua.StatusCo
 // is unique among those dir Organizes). One whose nodes would have the NodeIds
 // of others is Bad_InvalidArgument (library interpretation).
 func (d *FileDirectory) newEntryLocked(ctx context.Context, m *uamethod.Method, argument string, dir *dirEntry, name string) ua.StatusCode {
+	if sc := d.checkNameLocked(ctx, m, argument, dir, name); sc != ua.StatusOK {
+		return sc
+	}
+	return d.authorize(ctx, m.Name, childPath(dir, name))
+}
+
+// checkNameLocked is newEntryLocked without the authorization.
+func (d *FileDirectory) checkNameLocked(ctx context.Context, m *uamethod.Method, argument string, dir *dirEntry, name string) ua.StatusCode {
 	if sc := validName(name); sc != ua.StatusOK {
 		return methodargs.OutOfRange(ctx, sc, m, argument)
 	}
@@ -358,7 +373,7 @@ func (d *FileDirectory) newEntryLocked(ctx context.Context, m *uamethod.Method, 
 	if d.takenLocked(dir, name) {
 		return methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, m, argument)
 	}
-	return d.authorize(ctx, m.Name, childPath(dir, name))
+	return ua.StatusOK
 }
 
 // createDirectory is CreateDirectory (OPC 10000-20 §4.3.3).
@@ -457,6 +472,20 @@ func (d *FileDirectory) delete(dir *dirEntry) MethodHandler {
 	}
 }
 
+// authorizeMoveOrCopy asks Authorize about a MoveOrCopy of from to to: the
+// source is read by a copy and removed by a move, the target is created.
+func (d *FileDirectory) authorizeMoveOrCopy(ctx context.Context, from, to string, createCopy bool) ua.StatusCode {
+	if sc := d.authorize(ctx, "MoveOrCopy", from); sc != ua.StatusOK {
+		return sc
+	}
+	if !createCopy {
+		if sc := d.authorize(ctx, "Delete", from); sc != ua.StatusOK {
+			return sc
+		}
+	}
+	return d.authorize(ctx, "MoveOrCopy", to)
+}
+
 // moveOrCopy is MoveOrCopy (OPC 10000-20 §4.3.6): "If the file or directory
 // is just renamed, the targetDirectory matches the ObjectId passed to the
 // method call"; an empty newName keeps the name. A targetDirectory that is
@@ -493,10 +522,13 @@ func (d *FileDirectory) moveOrCopy(dir *dirEntry) MethodHandler {
 		if lockedLocked(e) {
 			return nil, ua.StatusBadInvalidState
 		}
-		if sc := d.newEntryLocked(ctx, uamethod.FileDirectoryTypeMoveOrCopy, "NewName", target, name); sc != ua.StatusOK {
+		if sc := d.checkNameLocked(ctx, uamethod.FileDirectoryTypeMoveOrCopy, "NewName", target, name); sc != ua.StatusOK {
 			return nil, sc
 		}
 		to := childPath(target, name)
+		if sc := d.authorizeMoveOrCopy(ctx, e.path, to, in.CreateCopy); sc != ua.StatusOK {
+			return nil, sc
+		}
 		var err error
 		if in.CreateCopy {
 			err = d.cfg.Backend.Copy(e.path, to)

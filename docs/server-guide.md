@@ -1261,6 +1261,15 @@ name that the backend has is left out, with a warning. The children have string 
 `<root>/<path>`, so a moved object gets a new NodeId, which MoveOrCopy
 returns (§4.3.6 allows it).
 
+`FileDirectoryConfig.Authorize` decides each call with the Method's name and a
+path: CreateDirectory and CreateFile the path they create, Delete the path it
+removes, and MoveOrCopy both paths, the object it moves or copies (op
+`MoveOrCopy`, and for a move also `Delete`, which removes it there) before the
+target it creates (op `MoveOrCopy`). Every question has to be allowed; a refused
+one is `Bad_UserAccessDenied` and changes nothing. A directory is asked for by
+its own path, which stands for what is below it. Names, targets and locks are
+checked first.
+
 A `MemoryDirectory` has at most `MaxEntries` files and directories (4096) and
 `MaxBytes` bytes of files (64 MiB), each at most `MaxFileSize` (16 MiB); a
 CreateDirectory, CreateFile, MoveOrCopy or Write beyond is

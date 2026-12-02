@@ -522,15 +522,34 @@ func (s *Server) forwardPubSubEvent(nodeID *ua.NodeID, event *BaseEvent) {
 }
 
 // deliverPubSubEvent hands event to sub if it passes the filter. A panic is
-// logged and drops the event for this one.
+// logged and drops the event for this one. An event that the server reports
+// as an audit event goes only to a PublishedEvents that publishes audit
+// events.
 func (s *Server) deliverPubSubEvent(sub *pubsubEventSub, event *BaseEvent) {
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(s.cfg.logger, "delivering an event to a PublishedEvents", r)
 		}
 	}()
+	if event.audit && !s.publishesAudit(sub.events) {
+		return
+	}
 	if f := sub.events.Filter; f != nil && len(f.Elements) > 0 && !s.evalEventFilter(event, f, &sub.like) {
 		return
 	}
 	sub.deliver(s.selectEventFields(event, sub.events.SelectedFields))
+}
+
+// publishesAudit reports whether the filter of ev lets the AuditEventType or a
+// subtype of it through: a session that configures ev needs the right to
+// receive those (checkPublishedEvents), and an application that configures it
+// asks for them. Of a filter narrowed to other EventTypes it is false, so an
+// event that is reported as an audit event with such a type is not published.
+func (s *Server) publishesAudit(ev *ua.PublishedEventsDataType) bool {
+	base := eventTypeOf(ev.Filter, 0)
+	if base == nil {
+		return true // BaseEventType
+	}
+	audit := ua.NewNumericNodeID(0, id.AuditEventType)
+	return s.eventTypeMatches(base, audit) || s.eventTypeMatches(audit, base)
 }

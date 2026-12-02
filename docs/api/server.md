@@ -1843,7 +1843,14 @@ type FileDirectoryConfig struct {
 	// Authorize, if set, decides whether the caller may call a Method of a
 	// directory: op is the BrowseName of the Method (CreateDirectory,
 	// CreateFile, Delete, MoveOrCopy) and path the path of the directory or
-	// file it creates or changes. ua.StatusOK allows the call; OPC 10000-20
+	// file it creates, removes, reads or changes. CreateDirectory and
+	// CreateFile ask for the path they create and Delete for the path it
+	// removes. MoveOrCopy asks with op MoveOrCopy for the path of the
+	// object it moves or copies (the source) and for the path it creates
+	// (the target); a move, which removes the source, also asks with op
+	// Delete for the source. The source is asked first, and every question
+	// must be allowed. A directory is asked for by its own path, which
+	// covers what is below it. ua.StatusOK allows the call; OPC 10000-20
 	// §4.3.3 to §4.3.6 give Bad_UserAccessDenied for a refused one. nil
 	// allows every call.
 	Authorize func(ctx context.Context, caller *MethodCaller, op, path string) ua.StatusCode

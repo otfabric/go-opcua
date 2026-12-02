@@ -66,7 +66,11 @@ func (s *Server) auditValuesOf(event eventView) *auditValues {
 }
 
 // maySee reports whether sess may see the values x of an event. An
-// AccessController that panics denies.
+// AccessController that panics denies. So does a node of an address space
+// that holds its nodes (a NodeNameSpace) when it holds no such node, deleted
+// since or never there: its rights cannot be checked. A node of another
+// namespace, which may serve nodes it holds no Node for, is decided by the
+// AccessController as a Read of it is.
 func (s *Server) maySee(ctx context.Context, sess *session, x *auditValues) (ok bool) {
 	if x == nil {
 		return true
@@ -86,6 +90,9 @@ func (s *Server) maySee(ctx context.Context, sess *session, x *auditValues) (ok 
 		return s.mayReadHistory(ctx, sess, x.node) == ua.StatusOK && !s.historyOfDeleted(x.node) &&
 			(n == nil || historyAccessStatus(n, false) != ua.StatusBadUserAccessDenied)
 	}
+	if n == nil && s.holdsNodes(x.node) {
+		return false
+	}
 	for _, attr := range x.attrs {
 		if s.checkReadAttribute(ctx, sess, x.node, attr) != ua.StatusOK {
 			return false
@@ -95,6 +102,18 @@ func (s *Server) maySee(ctx context.Context, sess *session, x *auditValues) (ok 
 		}
 	}
 	return true
+}
+
+// holdsNodes reports whether the namespace of nid holds its nodes as Nodes, so
+// that one it does not have is not there: a NodeNameSpace, or a namespace the
+// server does not have.
+func (s *Server) holdsNodes(nid *ua.NodeID) bool {
+	v := s.nsView.Load()
+	if v == nil || int(nid.Namespace()) >= len(*v) {
+		return true
+	}
+	_, ok := (*v)[nid.Namespace()].(*NodeNameSpace)
+	return ok
 }
 
 // redactedEvent is an event with Bad_UserAccessDenied for its fields.

@@ -261,6 +261,41 @@ func TestPubSubCov_EventSource(t *testing.T) {
 	require.Len(t, got, 1, "no delivery after unsubscribing")
 }
 
+// An event reported as an audit event is published by a PublishedEvents whose
+// filter lets the audit EventTypes through, which needs the right to receive
+// them, and not by one whose filter is narrowed to other EventTypes.
+func TestPubSubEventSourceAuditMark(t *testing.T) {
+	s := newTestServer()
+	src := serverEventSource{s}
+	notifier := ua.NewNumericNodeID(0, id.Server)
+	got := map[string]int{}
+	for name, typ := range map[string]*ua.NodeID{
+		"unfiltered": nil,
+		"base":       ua.NewNumericNodeID(0, id.BaseEventType),
+		"audit":      ua.NewNumericNodeID(0, id.AuditEventType),
+		"system":     ua.NewNumericNodeID(0, id.SystemEventType),
+	} {
+		ev := &ua.PublishedEventsDataType{
+			EventNotifier:  notifier,
+			SelectedFields: []*ua.SimpleAttributeOperand{{BrowsePath: []*ua.QualifiedName{{Name: "Severity"}}}},
+		}
+		if typ != nil {
+			ev.Filter = ua.NewEventFilter().Where(ua.OfType(typ)).Build().WhereClause
+		}
+		cancel, err := src.SubscribeEvents(context.Background(), ev, func([]*ua.Variant) { got[name]++ })
+		require.NoError(t, err)
+		cleanup.Register(t, cancel)
+	}
+	forward := func(typ uint32, audit bool) map[string]int {
+		clear(got)
+		s.forwardPubSubEvent(notifier, &BaseEvent{EventType: ua.NewNumericNodeID(0, typ), Severity: 100, audit: audit})
+		return got
+	}
+	require.Equal(t, map[string]int{"unfiltered": 1, "base": 1, "system": 1}, forward(id.SystemEventType, false))
+	require.Equal(t, map[string]int{"unfiltered": 1, "base": 1}, forward(id.SystemEventType, true), "reported as an audit event")
+	require.Equal(t, map[string]int{"unfiltered": 1, "base": 1, "audit": 1}, forward(id.AuditWriteUpdateEventType, true))
+}
+
 func TestPubSubCov_StartFailures(t *testing.T) {
 	// Without the PublishSubscribe object in namespace 0 the information
 	// model cannot be built: Start fails and the server reports Failed.

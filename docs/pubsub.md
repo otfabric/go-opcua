@@ -480,7 +480,10 @@ ActiveMQ Artemis.
   OfType, also within an And, narrows them), the RolePermissions of the audit
   EventTypes whichever the AccessController, and to call the Methods of a
   `PublishedActionMethod`. The SourceNodes of later events are not known then
-  and are not checked. A DataSetWriter that a client adds (also with
+  and are not checked. An event that the server reports as an audit event
+  (`Server.ReportAuditEvent`) is published only by a PublishedEvents whose
+  filter lets the AuditEventType or a subtype through, whatever its own
+  EventType. A DataSetWriter that a client adds (also with
   AddDataSetWriter, AddWriterGroup or AddConnection) or modifies needs the same
   rights to its PublishedDataSet, whoever configured that, as it gives the
   messages, or the Actions it takes, to those its group reaches ("The Session

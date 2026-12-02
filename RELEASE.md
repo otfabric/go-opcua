@@ -1,5 +1,47 @@
 # go-opcua Releases
 
+## v1.49.1
+
+**Date:** 2026-12-02
+**Previous release:** v1.49.0
+
+The file directory decides about both paths of MoveOrCopy, the tree of a JSON document is
+bounded by the size of the document, and the values and events of audit go only where
+their rights are known. No API changes. Check [docs/upgrading.md](docs/upgrading.md#to-v1491)
+before the upgrade.
+
+### Breaking
+
+- server: `FileDirectoryConfig.Authorize` is asked for both paths of MoveOrCopy (OPC
+  10000-20 §4.3.6): with op `MoveOrCopy` for the file or directory that is moved or copied,
+  for a move also with op `Delete` for it, and then with op `MoveOrCopy` for the target, as
+  before. Every question has to be allowed; a refused one is `Bad_UserAccessDenied`, the
+  code §4.3.6 gives, and nothing is moved or copied. A path that `Authorize` refuses is therefore refused as the
+  source of a copy or a move too, and so is a rename where it refuses `Delete`. It was
+  asked for the target only. No option restores that: it is not safe, since `Authorize`
+  was not asked about the path a copy reads and a move removes.
+- ua: the tree that a JSON document is parsed into takes at most 32 bytes of memory for
+  each byte of the document and 16 MiB more. The parser counts it before it builds
+  anything, and a document beyond it is `Bad_EncodingLimitsExceeded`. Only a document
+  with hundreds of thousands of values of one character, such as `[0,0,0]`, goes beyond
+  it; numbers of more digits, strings and objects stay within it. The arrays of the tree
+  have exactly their size, so every JSON document is parsed with less memory. No option
+  restores the earlier behaviour.
+- server: the OldValue and NewValue of an AuditWriteUpdateEventType are
+  `Bad_UserAccessDenied` for every session when the address space does not hold its
+  SourceNode, deleted since the Write or never there: whether the user may read it cannot
+  be checked (Part 4 §7.22.3). They were shown to the sessions the `AccessController`
+  allowed. A node of a namespace that holds no Nodes, such as a `MapNamespace`, is decided
+  by the `AccessController` as before. No option restores the earlier behaviour.
+- server: an event that the application reports with `Server.ReportAuditEvent` is
+  published by a PubSub PublishedEvents only if its filter lets the AuditEventType or a
+  subtype through, whatever the EventType of the event; a client that configures such a
+  PublishedEvents needs the right to receive audit events. With a filter narrowed to other
+  EventTypes the event is not published, as a session without that right does not
+  receive it in an Event subscription. No option restores the earlier behaviour.
+
+---
+
 ## v1.49.0
 
 **Date:** 2026-12-02
