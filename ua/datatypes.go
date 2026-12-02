@@ -3,6 +3,7 @@
 package ua
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
@@ -235,7 +236,7 @@ func (g *GUID) Decode(b []byte) (int, error) {
 	g.Data1 = buf.ReadUint32()
 	g.Data2 = buf.ReadUint16()
 	g.Data3 = buf.ReadUint16()
-	g.Data4 = buf.ReadN(8)
+	g.Data4 = bytes.Clone(buf.ReadN(8))
 	return buf.Pos(), buf.Error()
 }
 

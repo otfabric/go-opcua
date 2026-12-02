@@ -3,6 +3,7 @@
 package ua
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -145,7 +146,8 @@ func decodeSlice(b []byte, val reflect.Value, name string, depth int, left *int)
 	// fast path for []byte
 	if elemType.Kind() == reflect.Uint8 {
 		// fmt.Println("decode: []byte fast path")
-		val.SetBytes(buf.ReadN(int(n)))
+		// A copy, as ReadBytes makes.
+		val.SetBytes(bytes.Clone(buf.ReadN(int(n))))
 		return buf.Pos(), buf.Error()
 	}
 

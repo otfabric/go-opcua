@@ -82,6 +82,14 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1470) before the upgrade.
   `WithActionResponseTopics("#")` takes any topic, except those of the runtime and those that
   begin with `$`, as before.
 
+### Fixed
+
+- Values decoded from a message no longer share memory with it: a ByteString, and a NodeId
+  or Guid that holds bytes, is a copy, so a value that is kept (an AuthenticationToken, for
+  example) no longer keeps the whole message in memory. `ua.Buffer.ReadBytes` returns a copy.
+- The server keeps a queued Publish request without its SubscriptionAcknowledgements: they are
+  processed on receipt (OPC 10000-4 §5.14.1.2), and only their results wait for the response.
+
 ---
 ## v1.46.0
 

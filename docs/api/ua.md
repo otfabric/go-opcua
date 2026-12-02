@@ -527,6 +527,8 @@ ReadByte implements io.ByteReader.
 func (b *Buffer) ReadBytes() []byte
 ```
 
+ReadBytes reads a ByteString. The result is a copy: a value that is kept, such as a ByteString NodeId or a written value, does not keep the whole message it came in alive.
+
 #### func (Buffer) ReadFloat32
 
 ```go
