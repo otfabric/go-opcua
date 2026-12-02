@@ -171,6 +171,9 @@ type Server struct {
 	// (WithMaxRequestsInFlight, WithMaxRequestBytesInFlight).
 	inflight *inflightLimiter
 
+	// handshakes is the token bucket of WithHandshakeRate.
+	handshakes *handshakeLimiter
+
 	// histEventsAll marks the notifiers whose event history stores whole
 	// events (EnableEventHistory without a filter), keyed by NodeID.String().
 	histEventsAll sync.Map
@@ -305,6 +308,11 @@ type serverConfig struct {
 
 	// maxConnections is the limit of WithMaxConnections.
 	maxConnections int
+
+	// handshakeRate and handshakeBurst are those of WithHandshakeRate. Zero
+	// selects the default.
+	handshakeRate  float64
+	handshakeBurst int
 
 	// maxSessions, maxSubscriptions and maxSubscriptionsPerSession are the
 	// limits of session_limits.go. Zero selects the default.
@@ -532,6 +540,7 @@ func New(opts ...Option) (*Server, error) {
 	s.publishNamespaces()
 	s.limits = newLimitCounters(cfg.metrics, cfg.logger)
 	s.inflight = newInflightLimiter(cfg, func(transport string) { s.limitHit(limRequestBackpressure, transport, 1) })
+	s.handshakes = newHandshakeLimiter(cfg, systemClock{})
 	s.setHistoryCPs(nil)
 	s.disc = newDiscoveryManager(s)
 	s.ps.defaultPub = cfg.pubsubPublisherID()
@@ -679,6 +688,7 @@ func newServerNoNS(opts ...Option) (*Server, error) {
 	}
 	s.limits = newLimitCounters(cfg.metrics, cfg.logger)
 	s.inflight = newInflightLimiter(cfg, func(transport string) { s.limitHit(limRequestBackpressure, transport, 1) })
+	s.handshakes = newHandshakeLimiter(cfg, systemClock{})
 	s.setHistoryCPs(nil)
 	s.disc = newDiscoveryManager(s)
 	s.ps.defaultPub = cfg.pubsubPublisherID()
@@ -1021,6 +1031,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.cb.checkTLSPeer = func(c *uacp.Conn) error { return s.push.checkTLSPeer(c.PeerCertificates()) }
 	s.cb.channelOpened = s.channelOpened
 	s.cb.channelClosed = s.channelClosed
+	s.cb.admit = s.admitHandshake
 	s.cb.writeTimeout = s.cfg.responseWriteTimeout
 	s.cb.maxPending = s.cfg.maxPendingResponses
 	s.cb.inflight = s.inflight

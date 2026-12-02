@@ -34,6 +34,22 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1490) before the upgrade.
   `ResourceUsage.RequestsInFlight` and `RequestBytesInFlight` are the gauges.
 - `ua.DecodeServiceMemory` and `uasc.MessageBody.Memory`: about how much memory a decoded
   service message holds.
+- `WithHandshakeRate(perSecond, burst)` paces the asymmetric cryptography a server does for
+  clients that have not authenticated yet: OpenSecureChannel with a security policy other
+  than None, the signatures of CreateSession and ActivateSession, and the TLS handshakes of
+  `opc.wss` and `opc.https`. All listeners share one token bucket (default 200 a second,
+  burst 2 per connection and 4 per session of the configured limits, 2400). Renewals and
+  ActivateSession go first, and a renewal is never refused; waiting new connections take
+  turns by IP address. A new handshake that finds no token within 10 s is refused:
+  OpenSecureChannel with `Bad_TcpServerTooBusy` ("A Server can control the how frequently a
+  Client reconnects by waiting to return this error", OPC 10000-6 §7.1.5), CreateSession
+  and ActivateSession with `Bad_ResourceUnavailable` (Part 4 §7.38.2, within their
+  TimeoutHint), a TLS handshake fails. Channels and sessions already established are never
+  closed.
+- `LimitHandshakeDelayed` (`handshake_delayed`) and `LimitHandshakeRefused`
+  (`handshake_refused`).
+- `uasc.Config.OpenSecureChannelAdmission` is called before the asymmetric work of each
+  OpenSecureChannel chunk with a security policy other than None.
 
 ---
 

@@ -216,7 +216,7 @@ func (s *Server) listenTransports(ctx context.Context) error {
 	if addr, err := s.cfg.wss.bindAddr(); err != nil {
 		return err
 	} else if addr != "" {
-		if s.wl, err = uacp.ListenWebSocket(ctx, uacp.SchemeWebSocket+"://"+addr, cfg, nil); err != nil {
+		if s.wl, err = uacp.ListenWebSocket(ctx, uacp.SchemeWebSocket+"://"+addr, s.paceTLS(cfg, transportWSS), nil); err != nil {
 			return err
 		}
 		s.wl.AllowOrigins(s.cfg.wssOrigins...)
@@ -229,7 +229,7 @@ func (s *Server) listenTransports(ctx context.Context) error {
 		}
 	}
 	if httpsAddr != "" {
-		hs, err := newHTTPSServer(ctx, s, httpsAddr, cfg)
+		hs, err := newHTTPSServer(ctx, s, httpsAddr, s.paceTLS(cfg, transportHTTPS))
 		s.mu.Lock() // for recheckTLS
 		s.hs = hs
 		s.mu.Unlock()

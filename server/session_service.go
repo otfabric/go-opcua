@@ -94,6 +94,15 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	// session may have to make room. Skip validation when
 	// no validator is configured (the secure channel still enforces message
 	// integrity; this is an additional application-level trust check).
+	// The validation of the certificate and the signature of the response
+	// are asymmetric cryptography for a client that has not authenticated
+	// yet: paced by WithHandshakeRate.
+	if sc != nil && sc.SecurityPolicyURI() != ua.SecurityPolicyURINone {
+		if st := s.srv.admitSessionCrypto(ctx, sc, req.RequestHeader, false); st != ua.StatusOK {
+			return nil, st
+		}
+	}
+
 	checked := s.srv.cfg.clientCertificateValidator != nil && len(clientCert) > 0
 	if checked {
 		var check certCheck
@@ -190,6 +199,16 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	return response, nil
 }
 
+// userTokenGiven reports whether an ActivateSession request carries a user
+// identity token other than an anonymous one.
+func userTokenGiven(req *ua.ActivateSessionRequest) bool {
+	if req.UserIdentityToken == nil || req.UserIdentityToken.Value == nil {
+		return false
+	}
+	_, anonymous := req.UserIdentityToken.Value.(*ua.AnonymousIdentityToken)
+	return !anonymous
+}
+
 // clientApplicationURI is the ApplicationUri of the clientDescription.
 func clientApplicationURI(req *ua.CreateSessionRequest) string {
 	if req.ClientDescription == nil {
@@ -241,6 +260,15 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		if !sameChannelSecurity(sess.channel.Load(), sc) {
 			s.srv.cfg.logger.Warn("ActivateSession rejected: new channel differs in security or client certificate")
 			return nil, ua.StatusBadSecureChannelIDInvalid
+		}
+	}
+
+	// The client signature, and the decryption or signature of a user
+	// identity token, are paced by WithHandshakeRate, ahead of new
+	// connections.
+	if sc != nil && (sc.SecurityPolicyURI() != ua.SecurityPolicyURINone || userTokenGiven(req)) {
+		if st := s.srv.admitSessionCrypto(ctx, sc, req.RequestHeader, true); st != ua.StatusOK {
+			return nil, st
 		}
 	}
 

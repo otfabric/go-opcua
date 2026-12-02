@@ -2589,6 +2589,16 @@ const (
 	// WithMaxRequestBytesInFlight; its connection was not read from
 	// meanwhile. No request is refused for it.
 	LimitRequestBackpressure LimitKind = "request_backpressure"
+	// LimitHandshakeDelayed: an OpenSecureChannel, a TLS handshake, a
+	// CreateSession or an ActivateSession waited for a token of
+	// WithHandshakeRate before its asymmetric cryptography, and then went
+	// ahead.
+	LimitHandshakeDelayed LimitKind = "handshake_delayed"
+	// LimitHandshakeRefused: one of them found no token of WithHandshakeRate
+	// in time and was refused: OpenSecureChannel with Bad_TcpServerTooBusy,
+	// the TLS handshake failed, CreateSession or ActivateSession with
+	// Bad_ResourceUnavailable.
+	LimitHandshakeRefused LimitKind = "handshake_refused"
 )
 ```
 
@@ -4346,6 +4356,26 @@ func WithDurableSubscriptions(d DurableSubscriptions) Option
 
 WithDurableSubscriptions sets the limits of durable subscriptions, or with Disabled turns SetSubscriptionDurable off. Without it, the server has durable subscriptions with the default limits.
 
+#### func WithHandshakeRate
+
+```go
+func WithHandshakeRate(perSecond float64, burst int) Option
+```
+
+WithHandshakeRate bounds the asymmetric cryptography the server does for clients that have not authenticated yet: the decryption and signatures of OpenSecureChannel requests that issue or renew a token, the signatures of CreateSession and ActivateSession, and the TLS handshakes of opc.https and opc.wss. Each of these takes a token from a bucket that perSecond tokens a second fill up to burst; one OpenSecureChannel takes a token per chunk. Operations with security policy None take none.
+
+What finds no token waits for one; nothing that was accepted is withdrawn:
+
+  - A new connection waits up to 10 s, the time it has to open its secure channel. Then OpenSecureChannel is refused with Bad\_TcpServerTooBusy (OPC 10000-6 §7.1.5: "A Server can control the how frequently a Client reconnects by waiting to return this error"), a TLS handshake fails, and CreateSession fails with Bad\_ResourceUnavailable (OPC 10000-4 §7.38.2), waiting at most its TimeoutHint.
+  - The renewal of an open secure channel and ActivateSession go first: they may use the last eighth of the burst, which new connections cannot, and wait before them. A renewal is never refused: after 10 s it goes ahead. ActivateSession fails with Bad\_ResourceUnavailable after up to 10 s (or its TimeoutHint); the session stays.
+  - New connections that wait get their tokens in turn by remote address (IP address, port ignored): an address with many waiting connections gets no more of them than an address with one.
+
+With WithParallelSessions(false) a CreateSession or ActivateSession that finds no token fails at once, so that it does not hold up the requests of every other session.
+
+The bucket is shared by all listeners of the server. Waits and refusals are counted as LimitHandshakeDelayed and LimitHandshakeRefused.
+
+The default rate is 200 a second. The default burst is two per connection of WithMaxConnections plus four per session of WithMaxSessions (2400 with their defaults), enough for every client of a restarted server to reconnect at once. Zero or a negative value selects the default; an infinite or NaN perSecond is an error.
+
 #### func WithIdentityExpiryDelay
 
 ```go
@@ -5660,7 +5690,7 @@ type ResourceMetrics interface {
 
 ResourceMetrics is told every time a limit of the server is reached. The value given to [WithMetrics](#func-withmetrics) receives the calls if it implements this interface as well as [ServerMetrics](#type-servermetrics); a ServerMetrics without OnLimit is used as before.
 
-OnLimit is called synchronously on the goroutine that reached the limit, once per refused or dropped thing, and must not block: increment a counter. transport is "opc.tcp", "opc.wss", "opc.https" or "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted, LimitRequestRefused and LimitRequestBackpressure, and empty for the other kinds. For the queue kinds it is called with locks of the subscription held: it may call [Server.ResourceUsage](#func-server-resourceusage), which takes none of them, but no other method of the Server. A panicking OnLimit is recovered and logged.
+OnLimit is called synchronously on the goroutine that reached the limit, once per refused or dropped thing, and must not block: increment a counter. transport is "opc.tcp", "opc.wss", "opc.https" or "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted, LimitRequestRefused and LimitRequestBackpressure, and LimitHandshakeDelayed and LimitHandshakeRefused of OpenSecureChannel and TLS handshakes, and empty for the other kinds and for those of CreateSession and ActivateSession. For the queue kinds it is called with locks of the subscription held: it may call [Server.ResourceUsage](#func-server-resourceusage), which takes none of them, but no other method of the Server. A panicking OnLimit is recovered and logged.
 
 ### type ResourceUsage
 
@@ -6225,6 +6255,8 @@ type Server struct {
 
 	// inflight bounds the requests in flight over all transports
 	// (WithMaxRequestsInFlight, WithMaxRequestBytesInFlight).
+
+	// handshakes is the token bucket of WithHandshakeRate.
 
 	// histEventsAll marks the notifiers whose event history stores whole
 	// events (EnableEventHistory without a filter), keyed by NodeID.String().

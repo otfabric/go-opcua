@@ -60,9 +60,9 @@ func TestInflightLimits_Counted(t *testing.T) {
 	}
 }
 
-// testLimiter returns a limiter of requests and bytes, and the channel each
+// testInflightLimiter returns a limiter of requests and bytes, and the channel each
 // LimitRequestBackpressure is told on.
-func testLimiter(requests int, bytes int64) (*inflightLimiter, chan string) {
+func testInflightLimiter(requests int, bytes int64) (*inflightLimiter, chan string) {
 	waited := make(chan string, 16)
 	l := newInflightLimiter(&serverConfig{maxRequestsInFlight: requests, maxRequestBytesInFlight: bytes}, func(transport string) { waited <- transport })
 	return l, waited
@@ -94,7 +94,7 @@ func requirePending(t *testing.T, got <-chan bool) {
 // TestInflightLimiter_FairShare: a holder below its fair share is admitted
 // beyond the limit, one at or above it waits until one of its own ends.
 func TestInflightLimiter_FairShare(t *testing.T) {
-	l, waited := testLimiter(4, 1<<40)
+	l, waited := testInflightLimiter(4, 1<<40)
 	ctx := context.Background()
 	var a, b inflightHolder
 	for range 4 {
@@ -132,7 +132,7 @@ func TestInflightLimiter_FairShare(t *testing.T) {
 // TestInflightLimiter_WaitsForRoom: a holder alone at the limit waits until
 // one of its requests ends.
 func TestInflightLimiter_WaitsForRoom(t *testing.T) {
-	l, waited := testLimiter(2, 1<<40)
+	l, waited := testInflightLimiter(2, 1<<40)
 	ctx := context.Background()
 	var a inflightHolder
 	require.True(t, l.admit(ctx, nil, &a, 10, transportTCP))
@@ -149,7 +149,7 @@ func TestInflightLimiter_WaitsForRoom(t *testing.T) {
 // limit a holder below its share is admitted up to twice the limit, and the
 // first request of a holder always.
 func TestInflightLimiter_Bytes(t *testing.T) {
-	l, waited := testLimiter(1000, 100)
+	l, waited := testInflightLimiter(1000, 100)
 	ctx := context.Background()
 	var a, b, c inflightHolder
 	require.True(t, l.admit(ctx, nil, &a, 100, transportTCP))
@@ -170,7 +170,7 @@ func TestInflightLimiter_Bytes(t *testing.T) {
 // TestInflightLimiter_Abandon: a request that stops waiting is not admitted,
 // and its holder no longer counts for the fair share of the others.
 func TestInflightLimiter_Abandon(t *testing.T) {
-	l, waited := testLimiter(1, 1<<40)
+	l, waited := testInflightLimiter(1, 1<<40)
 	var a inflightHolder
 	require.True(t, l.admit(context.Background(), nil, &a, 1, transportTCP))
 
@@ -217,7 +217,7 @@ func TestInflightLimiter_Nil(t *testing.T) {
 // TestInflightRequests_SameID: requests of a channel are released by their
 // id; of requests with the same id each takes an equal part of their bytes.
 func TestInflightRequests_SameID(t *testing.T) {
-	l, waited := testLimiter(3, 1<<40)
+	l, waited := testInflightLimiter(3, 1<<40)
 	r := &inflightRequests{lim: l}
 	ctx := context.Background()
 	require.True(t, r.admit(ctx, nil, 7, 10, transportTCP))
@@ -248,7 +248,7 @@ func TestInflightRequests_SameID(t *testing.T) {
 // read until a place is free; the requests it read and never handed on end
 // with the channel.
 func TestChannelBroker_InflightBackpressure(t *testing.T) {
-	l, waited := testLimiter(2, 1<<40)
+	l, waited := testInflightLimiter(2, 1<<40)
 	var other inflightHolder
 	require.True(t, l.admit(context.Background(), nil, &other, 1, transportTCP))
 	require.True(t, l.admit(context.Background(), nil, &other, 1, transportTCP))
@@ -284,7 +284,7 @@ func TestChannelBroker_InflightBackpressure(t *testing.T) {
 // TestChannelBroker_InflightWriterClosed: a request forward holds when the
 // writer is closed ends as well.
 func TestChannelBroker_InflightWriterClosed(t *testing.T) {
-	l, _ := testLimiter(10, 1<<40)
+	l, _ := testInflightLimiter(10, 1<<40)
 	p := newBrokerPair(t, func(p *brokerPair) { p.w.inflight = &inflightRequests{lim: l} })
 	_ = p.call(cwReadRequest())
 	require.Eventually(t, func() bool { n, _ := l.usage(); return n == 1 }, 30*time.Second, time.Millisecond)
@@ -296,7 +296,7 @@ func TestChannelBroker_InflightWriterClosed(t *testing.T) {
 // TestChannelBroker_InflightFault: the fault answering a request that could
 // not be decoded takes a place too, and may wait for it.
 func TestChannelBroker_InflightFault(t *testing.T) {
-	l, waited := testLimiter(1, 1<<40)
+	l, waited := testInflightLimiter(1, 1<<40)
 	var other inflightHolder
 	require.True(t, l.admit(context.Background(), nil, &other, 1, transportTCP))
 	p := newBrokerPair(t, func(p *brokerPair) {
@@ -326,7 +326,7 @@ func TestChannelBroker_InflightFault(t *testing.T) {
 // opcua+uajson waits for a place among the requests of the server; one that
 // gives up returns the slots it took.
 func TestVirtualChannel_Inflight(t *testing.T) {
-	l, waited := testLimiter(1, 1<<40)
+	l, waited := testInflightLimiter(1, 1<<40)
 	var other inflightHolder
 	require.True(t, l.admit(context.Background(), nil, &other, 1, transportHTTPS))
 	c := newVirtualChannel(nil, nil, 0, 4)

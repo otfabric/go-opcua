@@ -83,6 +83,16 @@ const (
 	// WithMaxRequestBytesInFlight; its connection was not read from
 	// meanwhile. No request is refused for it.
 	LimitRequestBackpressure LimitKind = "request_backpressure"
+	// LimitHandshakeDelayed: an OpenSecureChannel, a TLS handshake, a
+	// CreateSession or an ActivateSession waited for a token of
+	// WithHandshakeRate before its asymmetric cryptography, and then went
+	// ahead.
+	LimitHandshakeDelayed LimitKind = "handshake_delayed"
+	// LimitHandshakeRefused: one of them found no token of WithHandshakeRate
+	// in time and was refused: OpenSecureChannel with Bad_TcpServerTooBusy,
+	// the TLS handshake failed, CreateSession or ActivateSession with
+	// Bad_ResourceUnavailable.
+	LimitHandshakeRefused LimitKind = "handshake_refused"
 )
 
 // The transports OnLimit names for the connection limits.
@@ -114,6 +124,8 @@ const (
 	limFileHandleRejected
 	limAdmissionRejected
 	limRequestBackpressure
+	limHandshakeDelayed
+	limHandshakeRefused
 	numLimits
 )
 
@@ -135,6 +147,8 @@ var limitKinds = [numLimits]LimitKind{
 	LimitFileHandleRejected,
 	LimitAdmissionRejected,
 	LimitRequestBackpressure,
+	LimitHandshakeDelayed,
+	LimitHandshakeRefused,
 }
 
 // ResourceMetrics is told every time a limit of the server is reached. The
@@ -146,10 +160,12 @@ var limitKinds = [numLimits]LimitKind{
 // once per refused or dropped thing, and must not block: increment a
 // counter. transport is "opc.tcp", "opc.wss", "opc.https" or
 // "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted,
-// LimitRequestRefused and LimitRequestBackpressure, and empty for the other
-// kinds. For the queue kinds it is called with locks of the subscription
-// held: it may call [Server.ResourceUsage], which takes none of them, but no
-// other method of the Server. A panicking OnLimit is recovered and logged.
+// LimitRequestRefused and LimitRequestBackpressure, and LimitHandshakeDelayed
+// and LimitHandshakeRefused of OpenSecureChannel and TLS handshakes, and empty
+// for the other kinds and for those of CreateSession and ActivateSession. For
+// the queue kinds it is called with locks of the subscription held: it may
+// call [Server.ResourceUsage], which takes none of them, but no other method
+// of the Server. A panicking OnLimit is recovered and logged.
 type ResourceMetrics interface {
 	OnLimit(kind LimitKind, transport string)
 }

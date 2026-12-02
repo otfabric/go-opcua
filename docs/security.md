@@ -1939,6 +1939,55 @@ Before a secure channel is open, and on a channel without security, a peer is no
 - **Connections.** A server has 1000 SecureChannels, 1000 connections of `opc.https` and 1000 of `opcua+uajson` (`WithMaxConnections`). At the limit a new one takes the place of the oldest unused SecureChannel that has no Session (Part 4 §5.6.2.1), or of the connection that has had no request for the longest time. Without one, on `opc.tcp` and `opc.wss`, the new connection gets `Bad_TcpServerTooBusy`; it is closed on the others. A listener has 256 connections in the handshake (TLS, WebSocket, HEL/ACK); the oldest of them makes room.
 - **HTTPS.** 10 s for the headers of a request and 10 s for its body, of a request that is refused too. 64 requests of one network address and 512 in all are read and decoded at the same time; more get the HTTP status 503. Every answer has the response write timeout (`WithResponseWriteTimeout`).
 - **Padding.** The padding sizes of a decrypted chunk are checked against its length; a chunk that does not hold them fails with `Bad_SecurityChecksFailed`.
+- **Asymmetric cryptography.** A server spends at most 200 tokens a second, after a burst of 2400, on the asymmetric cryptography of clients that have not authenticated yet (`WithHandshakeRate`, below).
+
+### Asymmetric cryptography before authentication
+
+An OpenSecureChannel request, the signatures of CreateSession and
+ActivateSession and a TLS handshake cost the server far more CPU than the
+client needs to send them. `WithHandshakeRate(perSecond, burst)` paces that
+work with one token bucket for all listeners of the server:
+
+- What takes a token: each chunk of an OpenSecureChannel request that issues or renews a token with a policy other than None, before it is decrypted and verified; a CreateSession on a secured channel, before the client certificate is validated and the response signed; an ActivateSession on a secured channel or with a user identity token, before its signatures are verified and the token decrypted; a TLS handshake of `opc.https` and `opc.wss`, once the ClientHello has arrived.
+- Waiting, not withdrawing. What finds no token waits for one. A new connection waits up to 10 s, the time it has to open its secure channel; then its OpenSecureChannel is answered with `Bad_TcpServerTooBusy` and the connection closed ("A Server can control the how frequently a Client reconnects by waiting to return this error", OPC 10000-6 §7.1.5), its TLS handshake fails, or its CreateSession fails with `Bad_ResourceUnavailable` (OPC 10000-4 §7.38.2, Table 178), after at most its TimeoutHint. An open secure channel or a session is never closed for the bound.
+- Priority. Renewals of open secure channels and ActivateSession wait before new connections and may use the last eighth of the burst, which new connections cannot. A renewal is never refused: after 10 s it goes ahead and the bucket goes into debt. ActivateSession fails with `Bad_ResourceUnavailable` after up to 10 s; the session stays.
+- Share of an address. New connections that wait get the tokens in turn by IP address, so one address with many connections gets no more of them than one with a single connection, while an address alone gets all of them. The requests of `opc.https` and `opcua+uajson` take their turns as one address.
+- Without parallel sessions (`WithParallelSessions(false)`) CreateSession and ActivateSession do not wait: the requests of all sessions are handled one after the other.
+- Waits and refusals are counted as `handshake_delayed` and `handshake_refused` ([OBSERVABILITY.md](../OBSERVABILITY.md#resource-limits)).
+
+The server's CPU time per operation, measured on an Apple M1 (8 cores,
+GOMAXPROCS 8, Go 1.27.4; `go test -run '^$' -bench 'BenchmarkServer(OpenSecureChannel|SessionSignatures)' ./uasc/`
+and `-bench BenchmarkTLSHandshake ./server/`), RSA-2048 and the curve of the
+policy, SignAndEncrypt, without trust-list validation:
+
+| Policy | OpenSecureChannel issue | renew | CreateSession signature | ActivateSession verification |
+|---|---|---|---|---|
+| Basic256Sha256 | 8.8 ms | 7.4 ms | 1.7 ms | 0.08 ms |
+| Aes128_Sha256_RsaOaep | 7.9 ms | 6.8 ms | 1.4 ms | 0.10 ms |
+| Aes256_Sha256_RsaPss | 8.6 ms | 7.4 ms | 1.4 ms | 0.13 ms |
+| ECC_nistP256 | 0.84 ms | 0.66 ms | 0.08 ms | 0.14 ms |
+| ECC_nistP384 | 3.4 ms | 2.8 ms | 0.24 ms | 0.74 ms |
+| ECC_brainpoolP256r1 | 11.6 ms | 13.6 ms | 3.8 ms | 7.4 ms |
+| ECC_brainpoolP384r1 | 34.9 ms | 34.7 ms | 6.6 ms | 14.1 ms |
+| ECC_curve25519 | 0.78 ms | 0.75 ms | 0.08 ms | 0.08 ms |
+| ECC_curve448 | 2.1 ms | 2.0 ms | 0.23 ms | 0.22 ms |
+
+A full TLS handshake took 2.9 ms with an RSA-2048 certificate and 1.4 ms with
+P-256, client and server together. Under a sustained load of new RSA-2048
+secure channels the server opened about 500 to 600 channels a second; a Read of an established session meanwhile took 19 ms
+(median) and up to 2.7 s, against 0.5 ms and 9 ms (99th percentile) without
+them. With the default bound the server opened 200 a second and the Read took
+0.6 ms (median) and 26 ms (99th percentile). The machine was shared with
+other work during these runs: the figures show the proportions, not the
+capacity of an M1.
+
+The defaults follow from these figures:
+
+- **Rate 200 a second.** 200 RSA-2048 OpenSecureChannel requests a second are about 1.7 CPUs, a fifth of the machine measured; 200 with ECC_nistP256 a sixth of a CPU. With the Brainpool policies the same rate costs several CPUs: a server that offers them on a small machine sets a lower rate.
+- **Burst: 2 per connection of `WithMaxConnections` and 4 per session of `WithMaxSessions`** (2400 with their defaults). After a restart every client reconnects at once: 1000 OpenSecureChannel requests and 100 sessions created and activated are 1200 tokens, half the burst. They do not wait; neither do the retries of clients whose first attempt failed. A server configured for more connections or sessions gets a burst to match.
+
+Zero or a negative value selects the default; there is no setting without a
+bound.
 
 ## Sessions and SecureChannels (Server)
 
@@ -2069,6 +2118,7 @@ A client makes a `MemoryFile` at most 16 MiB large (`MaxSize`), and a `MemoryDir
 - [ ] Implement `AccessController` for fine-grained server authorization
 - [ ] Set a WriteMask only on the attributes clients must change
 - [ ] Size `WithMaxConnections`, `WithMaxSessions`, `WithMaxSubscriptions` and `WithMaxSubscriptionsPerSession` to the clients you expect
+- [ ] With the Brainpool policies, or on a small machine, lower `WithHandshakeRate` to what its CPUs can do beside the established sessions
 - [ ] Keep `WithOperationLimits` and the monitored item limits as small as the clients allow; enable `WithQuery` only where clients need it
 - [ ] With `WithPushManagement`, grant SecurityAdmin to authenticated users only and persist changes with `pushstore.OpenDir` (or another `CertificateStore`) if they must survive a restart; keep its directory on local storage, owned by the server's user
 - [ ] On a Local Discovery Server, keep secured registration (no `LDSAllowInsecureRegistration`) and configure `WithClientTrustList`

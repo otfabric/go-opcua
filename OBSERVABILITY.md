@@ -129,6 +129,8 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `file_handle_rejected` | Open of a FileType object fails with Bad_TooManyOperations (`FileConfig.MaxHandles`) |
 | `admission_rejected` | CreateSubscription, or an item of CreateMonitoredItems, is Bad_OutOfMemory: the memory of the subscriptions (`WithMaxQueuedBytes`) is used up |
 | `request_backpressure` | A request waits before it is served because the requests in flight of the server reached `WithMaxRequestsInFlight` or `WithMaxRequestBytesInFlight`; its connection is not read meanwhile. Nothing is refused |
+| `handshake_delayed` | An OpenSecureChannel, TLS handshake, CreateSession or ActivateSession waited for a token of `WithHandshakeRate` and then went ahead (a renewal that waited 10 s in vain too) |
+| `handshake_refused` | One of them found no token in time: OpenSecureChannel `Bad_TcpServerTooBusy`, the TLS handshake failed, CreateSession or ActivateSession `Bad_ResourceUnavailable` |
 
 To be told as it happens, give `server.WithMetrics` a value that also
 implements `server.ResourceMetrics`:
@@ -145,7 +147,9 @@ func (m *metrics) OnLimit(kind server.LimitKind, transport string) {
 once per refused or dropped thing, and must not block. `transport` is
 `opc.tcp`, `opc.wss`, `opc.https` or `opcua+uajson` for
 `connection_refused`, `connection_evicted`, `request_refused` and
-`request_backpressure`, and empty otherwise. For the queue kinds it is called with locks of the subscription
+`request_backpressure`, and for `handshake_delayed` and `handshake_refused` of
+OpenSecureChannel and TLS handshakes; empty otherwise, also for those of
+CreateSession and ActivateSession. For the queue kinds it is called with locks of the subscription
 held: it may call `ResourceUsage`, but no other method of the server. A
 `ServerMetrics` without `OnLimit` works as before; a panicking `OnLimit` is
 recovered and logged.

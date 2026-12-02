@@ -875,6 +875,14 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 			opening.seqStarted = false
 		}
 		if m.SecurityPolicyURI != ua.SecurityPolicyURINone {
+			// The asymmetric work of the chunk is paced by the server
+			// (OpenSecureChannelAdmission) before it begins.
+			if admit := s.cfg.OpenSecureChannelAdmission; admit != nil {
+				if err := admit(renewal); err != nil {
+					s.c.SendError(ua.StatusBadTCPServerTooBusy)
+					return nil, err
+				}
+			}
 			// A server with certificates of several key types answers with
 			// the one that fits the policy the client asks for.
 			if !renewal && s.cfg.LocalIdentity != nil {

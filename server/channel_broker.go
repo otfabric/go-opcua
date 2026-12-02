@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"maps"
 	mrand "math/rand"
+	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -118,6 +119,10 @@ type channelBroker struct {
 	// (session_audit.go).
 	channelOpened func(sc *uasc.SecureChannel, id uint32, req *ua.OpenSecureChannelRequest, status ua.StatusCode, check certCheck)
 	channelClosed func(id uint32)
+
+	// admit paces the asymmetric work of OpenSecureChannel
+	// (WithHandshakeRate, Server.admitHandshake); nil admits all.
+	admit func(ctx context.Context, renewal bool, remote net.Addr, transport string, wait time.Duration) bool
 }
 
 // channelOpen reports whether the broker still serves the secure channel id.
@@ -206,6 +211,9 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 		}
 	}
 	cfg.ECCSignLegacyKeyLength = c.eccSignLegacyKeyLength
+	if c.admit != nil {
+		cfg.OpenSecureChannelAdmission = c.openAdmission(ctx, conn.RemoteAddr(), time.Now())
+	}
 
 	c.mu.Lock()
 	c.secureChannelID++
@@ -314,6 +322,25 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	c.wg.Done()
 
 	return ctx.Err()
+}
+
+// openAdmission returns the OpenSecureChannelAdmission of a channel to
+// remote, registered at the given time. A new channel has as long to wait
+// for its token as it has to send its OpenSecureChannel request: the open
+// deadline of uacp, from registered. A renewal waits as long, from the
+// request, and then goes ahead.
+func (c *channelBroker) openAdmission(ctx context.Context, remote net.Addr, registered time.Time) func(renewal bool) error {
+	transport := transportOf(ctx)
+	return func(renewal bool) error {
+		wait := handshakeWait
+		if !renewal {
+			wait -= time.Since(registered)
+		}
+		if !c.admit(ctx, renewal, remote, transport, wait) {
+			return ua.StatusBadTCPServerTooBusy
+		}
+		return nil
+	}
 }
 
 // receive reads the requests of one channel and hands them to the request
