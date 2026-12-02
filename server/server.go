@@ -291,6 +291,9 @@ type serverConfig struct {
 	maxSessions                int
 	maxSubscriptions           int
 	maxSubscriptionsPerSession int
+	// maxUnactivatedSessionsPerChannel is the limit of
+	// WithMaxUnactivatedSessionsPerChannel. Zero selects the default.
+	maxUnactivatedSessionsPerChannel int
 
 	// The monitored item and continuation point limits of
 	// monitored_item_limits.go and continuation_points.go. Zero selects the

@@ -12,6 +12,7 @@ in minor releases, and most have no option to restore the behaviour before.
 | Change | What to do |
 |---|---|
 | A Responder of PubSub Actions over a broker answers only at the `action-response` topic of its request queue, unless `pubsub.WithActionResponseTopics` names others. A request with another ResponseAddress is rejected (`ActionRequestsRejected`) and its Action does not run; the Requestor times out | Give the Responder the topics of the Requestors that set a ResponseAddress: `pubsub.WithActionResponseTopics("replies/+")`, or `"#"` for any topic as before. Requestors of go-opcua without `ActionTarget.ResponseAddress` use the default topic and need nothing |
+| A server closes a session that is not activated yet for a new one: the oldest one of a SecureChannel with 4 of them (`WithMaxUnactivatedSessionsPerChannel`), and at `WithMaxSessions` the oldest one of any channel (OPC 10000-4 §5.7.2). Its ActivateSession fails with `Bad_SessionIdInvalid` | Nothing for clients that activate a session right after creating it. A client that creates more sessions on one channel before activating them needs `WithMaxUnactivatedSessionsPerChannel` |
 
 ## To v1.46.0
 

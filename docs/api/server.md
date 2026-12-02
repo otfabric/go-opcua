@@ -4451,7 +4451,7 @@ The default is 4194304, 256 MiB of large values. Zero or a negative value select
 func WithMaxSessions(n int) Option
 ```
 
-WithMaxSessions sets how many sessions the server keeps at a time, activated or not. CreateSession fails with Bad\_TooManySessions when the server has that many (Part 4 §5.7.2.3); a session that is closed or times out frees its place. The limit is published as ServerCapabilities.MaxSessions (Part 5 §6.3.2).
+WithMaxSessions sets how many sessions the server keeps at a time, activated or not. A session that is closed or times out frees its place. At the limit a CreateSession closes the oldest session that is not activated, of any SecureChannel: "the Server shall close the oldest Session that is not activated before reaching the maximum number of supported Sessions" (OPC 10000-4 §5.7.2). Without one it closes a session whose SecureChannel is gone (see docs/security.md), and without that it fails with Bad\_TooManySessions (Part 4 §5.7.2.3). An activated session on an open SecureChannel is never closed for a new one. The limit is published as ServerCapabilities.MaxSessions (Part 5 §6.3.2).
 
 The default is 100. Zero or a negative value selects the default.
 
@@ -4474,6 +4474,16 @@ func WithMaxSubscriptionsPerSession(n int) Option
 WithMaxSubscriptionsPerSession sets how many subscriptions one session may own. CreateSubscription fails with Bad\_TooManySubscriptions when the session has that many (Part 4 §5.14.2.3), and TransferSubscriptions does not move more subscriptions into a session than that: the excess ones get Bad\_TooManySubscriptions in their TransferResult and stay where they are. The limit is published as ServerCapabilities.MaxSubscriptionsPerSession (Part 5 §6.3.2).
 
 The default is 64. Zero or a negative value selects the default.
+
+#### func WithMaxUnactivatedSessionsPerChannel
+
+```go
+func WithMaxUnactivatedSessionsPerChannel(n int) Option
+```
+
+WithMaxUnactivatedSessionsPerChannel sets how many sessions that are not activated yet one SecureChannel keeps: created with CreateSession, without a successful ActivateSession. A CreateSession on a channel that has that many closes the one of them created first; the client of the session that was closed gets Bad\_SessionIdInvalid for its ActivateSession. Activated sessions of the channel neither count nor are closed for it, and the sessions still count against WithMaxSessions. The sessions of opc.https and of UA JSON over opc.wss, whose clients share one virtual channel per security policy, are bounded by WithMaxSessions only.
+
+The default is 4. Zero or a negative value selects the default.
 
 #### func WithMetrics
 
@@ -7017,7 +7027,11 @@ const (
 	// the session to make room for a new one: the session's secure channel
 	// had closed and its client had not come back (WithMaxSessions), or the
 	// user identity token of the session expired and its endpoint does not
-	// offer the Anonymous one (Part 4 §7.40.6).
+	// offer the Anonymous one (Part 4 §7.40.6). A session that was not
+	// activated and is closed for a new one (WithMaxSessions,
+	// WithMaxUnactivatedSessionsPerChannel) ends for this reason too, in the
+	// diagnostics and the audit events; the SessionObserver is not told
+	// about sessions that were never activated.
 	SessionClosedByServer
 )
 ```

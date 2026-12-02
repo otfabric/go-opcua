@@ -17,18 +17,47 @@ const (
 	defaultMaxSessions                = 100
 	defaultMaxSubscriptions           = 1024
 	defaultMaxSubscriptionsPerSession = 64
+
+	// defaultMaxUnactivatedSessionsPerChannel is the default of
+	// WithMaxUnactivatedSessionsPerChannel: a client creates one session and
+	// activates it, and one that reconnects activates the old one on a new
+	// channel; a few allow for one that retries.
+	defaultMaxUnactivatedSessionsPerChannel = 4
 )
 
 // WithMaxSessions sets how many sessions the server keeps at a time,
-// activated or not. CreateSession fails with Bad_TooManySessions when the
-// server has that many (Part 4 §5.7.2.3); a session that is closed or times
-// out frees its place. The limit is published as
+// activated or not. A session that is closed or times out frees its place.
+// At the limit a CreateSession closes the oldest session that is not
+// activated, of any SecureChannel: "the Server shall close the oldest Session
+// that is not activated before reaching the maximum number of supported
+// Sessions" (OPC 10000-4 §5.7.2). Without one it closes a session whose
+// SecureChannel is gone (see docs/security.md), and without that it fails
+// with Bad_TooManySessions (Part 4 §5.7.2.3). An activated session on an
+// open SecureChannel is never closed for a new one. The limit is published as
 // ServerCapabilities.MaxSessions (Part 5 §6.3.2).
 //
 // The default is 100. Zero or a negative value selects the default.
 func WithMaxSessions(n int) Option {
 	return func(s *serverConfig) error {
 		s.maxSessions = n
+		return nil
+	}
+}
+
+// WithMaxUnactivatedSessionsPerChannel sets how many sessions that are not
+// activated yet one SecureChannel keeps: created with CreateSession, without
+// a successful ActivateSession. A CreateSession on a channel that has that
+// many closes the one of them created first; the client of the session that
+// was closed gets Bad_SessionIdInvalid for its ActivateSession. Activated
+// sessions of the channel neither count nor are closed for it, and the
+// sessions still count against WithMaxSessions. The sessions of opc.https and
+// of UA JSON over opc.wss, whose clients share one virtual channel per
+// security policy, are bounded by WithMaxSessions only.
+//
+// The default is 4. Zero or a negative value selects the default.
+func WithMaxUnactivatedSessionsPerChannel(n int) Option {
+	return func(s *serverConfig) error {
+		s.maxUnactivatedSessionsPerChannel = n
 		return nil
 	}
 }
@@ -74,6 +103,10 @@ func limitOrDefault(n, def int) int {
 
 func (s *serverConfig) sessionLimit() int {
 	return limitOrDefault(s.maxSessions, defaultMaxSessions)
+}
+
+func (s *serverConfig) unactivatedSessionsPerChannelLimit() int {
+	return limitOrDefault(s.maxUnactivatedSessionsPerChannel, defaultMaxUnactivatedSessionsPerChannel)
 }
 
 func (s *serverConfig) subscriptionLimit() int {

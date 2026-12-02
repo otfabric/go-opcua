@@ -31,7 +31,7 @@ var sessionEnds = []struct {
 	}},
 	{"reclaimed", func(t *testing.T, s *Server, sess *session) {
 		sess.channelID.Store(7) // a channel that is gone
-		created, reclaimed := s.sb.newSessionWithin(1, func(uint32) bool { return false })
+		created, reclaimed := s.sb.newSessionWithin(sessionAdmission{limit: 1, channelOpen: func(uint32) bool { return false }})
 		require.NotNil(t, created)
 		require.Equal(t, sess, reclaimed)
 		require.NoError(t, s.sb.Close(created.AuthTokenID))

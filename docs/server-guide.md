@@ -441,7 +441,8 @@ application that changes a default documents its own value.
 | Requests of one SecureChannel in flight | 256; with that many the server reads no further request of the channel until one is answered (a queued Publish request does not count). On `opc.https` and `opcua+uajson`, whose clients share a channel, 256 of one Session, and of the requests without an activated Session of one network address; as many again wait, and more are refused with `Bad_ResourceUnavailable` | | |
 | Request message | 2 MiB (`uacp.DefaultServerACK.MaxMessageSize`), receive buffer 65535 bytes, 512 chunks | `uacp.DefaultServerACK` | MaxStringLength, MaxByteStringLength |
 | Variant array | 65535 elements over all dimensions (`ua.MaxVariantArrayLength`) | `ua.MaxVariantArrayLength` | MaxArrayLength |
-| Sessions | 100 | `WithMaxSessions` | MaxSessions |
+| Sessions | 100; at the limit the oldest session that is not activated is closed for a new one (OPC 10000-4 §5.7.2) | `WithMaxSessions` | MaxSessions |
+| Sessions that are not activated | 4 per SecureChannel (not on `opc.https` and `opcua+uajson`, whose clients share a channel); the oldest of the channel is closed for a new one | `WithMaxUnactivatedSessionsPerChannel` | |
 | Browse continuation points | 10 per Session | `WithMaxBrowseContinuationPoints` | MaxBrowseContinuationPoints |
 | Query continuation points | 5 per Session | `WithMaxQueryContinuationPoints` | MaxQueryContinuationPoints |
 | History continuation points | 100 per Session | | MaxHistoryContinuationPoints |

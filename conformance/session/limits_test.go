@@ -121,3 +121,41 @@ func TestSession_LimitReclaimsAbandoned(t *testing.T) {
 		_ = other.Close(ctx)
 	}
 }
+
+// TestSession_UnactivatedSessionsClosed: a session that is not activated
+// gives way to a new one. A SecureChannel with
+// WithMaxUnactivatedSessionsPerChannel of them loses the oldest to the next
+// CreateSession; a full server closes the oldest of any channel: "the Server
+// shall close the oldest Session that is not activated before reaching the
+// maximum number of supported Sessions" (OPC 10000-4 §5.7.2). Its
+// ActivateSession fails with Bad_SessionIdInvalid; activated sessions stay.
+func TestSession_UnactivatedSessionsClosed(t *testing.T) {
+	_, url := newServer(t, server.WithMaxSessions(4), server.WithMaxUnactivatedSessionsPerChannel(2))
+	ctx := context.Background()
+	c := newClient(t, url)
+	create := func() *opcua.Session {
+		t.Helper()
+		cfg := opcua.DefaultSessionConfig()
+		cfg.UserIdentityToken = &ua.AnonymousIdentityToken{PolicyID: "anonymous_none"}
+		s, err := c.CreateSession(ctx, cfg)
+		require.NoError(t, err)
+		return s
+	}
+
+	// On one channel: the first of three goes.
+	s1, s2, s3 := create(), create(), create()
+	require.ErrorIs(t, c.ActivateSession(ctx, s1), ua.StatusBadSessionIDInvalid)
+
+	// The server is full (c, s2, s3 and another client): the next client
+	// takes the place of s2, the oldest one that is not activated.
+	other := newClient(t, url)
+	_, err := other.Node(ua.NewNumericNodeID(0, id.ServerServerStatusState)).Value(ctx)
+	require.NoError(t, err)
+	third := newClient(t, url)
+	require.ErrorIs(t, c.ActivateSession(ctx, s2), ua.StatusBadSessionIDInvalid)
+	require.NoError(t, c.ActivateSession(ctx, s3))
+	for _, cl := range []*opcua.Client{c, other, third} {
+		_, err := cl.Node(ua.NewNumericNodeID(0, id.ServerServerStatusState)).Value(ctx)
+		require.NoError(t, err)
+	}
+}
