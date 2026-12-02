@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 
@@ -208,6 +209,62 @@ func TestDeleteNodeUnlinksTargets(t *testing.T) {
 	require.Zero(t, countRefs(typ, child.ID(), id.HasTypeDefinition, false))
 	require.Equal(t, 1, countRefs(parent, child.ID(), id.HasComponent, true), "the parent removes its own reference")
 	require.Equal(t, ua.StatusBadNodeIDUnknown, ns.DeleteNode(child.ID()))
+}
+
+// removeRefEnd finds the reference from both ends of the list, removes only
+// the one that matches, and keeps the order of the others.
+func TestRemoveRefEndKeepsOrder(t *testing.T) {
+	ns := NewNameSpace("urn:test:order")
+	hub := NewFolderNode(ua.NewStringNodeID(1, "Hub"), "Hub")
+	ns.AddNode(hub)
+	var kids []*Node
+	for _, name := range []string{"A", "B", "C", "D", "E", "F", "G"} {
+		k := NewFolderNode(ua.NewStringNodeID(1, name), name)
+		ns.AddNode(k)
+		hub.AddRef(k, id.Organizes, true)
+		kids = append(kids, k)
+	}
+	// The references to the children, in order; the HasTypeDefinition of
+	// the folder comes first.
+	names := func() []string {
+		var out []string
+		for _, r := range hub.refsSnapshot() {
+			switch {
+			case r == nil:
+				out = append(out, "nil")
+			case r.ReferenceTypeID.IntID() == id.Organizes:
+				out = append(out, r.NodeID.NodeID.StringID())
+			}
+		}
+		return out
+	}
+	exp := func(n *Node) *ua.ExpandedNodeID { return ua.NewExpandedNodeID(n.ID(), "", 0) }
+	organizes := ua.NewNumericNodeID(0, id.Organizes)
+	require.Equal(t, uint32(id.HasTypeDefinition), hub.refsSnapshot()[0].ReferenceTypeID.IntID())
+
+	// A reference that does not match in direction or type stays, and a
+	// nil entry is passed over.
+	hub.mu.Lock()
+	hub.refs = slices.Insert(hub.refs, 2, nil)
+	hub.mu.Unlock()
+	require.Equal(t, []string{"A", "nil", "B", "C", "D", "E", "F", "G"}, names())
+	require.False(t, hub.removeRefEnd(exp(kids[2]), organizes, false))
+	require.False(t, hub.removeRefEnd(exp(kids[2]), ua.NewNumericNodeID(0, id.HasComponent), true))
+	require.Equal(t, []string{"A", "nil", "B", "C", "D", "E", "F", "G"}, names())
+
+	require.True(t, hub.removeRefEnd(exp(kids[5]), organizes, true), "found from the end")
+	require.Equal(t, []string{"A", "nil", "B", "C", "D", "E", "G"}, names())
+	require.True(t, hub.removeRefEnd(exp(kids[1]), organizes, true), "found from the start")
+	require.Equal(t, []string{"A", "nil", "C", "D", "E", "G"}, names())
+	require.True(t, hub.removeRefEnd(exp(kids[6]), organizes, true), "the last")
+	require.Equal(t, []string{"A", "nil", "C", "D", "E"}, names())
+	require.True(t, hub.removeRefEnd(exp(kids[0]), organizes, true), "the first child")
+	require.Equal(t, []string{"nil", "C", "D", "E"}, names())
+	require.True(t, hub.removeRefEnd(exp(kids[2]), organizes, true), "where both ends meet")
+	require.Equal(t, []string{"nil", "D", "E"}, names())
+	require.False(t, hub.removeRefEnd(exp(kids[2]), organizes, true), "already removed")
+	require.Equal(t, 1, countRefs(kids[2], hub.ID(), id.Organizes, false), "the other end keeps its reference")
+	require.Equal(t, uint32(id.HasTypeDefinition), hub.refsSnapshot()[0].ReferenceTypeID.IntID())
 }
 
 // AddNodes and AddReferences give the new reference its inverse end: the

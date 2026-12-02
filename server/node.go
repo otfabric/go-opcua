@@ -1049,6 +1049,17 @@ func (n *Node) removeRef(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, forw
 // removeRefEnd removes the reference of type refTypeID to targetID in the
 // given direction from n only, as the DeleteReferences service does without
 // deleteBidirectional (Part 4 §5.8.5). It reports whether n held it.
+//
+// The references keep their order, which is the order they were added in.
+// A node can hold many: a type holds the inverse HasTypeDefinition of each
+// of its instances, thousands for BaseDataVariableType once the server
+// keeps the diagnostics of many sessions (diagnostics_nodes.go), and every
+// node deleted removes one of them. Those of nodes added last or first are
+// at the ends, so the search goes from both ends towards the middle: the
+// removal of the nodes of the session created last (newSessionWithin
+// closes the oldest session that is not activated, often a recent one)
+// checks the newest references, that of the oldest session the oldest
+// ones, instead of all of them.
 func (n *Node) removeRefEnd(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, forward bool) bool {
 	if targetID == nil || targetID.NodeID == nil || refTypeID == nil {
 		return false
@@ -1058,16 +1069,19 @@ func (n *Node) removeRefEnd(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, f
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for i, ref := range n.refs {
-		if ref == nil || ref.IsForward != forward || ref.NodeID == nil || ref.NodeID.ServerIndex != targetID.ServerIndex {
+	matches := func(ref *ua.ReferenceDescription) bool {
+		return ref != nil && ref.IsForward == forward && ref.NodeID != nil && ref.NodeID.ServerIndex == 0 &&
+			sameNodeID(ref.ReferenceTypeID, refTypeID) && sameNodeID(ref.NodeID.NodeID, targetID.NodeID)
+	}
+	for lo, hi := 0, len(n.refs)-1; lo <= hi; lo, hi = lo+1, hi-1 {
+		i := hi
+		if matches(n.refs[lo]) {
+			i = lo
+		} else if !matches(n.refs[hi]) {
 			continue
 		}
-		if !sameNodeID(ref.ReferenceTypeID, refTypeID) || !sameNodeID(ref.NodeID.NodeID, targetID.NodeID) {
-			continue
-		}
-		// Remove by swapping with last element.
-		n.refs[i] = n.refs[len(n.refs)-1]
-		n.refs = n.refs[:len(n.refs)-1]
+		ref := n.refs[i]
+		n.refs = slices.Delete(n.refs, i, i+1)
 		n.noteSubtypeRef(ref)
 		n.invalidateTypeDef()
 		n.nodeVersionKnown = false
