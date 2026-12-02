@@ -1047,7 +1047,7 @@ Builder options:
 - `Interval(d)` — Publishing interval (how often the server sends notifications to the client)
 - `SamplingInterval(d)` — Requested sampling interval for monitored items (how often the server samples each node). Independent of publishing interval. If not set, server uses fastest practical rate.
 - `DataChangeFilter(trigger, deadbandType, deadbandValue)` — Data-change filter for the items added by the `Monitor` calls that follow (see [Data-change filters](#data-change-filters))
-- `LifetimeCount(n)` — Lifetime count (go-opcua servers revise so `LifetimeCount >= 3 × MaxKeepAliveCount`)
+- `LifetimeCount(n)` — Lifetime count (go-opcua servers revise so `LifetimeCount >= 3 × MaxKeepAliveCount`, and interval × LifetimeCount to at most one hour unless configured otherwise)
 - `MaxKeepAliveCount(n)` — Max keep-alive count
 - `MaxNotificationsPerPublish(n)` — Max notifications per publish (`MoreNotifications` when more remain)
 - `Priority(p)` — Subscription priority

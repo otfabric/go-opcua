@@ -476,15 +476,23 @@ func TestSubscription_ParameterRevision(t *testing.T) {
 		{name: "IntervalRaisedToMinimum",
 			params:   opcua.SubscriptionParameters{Interval: time.Millisecond, LifetimeCount: 60, MaxKeepAliveCount: 20},
 			interval: 10 * time.Millisecond, lifetime: 60, keepAlive: 20},
-		{name: "IntervalCappedAtMaximum",
+		// The server keeps PublishingInterval × LifetimeCount within its
+		// maximum lifetime, one hour by default: the smallest counts, a
+		// LifetimeCount of 3 and a MaxKeepAliveCount of 1, take three
+		// intervals, so the interval is at most 20 minutes.
+		{name: "IntervalLoweredToTheMaximumLifetime",
 			params:   opcua.SubscriptionParameters{Interval: 5 * time.Hour, LifetimeCount: 60, MaxKeepAliveCount: 20},
-			interval: time.Hour, lifetime: 60, keepAlive: 20},
+			interval: 20 * time.Minute, lifetime: 3, keepAlive: 1},
+		{name: "LifetimeAndKeepAliveLoweredToTheMaximumLifetime",
+			params:   opcua.SubscriptionParameters{Interval: time.Second, LifetimeCount: 10_000, MaxKeepAliveCount: 3000},
+			interval: time.Second, lifetime: 3600, keepAlive: 1200},
 		{name: "LifetimeRaisedToThreeKeepAlives",
 			params:   opcua.SubscriptionParameters{Interval: 100 * time.Millisecond, LifetimeCount: 4, MaxKeepAliveCount: 50},
 			interval: 100 * time.Millisecond, lifetime: 150, keepAlive: 50},
+		// MaxKeepAliveCount at its clamp, LifetimeCount at one hour.
 		{name: "CountsCapped",
 			params:   opcua.SubscriptionParameters{Interval: 100 * time.Millisecond, LifetimeCount: 4_000_000, MaxKeepAliveCount: 50_000},
-			interval: 100 * time.Millisecond, lifetime: 100_000, keepAlive: 10_000},
+			interval: 100 * time.Millisecond, lifetime: 36_000, keepAlive: 10_000},
 		{name: "ClientDefaults",
 			params:   opcua.SubscriptionParameters{},
 			interval: opcua.DefaultSubscriptionInterval, lifetime: opcua.DefaultSubscriptionLifetimeCount, keepAlive: opcua.DefaultSubscriptionMaxKeepAliveCount},
@@ -528,9 +536,10 @@ func TestSubscription_ParameterRevision(t *testing.T) {
 // running publishing timer and is refused for unknown or foreign subscriptions.
 func TestSubscription_ModifyTakesEffect(t *testing.T) {
 	c, f, url := rawSetup(t)
-	// One-hour publishing interval: nothing is ever published...
+	// One-hour publishing interval, revised to a third of the maximum
+	// lifetime of one hour: nothing is ever published...
 	sub := newRawSub(t, c, rawSubParams{interval: 3_600_000})
-	require.Equal(t, float64(3_600_000), sub.interval)
+	require.Equal(t, float64(1_200_000), sub.interval)
 	sub.mustCreateItems(ua.TimestampsToReturnNeither, itemSpec{node: f.Int32, handle: 1, queue: 1, discard: true})
 
 	modify := func(cl *opcua.Client, id uint32) (*ua.ModifySubscriptionResponse, error) {

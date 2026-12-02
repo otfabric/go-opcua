@@ -301,3 +301,33 @@ func TestServerCapabilities_ConformanceUnits(t *testing.T) {
 	require.Equal(t, []string{"View Basic 2"}, read(server.WithConformanceUnits(&ua.QualifiedName{Name: "View Basic 2"})))
 	require.Empty(t, read(server.WithConformanceUnits()))
 }
+
+// TestBrowseContinuationPoints_MemoryBound: a Browse whose continuation point
+// does not fit the memory limits is Bad_NoContinuationPoints, "all
+// continuation points have been allocated" (Part 4 Table 179), and a Browse
+// that needs no point is answered as before.
+func TestBrowseContinuationPoints_MemoryBound(t *testing.T) {
+	for name, opt := range map[string]server.Option{
+		"per session": server.WithMaxContinuationPointBytesPerSession(1),
+		"in all":      server.WithMaxContinuationPointBytes(1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _, _, _ := setupWith(t, nil, opt)
+			browse := func(max uint32) *ua.BrowseResult {
+				resp, err := c.Browse(context.Background(), &ua.BrowseRequest{
+					RequestedMaxReferencesPerNode: max,
+					NodesToBrowse: []*ua.BrowseDescription{{NodeID: ua.NewNumericNodeID(0, id.Server), BrowseDirection: ua.BrowseDirectionForward,
+						ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences), IncludeSubtypes: true, ResultMask: uint32(ua.BrowseResultMaskAll)}},
+				})
+				require.NoError(t, err)
+				return resp.Results[0]
+			}
+			paged := browse(1)
+			require.Equal(t, ua.StatusBadNoContinuationPoints, paged.StatusCode)
+			require.Empty(t, paged.ContinuationPoint)
+			whole := browse(0)
+			require.Equal(t, ua.StatusOK, whole.StatusCode)
+			require.Greater(t, len(whole.References), 1)
+		})
+	}
+}

@@ -4551,6 +4551,18 @@ WithMaxSessions sets how many sessions the server keeps at a time, activated or 
 
 The default is 100. Zero or a negative value selects the default.
 
+#### func WithMaxSubscriptionLifetime
+
+```go
+func WithMaxSubscriptionLifetime(d time.Duration) Option
+```
+
+WithMaxSubscriptionLifetime sets the longest lifetime the server grants a subscription: CreateSubscription and ModifySubscription revise the requested parameters so that RevisedPublishingInterval × RevisedLifetimeCount is at most d. "The Server should attempt to honour the Client request for this parameter, but may negotiate this value up or down to meet its own constraints" (Part 4 §5.14.2.2, §5.14.3.2): the LifetimeCount is lowered first, then the MaxKeepAliveCount, so that the LifetimeCount stays at least three times the MaxKeepAliveCount, and the PublishingInterval when even the smallest counts take longer than d.
+
+A subscription whose session is closed without DeleteSubscriptions, or times out, stays for this lifetime with its queues and the NotificationMessages that wait for an acknowledgement (Part 4 §5.14.1.1); the server never deletes it earlier. The option bounds that commitment when it is made. The lifetime of a durable subscription (SetSubscriptionDurable, WithDurableSubscriptions) has its own limit and is not bounded by d.
+
+The default is one hour. Zero or a negative value selects the default; a value below 30 ms, three of the fastest publishing intervals, is taken as 30 ms.
+
 #### func WithMaxSubscriptions
 
 ```go

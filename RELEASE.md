@@ -1,5 +1,69 @@
 # go-opcua Releases
 
+## v1.48.0
+
+**Date:** 2026-12-02
+**Previous release:** v1.47.0
+
+Bounds of the memory and the commitments of a server, set when it accepts them. Check
+[docs/upgrading.md](docs/upgrading.md#to-v1480) before the upgrade.
+
+### Changed
+
+- CreateSubscription and ModifySubscription revise the parameters so that
+  RevisedPublishingInterval × RevisedLifetimeCount is at most one hour, the default
+  MaxSubscriptionLifetime of UA-.NETStandard; before, the clamps allowed more than 11 years. The
+  LifetimeCount is lowered to the intervals that fit, the MaxKeepAliveCount to a third of them
+  (the LifetimeCount stays at least three times it, OPC 10000-4 §5.14.2.2), and a
+  PublishingInterval above 20 minutes to 20 minutes ("may negotiate this value up or down to meet
+  its own constraints", §5.14.2.2, §5.14.3.2). A Subscription whose Session ends is still kept
+  for its whole revised lifetime; durable Subscriptions keep the limit of
+  `WithDurableSubscriptions`. `WithMaxSubscriptionLifetime` grants longer lifetimes.
+- At `WithMaxSessions`, CreateSession closes the oldest Session that is not activated, of any
+  channel: "the Server shall close the oldest Session that is not activated before reaching the
+  maximum number of supported Sessions" (OPC 10000-4 §5.7.2). It does so before it closes a
+  Session whose SecureChannel is gone. The oldest is the one created first; an activated Session
+  is never closed for a new one.
+- A SecureChannel holds at most 4 Sessions that are not activated
+  (`WithMaxUnactivatedSessionsPerChannel`); a CreateSession beyond it closes the oldest of them on
+  that channel. It does not apply on `opc.https` and `opcua+uajson`, whose clients share a
+  channel.
+- An ActivateSession whose Session was closed while the request was handled fails with
+  `Bad_SessionIdInvalid`, instead of succeeding for a Session the server no longer keeps.
+- Browse and Query continuation points are bounded in memory: about 16 MiB per Session for each
+  of the two (`WithMaxContinuationPointBytesPerSession`) and 128 MiB for all Sessions
+  (`WithMaxContinuationPointBytes`). A new point that does not fit frees the earlier points of its
+  own Session, oldest first (OPC 10000-4 §7.9); when that is not enough, the Browse operation is
+  `Bad_NoContinuationPoints` and the QueryFirst `Bad_OutOfMemory`. BrowseNext and QueryNext are
+  never refused. 100 Sessions holding 10 points each of a node with 10000 References hold about
+  118 MiB, down from about 690 MiB.
+- Sent NotificationMessages beyond the 10 newest of a Session are kept in the retransmission
+  queue in their UA Binary encoding and decoded again for Republish: the same messages for the
+  same time (OPC 10000-4 §5.14.1.1), with the same access check and the same encoding as when
+  first sent. A full queue of 1 MiB messages of small values takes about 200 MiB instead of about
+  1 GiB. A message the decoder of the library would not take back the same way stays decoded. A
+  Session whose client leaves more than 10 messages unacknowledged costs one more encoding per
+  further message.
+
+### Added
+
+- `Server.ResourceUsage()`: gauges of what the server's limits bound (connections, Sessions and
+  those not activated, Subscriptions and orphaned ones, MonitoredItems, queued Publish requests,
+  continuation points and their memory), and `Rejected`, how often each `LimitKind` was reached.
+- A `WithMetrics` value that also implements `ResourceMetrics` gets `OnLimit(kind, transport)`
+  each time a limit refuses or drops something; existing `ServerMetrics` implementations are
+  unaffected ([OBSERVABILITY.md](OBSERVABILITY.md#resource-limits)).
+- `WithMaxSubscriptionLifetime`, `WithMaxUnactivatedSessionsPerChannel`,
+  `WithMaxContinuationPointBytesPerSession`, `WithMaxContinuationPointBytes`; zero or negative
+  selects the default.
+
+### Fixed
+
+- ServerDiagnosticsSummary.SessionAbortCount counts Sessions closed after too many refused user
+  identity tokens, "closed due to errors" (OPC 10000-5 §12.9); it was always 0.
+
+---
+
 ## v1.47.0
 
 **Date:** 2026-12-02

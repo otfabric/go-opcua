@@ -62,20 +62,20 @@ func TestReviseQueueSize(t *testing.T) {
 }
 
 func TestReviseSubscriptionParams(t *testing.T) {
-	pi, life, ka := reviseSubscriptionParams(100, 10000, 3000)
+	pi, life, ka := reviseSubscriptionParams(100, 10000, 3000, noLifetimeLimit)
 	require.Equal(t, 100.0, pi)
 	require.Equal(t, uint32(10000), life)
 	require.Equal(t, uint32(3000), ka)
 
-	pi, life, ka = reviseSubscriptionParams(1, 10, 10)
+	pi, life, ka = reviseSubscriptionParams(1, 10, 10, noLifetimeLimit)
 	require.Equal(t, minPublishingIntervalMS, pi)
 	require.Equal(t, uint32(10), ka)
 	require.GreaterOrEqual(t, life, ka*3)
 
-	pi, _, _ = reviseSubscriptionParams(math.NaN(), 10, 10)
+	pi, _, _ = reviseSubscriptionParams(math.NaN(), 10, 10, noLifetimeLimit)
 	require.Equal(t, minPublishingIntervalMS, pi)
 
-	pi, life, ka = reviseSubscriptionParams(50, 5, 5)
+	pi, life, ka = reviseSubscriptionParams(50, 5, 5, noLifetimeLimit)
 	require.Equal(t, 50.0, pi)
 	require.Equal(t, uint32(15), life) // 3 × keepalive
 	require.Equal(t, uint32(5), ka)
