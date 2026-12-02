@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -202,12 +203,19 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 	// Apply MaxDataSetsToReturn and spill the overflow into a continuation.
 	// A limit above the largest int is no limit, where int has 32 bits
 	// too.
-	resp.ContinuationPoint, resp.QueryDataSets = s.page(scope, s.begin(sess), queryContinuation{
+	var ok bool
+	resp.ContinuationPoint, resp.QueryDataSets, ok = s.page(scope, s.begin(sess), queryContinuation{
 		filter: req.Filter,
 		view:   view,
 		max:    intOfUint32(req.MaxDataSetsToReturn),
 		left:   s.scan(req, parsing),
-	})
+	}, false)
+	if !ok {
+		// No room for the nodes left: "Not enough memory to complete the
+		// operation" (Part 4 Table 178).
+		s.srv.limitHit(limContinuationPointRejected, "", 1)
+		return nil, ua.StatusBadOutOfMemory
+	}
 
 	return resp, nil
 }
@@ -365,15 +373,33 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 	return dv.Value
 }
 
-// begin starts the use of the continuation points by one request.
+// begin starts the use of the continuation points by one request, with the
+// limits of the server; it ends with done.
 func (s *QueryService) begin(sess *session) *cpRequest[queryContinuation] {
-	return s.store().begin(sessionKey(sess), s.srv.cfg.queryContinuationPointLimit())
+	cfg := s.srv.cfg
+	return s.store().begin(sessionKey(sess), cfg.queryContinuationPointLimit()).
+		bounded(&s.srv.cpMemory, cfg.continuationPointBytesPerSession(), cfg.continuationPointBytes())
+}
+
+// The memory of a Query continuation point: the struct, each node left and
+// the filter of the QueryFirst. The nodes, their types and the
+// NodeTypeDescriptions are shared.
+var (
+	queryContinuationBytes = int64(reflect.TypeFor[queryContinuation]().Size())
+	queryCandidateBytes    = int64(reflect.TypeFor[queryCandidate]().Size())
+)
+
+// memory is about how many bytes c holds.
+func (c queryContinuation) memory() int64 {
+	return queryContinuationBytes + int64(len(c.left))*queryCandidateBytes + int64(valueMemory(c.filter, 0))
 }
 
 // page returns the first data sets of cont, as many as the client,
 // maxQueryPageBytes and maxQueryPageReferences allow, and the continuation point
-// of the others, nil when there are none.
-func (s *QueryService) page(scope *queryScope, cps *cpRequest[queryContinuation], cont queryContinuation) ([]byte, []*ua.QueryDataSet) {
+// of the others, nil when there are none. It is false, with neither, when
+// there is no room for the point of a QueryFirst; that of a QueryNext, next,
+// always has room.
+func (s *QueryService) page(scope *queryScope, cps *cpRequest[queryContinuation], cont queryContinuation, next bool) ([]byte, []*ua.QueryDataSet, bool) {
 	sets := []*ua.QueryDataSet{}
 	size := 0
 	for i, c := range cont.left {
@@ -382,13 +408,20 @@ func (s *QueryService) page(scope *queryScope, cps *cpRequest[queryContinuation]
 		}
 		if cont.max > 0 && len(sets) == cont.max || size >= maxQueryPageBytes || len(sets) > 0 && scope.references < 0 {
 			cont.left = slices.Clone(cont.left[i:])
-			return cps.store(cont), sets
+			if next {
+				return cps.storeNext(cont, cont.memory()), sets, true
+			}
+			cp, ok := cps.store(cont, cont.memory())
+			if !ok {
+				return nil, nil, false
+			}
+			return cp, sets, true
 		}
 		set, n := s.buildDataSet(scope, c.node, c.td, c.ntd)
 		sets = append(sets, set)
 		size += n
 	}
-	return nil, sets
+	return nil, sets, true
 }
 
 // gone reports whether node was deleted since the QueryFirst. A namespace
@@ -422,6 +455,7 @@ func (s *QueryService) QueryNext(ctx context.Context, sc *uasc.SecureChannel, r 
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
 	defer s.srv.releaseOfEnded(sess)
 	cps := s.begin(sess)
+	defer cps.done()
 	cont, ok := cps.take(req.ContinuationPoint)
 	if !ok {
 		return nil, ua.StatusBadContinuationPointInvalid
@@ -437,7 +471,7 @@ func (s *QueryService) QueryNext(ctx context.Context, sc *uasc.SecureChannel, r 
 
 	scope := s.srv.queryScope(ctx, sc, sess)
 	scope.view = scope.views.of(cont.view)
-	cp, sets := s.page(scope, cps, cont)
+	cp, sets, _ := s.page(scope, cps, cont, true)
 	return &ua.QueryNextResponse{
 		ResponseHeader:           responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
 		QueryDataSets:            sets,

@@ -62,7 +62,9 @@ func (q historyCPRequest) bind(providerCP []byte, interval int) []byte {
 	if len(providerCP) == 0 && interval == 0 {
 		return nil
 	}
-	return q.store(historyCP{provider: append([]byte(nil), providerCP...), interval: interval})
+	// Without byte limits no point is refused.
+	tok, _ := q.store(historyCP{provider: append([]byte(nil), providerCP...), interval: interval}, 0)
+	return tok
 }
 
 // release frees the point outer of the session. Anything but a point of the

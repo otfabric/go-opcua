@@ -41,7 +41,9 @@ const (
 	// Bad_TooManyMonitoredItems.
 	LimitMonitoredItemRejected LimitKind = "monitored_item_rejected"
 	// LimitContinuationPointRejected: an operation of Browse or HistoryRead
-	// got Bad_NoContinuationPoints.
+	// got Bad_NoContinuationPoints, or a QueryFirst got Bad_OutOfMemory
+	// because its continuation point did not fit
+	// WithMaxContinuationPointBytesPerSession or WithMaxContinuationPointBytes.
 	LimitContinuationPointRejected LimitKind = "continuation_point_rejected"
 	// LimitContinuationPointEvicted: a continuation point of an earlier
 	// Browse, QueryFirst or HistoryRead of the session was freed to make
@@ -251,6 +253,9 @@ type ResourceUsage struct {
 	BrowseContinuationPoints  int
 	QueryContinuationPoints   int
 	HistoryContinuationPoints int
+	// ContinuationPointBytes is about how many bytes the Browse and Query
+	// continuation points hold together (WithMaxContinuationPointBytes).
+	ContinuationPointBytes int64
 
 	// Rejected counts, by kind, how often a limit was reached since the
 	// server was created. It has every LimitKind, and is a copy.
@@ -302,6 +307,7 @@ func (s *Server) ResourceUsage() ResourceUsage {
 	if r := s.historyCPsNow.Load(); r != nil {
 		u.HistoryContinuationPoints = r.cps.len()
 	}
+	u.ContinuationPointBytes = s.cpMemory.usedBytes()
 	return u
 }
 

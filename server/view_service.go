@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -74,7 +75,7 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		return nil, st
 	}
 	in := s.srv.viewsOf(ctx, sc, sess)
-	cps := s.store().begin(sessionKey(sess), s.srv.cfg.browseContinuationPointLimit())
+	cps := s.begin(sess)
 	for i := range req.NodesToBrowse {
 		if cps.full() {
 			resp.Results[i] = &ua.BrowseResult{StatusCode: ua.StatusBadNoContinuationPoints}
@@ -108,7 +109,15 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 			// §5.9.2.2).
 			result = &ua.BrowseResult{StatusCode: ua.StatusBadNodeNotInView}
 		}
-		result.ContinuationPoint, result.References = s.page(cps, sc, sess, in.of(view), browseContinuation{node: br.NodeID, view: view, refs: result.References, max: maxRefs})
+		cp, refs, ok := s.page(cps, sc, sess, in.of(view), browseContinuation{node: br.NodeID, view: view, refs: result.References, max: maxRefs}, false)
+		if !ok {
+			// No room for the References left: "The operation could not
+			// be processed because all continuation points have been
+			// allocated" (Part 4 Table 179).
+			result = &ua.BrowseResult{StatusCode: ua.StatusBadNoContinuationPoints}
+			s.srv.limitHit(limContinuationPointRejected, "", 1)
+		}
+		result.ContinuationPoint, result.References = cp, refs
 		resp.Results[i] = result
 	}
 
@@ -174,8 +183,10 @@ func (s *Server) seesReference(ctx context.Context, sc *uasc.SecureChannel, sess
 // page returns the first references of cont that the session and the channel
 // may see, "only the References of the nodesToBrowse that are defined for that
 // View" (Part 4 §5.9.2.2), and the continuation point of the others, nil when
-// there are none.
-func (s *ViewService) page(cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, in *viewContent, cont browseContinuation) ([]byte, []*ua.ReferenceDescription) {
+// there are none. It is false, with neither, when there is no room for the
+// point of an operation that begins; that of one that goes on, next, always
+// has room.
+func (s *ViewService) page(cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, in *viewContent, cont browseContinuation, next bool) ([]byte, []*ua.ReferenceDescription, bool) {
 	refs := make([]*ua.ReferenceDescription, 0, len(cont.refs))
 	for i, r := range cont.refs {
 		if r != nil && (!in.has(r.NodeID) || !s.srv.seesReference(context.Background(), sc, sess, r.NodeID)) {
@@ -183,11 +194,44 @@ func (s *ViewService) page(cps *cpRequest[browseContinuation], sc *uasc.SecureCh
 		}
 		if cont.max > 0 && uint32(len(refs)) == cont.max {
 			cont.refs = slices.Clone(cont.refs[i:])
-			return cps.store(cont), refs
+			if next {
+				return cps.storeNext(cont, cont.memory()), refs, true
+			}
+			cp, ok := cps.store(cont, cont.memory())
+			if !ok {
+				return nil, nil, false
+			}
+			return cp, refs, true
 		}
 		refs = append(refs, r)
 	}
-	return nil, refs
+	return nil, refs, true
+}
+
+// The memory of a Browse continuation point: the struct with the identifiers
+// of the node and the View, and for each Reference left its
+// ReferenceDescription, its place in the slice and its names. The NodeIds of
+// a Reference are mostly those of the AddressSpace.
+var (
+	browseContinuationBytes = int64(reflect.TypeFor[browseContinuation]().Size()) + 2*int64(reflect.TypeFor[ua.NodeID]().Size())
+	referenceBytes          = int64(reflect.TypeFor[ua.ReferenceDescription]().Size() + reflect.TypeFor[*ua.ReferenceDescription]().Size())
+)
+
+// memory is about how many bytes c holds.
+func (c browseContinuation) memory() int64 {
+	n := browseContinuationBytes + int64(len(c.refs))*referenceBytes
+	for _, r := range c.refs {
+		if r == nil {
+			continue
+		}
+		if r.BrowseName != nil {
+			n += int64(len(r.BrowseName.Name))
+		}
+		if r.DisplayName != nil {
+			n += int64(len(r.DisplayName.Text) + len(r.DisplayName.Locale))
+		}
+	}
+	return n
 }
 
 // next is the BrowseResult of a BrowseNext of cont. The user, the roles or
@@ -202,8 +246,16 @@ func (s *ViewService) next(cps *cpRequest[browseContinuation], sc *uasc.SecureCh
 		return &ua.BrowseResult{StatusCode: ua.StatusBadNodeNotInView}
 	}
 	res := &ua.BrowseResult{StatusCode: ua.StatusGood}
-	res.ContinuationPoint, res.References = s.page(cps, sc, sess, in, cont)
+	res.ContinuationPoint, res.References, _ = s.page(cps, sc, sess, in, cont, true)
 	return res
+}
+
+// begin starts the use of the continuation points by a request of sess, with
+// the limits of the server; it ends with done.
+func (s *ViewService) begin(sess *session) *cpRequest[browseContinuation] {
+	cfg := s.srv.cfg
+	return s.store().begin(sessionKey(sess), cfg.browseContinuationPointLimit()).
+		bounded(&s.srv.cpMemory, cfg.continuationPointBytesPerSession(), cfg.continuationPointBytes())
 }
 
 // store returns the continuation point store, creating it for a ViewService
@@ -234,7 +286,8 @@ func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r 
 	// §7.9): for any other session it is Bad_ContinuationPointInvalid.
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
 	defer s.srv.releaseOfEnded(sess)
-	cps := s.store().begin(sessionKey(sess), s.srv.cfg.browseContinuationPointLimit())
+	cps := s.begin(sess)
+	defer cps.done()
 	in := s.srv.viewsOf(ctx, sc, sess)
 	for _, cpBytes := range req.ContinuationPoints {
 		cont, ok := cps.take(cpBytes)

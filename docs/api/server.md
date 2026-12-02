@@ -2547,7 +2547,9 @@ const (
 	// Bad_TooManyMonitoredItems.
 	LimitMonitoredItemRejected LimitKind = "monitored_item_rejected"
 	// LimitContinuationPointRejected: an operation of Browse or HistoryRead
-	// got Bad_NoContinuationPoints.
+	// got Bad_NoContinuationPoints, or a QueryFirst got Bad_OutOfMemory
+	// because its continuation point did not fit
+	// WithMaxContinuationPointBytesPerSession or WithMaxContinuationPointBytes.
 	LimitContinuationPointRejected LimitKind = "continuation_point_rejected"
 	// LimitContinuationPointEvicted: a continuation point of an earlier
 	// Browse, QueryFirst or HistoryRead of the session was freed to make
@@ -4453,6 +4455,28 @@ At the limit a new connection takes the place of the one that has been unused lo
 
 The default is 1000. Zero or a negative value selects the default. A limit below that of the sessions (WithMaxSessions) keeps clients out that could have one.
 
+#### func WithMaxContinuationPointBytes
+
+```go
+func WithMaxContinuationPointBytes(n int) Option
+```
+
+WithMaxContinuationPointBytes sets about how many bytes of memory the Browse and Query continuation points of all sessions may hold together. A new point that does not fit frees those of earlier requests of its own session only, as WithMaxContinuationPointBytesPerSession describes, and is refused as there when that is not enough.
+
+The default is 128 MiB. Zero or a negative value selects the default.
+
+#### func WithMaxContinuationPointBytesPerSession
+
+```go
+func WithMaxContinuationPointBytesPerSession(n int) Option
+```
+
+WithMaxContinuationPointBytesPerSession sets about how many bytes of memory the Browse continuation points of one session may hold, and as many its Query continuation points: a Browse point keeps the References not yet returned, a Query point the nodes not yet looked at and the ContentFilter.
+
+A Browse or QueryFirst whose new point does not fit frees those of earlier requests of the session, the oldest first, as for the number of points (Part 4 §7.9). When that is not enough, nothing is freed: the Browse operation is Bad\_NoContinuationPoints, "all continuation points have been allocated" (Part 4 Table 179), and the QueryFirst is Bad\_OutOfMemory, "Not enough memory to complete the operation" (Part 4 Table 178). The other operations of the Browse go on. A BrowseNext or QueryNext is never refused: its new point holds less than the one it continues.
+
+The default is 16 MiB, the References of a node with about 200000 of them. Zero or a negative value selects the default.
+
 #### func WithMaxMonitoredItems
 
 ```go
@@ -5601,6 +5625,9 @@ type ResourceUsage struct {
 	BrowseContinuationPoints  int
 	QueryContinuationPoints   int
 	HistoryContinuationPoints int
+	// ContinuationPointBytes is about how many bytes the Browse and Query
+	// continuation points hold together (WithMaxContinuationPointBytes).
+	ContinuationPointBytes int64
 
 	// Rejected counts, by kind, how often a limit was reached since the
 	// server was created. It has every LimitKind, and is a copy.
@@ -6091,6 +6118,9 @@ type Server struct {
 
 	// view and query hold the Browse and Query continuation points, which
 	// are released with their session (sessionRemoved).
+
+	// cpMemory is what the Browse and Query continuation points of all
+	// sessions hold (WithMaxContinuationPointBytes).
 
 	// eventItems tracks event-monitored-item filter state.
 

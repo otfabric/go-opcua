@@ -102,6 +102,7 @@ below.
 | `Subscriptions`, `OrphanedSubscriptions` | Subscriptions (`WithMaxSubscriptions`), and those whose session has ended |
 | `MonitoredItems` | Monitored items of all subscriptions (`WithMaxMonitoredItems`) |
 | `BrowseContinuationPoints`, `QueryContinuationPoints`, `HistoryContinuationPoints` | Continuation points of all sessions |
+| `ContinuationPointBytes` | About how many bytes the Browse and Query continuation points hold together |
 
 `ResourceUsage.Rejected` counts, by `server.LimitKind`, every refused or
 dropped thing (a CreateMonitoredItems request with 10 refused items counts
@@ -116,7 +117,7 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `pending_session_evicted` | A session that was not activated is closed to make room for a new one |
 | `subscription_rejected` | CreateSubscription, or a TransferSubscriptions result, is Bad_TooManySubscriptions |
 | `monitored_item_rejected` | A CreateMonitoredItems item is Bad_TooManyMonitoredItems |
-| `continuation_point_rejected` | A Browse or HistoryRead operation is Bad_NoContinuationPoints |
+| `continuation_point_rejected` | A Browse or HistoryRead operation is Bad_NoContinuationPoints, or a QueryFirst is Bad_OutOfMemory because its continuation point does not fit the memory limits |
 | `continuation_point_evicted` | A continuation point of an earlier request of the session is freed for a new one |
 | `publish_request_evicted` | A queued Publish request is answered Bad_TooManyPublishRequests to make room |
 | `queue_overflow` | A monitored item queue drops a notification (as MonitoringQueueOverflowCount and EventQueueOverflowCount count it), or the events sent on `EventNotifyChannel` drop their oldest |

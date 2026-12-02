@@ -196,12 +196,12 @@ func TestDiagnostics_Access(t *testing.T) {
 	// Browsing SessionsDiagnosticsSummary hides the objects of other sessions.
 	visible := func(sess *session) []*ua.ReferenceDescription {
 		svc := &ViewService{srv: s}
-		_, refs := svc.page(nil, nil, sess, nil, browseContinuation{refs: []*ua.ReferenceDescription{
+		_, refs, _ := svc.page(nil, nil, sess, nil, browseContinuation{refs: []*ua.ReferenceDescription{
 			{NodeID: ua.NewExpandedNodeID(obj, "", 0)},
 			{NodeID: ua.NewExpandedNodeID(other.ID, "", 0)},
 			{NodeID: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 1), "", 0)},
 			nil,
-		}})
+		}}, false)
 		return refs
 	}
 	require.Len(t, visible(me), 3)
