@@ -297,11 +297,17 @@ func (c *checker) count(reader string) int64 {
 // waitGrowth waits until every reader got at least more data sets.
 func (c *checker) waitGrowth(t *testing.T, more int64, readers ...string) {
 	t.Helper()
+	c.waitGrowthWithin(t, settle, more, readers...)
+}
+
+// waitGrowthWithin is waitGrowth with its own limit.
+func (c *checker) waitGrowthWithin(t *testing.T, limit time.Duration, more int64, readers ...string) {
+	t.Helper()
 	base := make([]int64, len(readers))
 	for i, r := range readers {
 		base[i] = c.count(r)
 	}
-	ok := chaoskit.Eventually(settle, func() bool {
+	ok := chaoskit.Eventually(limit, func() bool {
 		for i, r := range readers {
 			if c.count(r) < base[i]+more {
 				return false

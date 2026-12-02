@@ -61,6 +61,10 @@ Bounds of the memory and the commitments of a server, set when it accepts them. 
 
 - ServerDiagnosticsSummary.SessionAbortCount counts Sessions closed after too many refused user
   identity tokens, "closed due to errors" (OPC 10000-5 §12.9); it was always 0.
+- Deleting a node no longer searches all References of its type from the start: closing a
+  Session (CloseSession, timeout, or making room at `WithMaxSessions`) deletes its diagnostics
+  nodes in a fraction of the time when there are many Sessions. The remaining References of a
+  node keep their order when one is removed.
 
 ---
 

@@ -338,7 +338,9 @@ func TestChaosAMQPQueueNoLoss(t *testing.T) {
 		t.Logf("%s: %s", time.Now().Format("15:04:05.000"), f)
 		time.Sleep(time.Duration(100+rng.Intn(300)) * time.Millisecond)
 	}
-	chk.waitGrowth(t, 10, "ds0")
+	// Connections that kept failing back off up to the reconnect cap before
+	// their next attempt, so recovery may take that long more than settle.
+	chk.waitGrowthWithin(t, settle+iamqp.DefaultMaxReconnectDelay, 10, "ds0")
 
 	// Stop publishing; the queue drains into the subscriber.
 	closeRuntime(t, pub)
