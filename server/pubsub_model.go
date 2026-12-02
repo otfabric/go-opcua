@@ -892,8 +892,8 @@ type pubsubHandler = func(ctx context.Context, obj *ua.NodeID, args []*ua.Varian
 func (m *pubsubModel) method(name string, f pubsubHandler) MethodHandler {
 	return m.sessionOnly(func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		if a := m.s.cfg.pubsubAuth; a != nil {
-			caller, _ := MethodCallerFromContext(ctx)
-			if sc := a(ctx, caller, name); sc != ua.StatusOK {
+			caller, _ := callerOf(ctx)
+			if sc := decided(a(ctx, caller.clone(), name)); sc != ua.StatusOK {
 				return nil, sc
 			}
 		}
@@ -922,7 +922,7 @@ func credentialsMayCome(ctx context.Context, args []*ua.Variant) ua.StatusCode {
 // configures.
 func (m *pubsubModel) sessionOnly(f pubsubHandler) MethodHandler {
 	return func(ctx context.Context, obj, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		if caller, ok := MethodCallerFromContext(ctx); !ok || caller.SessionID == nil {
+		if caller, ok := callerOf(ctx); !ok || caller.SessionID == nil {
 			return nil, ua.StatusBadUserAccessDenied
 		}
 		return f(ctx, obj, args)

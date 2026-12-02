@@ -83,7 +83,7 @@ func (s *MethodService) authorizeCall(ctx context.Context, sess *session, sc *ua
 	var mctx context.Context
 	for range maxCallChecks {
 		mctx = s.srv.withMethodCaller(ctx, sess, sc)
-		caller, _ := MethodCallerFromContext(mctx)
+		caller, _ := callerOf(mctx)
 		if hdr != nil {
 			caller.AuditEntryID, caller.SpanContext = hdr.AuditEntryID, spanContextOf(hdr)
 		}
@@ -91,9 +91,19 @@ func (s *MethodService) authorizeCall(ctx context.Context, sess *session, sc *ua
 			return mctx, noDone, ua.StatusOK // refused by callMethod
 		}
 		var st ua.StatusCode
-		outside(mctx, func(ctx context.Context) { st = s.srv.checkCall(ctx, sess, m.ObjectID, m.MethodID) })
+		ch := s.srv.requestSecurity(sess, sc)
+		var pre mandated
+		if s.srv.asksApplication() {
+			pre = func() ua.StatusCode { return s.srv.callMandated(ch, m.ObjectID, m.MethodID) }
+		}
+		outside(mctx, func(ctx context.Context) {
+			st = s.srv.checkCallAfter(ctx, sess, m.ObjectID, m.MethodID, pre)
+		})
 		if st == ua.StatusOK {
-			st = s.srv.callable(s.srv.requestSecurity(sess, sc), m.ObjectID, m.MethodID)
+			st = s.srv.callable(ch, m.ObjectID, m.MethodID)
+		}
+		if st == ua.StatusOK && mctx.Err() != nil {
+			st = ua.StatusBadShutdown
 		}
 		done := noDone
 		if st == ua.StatusOK {

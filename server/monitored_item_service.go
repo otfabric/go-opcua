@@ -576,6 +576,9 @@ func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.
 		// item needs what Read needs, but is created all the same when the
 		// user may not read the node (monitored_item_access.go).
 		st := s.SubService.srv.monitorAccess(ctx, sc, sess, it.ItemToMonitor)
+		if st == ua.StatusOK {
+			st = s.SubService.srv.stillAsked(ctx, sess)
+		}
 		if deniedInPublish(it.ItemToMonitor, st) {
 			checks[i].denied = true
 		} else {

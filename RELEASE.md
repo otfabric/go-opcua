@@ -11,7 +11,13 @@ other certificate request waits for its CertificateAuthority.
 Secure defaults for the trust of client applications.
 
 The Roles Part 81 and Part 12 recommend become the defaults of the UAFX connection
-Methods and of every push certificate management Method. Check
+Methods and of every push certificate management Method.
+
+How a server treats the answers of the decision points of the application: the
+`AccessController` and its optional interfaces, the Guards, `CallPrivilege`, the
+`PubSubAuthorizer`, the `PushAuthorizer`, the Authorizers of `RoleManagement`,
+`FileConfig`, `FileDirectoryConfig` and `TrustListConfig`, the `security.Authorizer` of a
+KeyService and the `ControlAuthorizer` and `CMAuthorizer` of `uafx/fxserver`. Check
 [docs/upgrading.md](docs/upgrading.md#to-v1500) before the upgrade.
 
 ### Breaking
@@ -62,6 +68,40 @@ Methods and of every push certificate management Method. Check
   Methods. Restore: `PushManagement.LegacyMethodPermissions` leaves the three Methods
   without RolePermissions, as before, and logs a warning; or give the Role an Authorizer
   allows Call in the RolePermissions of the three Methods.
+- A refusal of an `AccessController` or a Guard no longer replaces the result that the
+  specification gives every user. The server checks, after the RolePermissions of the
+  session and before asking the application: that the node of a namespace of the server
+  exists (`Bad_NodeIdUnknown`), its AccessRestrictions (`Bad_SecurityModeInsufficient`,
+  OPC 10000-3 §8.56), the AccessLevel of a Value (`Bad_NotReadable`, `Bad_NotWritable`),
+  the WriteMask of another Attribute (`Bad_NotWritable`, `Bad_AttributeIdInvalid`), the
+  history bits of AccessLevel, the Executable Attribute of a Method (`Bad_NotExecutable`,
+  OPC 10000-4 §5.12.2.4) and that the Method has a handler (`Bad_MethodInvalid`). This
+  holds for Read, Write, HistoryRead, HistoryUpdate, Call, Browse,
+  TranslateBrowsePathsToNodeIds, BrowseNext and Query (AccessRestrictions with
+  ApplyRestrictionsToBrowse), the node management services and CreateMonitoredItems and
+  the samples of data items, whose `Bad_SecurityModeInsufficient` is again the result of
+  CreateMonitoredItems and whose `Bad_NotReadable` is the status the Publish responses
+  report (§5.13.2.1). The application is not asked about an operation the server refuses
+  anyway. Without an `AccessController` of the application and without Guards nothing
+  changes. No option restores the former order.
+- An answer of a decision point that is neither `ua.StatusOK` nor a Bad code (a Good
+  subcode or an Uncertain code) refuses the operation with `Bad_UserAccessDenied`, where it
+  was the result of the operation that was not carried out. Its audit event has Status
+  false. A `security.Authorizer` refuses with `Bad_UserAccessDenied` when its error is a
+  StatusCode without the Bad bit.
+- What a decision point gets is a copy of its own: `Session.Roles()` (the NodeIds too) and
+  `Session.Identity()` return copies, `MethodCallerFromContext` returns a new copy on each
+  call, every Authorizer and `CallPrivilege` of the server is handed a copy of the
+  `MethodCaller`, and the Authorizer of a KeyService one of the `security.Caller`. Changing
+  it changes nothing that the server checks or records afterwards, such as the
+  encryption required for inline PubSub credentials or the RolePermissions of a
+  SecurityGroup.
+- An operation that a decision point of the application allows is not carried out when the
+  session of the request was ended while it was asked (`Bad_SessionClosed`) or the server
+  is closing and the context of the request ended (`Bad_Shutdown`): the items of Read,
+  Write, HistoryRead and HistoryUpdate, Call, Browse, BrowseNext,
+  TranslateBrowsePathsToNodeIds, the node management services and CreateMonitoredItems.
+  What the request did before stays done; a Write of several nodes is not a transaction.
 
 ### Added
 
@@ -89,6 +129,15 @@ Methods and of every push certificate management Method. Check
 
 - examples/gds-pull approves the requests with `GDS.ApproveRequest` instead of
   `Config.AutoApprove`.
+
+### Fixed
+
+- `Session.ClientApplicationURI` and `MethodCaller.ClientApplicationURI` return the
+  ApplicationUri the client sent with CreateSession also when the server keeps no
+  diagnostics (`WithServerDiagnostics(false)`), where they were empty.
+- `CheckBrowse` gets the context of the request for Browse, BrowseNext,
+  TranslateBrowsePathsToNodeIds and the References they return, as the other methods of an
+  `AccessController` do, where it got a context that was never cancelled.
 
 ### Documentation
 

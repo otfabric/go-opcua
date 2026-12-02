@@ -83,7 +83,7 @@ func TestNativePermissions_NamespaceZero(t *testing.T) {
 				if st := read(ua.AttributeIDDisplayName); name != "wrapped" || attribute != ua.StatusOK {
 					require.Equal(t, attribute, st, "%s: attribute of %v as %v", name, nid, role)
 				}
-				require.Equal(t, want(ua.PermissionTypeBrowse, &browses), srv.checkBrowse(ctx, sess, nid), "%s: browse %v as %v", name, nid, role)
+				require.Equal(t, want(ua.PermissionTypeBrowse, &browses), srv.checkBrowse(ctx, sess, nid, nil), "%s: browse %v as %v", name, nid, role)
 				switch n.NodeClass() {
 				case ua.NodeClassVariable:
 					require.Equal(t, want(ua.PermissionTypeRead, &reads), denied(read(ua.AttributeIDValue)), "%s: read %v as %v", name, nid, role)
@@ -118,7 +118,7 @@ func TestNativePermissions_Unconfigured(t *testing.T) {
 			require.Equal(t, want, attributeReadStatus(t, f.srv, v.ID(), ua.AttributeIDDisplayName), name)
 			require.Equal(t, want, attributeWriteStatus(t, f.srv, v.ID(), ua.AttributeIDValue, int32(2)), name)
 			require.Equal(t, want, attributeWriteStatus(t, f.srv, v.ID(), ua.AttributeIDDisplayName, ua.NewLocalizedText("w")), name)
-			require.Equal(t, want, f.srv.checkBrowse(context.Background(), nil, v.ID()), name)
+			require.Equal(t, want, f.srv.checkBrowse(context.Background(), nil, v.ID(), nil), name)
 			require.Equal(t, want, f.call(t, ua.MessageSecurityModeNone, f.session(ua.RoleAnonymous), f.a, f.m), name)
 			require.Equal(t, want == ua.StatusOK, f.srv.mayReceiveEvent(context.Background(), f.session(ua.RoleAnonymous),
 				channelsec.Message(ua.MessageSecurityModeNone), ua.NewNumericNodeID(0, id.BaseEventType), v.ID(), false), name)

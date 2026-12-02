@@ -33,27 +33,71 @@ func (s *Server) callsOf(objectID, methodID *ua.NodeID) []callTarget {
 // checkCall checks the RolePermissions and asks the AccessController for a call
 // of the Method methodID on objectID by sess.
 func (s *Server) checkCall(ctx context.Context, sess *session, objectID, methodID *ua.NodeID) ua.StatusCode {
-	for _, c := range s.callsOf(objectID, methodID) {
-		if st := s.checkOneCall(ctx, sess, c.objectID, c.methodID); st != ua.StatusOK {
+	return s.checkCallAfter(ctx, sess, objectID, methodID, nil)
+}
+
+// checkCallAfter is checkCall with what pre mandates checked after the
+// RolePermissions and the CallPrivileges and before the AccessController.
+func (s *Server) checkCallAfter(ctx context.Context, sess *session, objectID, methodID *ua.NodeID, pre mandated) ua.StatusCode {
+	calls := s.callsOf(objectID, methodID)
+	for _, c := range calls {
+		if st := s.checkCallPermission(sess, c.objectID, c.methodID); st != ua.StatusOK {
+			if st = s.checkCallPrivilege(ctx, sess, c.objectID, c.methodID); st != ua.StatusOK {
+				return st
+			}
+		}
+	}
+	if st := s.beforeApplication(pre); st != ua.StatusOK {
+		return st
+	}
+	for _, c := range calls {
+		if st := s.askCall(ctx, sess, c.objectID, c.methodID); st != ua.StatusOK {
 			return st
 		}
 	}
 	return ua.StatusOK
 }
 
-// checkOneCall is checkCall without the call that the call stands for.
-func (s *Server) checkOneCall(ctx context.Context, sess *session, objectID, methodID *ua.NodeID) ua.StatusCode {
-	if st := s.checkCallPermission(sess, objectID, methodID); st != ua.StatusOK {
-		if st = s.checkCallPrivilege(ctx, sess, objectID, methodID); st != ua.StatusOK {
-			return st
-		}
-	}
+// askCall asks the AccessController for one call of checkCall.
+func (s *Server) askCall(ctx context.Context, sess *session, objectID, methodID *ua.NodeID) ua.StatusCode {
 	ac := s.cfg.accessController
-	if st := ac.CheckCall(ctx, sess.handle(), methodID); st != ua.StatusOK {
+	if st := decided(ac.CheckCall(ctx, sess.handle(), methodID)); st != ua.StatusOK {
 		return st
 	}
 	if mac, ok := ac.(MethodAccessController); ok && objectID != nil {
-		return mac.CheckCallMethod(ctx, sess.handle(), objectID, methodID)
+		return decided(mac.CheckCallMethod(ctx, sess.handle(), objectID, methodID))
+	}
+	return ua.StatusOK
+}
+
+// callMandated is what the specification makes the result of a call of the
+// Method methodID on objectID over a channel with the security ch for every user
+// (see mandated), in the order the Call service checks it without a decision
+// point of the application: the AccessRestrictions and the Executable
+// Attribute (callable), then an Object that does not exist
+// (Bad_NodeIdUnknown) and a Method it has no handler for (Bad_MethodInvalid).
+// A UserExecutable that refuses the session comes before the last two without
+// an application too; then the AccessController decides, and callable refuses
+// the call afterwards.
+func (s *Server) callMandated(ch channelsec.Security, objectID, methodID *ua.NodeID) ua.StatusCode {
+	if objectID == nil || methodID == nil {
+		return ua.StatusOK // refused by callMethod
+	}
+	switch st := s.callable(ch, objectID, methodID); st {
+	case ua.StatusOK:
+	case ua.StatusBadUserAccessDenied:
+		return ua.StatusOK
+	default:
+		return st
+	}
+	if s.Node(objectID) == nil {
+		return ua.StatusBadNodeIDUnknown
+	}
+	s.mu.Lock()
+	_, ok := s.methods[methodKey(objectID, methodID)]
+	s.mu.Unlock()
+	if !ok {
+		return ua.StatusBadMethodInvalid
 	}
 	return ua.StatusOK
 }
@@ -125,7 +169,8 @@ func (s *Server) unregisterMethodsOf(nid *ua.NodeID, keys []string) {
 }
 
 // CallPrivilege reports whether the caller of a Method has a privilege to call
-// it. It is called outside of other requests and concurrently.
+// it. It is called outside of other requests and concurrently, with a copy of
+// the caller: what it changes there is not what the call is made with.
 type CallPrivilege func(ctx context.Context, caller *MethodCaller) bool
 
 // SetCallPrivilege makes privileged decide about the calls of the Method
@@ -157,8 +202,8 @@ func (s *Server) checkCallPrivilege(ctx context.Context, sess *session, objectID
 	s.mu.Lock()
 	privileged := s.callPrivileges[methodKey(objectID, methodID)]
 	s.mu.Unlock()
-	caller, ok := MethodCallerFromContext(ctx)
-	if privileged == nil || !ok || !privileged(ctx, caller) {
+	caller, ok := callerOf(ctx)
+	if privileged == nil || !ok || !privileged(ctx, caller.clone()) {
 		return ua.StatusBadUserAccessDenied
 	}
 	return ua.StatusOK

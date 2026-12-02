@@ -127,8 +127,11 @@ func WithPubSub(cfg *ua.PubSubConfigurationDataType, opts ...pubsub.Option) Opti
 
 // PubSubAuthorizer decides whether the caller of a PubSub configuration
 // method (AddConnection, RemoveGroup, Enable, ...) may call it. method is
-// the BrowseName of the method. It returns Good to allow the call or the
-// Bad status to answer it with.
+// the BrowseName of the method. It returns ua.StatusOK to allow the call or
+// the Bad status to answer it with; another status refuses it with
+// Bad_UserAccessDenied. It runs before the checks of the elements and of the
+// security of the channel that the server makes itself, and gets a copy of the
+// caller: what it changes there is not what those checks read.
 type PubSubAuthorizer func(ctx context.Context, caller *MethodCaller, method string) ua.StatusCode
 
 // WithPubSubAuthorizer restricts the PubSub configuration methods. They have

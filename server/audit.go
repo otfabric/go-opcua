@@ -345,7 +345,7 @@ func (s *Server) methodAuditEvent(ctx context.Context, auditType uint32, methodI
 	now := s.now()
 	name := calledMethodName(methodID)
 	auditEntry := ""
-	if caller, ok := MethodCallerFromContext(ctx); ok && caller != nil {
+	if caller, ok := callerOf(ctx); ok && caller != nil {
 		auditEntry = caller.AuditEntryID
 	}
 	if args == nil {

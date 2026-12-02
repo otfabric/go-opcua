@@ -252,8 +252,9 @@ const CertificateAlarmsNamespaceURI = "urn:otfabric:go-opcua:certificates"
 // PushAuthorizer decides whether the caller may call a certificate
 // management method: the method name ("UpdateCertificate", "ApplyChanges",
 // "OpenWithMasks", "AddCertificate", ...). It returns ua.StatusOK to allow
-// the call, otherwise the status the call fails with (typically
-// ua.StatusBadUserAccessDenied).
+// the call, otherwise the Bad status the call fails with (typically
+// ua.StatusBadUserAccessDenied); a status that is neither StatusOK nor Bad
+// refuses with Bad_UserAccessDenied. It gets a copy of the caller.
 type PushAuthorizer func(ctx context.Context, caller *MethodCaller, method string) ua.StatusCode
 
 // CertificateStore persists the changes push certificate management makes,
@@ -669,7 +670,7 @@ func (m *pushManager) rejectedList() [][]byte {
 // otherwise) with the SecurityAdmin role or what the Authorizer allows
 // (Bad_UserAccessDenied otherwise).
 func (m *pushManager) authorize(ctx context.Context, method string) (*MethodCaller, ua.StatusCode) {
-	c, ok := MethodCallerFromContext(ctx)
+	c, ok := callerOf(ctx)
 	if !ok || c.SessionID == nil {
 		return nil, ua.StatusBadUserAccessDenied
 	}
@@ -677,7 +678,7 @@ func (m *pushManager) authorize(ctx context.Context, method string) (*MethodCall
 		return nil, ua.StatusBadSecurityModeInsufficient
 	}
 	if a := m.cfg.Authorizer; a != nil {
-		if sc := a(ctx, c, method); sc != ua.StatusOK {
+		if sc := decided(a(ctx, c.clone(), method)); sc != ua.StatusOK {
 			return nil, sc
 		}
 		return c, ua.StatusOK

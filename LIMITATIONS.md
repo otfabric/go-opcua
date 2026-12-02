@@ -485,6 +485,22 @@ behaviour you may notice, and the deviations of peers are in
   10000-5 §6.3.2 says that a server that imposes no maximum "shall not"
   provide these Properties, but the ConformanceUnit Base Info Server
   Capabilities 2 requires them, so the server publishes this upper bound.
+- The order in which an operation is refused (`server`) is a library
+  interpretation: OPC 10000-4 gives the codes of each service (Read §5.11.2,
+  Call §5.12.2, CreateMonitoredItems §5.13.2) and the result codes (§7.38.2),
+  but no precedence between them. The RolePermissions of the session come
+  first, then what holds for every user (a node that does not exist, the
+  AccessRestrictions, AccessLevel, WriteMask, Executable, a Method without a
+  handler), then the `AccessController`, the Guards and the other decision
+  points of the application, whose refusal therefore never replaces those
+  codes ([docs/security.md](docs/security.md#decision-points-of-the-application)).
+  A node of a namespace of the application other than a `NodeNameSpace` is
+  told unknown by the namespace only when the operation is carried out, after
+  the `AccessController`.
+- A decision of the application that comes back after the session was closed
+  or the server began to close refuses the operations of the request that
+  have not started (`Bad_SessionClosed`, `Bad_Shutdown`); those it already
+  carried out stay done, and an operation that has begun is not interrupted.
 
 - UAFX persisted check (OPC 10000-81 §6.2.4.3.9.2): for a non-persistent
   ConnectionEndpoint the DataSetReader or DataSetWriter must not be

@@ -199,6 +199,12 @@ func (s *Server) checkRead(ctx context.Context, sess *session, nid *ua.NodeID) u
 
 // checkReadAttribute is checkRead for an Attribute of a node.
 func (s *Server) checkReadAttribute(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
+	return s.checkReadAttributeAfter(ctx, sess, nid, attr, nil)
+}
+
+// checkReadAttributeAfter is checkReadAttribute with what pre mandates checked
+// after the permissions of the server and before the AccessController.
+func (s *Server) checkReadAttributeAfter(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID, pre mandated) ua.StatusCode {
 	if st := s.diag.checkRead(sess, nid); st != ua.StatusOK {
 		return st
 	}
@@ -208,14 +214,17 @@ func (s *Server) checkReadAttribute(ctx context.Context, sess *session, nid *ua.
 	if st := s.checkRolePermission(sess, nid, readPermission(attr)); st != ua.StatusOK {
 		return st
 	}
-	if ac := s.attributeAccess(attr); ac != nil {
-		return ac.CheckReadAttribute(ctx, sess.handle(), nid, attr)
+	if st := s.beforeApplication(pre); st != ua.StatusOK {
+		return st
 	}
-	if st := s.cfg.accessController.CheckRead(ctx, sess.handle(), nid); st != ua.StatusOK {
+	if ac := s.attributeAccess(attr); ac != nil {
+		return decided(ac.CheckReadAttribute(ctx, sess.handle(), nid, attr))
+	}
+	if st := decided(s.cfg.accessController.CheckRead(ctx, sess.handle(), nid)); st != ua.StatusOK {
 		return st
 	}
 	if rbac := s.embeddedRBAC(); rbac != nil && attr != ua.AttributeIDValue {
-		return rbac.Attributes().CheckReadAttribute(ctx, sess.handle(), nid, attr)
+		return decided(rbac.Attributes().CheckReadAttribute(ctx, sess.handle(), nid, attr))
 	}
 	return ua.StatusOK
 }
@@ -228,7 +237,14 @@ func (s *Server) checkWrite(ctx context.Context, sess *session, nid *ua.NodeID) 
 
 // checkWriteAttribute is checkWrite for an Attribute of a node.
 func (s *Server) checkWriteAttribute(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID) (ua.StatusCode, func()) {
-	if st := s.mayWriteAttribute(ctx, sess, nid, attr); st != ua.StatusOK {
+	return s.checkWriteAttributeAfter(ctx, sess, nid, attr, nil)
+}
+
+// checkWriteAttributeAfter is checkWriteAttribute with what pre mandates
+// checked after the permissions of the server and before the AccessController
+// and the Guards.
+func (s *Server) checkWriteAttributeAfter(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID, pre mandated) (ua.StatusCode, func()) {
+	if st := s.mayWriteAttributeAfter(ctx, sess, nid, attr, pre); st != ua.StatusOK {
 		return st, noDone
 	}
 	return s.guardWrite(ctx, sess, nid)
@@ -237,20 +253,29 @@ func (s *Server) checkWriteAttribute(ctx context.Context, sess *session, nid *ua
 // mayWriteAttribute is checkWriteAttribute without the Guards, which are asked
 // for an operation.
 func (s *Server) mayWriteAttribute(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
+	return s.mayWriteAttributeAfter(ctx, sess, nid, attr, nil)
+}
+
+// mayWriteAttributeAfter is mayWriteAttribute with pre; see
+// checkReadAttributeAfter.
+func (s *Server) mayWriteAttributeAfter(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID, pre mandated) ua.StatusCode {
 	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
 		return st
 	}
 	if st := s.checkRolePermission(sess, nid, writePermission(attr)); st != ua.StatusOK {
 		return st
 	}
-	if ac := s.attributeAccess(attr); ac != nil {
-		return ac.CheckWriteAttribute(ctx, sess.handle(), nid, attr)
+	if st := s.beforeApplication(pre); st != ua.StatusOK {
+		return st
 	}
-	if st := s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid); st != ua.StatusOK {
+	if ac := s.attributeAccess(attr); ac != nil {
+		return decided(ac.CheckWriteAttribute(ctx, sess.handle(), nid, attr))
+	}
+	if st := decided(s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid)); st != ua.StatusOK {
 		return st
 	}
 	if rbac := s.embeddedRBAC(); rbac != nil && attr != ua.AttributeIDValue {
-		return rbac.Attributes().CheckWriteAttribute(ctx, sess.handle(), nid, attr)
+		return decided(rbac.Attributes().CheckWriteAttribute(ctx, sess.handle(), nid, attr))
 	}
 	return ua.StatusOK
 }
@@ -293,6 +318,11 @@ var historyUpdatePermissions = []ua.PermissionType{ua.PermissionTypeInsertHistor
 
 // mayReadHistory is checkRead for the history of a node.
 func (s *Server) mayReadHistory(ctx context.Context, sess *session, nid *ua.NodeID) ua.StatusCode {
+	return s.mayReadHistoryAfter(ctx, sess, nid, nil)
+}
+
+// mayReadHistoryAfter is mayReadHistory with pre; see checkReadAttributeAfter.
+func (s *Server) mayReadHistoryAfter(ctx context.Context, sess *session, nid *ua.NodeID, pre mandated) ua.StatusCode {
 	if st := s.diag.checkRead(sess, nid); st != ua.StatusOK {
 		return st
 	}
@@ -302,14 +332,17 @@ func (s *Server) mayReadHistory(ctx context.Context, sess *session, nid *ua.Node
 	if st := s.checkRolePermission(sess, nid, ua.PermissionTypeReadHistory); st != ua.StatusOK {
 		return st
 	}
-	if ac := s.historyAccess(); ac != nil {
-		return ac.CheckReadHistory(ctx, sess.handle(), nid)
+	if st := s.beforeApplication(pre); st != ua.StatusOK {
+		return st
 	}
-	if st := s.cfg.accessController.CheckRead(ctx, sess.handle(), nid); st != ua.StatusOK {
+	if ac := s.historyAccess(); ac != nil {
+		return decided(ac.CheckReadHistory(ctx, sess.handle(), nid))
+	}
+	if st := decided(s.cfg.accessController.CheckRead(ctx, sess.handle(), nid)); st != ua.StatusOK {
 		return st
 	}
 	if rbac := s.embeddedRBAC(); rbac != nil {
-		return rbac.History().CheckReadHistory(ctx, sess.handle(), nid)
+		return decided(rbac.History().CheckReadHistory(ctx, sess.handle(), nid))
 	}
 	return ua.StatusOK
 }
@@ -317,6 +350,12 @@ func (s *Server) mayReadHistory(ctx context.Context, sess *session, nid *ua.Node
 // mayUpdateHistory is mayWriteAttribute for an update of the history of a node
 // that needs the permissions required.
 func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType) ua.StatusCode {
+	return s.mayUpdateHistoryAfter(ctx, sess, nid, required, nil)
+}
+
+// mayUpdateHistoryAfter is mayUpdateHistory with pre; see
+// checkReadAttributeAfter.
+func (s *Server) mayUpdateHistoryAfter(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType, pre mandated) ua.StatusCode {
 	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
 		return st
 	}
@@ -327,9 +366,12 @@ func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.No
 			}
 		}
 	}
+	if st := s.beforeApplication(pre); st != ua.StatusOK {
+		return st
+	}
 	ac := s.historyAccess()
 	if ac == nil {
-		if st := s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid); st != ua.StatusOK {
+		if st := decided(s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid)); st != ua.StatusOK {
 			return st
 		}
 		rbac := s.embeddedRBAC()
@@ -340,7 +382,7 @@ func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.No
 	}
 	for _, p := range historyUpdatePermissions {
 		if required&p != 0 {
-			if st := ac.CheckUpdateHistory(ctx, sess.handle(), nid, p); st != ua.StatusOK {
+			if st := decided(ac.CheckUpdateHistory(ctx, sess.handle(), nid, p)); st != ua.StatusOK {
 				return st
 			}
 		}
@@ -351,11 +393,13 @@ func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.No
 // checkHistory authorizes a read (required is ReadHistory) or an update of the
 // history of a node. over gets what tells the OperationGuards that an update is
 // over; a read, which they are not asked about, needs none.
-func (s *Server) checkHistory(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType, over *operationsOver) ua.StatusCode {
+// pre is checked after the permissions of the server and before the
+// AccessController and the Guards.
+func (s *Server) checkHistory(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType, over *operationsOver, pre mandated) ua.StatusCode {
 	if required == ua.PermissionTypeReadHistory {
-		return s.mayReadHistory(ctx, sess, nid)
+		return s.mayReadHistoryAfter(ctx, sess, nid, pre)
 	}
-	if st := s.mayUpdateHistory(ctx, sess, nid, required); st != ua.StatusOK {
+	if st := s.mayUpdateHistoryAfter(ctx, sess, nid, required, pre); st != ua.StatusOK {
 		return st
 	}
 	st, done := s.guardWrite(ctx, sess, nid)
@@ -380,7 +424,9 @@ func historyUpdatePermission(perform ua.PerformUpdateType) ua.PermissionType {
 }
 
 // checkBrowse is checkRead for browsing a node, and for the References to it.
-func (s *Server) checkBrowse(ctx context.Context, sess *session, nid *ua.NodeID) ua.StatusCode {
+// pre is checked after the permissions of the server and before the
+// AccessController.
+func (s *Server) checkBrowse(ctx context.Context, sess *session, nid *ua.NodeID, pre mandated) ua.StatusCode {
 	if nid != nil && int(nid.Namespace()) == s.diag.diagnosticsNamespace() {
 		if st := s.diag.checkSessionNode(sess, nid); st != ua.StatusOK {
 			return st
@@ -394,5 +440,8 @@ func (s *Server) checkBrowse(ctx context.Context, sess *session, nid *ua.NodeID)
 	if st := s.checkRolePermission(sess, nid, ua.PermissionTypeBrowse); st != ua.StatusOK {
 		return st
 	}
-	return s.cfg.accessController.CheckBrowse(ctx, sess.handle(), nid)
+	if st := s.beforeApplication(pre); st != ua.StatusOK {
+		return st
+	}
+	return decided(s.cfg.accessController.CheckBrowse(ctx, sess.handle(), nid))
 }

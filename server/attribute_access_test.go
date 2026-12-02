@@ -182,6 +182,9 @@ func TestAttributeAccess_Embedded(t *testing.T) {
 	ns, _ := addTestNamespace(srv)
 	srv.cfg.accessController = embeddingController{NewRBACAccessController(srv)}
 	n := ns.AddNewVariableStringNode("v", int32(1))
+	// The WriteMask allows every Attribute to be written: Bad_NotWritable
+	// would come before the AccessController.
+	require.NoError(t, n.SetAttribute(ua.AttributeIDWriteMask, DataValueFromValue(^uint32(0))))
 	for _, attr := range []ua.AttributeID{ua.AttributeIDValue, ua.AttributeIDDisplayName, ua.AttributeIDRolePermissions} {
 		require.Equal(t, ua.StatusBadUserAccessDenied, attributeReadStatus(t, srv, n.ID(), attr))
 		require.Equal(t, ua.StatusBadUserAccessDenied, attributeWriteStatus(t, srv, n.ID(), attr, int32(1)))

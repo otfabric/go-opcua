@@ -42,6 +42,10 @@ type session struct {
 	// CreateSession, which matches the client certificate unless the channel
 	// has no security.
 	applicationURI string
+	// key is the key of the session in the broker, its AuthTokenID as a
+	// string, set when the broker adds it; has looks the session up without
+	// formatting the token again.
+	key string
 	// maxResponse is the MaxResponseMessageSize of CreateSession, 0 for no
 	// limit (notification_limits.go).
 	maxResponse uint32
@@ -444,7 +448,8 @@ func (sb *sessionBroker) newSessionWithin(a sessionAdmission) (created, reclaime
 	}
 	sb.created++
 	s.created = sb.created
-	sb.s[s.AuthTokenID.String()] = s
+	s.key = s.AuthTokenID.String()
+	sb.s[s.key] = s
 	sb.mu.Unlock()
 	// Told outside the lock, like reapExpired.
 	if reclaimed != nil {
@@ -633,9 +638,13 @@ func (sb *sessionBroker) has(s *session) bool {
 	if s == nil || s.AuthTokenID == nil {
 		return false
 	}
+	key := s.key
+	if key == "" {
+		key = s.AuthTokenID.String()
+	}
 	sb.mu.Lock()
 	defer sb.mu.Unlock()
-	return sb.s[s.AuthTokenID.String()] == s
+	return sb.s[key] == s
 }
 
 // peek returns the session with the given token without restarting its

@@ -15,8 +15,12 @@ import (
 // nodeID for the session, as Read and Write authorize the Value and
 // eventHistoryNode authorizes event history:
 //
-//   - the AccessController and the diagnostics rules (checkHistory, with the
-//     permission required);
+//   - the diagnostics rules and the RolePermissions, then what the
+//     specification makes the result for everyone (the AccessRestrictions and
+//     the AccessLevel below), then the AccessController and the Guards
+//     (checkHistory, with the permission required), whose refusal does not
+//     replace those codes;
+//   - the session of the request is still open and the server not closing;
 //   - the AccessRestrictions of the node (Part 3 §5.2.11);
 //   - the HistoryRead or HistoryWrite bit of AccessLevel (Bad_NotReadable,
 //     Bad_NotWritable) and UserAccessLevel (Bad_UserAccessDenied) when the
@@ -31,7 +35,15 @@ func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, s
 	if nodeID == nil {
 		return ua.StatusBadNodeIDInvalid
 	}
-	if st := s.checkHistory(ctx, sess, nodeID, required, over); st != ua.StatusOK {
+	write := required != ua.PermissionTypeReadHistory
+	var pre mandated
+	if s.asksApplication() {
+		pre = func() ua.StatusCode { return s.historyMandated(sc, nodeID, write) }
+	}
+	if st := s.checkHistory(ctx, sess, nodeID, required, over, pre); st != ua.StatusOK {
+		return st
+	}
+	if st := s.stillAsked(ctx, sess); st != ua.StatusOK {
 		return st
 	}
 	n := s.Node(nodeID)
@@ -41,7 +53,7 @@ func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, s
 	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
 		return st
 	}
-	if st := historyAccessStatus(n, required != ua.PermissionTypeReadHistory); st != ua.StatusOK {
+	if st := historyAccessStatus(n, write); st != ua.StatusOK {
 		return st
 	}
 	if s.historyOfDeleted(nodeID) {
@@ -162,4 +174,21 @@ func historyUpdateNodeID(v any) (*ua.NodeID, ua.PermissionType, bool) {
 		return d.NodeID, ua.PermissionTypeDeleteHistory, true
 	}
 	return nil, 0, false
+}
+
+// historyMandated is mandated for the history of nodeID: the AccessRestrictions
+// of the node and the HistoryRead or HistoryWrite bit of its AccessLevel. A
+// node that is not in the address space is left to the HistoryProvider.
+func (s *Server) historyMandated(sc *uasc.SecureChannel, nodeID *ua.NodeID, write bool) ua.StatusCode {
+	n := s.Node(nodeID)
+	if n == nil {
+		return ua.StatusOK
+	}
+	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
+		return st
+	}
+	if st := historyAccessStatus(n, write); st != ua.StatusBadUserAccessDenied {
+		return st
+	}
+	return ua.StatusOK
 }

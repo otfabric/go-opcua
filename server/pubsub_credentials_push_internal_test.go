@@ -230,7 +230,7 @@ func TestManagedCredentials_Encrypted(t *testing.T) {
 	// the channel comes before it, and that of the caller before both.
 	policy, _ := key("")
 	require.Equal(t, p256, policy)
-	mc, _ := MethodCallerFromContext(ctx)
+	mc, _ := callerOf(ctx) // the MethodCaller of the session, changed here
 	mc.SecurityPolicyURI = rsaPolicy
 	for _, requested := range []string{"", p384, ua.SecurityPolicyURINone, "x"} {
 		policy, pub := key(requested)

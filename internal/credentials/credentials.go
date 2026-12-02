@@ -229,3 +229,40 @@ func Encrypted(c any, what string) error {
 	}
 	return nil
 }
+
+// CloneIdentity returns a copy of tok that shares no memory with it, for a
+// decision of the application that must not change the identity token the
+// server keeps: the user identity tokens of OPC 10000-4 §7.41. Another type is
+// returned as it is; nil is nil.
+func CloneIdentity(tok ua.IdentityToken) ua.IdentityToken {
+	switch t := tok.(type) {
+	case *ua.AnonymousIdentityToken:
+		if t == nil {
+			return t
+		}
+		c := *t
+		return &c
+	case *ua.UserNameIdentityToken:
+		if t == nil {
+			return t
+		}
+		c := *t
+		c.Password = bytes.Clone(t.Password)
+		return &c
+	case *ua.X509IdentityToken:
+		if t == nil {
+			return t
+		}
+		c := *t
+		c.CertificateData = bytes.Clone(t.CertificateData)
+		return &c
+	case *ua.IssuedIdentityToken:
+		if t == nil {
+			return t
+		}
+		c := *t
+		c.TokenData = bytes.Clone(t.TokenData)
+		return &c
+	}
+	return tok
+}

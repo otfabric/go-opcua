@@ -85,7 +85,7 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		br := req.NodesToBrowse[i]
 		s.srv.cfg.logger.Debug("browse", "node_id", br.NodeID)
 
-		if st := s.browseAccess(sc, sess, br.NodeID); st != ua.StatusOK {
+		if st := s.browseNodeAccess(ctx, sc, sess, br.NodeID); st != ua.StatusOK {
 			resp.Results[i] = &ua.BrowseResult{StatusCode: st}
 			continue
 		}
@@ -109,7 +109,7 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 			// §5.9.2.2).
 			result = &ua.BrowseResult{StatusCode: ua.StatusBadNodeNotInView}
 		}
-		cp, refs, ok := s.page(cps, sc, sess, in.of(view), browseContinuation{node: br.NodeID, view: view, refs: result.References, max: maxRefs}, false)
+		cp, refs, ok := s.page(ctx, cps, sc, sess, in.of(view), browseContinuation{node: br.NodeID, view: view, refs: result.References, max: maxRefs}, false)
 		if !ok {
 			// No room for the References left: "The operation could not
 			// be processed because all continuation points have been
@@ -152,18 +152,52 @@ func (s *Server) isReferenceType(n *ua.NodeID) bool {
 	return node != nil && node.NodeClass() == ua.NodeClassReferenceType
 }
 
-// browseAccess returns the status of browsing the node for the session and
-// the channel of a request.
-func (s *ViewService) browseAccess(sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
-	return s.srv.browseAccess(context.Background(), sc, sess, node)
-}
-
-// browseAccess returns the status of browsing a node: what the AccessController
-// and the server itself say, and the AccessRestrictions of the node.
-func (s *Server) browseAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
-	if st := s.checkBrowse(ctx, sess, node); st != ua.StatusOK {
+// browseNodeAccess returns the status of browsing the node of an operation of
+// a request (Browse, the starting Node of TranslateBrowsePathsToNodeIds): that
+// of browseAccess, with a node that does not exist Bad_NodeIdUnknown before
+// the AccessController is asked, and Bad_SessionClosed or Bad_Shutdown when
+// the session was closed or the server is closing once it answered.
+func (s *ViewService) browseNodeAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
+	if !s.srv.asksApplication() {
+		return s.srv.browseAccess(ctx, sc, sess, node)
+	}
+	st := s.srv.checkBrowse(ctx, sess, node, func() ua.StatusCode {
+		n, st := s.srv.mandatedNode(node)
+		if n == nil {
+			return st
+		}
+		return s.srv.checkAccessRestrictionsForBrowse(sc, n)
+	})
+	if st != ua.StatusOK {
 		return st
 	}
+	return s.srv.stillAsked(ctx, sess)
+}
+
+// browseAccess returns the status of browsing the node of a request of the
+// session: what the server itself says, the AccessRestrictions of the node
+// and what the AccessController says, in that order. A refusal of the
+// AccessController does not replace Bad_SecurityModeInsufficient.
+func (s *ViewService) browseAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
+	return s.srv.browseAccess(ctx, sc, sess, node)
+}
+
+// browseAccess returns the status of browsing a node: what the server itself
+// says, the AccessRestrictions of the node, and what the AccessController
+// and the Guards say, if the application has any.
+func (s *Server) browseAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
+	if s.asksApplication() {
+		return s.checkBrowse(ctx, sess, node, func() ua.StatusCode { return s.browseRestricted(sc, node) })
+	}
+	if st := s.checkBrowse(ctx, sess, node, nil); st != ua.StatusOK {
+		return st
+	}
+	return s.browseRestricted(sc, node)
+}
+
+// browseRestricted returns the AccessRestrictions of node for browsing over
+// sc; StatusOK for a node that does not exist, which the service reports.
+func (s *Server) browseRestricted(sc *uasc.SecureChannel, node *ua.NodeID) ua.StatusCode {
 	if n := s.Node(node); n != nil {
 		return s.checkAccessRestrictionsForBrowse(sc, n)
 	}
@@ -186,10 +220,10 @@ func (s *Server) seesReference(ctx context.Context, sc *uasc.SecureChannel, sess
 // there are none. It is false, with neither, when there is no room for the
 // point of an operation that begins; that of one that goes on, next, always
 // has room.
-func (s *ViewService) page(cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, in *viewContent, cont browseContinuation, next bool) ([]byte, []*ua.ReferenceDescription, bool) {
+func (s *ViewService) page(ctx context.Context, cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, in *viewContent, cont browseContinuation, next bool) ([]byte, []*ua.ReferenceDescription, bool) {
 	refs := make([]*ua.ReferenceDescription, 0, len(cont.refs))
 	for i, r := range cont.refs {
-		if r != nil && (!in.has(r.NodeID) || !s.srv.seesReference(context.Background(), sc, sess, r.NodeID)) {
+		if r != nil && (!in.has(r.NodeID) || !s.srv.seesReference(ctx, sc, sess, r.NodeID)) {
 			continue
 		}
 		if cont.max > 0 && uint32(len(refs)) == cont.max {
@@ -237,8 +271,11 @@ func (c browseContinuation) memory() int64 {
 // next is the BrowseResult of a BrowseNext of cont. The user, the roles or
 // the channel of the session may be others than those of the Browse: the
 // rights are those of this request.
-func (s *ViewService) next(cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, in *viewContent, cont browseContinuation) *ua.BrowseResult {
-	if st := s.browseAccess(sc, sess, cont.node); st != ua.StatusOK {
+func (s *ViewService) next(ctx context.Context, cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, in *viewContent, cont browseContinuation) *ua.BrowseResult {
+	if st := s.browseAccess(ctx, sc, sess, cont.node); st != ua.StatusOK {
+		return &ua.BrowseResult{StatusCode: st}
+	}
+	if st := s.srv.stillAsked(ctx, sess); st != ua.StatusOK {
 		return &ua.BrowseResult{StatusCode: st}
 	}
 	if !in.hasNode(cont.node) {
@@ -246,7 +283,7 @@ func (s *ViewService) next(cps *cpRequest[browseContinuation], sc *uasc.SecureCh
 		return &ua.BrowseResult{StatusCode: ua.StatusBadNodeNotInView}
 	}
 	res := &ua.BrowseResult{StatusCode: ua.StatusGood}
-	res.ContinuationPoint, res.References, _ = s.page(cps, sc, sess, in, cont, true)
+	res.ContinuationPoint, res.References, _ = s.page(ctx, cps, sc, sess, in, cont, true)
 	return res
 }
 
@@ -299,7 +336,7 @@ func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r 
 		case !ok:
 			results = append(results, &ua.BrowseResult{StatusCode: ua.StatusBadContinuationPointInvalid})
 		default:
-			results = append(results, s.next(cps, sc, sess, in.of(cont.view), cont))
+			results = append(results, s.next(ctx, cps, sc, sess, in.of(cont.view), cont))
 		}
 	}
 
@@ -435,7 +472,7 @@ func (s *ViewService) TranslateBrowsePathsToNodeIDs(ctx context.Context, sc *uas
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
 	results := make([]*ua.BrowsePathResult, len(req.BrowsePaths))
 	for i, bp := range req.BrowsePaths {
-		results[i] = s.translatePath(sc, sess, bp)
+		results[i] = s.translatePath(ctx, sc, sess, bp)
 	}
 
 	return &ua.TranslateBrowsePathsToNodeIDsResponse{
@@ -455,11 +492,11 @@ func (s *ViewService) TranslateBrowsePathsToNodeIDs(ctx context.Context, sc *uas
 // translatePath follows a browse path along the References that the session
 // and the channel may see: what Browse of the starting Node answers when it is
 // refused is the result, and a Reference that Browse leaves out leads nowhere.
-func (s *ViewService) translatePath(sc *uasc.SecureChannel, sess *session, bp *ua.BrowsePath) *ua.BrowsePathResult {
+func (s *ViewService) translatePath(ctx context.Context, sc *uasc.SecureChannel, sess *session, bp *ua.BrowsePath) *ua.BrowsePathResult {
 	if bp == nil || bp.StartingNode == nil {
 		return &ua.BrowsePathResult{StatusCode: ua.StatusBadBrowseNameInvalid}
 	}
-	if st := s.browseAccess(sc, sess, bp.StartingNode); st != ua.StatusOK {
+	if st := s.browseNodeAccess(ctx, sc, sess, bp.StartingNode); st != ua.StatusOK {
 		return &ua.BrowsePathResult{StatusCode: st}
 	}
 
@@ -470,7 +507,7 @@ func (s *ViewService) translatePath(sc *uasc.SecureChannel, sess *session, bp *u
 		return &ua.BrowsePathResult{StatusCode: ua.StatusBadNothingToDo}
 	}
 	targets, st := s.srv.relativePathTargets(bp.StartingNode, bp.RelativePath, func(n *ua.NodeID) bool {
-		return s.browseAccess(sc, sess, n) == ua.StatusOK
+		return s.browseAccess(ctx, sc, sess, n) == ua.StatusOK
 	})
 	return &ua.BrowsePathResult{StatusCode: st, Targets: targets}
 }

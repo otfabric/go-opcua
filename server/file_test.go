@@ -129,7 +129,7 @@ func TestFileHandle_Reauthorized(t *testing.T) {
 	s := newFileServer(t)
 	ctx, _ := fileSession(s)
 	other, _ := fileSession(s)
-	c, _ := MethodCallerFromContext(ctx)
+	c, _ := callerOf(ctx) // the MethodCaller of the session, changed below
 	operator := []*ua.NodeID{ua.NewNumericNodeID(0, id.WellKnownRoleOperator)}
 	backend := NewMemoryFile([]byte("abc"))
 	f := newTestFile(t, s, FileConfig{

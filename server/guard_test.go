@@ -150,7 +150,9 @@ func TestSessionClientApplicationURI(t *testing.T) {
 	assert.Empty(t, (*Session)(nil).ClientApplicationURI())
 	s := &session{}
 	assert.Empty(t, s.handle().ClientApplicationURI())
-	s.diag.client = &ua.ApplicationDescription{ApplicationURI: "urn:client"}
+	s.diag.client = &ua.ApplicationDescription{ApplicationURI: "urn:diagnostics"}
+	assert.Empty(t, s.handle().ClientApplicationURI(), "that of the session, not of its diagnostics")
+	s.applicationURI = "urn:client"
 	assert.Equal(t, "urn:client", s.handle().ClientApplicationURI())
 }
 

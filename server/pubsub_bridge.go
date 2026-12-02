@@ -639,7 +639,7 @@ func (s *Server) pubsubBridge(ctx context.Context, method uint32, name string) (
 // name) of the Object oid by the caller of ctx passes. done tells the
 // OperationGuards that the call is over.
 func (m *pubsubModel) mayConfigure(ctx context.Context, oid *ua.NodeID, method uint32, name string) (done func(), sc ua.StatusCode) {
-	caller, ok := MethodCallerFromContext(ctx)
+	caller, ok := callerOf(ctx)
 	if !ok || caller.SessionID == nil {
 		return noDone, ua.StatusBadSessionIDInvalid
 	}
@@ -656,7 +656,7 @@ func (m *pubsubModel) mayConfigure(ctx context.Context, oid *ua.NodeID, method u
 		return noDone, sc
 	}
 	if a := m.s.cfg.pubsubAuth; a != nil {
-		if sc := a(ctx, caller, name); sc != ua.StatusOK {
+		if sc := decided(a(ctx, caller.clone(), name)); sc != ua.StatusOK {
 			done()
 			return noDone, sc
 		}

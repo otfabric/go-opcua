@@ -268,6 +268,8 @@ The [Session](#type-session) parameter is the session of the request (nil withou
 
 CheckRead and CheckWrite are asked for every Attribute, unless the controller is an [AttributeAccessController](#type-attributeaccesscontroller).
 
+A method returns ua.StatusOK to allow and a Bad status to refuse with it; another status refuses with Bad\_UserAccessDenied. A refusal does not replace what the specification makes the result for every user: a node of a namespace of the server that does not exist, its AccessRestrictions, and its AccessLevel, WriteMask or Executable are checked before the controller is asked, after the RolePermissions. An operation it allows is not carried out when the session of the request was closed meanwhile (Bad\_SessionClosed) or ctx ended (Bad\_Shutdown); what the request did before stays done.
+
 Provide a custom implementation via [WithAccessController](#func-withaccesscontroller). The default is [DefaultAccessController](#type-defaultaccesscontroller), which adds no checks of its own.
 
 ### type AggregateConfigProvider
@@ -716,7 +718,7 @@ func (BaseSessionObserver) OnSessionClosed(SessionInfo, SessionCloseReason)
 type CallPrivilege func(ctx context.Context, caller *MethodCaller) bool
 ```
 
-CallPrivilege reports whether the caller of a Method has a privilege to call it. It is called outside of other requests and concurrently.
+CallPrivilege reports whether the caller of a Method has a privilege to call it. It is called outside of other requests and concurrently, with a copy of the caller: what it changes there is not what the call is made with.
 
 ### type CertificateAlarms
 
@@ -1764,8 +1766,9 @@ type FileConfig struct {
 	MaxHandles int
 
 	// Authorize, if set, decides whether the caller may open the file with
-	// the mode, after the checks of the mode: ua.StatusOK allows it,
-	// another status is the result of Open. It is asked again, with the
+	// the mode, after the checks of the mode: ua.StatusOK allows it, a Bad
+	// status is the result of Open, and another one refuses it with
+	// Bad_UserAccessDenied. It gets a copy of the caller. It is asked again, with the
 	// caller and the mode of the handle, before each use of a handle of
 	// Open: the user identity of the session may have changed (Part 4
 	// §5.7.3.1). One it refuses then is the result of the call, and ends
@@ -1853,8 +1856,9 @@ type FileDirectoryConfig struct {
 	// Delete for the source. The source is asked first, and every question
 	// must be allowed. A directory is asked for by its own path, which
 	// covers what is below it. ua.StatusOK allows the call; OPC 10000-20
-	// §4.3.3 to §4.3.6 give Bad_UserAccessDenied for a refused one. nil
-	// allows every call.
+	// §4.3.3 to §4.3.6 give Bad_UserAccessDenied for a refused one, and a
+	// status that is neither StatusOK nor Bad refuses with it. It gets a copy
+	// of the caller. nil allows every call.
 	Authorize func(ctx context.Context, caller *MethodCaller, op, path string) ua.StatusCode
 }
 ```
@@ -2030,7 +2034,7 @@ type Guard interface {
 
 A Guard vets the changes clients make to the address space, after the [AccessController](#type-accesscontroller) allowed them. Where the AccessController decides who may do what, a Guard decides what the state of the server allows at the time, such as the locks of the LockingServices of OPC 10000-100 §7, which reject the modifications of a locked element by other applications with Bad\_Locked (§7.5).
 
-The server consults its Guards, in the order they were added, for every Variable value a client writes (the Write service and [Server.WriteValue](#func-server-writevalue)), with CheckWrite also for every node that the Node Management services add a node or Reference to or remove one from and whose history a client updates, and for every Method a client calls (the Call service). A Guard returns [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the change or the Bad StatusCode to reject it with. The [Session](#type-session) is that of the request (nil without one, as for the Method of a PubSub Action); ctx is that of the request, or of the Method call for [Server.WriteValue](#func-server-writevalue).
+The server consults its Guards, in the order they were added, for every Variable value a client writes (the Write service and [Server.WriteValue](#func-server-writevalue)), with CheckWrite also for every node that the Node Management services add a node or Reference to or remove one from and whose history a client updates, and for every Method a client calls (the Call service). A Guard returns [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) to allow the change or the Bad StatusCode to reject it with; another code rejects it with Bad\_UserAccessDenied. The [Session](#type-session) is that of the request (nil without one, as for the Method of a PubSub Action); ctx is that of the request, or of the Method call for [Server.WriteValue](#func-server-writevalue).
 
 A Guard is called on the goroutine of the request and must not block. A Guard that also implements [SessionEndGuard](#type-sessionendguard) learns when sessions end, one that implements [OperationGuard](#type-operationguard) when the operations it allowed are over.
 
@@ -2965,8 +2969,8 @@ type MethodCaller struct {
 	// handshake proved that the client holds its key.
 	ClientCertificate []byte
 	// ClientApplicationURI is the ApplicationUri of the ApplicationDescription
-	// the client sent with CreateSession (Part 4 §5.7.2); "" without a
-	// session.
+	// the client sent with CreateSession (Part 4 §5.7.2), whether or not the
+	// server keeps diagnostics; "" without a session.
 	ClientApplicationURI string
 	// SpanContext is the SpanContextDataType the client passed in the
 	// AdditionalHeader of the request header (OPC 10000-26 §5.6.4, OPC
@@ -2986,7 +2990,7 @@ MethodCaller describes the session and the secure channel a method call came in 
 func MethodCallerFromContext(ctx context.Context) (*MethodCaller, bool)
 ```
 
-MethodCallerFromContext returns the caller of the method call whose handler got ctx.
+MethodCallerFromContext returns the caller of the method call whose handler got ctx. Each call returns a copy of its own, which shares no memory with what the server keeps: changing it changes nothing the server checks or records afterwards.
 
 ### type MethodHandler
 
@@ -5012,7 +5016,7 @@ type PubReq struct {
 type PubSubAuthorizer func(ctx context.Context, caller *MethodCaller, method string) ua.StatusCode
 ```
 
-PubSubAuthorizer decides whether the caller of a PubSub configuration method (AddConnection, RemoveGroup, Enable, ...) may call it. method is the BrowseName of the method. It returns Good to allow the call or the Bad status to answer it with.
+PubSubAuthorizer decides whether the caller of a PubSub configuration method (AddConnection, RemoveGroup, Enable, ...) may call it. method is the BrowseName of the method. It returns ua.StatusOK to allow the call or the Bad status to answer it with; another status refuses it with Bad\_UserAccessDenied. It runs before the checks of the elements and of the security of the channel that the server makes itself, and gets a copy of the caller: what it changes there is not what those checks read.
 
 ### type PubSubChange
 
@@ -5243,7 +5247,7 @@ PubSubIDReservation is what [Server.ReservePubSubIDs](#func-server-reservepubsub
 type PushAuthorizer func(ctx context.Context, caller *MethodCaller, method string) ua.StatusCode
 ```
 
-PushAuthorizer decides whether the caller may call a certificate management method: the method name ("UpdateCertificate", "ApplyChanges", "OpenWithMasks", "AddCertificate", ...). It returns ua.StatusOK to allow the call, otherwise the status the call fails with (typically ua.StatusBadUserAccessDenied).
+PushAuthorizer decides whether the caller may call a certificate management method: the method name ("UpdateCertificate", "ApplyChanges", "OpenWithMasks", "AddCertificate", ...). It returns ua.StatusOK to allow the call, otherwise the Bad status the call fails with (typically ua.StatusBadUserAccessDenied); a status that is neither StatusOK nor Bad refuses with Bad\_UserAccessDenied. It gets a copy of the caller.
 
 ### type PushManagement
 
@@ -5957,7 +5961,9 @@ type RoleManagement struct {
 	// administrator rights like SecurityAdmin Role"). It gets the caller
 	// and the BrowseName of the Method, or "ApplicationsExclude" or
 	// "EndpointsExclude" for a Write of those Properties, and returns
-	// StatusOK to allow it. The encrypted channel is checked before it.
+	// StatusOK to allow it; a status that is not Bad refuses with
+	// Bad_UserAccessDenied. It gets a copy of the caller. The encrypted
+	// channel is checked before it.
 	Authorizer func(ctx context.Context, caller *MethodCaller, method string) ua.StatusCode
 }
 ```
@@ -7297,7 +7303,7 @@ Session is the session a request came in on, as an [AccessController](#type-acce
 func (h *Session) ClientApplicationURI() string
 ```
 
-ClientApplicationURI returns the ApplicationUri of the ApplicationDescription the client sent with CreateSession (Part 4 §5.7.2); "" for a nil Session or a client that sent none.
+ClientApplicationURI returns the ApplicationUri of the ApplicationDescription the client sent with CreateSession (Part 4 §5.7.2), whether or not the server keeps diagnostics; "" for a nil Session or a client that sent none.
 
 #### func (Session) ClientCertificate
 
@@ -7321,7 +7327,7 @@ ID returns the NodeId of the session (the SessionId of CreateSession).
 func (h *Session) Identity() ua.IdentityToken
 ```
 
-Identity returns the user identity token the session was activated with; nil before ActivateSession. The session does not keep the password of a UserNameIdentityToken: its Password is nil. The [RoleMapper](#type-rolemapper) gets the token with the password, decrypted.
+Identity returns a copy of the user identity token the session was activated with; nil before ActivateSession. The session does not keep the password of a UserNameIdentityToken: its Password is nil. The [RoleMapper](#type-rolemapper) gets the token with the password, decrypted.
 
 #### func (Session) Roles
 
@@ -7329,7 +7335,7 @@ Identity returns the user identity token the session was activated with; nil bef
 func (h *Session) Roles() []*ua.NodeID
 ```
 
-Roles returns the role NodeIds granted to the session (Part 18 §4.4): those of the [RoleMapper](#type-rolemapper) and the managed RoleSet, and those that every session with the same authentication has (Part 3 §4.9.1). Anonymous is among them for every session, so it does not tell that a session has no user; that is what [Session.Identity](#func-session-identity) does. The slice is a copy, empty before ActivateSession.
+Roles returns the role NodeIds granted to the session (Part 18 §4.4): those of the [RoleMapper](#type-rolemapper) and the managed RoleSet, and those that every session with the same authentication has (Part 3 §4.9.1). Anonymous is among them for every session, so it does not tell that a session has no user; that is what [Session.Identity](#func-session-identity) does. The slice and its NodeIds are a copy, empty before ActivateSession.
 
 ### type SessionCloseReason
 
@@ -7729,8 +7735,10 @@ type TrustListConfig struct {
 	// the method name ("Open", "OpenWithMasks", "Read", "Close",
 	// "CloseAndUpdate", "AddCertificate", ...). write reports a call that
 	// opens the file for writing or changes the trust list. It returns
-	// ua.StatusOK to allow the call, otherwise the status the call fails
-	// with. nil allows every call of a session.
+	// ua.StatusOK to allow the call, otherwise the Bad status the call fails
+	// with; a status that is neither StatusOK nor Bad refuses with
+	// Bad_UserAccessDenied. It gets a copy of the caller. nil allows every
+	// call of a session.
 	Authorize func(ctx context.Context, caller *MethodCaller, method string, write bool) ua.StatusCode
 
 	// Update, if set, makes the trust list writable: it is called with the

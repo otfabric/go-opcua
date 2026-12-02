@@ -180,7 +180,7 @@ func (s *Server) ReadValue(ctx context.Context, nodeID *ua.NodeID) (*ua.DataValu
 // callerNode returns the caller and session of the Method call in ctx and
 // the namespace and node of nodeID.
 func (s *Server) callerNode(ctx context.Context, nodeID *ua.NodeID) (*MethodCaller, *session, NameSpace, *Node, ua.StatusCode) {
-	caller, ok := MethodCallerFromContext(ctx)
+	caller, ok := callerOf(ctx)
 	if !ok || caller.SessionID == nil {
 		return nil, nil, nil, nil, ua.StatusBadSessionIDInvalid
 	}

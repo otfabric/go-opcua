@@ -212,7 +212,7 @@ func (f *configFile) changed() {
 }
 
 func sessionOf(ctx context.Context) *ua.NodeID {
-	if c, ok := MethodCallerFromContext(ctx); ok {
+	if c, ok := callerOf(ctx); ok {
 		return c.SessionID
 	}
 	return nil

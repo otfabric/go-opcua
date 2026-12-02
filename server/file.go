@@ -103,8 +103,9 @@ type FileConfig struct {
 	MaxHandles int
 
 	// Authorize, if set, decides whether the caller may open the file with
-	// the mode, after the checks of the mode: ua.StatusOK allows it,
-	// another status is the result of Open. It is asked again, with the
+	// the mode, after the checks of the mode: ua.StatusOK allows it, a Bad
+	// status is the result of Open, and another one refuses it with
+	// Bad_UserAccessDenied. It gets a copy of the caller. It is asked again, with the
 	// caller and the mode of the handle, before each use of a handle of
 	// Open: the user identity of the session may have changed (Part 4
 	// §5.7.3.1). One it refuses then is the result of the call, and ends
@@ -401,7 +402,7 @@ func (f *FileObject) notify() {
 
 // fileCaller returns the caller of a Method that has a session.
 func fileCaller(ctx context.Context) (*MethodCaller, bool) {
-	c, ok := MethodCallerFromContext(ctx)
+	c, ok := callerOf(ctx)
 	return c, ok && c.SessionID != nil
 }
 
@@ -421,7 +422,7 @@ func (f *FileObject) Open(ctx context.Context, mode ua.OpenFileMode) (uint32, ua
 		return 0, ua.StatusBadNotWritable
 	}
 	if a := f.cfg.Authorize; a != nil {
-		if sc := a(ctx, c, mode); sc != ua.StatusOK {
+		if sc := decided(a(ctx, c.clone(), mode)); sc != ua.StatusOK {
 			return 0, sc
 		}
 	}
@@ -560,7 +561,7 @@ func (f *FileObject) reauthorize(ctx context.Context, h uint32) ua.StatusCode {
 		return ua.StatusOK // the caller of reauthorize refuses an unknown one
 	}
 	c, _ := fileCaller(ctx)
-	sc := a(ctx, c, x.mode)
+	sc := decided(a(ctx, c.clone(), x.mode))
 	if sc == ua.StatusOK {
 		return sc
 	}

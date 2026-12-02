@@ -200,7 +200,7 @@ func TestBrowsePermission_Translate(t *testing.T) {
 	require.NoError(t, top.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(
 		ua.AccessRestrictionTypeSigningRequired|ua.AccessRestrictionTypeApplyRestrictionsToBrowse))))
 	require.Equal(t, ua.StatusBadSecurityModeInsufficient, translate(reqHeader(), top.ID(), "x").StatusCode)
-	require.Equal(t, ua.StatusBadBrowseNameInvalid, svc.translatePath(nil, nil, nil).StatusCode)
+	require.Equal(t, ua.StatusBadBrowseNameInvalid, svc.translatePath(context.Background(), nil, nil, nil).StatusCode)
 }
 
 // TestBrowsePermission_Query: the filter and the DataToReturn of a Query do

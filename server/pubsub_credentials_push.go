@@ -182,7 +182,7 @@ func (s *Server) credentialCaller(ctx context.Context, method *ua.NodeID) ua.Sta
 	if sc := requireEncryption(ctx, sksCaller(ctx)); sc != ua.StatusOK {
 		return sc
 	}
-	if mc, _ := MethodCallerFromContext(ctx); mc.SessionID == nil ||
+	if mc, _ := callerOf(ctx); mc.SessionID == nil ||
 		!callerHasRole(mc, ua.RoleSecurityAdmin) && !s.configuredRole(mc.Roles, method, ua.PermissionTypeCall) {
 		return ua.StatusBadUserAccessDenied
 	}
@@ -306,7 +306,7 @@ func (m *pubsubModel) getEncryptingKey(ctx context.Context, c *credential, args 
 		return nil, ua.StatusBadSecurityPolicyRejected
 	}
 	policy := policies[0]
-	caller, _ := MethodCallerFromContext(ctx)
+	caller, _ := callerOf(ctx)
 	for _, p := range []string{caller.SecurityPolicyURI, in.RequestedSecurityPolicyURI} {
 		if slices.Contains(policies, p) {
 			policy = p

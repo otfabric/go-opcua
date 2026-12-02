@@ -149,7 +149,9 @@ type RoleManagement struct {
 	// administrator rights like SecurityAdmin Role"). It gets the caller
 	// and the BrowseName of the Method, or "ApplicationsExclude" or
 	// "EndpointsExclude" for a Write of those Properties, and returns
-	// StatusOK to allow it. The encrypted channel is checked before it.
+	// StatusOK to allow it; a status that is not Bad refuses with
+	// Bad_UserAccessDenied. It gets a copy of the caller. The encrypted
+	// channel is checked before it.
 	Authorizer func(ctx context.Context, caller *MethodCaller, method string) ua.StatusCode
 }
 

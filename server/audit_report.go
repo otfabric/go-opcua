@@ -45,7 +45,7 @@ func (s *Server) ReportAuditEvent(ctx context.Context, ev *BaseEvent, notifiers 
 		f[k] = v
 	}
 	auditEntry := ""
-	if caller, ok := MethodCallerFromContext(ctx); ok && caller != nil {
+	if caller, ok := callerOf(ctx); ok && caller != nil {
 		auditEntry = caller.AuditEntryID
 	}
 	def := map[string]*ua.Variant{

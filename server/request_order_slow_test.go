@@ -87,6 +87,11 @@ func TestSessionMultipleSlowCallbacks(t *testing.T) {
 		}))
 	require.NoError(t, err)
 	ns, obj := addTestNamespace(srv)
+	// A Method that exists: the AccessController is asked about it.
+	called := addDecisionMethod(ns, "called")
+	srv.RegisterMethod(obj.ID(), called.ID(), func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		return nil, ua.StatusOK
+	})
 	slow := ns.AddNewVariableStringNode("slow", ValueFunc(func() *ua.DataValue {
 		gates["value"].wait()
 		return DataValueFromValue(int32(1))
@@ -145,7 +150,7 @@ func TestSessionMultipleSlowCallbacks(t *testing.T) {
 		{"dataType", func() error { return readAttr(typed, ua.AttributeIDDataType) }},
 		{"read", func() error { return readAttr(read, ua.AttributeIDValue) }},
 		{"call", func() error {
-			_, err := first.Call(ctx, &ua.CallMethodRequest{ObjectID: obj.ID(), MethodID: ua.NewStringNodeID(ns.ID(), "missing")})
+			_, err := first.Call(ctx, &ua.CallMethodRequest{ObjectID: obj.ID(), MethodID: called.ID()})
 			return err
 		}},
 		{"history", func() error {

@@ -451,7 +451,14 @@ func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, s
 	if n == nil {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
-	if st := s.checkHistory(ctx, sess, nodeID, required, over); st != ua.StatusOK {
+	var pre mandated
+	if s.asksApplication() {
+		pre = func() ua.StatusCode { return s.checkAccessRestrictions(sc, n) }
+	}
+	if st := s.checkHistory(ctx, sess, nodeID, required, over, pre); st != ua.StatusOK {
+		return nil, st
+	}
+	if st := s.stillAsked(ctx, sess); st != ua.StatusOK {
 		return nil, st
 	}
 	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {

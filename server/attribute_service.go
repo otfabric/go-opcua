@@ -56,7 +56,16 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		s.srv.cfg.logger.Debug("read", "node_id", n.NodeID, "attribute", n.AttributeID)
 
 		var allowed ua.StatusCode
-		s.srv.outsideAccess(ctx, func(ctx context.Context) { allowed = s.srv.checkReadAttribute(ctx, sess, n.NodeID, n.AttributeID) })
+		var pre mandated
+		if s.srv.asksApplication() {
+			pre = func() ua.StatusCode { return s.srv.readMandated(sc, n) }
+		}
+		s.srv.outsideAccess(ctx, func(ctx context.Context) {
+			allowed = s.srv.checkReadAttributeAfter(ctx, sess, n.NodeID, n.AttributeID, pre)
+		})
+		if allowed == ua.StatusOK {
+			allowed = s.srv.stillAsked(ctx, sess)
+		}
 		if allowed != ua.StatusOK {
 			// Error DataValues must not receive fabricated timestamps.
 			results[i] = &ua.DataValue{
@@ -113,6 +122,42 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 	}
 
 	return response, nil
+}
+
+// readMandated is what the specification makes the result of the Read of rv
+// over sc for every user (see mandated): a node that does not exist, the
+// AccessRestrictions of the node, and the AccessLevel for the Value. The
+// AccessController is asked after it.
+func (s *Server) readMandated(sc *uasc.SecureChannel, rv *ua.ReadValueID) ua.StatusCode {
+	n, st := s.mandatedNode(rv.NodeID)
+	if n == nil {
+		return st
+	}
+	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
+		return st
+	}
+	if rv.AttributeID != ua.AttributeIDValue {
+		return ua.StatusOK
+	}
+	return accessLevelMandated(n, ua.AccessLevelTypeCurrentRead)
+}
+
+// writeMandated is readMandated for the Write of wv: the AccessLevel of the
+// Value, and the WriteMask of another Attribute (Bad_NotWritable,
+// Bad_AttributeIdInvalid).
+func (s *Server) writeMandated(sc *uasc.SecureChannel, wv *ua.WriteValue) ua.StatusCode {
+	n, st := s.mandatedNode(wv.NodeID)
+	if n == nil {
+		return st
+	}
+	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
+		return st
+	}
+	if wv.AttributeID != ua.AttributeIDValue {
+		ns, _ := s.Namespace(int(wv.NodeID.Namespace())) // mandatedNode found it
+		return writeMaskMandated(ns, wv.NodeID, wv.AttributeID)
+	}
+	return accessLevelMandated(n, ua.AccessLevelTypeCurrentWrite)
 }
 
 // rangeOf returns the part of dv that an IndexRange selects.
@@ -520,8 +565,15 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		n := req.NodesToWrite[i]
 		s.srv.cfg.logger.Debug("write", "node_id", n.NodeID, "attribute", n.AttributeID)
 
-		st, done := s.srv.checkWriteAttribute(ctx, sess, n.NodeID, n.AttributeID)
+		var pre mandated
+		if s.srv.asksApplication() {
+			pre = func() ua.StatusCode { return s.srv.writeMandated(sc, n) }
+		}
+		st, done := s.srv.checkWriteAttributeAfter(ctx, sess, n.NodeID, n.AttributeID, pre)
 		dones = append(dones, done)
+		if st == ua.StatusOK {
+			st = s.srv.stillAsked(ctx, sess)
+		}
 		if st != ua.StatusOK {
 			status[i] = st
 			continue
@@ -719,6 +771,25 @@ var attributeWriteBits = map[ua.AttributeID]ua.AttributeWriteMask{
 // Server-internal code that sets attributes through Node.SetAttribute or
 // NameSpace.SetAttribute is not subject to these checks.
 func checkAttributeWrite(ns NameSpace, id *ua.NodeID, attr ua.AttributeID, dv *ua.DataValue) ua.StatusCode {
+	if st := writeMaskMandated(ns, id, attr); st != ua.StatusOK {
+		return st
+	}
+	bit := attributeWriteBits[attr]
+	if user, st := writeMaskOf(ns, id, ua.AttributeIDUserWriteMask); st == ua.StatusOK && user&uint32(bit) == 0 {
+		return ua.StatusBadUserAccessDenied
+	}
+	if !attributeValueTypeOK(attr, dv) {
+		return ua.StatusBadTypeMismatch
+	}
+	if attr == ua.AttributeIDEventNotifier && eventNotifierBits(dv)&^eventNotifierMask != 0 {
+		return ua.StatusBadOutOfRange
+	}
+	return ua.StatusOK
+}
+
+// writeMaskMandated is the part of checkAttributeWrite for every user: the
+// Attributes that are never written and the WriteMask.
+func writeMaskMandated(ns NameSpace, id *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
 	if attr == ua.AttributeIDNodeID || attr == ua.AttributeIDNodeClass || attr == ua.AttributeIDUserRolePermissions {
 		return ua.StatusBadNotWritable
 	}
@@ -732,15 +803,6 @@ func checkAttributeWrite(ns NameSpace, id *ua.NodeID, attr ua.AttributeID, dv *u
 	}
 	if mask&uint32(bit) == 0 {
 		return ua.StatusBadNotWritable
-	}
-	if user, st := writeMaskOf(ns, id, ua.AttributeIDUserWriteMask); st == ua.StatusOK && user&uint32(bit) == 0 {
-		return ua.StatusBadUserAccessDenied
-	}
-	if !attributeValueTypeOK(attr, dv) {
-		return ua.StatusBadTypeMismatch
-	}
-	if attr == ua.AttributeIDEventNotifier && eventNotifierBits(dv)&^eventNotifierMask != 0 {
-		return ua.StatusBadOutOfRange
 	}
 	return ua.StatusOK
 }

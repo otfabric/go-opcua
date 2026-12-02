@@ -80,9 +80,10 @@ type CMRequest struct {
 	Session *server.Session
 }
 
-// CMAuthorizer decides a CMRequest: [ua.StatusOK] allows it, any other
+// CMAuthorizer decides a CMRequest: [ua.StatusOK] allows it, a Bad
 // StatusCode is the result for the set, the write or the Method, usually
-// Bad_UserAccessDenied (Part 81 Tables 82 and 86, F.40).
+// Bad_UserAccessDenied (Part 81 Tables 82 and 86, F.40), and another code
+// refuses it with Bad_UserAccessDenied. The Caller of r is a copy of its own.
 type CMAuthorizer func(ctx context.Context, r CMRequest) ua.StatusCode
 
 // ConnectionManagerOptions configure EnableConnectionManager.
@@ -335,7 +336,7 @@ func (c *ConnectionManager) authorize(ctx context.Context, r CMRequest) ua.Statu
 		}
 	}
 	if a := c.opts.Authorizer; a != nil {
-		return a(ctx, r)
+		return decided(a(ctx, r))
 	}
 	var roles []*ua.NodeID
 	switch {

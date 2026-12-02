@@ -32,8 +32,10 @@ type TrustListConfig struct {
 	// the method name ("Open", "OpenWithMasks", "Read", "Close",
 	// "CloseAndUpdate", "AddCertificate", ...). write reports a call that
 	// opens the file for writing or changes the trust list. It returns
-	// ua.StatusOK to allow the call, otherwise the status the call fails
-	// with. nil allows every call of a session.
+	// ua.StatusOK to allow the call, otherwise the Bad status the call fails
+	// with; a status that is neither StatusOK nor Bad refuses with
+	// Bad_UserAccessDenied. It gets a copy of the caller. nil allows every
+	// call of a session.
 	Authorize func(ctx context.Context, caller *MethodCaller, method string, write bool) ua.StatusCode
 
 	// Update, if set, makes the trust list writable: it is called with the
@@ -152,14 +154,14 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 			found[name] = true
 			write := writes[name]
 			t.register(target, name, func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-				c, ok := MethodCallerFromContext(ctx)
+				c, ok := callerOf(ctx)
 				if !ok || c.SessionID == nil {
 					return nil, ua.StatusBadUserAccessDenied
 				}
 				if a := t.cfg.Authorize; a != nil {
 					// Open decides by its mode whether it writes.
 					w := write || (name == "Open" && len(args) > 0 && args[0] != nil && args[0].Value() != any(byte(fileModeRead)))
-					if sc := a(ctx, c, name, w); sc != ua.StatusOK {
+					if sc := decided(a(ctx, c.clone(), name, w)); sc != ua.StatusOK {
 						return nil, sc
 					}
 				}

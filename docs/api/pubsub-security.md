@@ -176,7 +176,7 @@ StatusCode returns the OPC UA status code carried by err: the ua.StatusCode it w
 type Authorizer func(ctx context.Context, c *Caller, op Operation, securityGroupID string) error
 ```
 
-Authorizer decides whether a caller may perform an operation on a SecurityGroup (securityGroupID is "" for operations without one). It returns nil to allow it, else an error, typically ua.StatusBadUserAccessDenied. It is consulted after the secure channel was found to be secure enough for the operation, see Authorize.
+Authorizer decides whether a caller may perform an operation on a SecurityGroup (securityGroupID is "" for operations without one). It returns nil to allow it, else an error, typically ua.StatusBadUserAccessDenied; an error that is a StatusCode other than a Bad one refuses with Bad\_UserAccessDenied. It is consulted after the secure channel was found to be secure enough for the operation, see Authorize. It gets a copy of the Caller: what it changes there changes nothing that is checked afterwards, such as the RolePermissions of the SecurityGroup.
 
 #### func RequireRoles
 

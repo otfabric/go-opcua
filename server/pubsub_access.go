@@ -69,7 +69,7 @@ func (s *Server) restrictPubSubMethods() {
 // callerSession returns the session of a configuration method call, nil
 // when the configuration does not come from a client.
 func (m *pubsubModel) callerSession(ctx context.Context) (*session, bool) {
-	c, ok := MethodCallerFromContext(ctx)
+	c, ok := callerOf(ctx)
 	if !ok || c.SessionID == nil {
 		return nil, false
 	}
@@ -248,7 +248,7 @@ func (s *Server) checkCallerRestrictions(ctx context.Context, nid *ua.NodeID) ua
 // callerSecurity is the security of the channel of the Method call of ctx.
 func callerSecurity(ctx context.Context) channelsec.Security {
 	mode := ua.MessageSecurityModeNone
-	if c, ok := MethodCallerFromContext(ctx); ok {
+	if c, ok := callerOf(ctx); ok {
 		mode = c.SecurityMode
 	}
 	return channelsec.FromContext(ctx, mode)

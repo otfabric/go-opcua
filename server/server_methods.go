@@ -49,7 +49,7 @@ func (s *Server) ownedSubscription(ctx context.Context, subID uint32) (*Subscrip
 	if sub == nil {
 		return nil, ua.StatusBadSubscriptionIDInvalid
 	}
-	caller, _ := MethodCallerFromContext(ctx)
+	caller, _ := callerOf(ctx)
 	owner, _ := sub.sessionChannel()
 	if caller == nil || caller.SessionID == nil || owner == nil || !caller.SessionID.Equal(owner.ID) {
 		return nil, ua.StatusBadUserAccessDenied
@@ -211,7 +211,7 @@ func (s *Server) requestServerStateChangeMethod(ctx context.Context, _, method *
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	caller, _ := MethodCallerFromContext(ctx)
+	caller, _ := callerOf(ctx)
 	if caller == nil || caller.SessionID == nil ||
 		!callerHasRole(caller, ua.RoleConfigureAdmin, ua.RoleSecurityAdmin) && !s.configuredRole(caller.Roles, method, ua.PermissionTypeCall) {
 		return nil, ua.StatusBadUserAccessDenied

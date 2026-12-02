@@ -121,9 +121,11 @@ type ControlRequest struct {
 	Caller *server.MethodCaller
 }
 
-// ControlAuthorizer decides a ControlRequest: [ua.StatusOK] allows it, any
-// other StatusCode is the result of the Method or command, usually
-// Bad_UserAccessDenied (Part 81 Tables 65, 67 and 70, OPC 10000-100 §7.2).
+// ControlAuthorizer decides a ControlRequest: [ua.StatusOK] allows it, a Bad
+// StatusCode is the result of the Method or command, usually
+// Bad_UserAccessDenied (Part 81 Tables 65, 67 and 70, OPC 10000-100 §7.2),
+// and another code refuses it with Bad_UserAccessDenied. The Caller of r is a
+// copy of its own.
 // It runs before the operation, under the lock that serializes the
 // connection Methods: it must not call them.
 type ControlAuthorizer func(ctx context.Context, r ControlRequest) ua.StatusCode
@@ -146,7 +148,7 @@ func (c *Connections) authorize(ctx context.Context, r ControlRequest) ua.Status
 		r.Caller = mc
 	}
 	if a := c.opts.ControlAuthorizer; a != nil {
-		return a(ctx, r)
+		return decided(a(ctx, r))
 	}
 	admin := c.ns.ConnectionAdmin()
 	if r.Caller != nil && admin != nil && slices.ContainsFunc(r.Caller.Roles, admin.Equal) {

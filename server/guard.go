@@ -20,7 +20,8 @@ import (
 // with CheckWrite also for every node that the Node Management services add a
 // node or Reference to or remove one from and whose history a client updates, and for every Method a client calls
 // (the Call service). A Guard returns
-// [ua.StatusOK] to allow the change or the Bad StatusCode to reject it with.
+// [ua.StatusOK] to allow the change or the Bad StatusCode to reject it with;
+// another code rejects it with Bad_UserAccessDenied.
 // The [Session] is that of the request (nil without one, as for the Method of a
 // PubSub Action); ctx is that of the
 // request, or of the Method call for [Server.WriteValue].
@@ -130,7 +131,7 @@ func (s *Server) guard(check func(Guard) ua.StatusCode, done func(OperationGuard
 		}
 	}
 	for _, g := range s.guardList() {
-		if st := check(g); st != ua.StatusOK {
+		if st := decided(check(g)); st != ua.StatusOK {
 			finish()
 			return st, noDone
 		}

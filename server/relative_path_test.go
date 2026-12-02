@@ -152,7 +152,7 @@ func TestTranslate_Names(t *testing.T) {
 	p.targets(p.translate(top, hop("x")), standard)
 
 	require.Equal(t, ua.StatusBadNothingToDo, p.translate(top).StatusCode)
-	require.Equal(t, ua.StatusBadNothingToDo, p.svc.translatePath(nil, nil, &ua.BrowsePath{StartingNode: top.ID()}).StatusCode)
+	require.Equal(t, ua.StatusBadNothingToDo, p.svc.translatePath(context.Background(), nil, nil, &ua.BrowsePath{StartingNode: top.ID()}).StatusCode)
 	unnamed := hop("")
 	for _, elems := range [][]*ua.RelativePathElement{
 		{unnamed}, {unnamed, hop("x")}, {hop("x"), unnamed}, {{}}, {nil},

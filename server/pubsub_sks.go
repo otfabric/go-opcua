@@ -305,7 +305,7 @@ func securityKeyServers(cfg *ua.PubSubConfigurationDataType, defaults []*ua.Endp
 // ApplicationUri is the one of its certificate, whose key the secure channel proved,
 // and which CreateSession compared with its ApplicationDescription.
 func securityKeyServer(ctx context.Context, servers []string) string {
-	mc, ok := MethodCallerFromContext(ctx)
+	mc, ok := callerOf(ctx)
 	if !ok {
 		return ""
 	}
@@ -460,7 +460,7 @@ func folderKey(path []string) string {
 
 // sksCaller converts the MethodCaller of a call for the security package.
 func sksCaller(ctx context.Context) *pubsubsec.Caller {
-	mc, ok := MethodCallerFromContext(ctx)
+	mc, ok := callerOf(ctx)
 	if !ok {
 		return nil
 	}

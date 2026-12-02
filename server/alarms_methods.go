@@ -495,7 +495,7 @@ func (s *Server) conditionRefresh(ctx context.Context, subID, itemID uint32, one
 	if sub == nil {
 		return ua.StatusBadSubscriptionIDInvalid
 	}
-	caller, _ := MethodCallerFromContext(ctx)
+	caller, _ := callerOf(ctx)
 	if sess, _ := sub.sessionChannel(); sess == nil || caller == nil || !sess.ID.Equal(caller.SessionID) {
 		return ua.StatusBadUserAccessDenied
 	}

@@ -38,8 +38,8 @@ type MethodCaller struct {
 	// handshake proved that the client holds its key.
 	ClientCertificate []byte
 	// ClientApplicationURI is the ApplicationUri of the ApplicationDescription
-	// the client sent with CreateSession (Part 4 §5.7.2); "" without a
-	// session.
+	// the client sent with CreateSession (Part 4 §5.7.2), whether or not the
+	// server keeps diagnostics; "" without a session.
 	ClientApplicationURI string
 	// SpanContext is the SpanContextDataType the client passed in the
 	// AdditionalHeader of the request header (OPC 10000-26 §5.6.4, OPC
@@ -52,8 +52,17 @@ type MethodCaller struct {
 type methodCallerKey struct{}
 
 // MethodCallerFromContext returns the caller of the method call whose
-// handler got ctx.
+// handler got ctx. Each call returns a copy of its own, which shares no memory
+// with what the server keeps: changing it changes nothing the server checks or
+// records afterwards.
 func MethodCallerFromContext(ctx context.Context) (*MethodCaller, bool) {
+	c, ok := callerOf(ctx)
+	return c.clone(), ok
+}
+
+// callerOf returns the MethodCaller of ctx that the server keeps, for the
+// server only.
+func callerOf(ctx context.Context) (*MethodCaller, bool) {
 	c, ok := ctx.Value(methodCallerKey{}).(*MethodCaller)
 	return c, ok
 }
@@ -69,14 +78,10 @@ func (s *Server) withMethodCaller(ctx context.Context, sess *session, sc *uasc.S
 	}
 	if sess != nil {
 		c.SessionID = sess.ID
-		c.Identity = sess.handle().Identity()
+		c.Identity, _ = sess.identity() // shared: callerOf is for the server; MethodCallerFromContext copies
 		c.userID = sess.clientUserID()
 		c.Roles = slices.Clone(sess.currentRoles())
-		sess.diag.mu.Lock()
-		if d := sess.diag.client; d != nil {
-			c.ClientApplicationURI = d.ApplicationURI
-		}
-		sess.diag.mu.Unlock()
+		c.ClientApplicationURI = sess.applicationURI
 	}
 	return context.WithValue(channelsec.NewContext(ctx, s.requestSecurity(sess, sc)), methodCallerKey{}, c)
 }

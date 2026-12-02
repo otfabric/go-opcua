@@ -2265,7 +2265,13 @@ type AccessController interface {
 ```
 
 Return `ua.StatusOK` to allow, or a status like `ua.StatusBadUserAccessDenied`
-to deny. `CheckBrowse` is also asked for the target of each Reference that
+to deny; a code that is neither StatusOK nor Bad denies with
+`Bad_UserAccessDenied`. A refusal does not replace what the specification makes
+the result for every user: a node that does not exist, its AccessRestrictions,
+AccessLevel, WriteMask or Executable are checked before the controller is asked,
+and an operation it allows after the session was closed or the server began to
+close is `Bad_SessionClosed` or `Bad_Shutdown` (see
+[docs/security.md](docs/security.md#decision-points-of-the-application)). `CheckBrowse` is also asked for the target of each Reference that
 Browse, BrowseNext, Query and TranslateBrowsePathsToNodeIds return or follow:
 the References to a node it denies are left out (OPC 10000-3 §8.55).
 
@@ -2317,9 +2323,10 @@ the nonces.
 
 ```go
 func (s *Session) ID() *ua.NodeID                 // SessionId
-func (s *Session) Identity() ua.IdentityToken     // as the client sent it, without a password; nil before ActivateSession
-func (s *Session) Roles() []*ua.NodeID            // Anonymous, AuthenticatedUser, TrustedApplication, and those of the RoleMapper and the managed RoleSet; a copy
+func (s *Session) Identity() ua.IdentityToken     // as the client sent it, without a password; a copy; nil before ActivateSession
+func (s *Session) Roles() []*ua.NodeID            // Anonymous, AuthenticatedUser, TrustedApplication, and those of the RoleMapper and the managed RoleSet; a copy, also of the NodeIds
 func (s *Session) ClientCertificate() []byte      // of CreateSession; a copy; nil with SecurityPolicy None
+func (s *Session) ClientApplicationURI() string   // of the ApplicationDescription of CreateSession, also without diagnostics
 ```
 
 `Server.Session` looks up the session of a request header, for code that
@@ -3649,8 +3656,12 @@ func (s *Server) PubSubComponentID(nodeID *ua.NodeID) (pubsub.ComponentID, bool)
 func (s *Server) EnableSecurityKeyService(ks *security.KeyService, opts ...SKSOption) (*SecurityKeyService, error)
 func (s *Server) EnableSecurityKeyPush(rings *security.KeyRings, opts ...SKSOption) error
 func SKSConfiguration(config func() *ua.PubSubConfigurationDataType) SKSOption
-func MethodCallerFromContext(ctx context.Context) (*MethodCaller, bool)
+func MethodCallerFromContext(ctx context.Context) (*MethodCaller, bool) // a copy of its own on each call
 ```
+
+A `PubSubAuthorizer` gets a copy of the `MethodCaller`, as every Authorizer of the
+server does: what it changes there is not what the server checks afterwards. A code
+that is neither StatusOK nor Bad refuses with `Bad_UserAccessDenied`.
 
 ## Package `gds`
 

@@ -5,6 +5,7 @@ package server
 import (
 	"slices"
 
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -43,8 +44,8 @@ func (h *Session) ID() *ua.NodeID {
 	return h.s.ID
 }
 
-// Identity returns the user identity token the session was activated with;
-// nil before ActivateSession. The session does not keep the password of a
+// Identity returns a copy of the user identity token the session was activated
+// with; nil before ActivateSession. The session does not keep the password of a
 // UserNameIdentityToken: its Password is nil. The [RoleMapper] gets the
 // token with the password, decrypted.
 func (h *Session) Identity() ua.IdentityToken {
@@ -52,20 +53,20 @@ func (h *Session) Identity() ua.IdentityToken {
 		return nil
 	}
 	tok, _ := h.s.identity()
-	return tok
+	return credentials.CloneIdentity(tok)
 }
 
 // Roles returns the role NodeIds granted to the session (Part 18 §4.4): those
 // of the [RoleMapper] and the managed RoleSet, and those that every session
 // with the same authentication has (Part 3 §4.9.1). Anonymous is among them
 // for every session, so it does not tell that a session has no user; that is
-// what [Session.Identity] does. The slice is a copy, empty before
-// ActivateSession.
+// what [Session.Identity] does. The slice and its NodeIds are a copy, empty
+// before ActivateSession.
 func (h *Session) Roles() []*ua.NodeID {
 	if h == nil {
 		return nil
 	}
-	return slices.Clone(h.s.currentRoles())
+	return cloneNodeIDs(h.s.currentRoles())
 }
 
 // ClientCertificate returns the application instance certificate (DER) the
@@ -79,16 +80,11 @@ func (h *Session) ClientCertificate() []byte {
 }
 
 // ClientApplicationURI returns the ApplicationUri of the ApplicationDescription
-// the client sent with CreateSession (Part 4 §5.7.2); "" for a nil Session or
-// a client that sent none.
+// the client sent with CreateSession (Part 4 §5.7.2), whether or not the
+// server keeps diagnostics; "" for a nil Session or a client that sent none.
 func (h *Session) ClientApplicationURI() string {
 	if h == nil {
 		return ""
 	}
-	h.s.diag.mu.Lock()
-	defer h.s.diag.mu.Unlock()
-	if d := h.s.diag.client; d != nil {
-		return d.ApplicationURI
-	}
-	return ""
+	return h.s.applicationURI
 }

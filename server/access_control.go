@@ -51,6 +51,15 @@ import (
 // CheckRead and CheckWrite are asked for every Attribute, unless the
 // controller is an [AttributeAccessController].
 //
+// A method returns ua.StatusOK to allow and a Bad status to refuse with it;
+// another status refuses with Bad_UserAccessDenied. A refusal does not replace
+// what the specification makes the result for every user: a node of a
+// namespace of the server that does not exist, its AccessRestrictions, and its
+// AccessLevel, WriteMask or Executable are checked before the controller is
+// asked, after the RolePermissions. An operation it allows is not carried out
+// when the session of the request was closed meanwhile (Bad_SessionClosed) or
+// ctx ended (Bad_Shutdown); what the request did before stays done.
+//
 // Provide a custom implementation via [WithAccessController]. The default
 // is [DefaultAccessController], which adds no checks of its own.
 type AccessController interface {
@@ -389,7 +398,10 @@ func grants(sess *session, perms []*ua.RolePermissionType, required ua.Permissio
 // values Read would return. It is asked when the item is created and, for a
 // data item, whenever it is sampled or reported; see monitored_item_access.go
 // for what becomes of the status. Which events an event item delivers is
-// decided for each of them (mayReceive).
+// decided for each of them (mayReceive). The AccessRestrictions and, for a
+// value, the AccessLevel come before a decision point of the application,
+// whose refusal does not replace Bad_SecurityModeInsufficient or
+// Bad_NotReadable.
 func (s *Server) checkMonitorRead(ctx context.Context, sc *uasc.SecureChannel, sess *session, rv *ua.ReadValueID) ua.StatusCode {
 	if rv == nil || rv.AttributeID == ua.AttributeIDEventNotifier {
 		var nid *ua.NodeID
@@ -401,10 +413,30 @@ func (s *Server) checkMonitorRead(ctx context.Context, sc *uasc.SecureChannel, s
 		}
 		return s.restrictionsOf(s.requestSecurity(sess, sc), nid)
 	}
-	if st := s.checkReadAttribute(ctx, sess, rv.NodeID, rv.AttributeID); st != ua.StatusOK {
+	var pre mandated
+	if s.asksApplication() {
+		pre = func() ua.StatusCode { return s.monitorMandated(sc, sess, rv) }
+	}
+	if st := s.checkReadAttributeAfter(ctx, sess, rv.NodeID, rv.AttributeID, pre); st != ua.StatusOK {
 		return st
 	}
 	return s.restrictionsOf(s.requestSecurity(sess, sc), rv.NodeID)
+}
+
+// monitorMandated is mandated for a data item of rv: the AccessRestrictions
+// of the node and, for a value, its AccessLevel (Bad_NotReadable).
+func (s *Server) monitorMandated(sc *uasc.SecureChannel, sess *session, rv *ua.ReadValueID) ua.StatusCode {
+	if st := s.restrictionsOf(s.requestSecurity(sess, sc), rv.NodeID); st != ua.StatusOK {
+		return st
+	}
+	if rv.AttributeID != ua.AttributeIDValue {
+		return ua.StatusOK
+	}
+	n := s.Node(rv.NodeID)
+	if _, ok := n.nodeNamespace(); !ok {
+		return ua.StatusOK
+	}
+	return accessLevelMandated(n, ua.AccessLevelTypeCurrentRead)
 }
 
 // checkNodeRestrictions is checkAccessRestrictions of the node nid.

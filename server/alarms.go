@@ -1375,7 +1375,7 @@ func (c *Condition) shelveExpired(gen uint64) {
 // the server knows (issued_token_user.go); empty for an anonymous one (Part 5
 // §6.4.3).
 func clientUserID(ctx context.Context) string {
-	caller, ok := MethodCallerFromContext(ctx)
+	caller, ok := callerOf(ctx)
 	if !ok || caller == nil {
 		return ""
 	}

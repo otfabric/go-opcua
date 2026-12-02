@@ -169,8 +169,8 @@ func TestDiagnostics_Access(t *testing.T) {
 	ctx := context.Background()
 	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkWriteNow(ctx, me, flag))
 	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkRead(ctx, other, obj))
-	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkBrowse(ctx, other, obj))
-	require.Equal(t, ua.StatusOK, s.checkBrowse(ctx, me, obj))
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.checkBrowse(ctx, other, obj, nil))
+	require.Equal(t, ua.StatusOK, s.checkBrowse(ctx, me, obj, nil))
 
 	require.False(t, hasRole(nil, ua.RoleSecurityAdmin))
 	require.False(t, isEnabledFlag(nil))
@@ -196,7 +196,7 @@ func TestDiagnostics_Access(t *testing.T) {
 	// Browsing SessionsDiagnosticsSummary hides the objects of other sessions.
 	visible := func(sess *session) []*ua.ReferenceDescription {
 		svc := &ViewService{srv: s}
-		_, refs, _ := svc.page(nil, nil, sess, nil, browseContinuation{refs: []*ua.ReferenceDescription{
+		_, refs, _ := svc.page(context.Background(), nil, nil, sess, nil, browseContinuation{refs: []*ua.ReferenceDescription{
 			{NodeID: ua.NewExpandedNodeID(obj, "", 0)},
 			{NodeID: ua.NewExpandedNodeID(other.ID, "", 0)},
 			{NodeID: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, 1), "", 0)},

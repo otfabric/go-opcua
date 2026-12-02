@@ -109,9 +109,10 @@ type nodeManagementOp struct {
 }
 
 // checkNodeManagement authorizes one node management operation over sc: by the
-// AccessController, the AccessRestrictions of the nodes it changes (Part 3 §8.56)
-// and the Guards. done tells the OperationGuards that it is over; it is a no-op
-// unless the status is Good.
+// RolePermissions, the AccessRestrictions of the nodes it changes (Part 3
+// §8.56), the AccessController and the Guards, in that order, so that a refusal
+// of the application does not replace Bad_SecurityModeInsufficient. done tells
+// the OperationGuards that it is over; it is a no-op unless the status is Good.
 func (s *NodeManagementService) checkNodeManagement(ctx context.Context, sc *uasc.SecureChannel, sess *session, op nodeManagementOp) (ua.StatusCode, func()) {
 	var changed []*ua.NodeID
 	for _, nid := range []*ua.NodeID{op.node, op.created, op.other} {
@@ -126,16 +127,19 @@ func (s *NodeManagementService) checkNodeManagement(ctx context.Context, sc *uas
 	if st := s.permitted(sess, op); st != ua.StatusOK {
 		return st, noDone
 	}
+	for _, nid := range changed {
+		if st := s.srv.checkNodeRestrictions(sc, nid); st != ua.StatusOK {
+			return st, noDone
+		}
+	}
 	if st := s.allowed(ctx, sess, op); st != ua.StatusOK {
 		return st, noDone
 	}
 	if st := s.mayChangeEnd(ctx, sess, op.other, op.permission); st != ua.StatusOK {
 		return st, noDone
 	}
-	for _, nid := range changed {
-		if st := s.srv.checkNodeRestrictions(sc, nid); st != ua.StatusOK {
-			return st, noDone
-		}
+	if st := s.srv.stillAsked(ctx, sess); st != ua.StatusOK {
+		return st, noDone
 	}
 	// A node that AddNodes creates is not there to be guarded.
 	changed = slices.DeleteFunc(changed, func(nid *ua.NodeID) bool { return s.srv.Node(nid) == nil })
@@ -180,7 +184,7 @@ func (s *NodeManagementService) mayChangeEnd(ctx context.Context, sess *session,
 		if nid.Namespace() == 0 {
 			return ua.StatusOK
 		}
-		return ac.CheckWrite(ctx, sess.handle(), nid)
+		return decided(ac.CheckWrite(ctx, sess.handle(), nid))
 	}
 }
 
@@ -205,7 +209,7 @@ func (s *NodeManagementService) allowed(ctx context.Context, sess *session, op n
 	standard := op.created != nil && op.created.Namespace() == 0 ||
 		op.created == nil && op.node != nil && op.node.Namespace() == 0
 	if nmac, ok := s.srv.cfg.accessController.(NodeManagementAccessController); ok {
-		if st := op.controller(nmac, sess.handle()); st != ua.StatusOK || !standard {
+		if st := decided(op.controller(nmac, sess.handle())); st != ua.StatusOK || !standard {
 			return st
 		}
 		return op.controller(NewRBACAccessController(s.srv), sess.handle())
@@ -220,7 +224,7 @@ func (s *NodeManagementService) allowed(ctx context.Context, sess *session, op n
 	if target == nil {
 		return ua.StatusOK // an invalid item, refused by the service
 	}
-	return s.srv.cfg.accessController.CheckWrite(ctx, sess.handle(), target)
+	return decided(s.srv.cfg.accessController.CheckWrite(ctx, sess.handle(), target))
 }
 
 // enabled returns Bad_ServiceUnsupported unless node management is on.

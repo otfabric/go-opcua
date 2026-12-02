@@ -38,8 +38,9 @@ type FileDirectoryConfig struct {
 	// Delete for the source. The source is asked first, and every question
 	// must be allowed. A directory is asked for by its own path, which
 	// covers what is below it. ua.StatusOK allows the call; OPC 10000-20
-	// §4.3.3 to §4.3.6 give Bad_UserAccessDenied for a refused one. nil
-	// allows every call.
+	// §4.3.3 to §4.3.6 give Bad_UserAccessDenied for a refused one, and a
+	// status that is neither StatusOK nor Bad refuses with it. It gets a copy
+	// of the caller. nil allows every call.
 	Authorize func(ctx context.Context, caller *MethodCaller, op, path string) ua.StatusCode
 }
 
@@ -346,8 +347,8 @@ func (d *FileDirectory) authorize(ctx context.Context, op, p string) ua.StatusCo
 	if d.cfg.Authorize == nil {
 		return ua.StatusOK
 	}
-	c, _ := MethodCallerFromContext(ctx)
-	return d.cfg.Authorize(ctx, c, op, p)
+	c, _ := callerOf(ctx)
+	return decided(d.cfg.Authorize(ctx, c.clone(), op, p))
 }
 
 // newEntryLocked checks a name for a new entry of dir, the argument of m:

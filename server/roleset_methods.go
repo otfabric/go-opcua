@@ -32,7 +32,7 @@ func (rs *RoleSet) authorizeSession(ctx context.Context, sess *session, method s
 		return nil, ua.StatusBadUserAccessDenied
 	}
 	ctx = rs.s.withMethodCaller(ctx, sess, sess.channel.Load())
-	c, _ := MethodCallerFromContext(ctx)
+	c, _ := callerOf(ctx)
 	return &roleCaller{sess: sess, roles: c.Roles}, rs.authorize(ctx, c, method)
 }
 
@@ -76,7 +76,7 @@ func (rs *RoleSet) authorize(ctx context.Context, c *MethodCaller, method string
 		return ua.StatusBadSecurityModeInsufficient
 	}
 	if a := rs.authorizer; a != nil {
-		return a(ctx, c, method)
+		return decided(a(ctx, c.clone(), method))
 	}
 	admin := ua.RoleSecurityAdmin.NodeID()
 	if !slices.ContainsFunc(c.Roles, func(r *ua.NodeID) bool { return r.Equal(admin) }) {
@@ -93,7 +93,7 @@ type roleCall func(ctx context.Context, by *roleCaller, args []*ua.Variant) ([]*
 // call.
 func (rs *RoleSet) handler(name string, f roleCall) MethodHandler {
 	return func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		c, _ := MethodCallerFromContext(ctx)
+		c, _ := callerOf(ctx)
 		out, sc := []*ua.Variant(nil), rs.authorize(ctx, c, name)
 		if sc == ua.StatusOK {
 			out, sc = f(ctx, &roleCaller{sess: rs.s.sb.byID(c.SessionID), roles: c.Roles}, args)

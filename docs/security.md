@@ -1240,6 +1240,28 @@ The server checks an operation against the AccessRestrictions of the node (Part 
 
 The `DefaultAccessController` adds no checks of its own. Override it to enforce your security model.
 
+### Decision points of the application
+
+The `AccessController` and its optional interfaces, the Guards, a `CallPrivilege`, the `PubSubAuthorizer`, the `PushAuthorizer`, the Authorizers of `RoleManagement`, `FileConfig`, `FileDirectoryConfig` and `TrustListConfig`, the `security.Authorizer` of a KeyService, and the `ControlAuthorizer` and `CMAuthorizer` of `uafx/fxserver` are decision points of the application. They narrow what the server allows; the server treats their answers alike:
+
+- `ua.StatusOK` allows the operation and a Bad code refuses it with that code. Any other code, Good or Uncertain, refuses it with `Bad_UserAccessDenied`: the operation is not carried out, its result says so, and its audit event (AuditWriteUpdateEventType, AuditUpdateMethodEventType, ...) has Status false. A `security.Authorizer` refuses with `Bad_UserAccessDenied` when its error is a StatusCode without the Bad bit; a `CallPrivilege` answers true or false.
+- What they get is theirs: `Session.Roles()` and `Session.Identity()` return copies, `MethodCallerFromContext` returns a copy of its own on each call, and each Authorizer is handed a copy of the `MethodCaller` (a KeyService Authorizer of the `security.Caller`). Changing it changes nothing that the server checks or records afterwards.
+- A refusal of the application does not replace a code that the specification gives every user. The server checks, in this order: what the session may do by its own permissions (the diagnostics of other sessions, RolePermissions), as without an application; then what holds for everyone; then the decision points; then the Attributes of the user (UserAccessLevel, UserWriteMask, UserExecutable) where the service checks them. A RolePermission refusal keeps its place before the checks for everyone, so the result does not tell more about a node than without an application.
+
+| Service | Checked before the decision points of the application |
+|---|---|
+| Read | the node exists (`Bad_NodeIdUnknown`, for a namespace of the server), its AccessRestrictions (`Bad_SecurityModeInsufficient`), the CurrentRead bit of AccessLevel of a Value (`Bad_NotReadable`) |
+| Write | as Read, with the CurrentWrite bit of a Value, and the WriteMask of another Attribute (`Bad_NotWritable`; `Bad_AttributeIdInvalid` for an Attribute that does not exist) |
+| HistoryRead, HistoryUpdate | the AccessRestrictions of the node, the HistoryRead or HistoryWrite bit of its AccessLevel (`Bad_NotReadable`, `Bad_NotWritable`); for events, the AccessRestrictions of the notifier |
+| Call | the AccessRestrictions of the Object and the Method and the Executable Attribute (`Bad_NotExecutable`), then the Object (`Bad_NodeIdUnknown`) and a handler for the Method (`Bad_MethodInvalid`). A UserExecutable that refuses the session comes before the last two, as without an application |
+| Browse, TranslateBrowsePathsToNodeIds | the node to browse, or the starting node, exists (`Bad_NodeIdUnknown`); AccessRestrictions with ApplyRestrictionsToBrowse (`Bad_SecurityModeInsufficient`) for every node, also those of BrowseNext and Query |
+| AddNodes, AddReferences, DeleteNodes, DeleteReferences | the AccessRestrictions of the nodes the operation changes |
+| CreateMonitoredItems, samples of data items | the AccessRestrictions of the node, the CurrentRead bit of AccessLevel of a Value (`Bad_NotReadable`, reported in the Publish response) |
+
+A node of a namespace of the application, other than a `NodeNameSpace`, is not looked up before the decision points: the namespace tells whether it exists when the operation is carried out. Without a decision point of the application (the `DefaultAccessController` and no Guard) the checks are those of the service, in its own order, and cost nothing more.
+
+A decision ends with the session or request it was asked for. When the session of the request was ended while the decision point was asked (CloseSession, or the server closed it, at its timeout or for a new session), an operation it allowed that has not started is `Bad_SessionClosed`; when the context of the request ended (`Close`, or the end of the context given to `Start`, which cancel the context of every request and so the `ctx` the decision point gets), it is `Bad_Shutdown`. This holds for each operation of Read, Write, HistoryRead, HistoryUpdate, Call, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, the node management services and CreateMonitoredItems. What the request did before stays done: a Write of several nodes is not a transaction, and an operation that has begun is carried out. Sampling and event delivery are not requests: their checks have a context that is not cancelled, and use the rights the session and channel of the subscription have when they run.
+
 Each Attribute has a permission (Part 3 §8.55), which the server checks in Read, Write, Query and the monitored items:
 
 | Attribute | Read | Write |

@@ -167,3 +167,37 @@ func TestSend(t *testing.T) {
 	require.NotContains(t, err.Error(), "topsecretvalue")
 	require.ErrorContains(t, Encrypted(struct{}{}, "M"), "has no method ChannelEncrypted")
 }
+
+func TestCloneIdentity(t *testing.T) {
+	require.Nil(t, CloneIdentity(nil))
+	for _, tok := range []ua.IdentityToken{
+		&ua.AnonymousIdentityToken{PolicyID: "a"},
+		&ua.UserNameIdentityToken{PolicyID: "u", UserName: "bob", Password: []byte("pw"), EncryptionAlgorithm: "e"},
+		&ua.X509IdentityToken{PolicyID: "x", CertificateData: []byte{1, 2}},
+		&ua.IssuedIdentityToken{PolicyID: "i", TokenData: []byte{3}, EncryptionAlgorithm: "e"},
+	} {
+		c := CloneIdentity(tok)
+		require.Equal(t, tok, c)
+		require.NotSame(t, tok, c)
+		switch x := c.(type) {
+		case *ua.UserNameIdentityToken:
+			x.Password[0] = 'X'
+			require.Equal(t, []byte("pw"), tok.(*ua.UserNameIdentityToken).Password)
+		case *ua.X509IdentityToken:
+			x.CertificateData[0] = 9
+			require.Equal(t, []byte{1, 2}, tok.(*ua.X509IdentityToken).CertificateData)
+		case *ua.IssuedIdentityToken:
+			x.TokenData[0] = 9
+			require.Equal(t, []byte{3}, tok.(*ua.IssuedIdentityToken).TokenData)
+		}
+	}
+	for _, tok := range []ua.IdentityToken{(*ua.AnonymousIdentityToken)(nil), (*ua.UserNameIdentityToken)(nil), (*ua.X509IdentityToken)(nil), (*ua.IssuedIdentityToken)(nil)} {
+		require.Equal(t, tok, CloneIdentity(tok))
+	}
+	other := &otherToken{}
+	require.Same(t, other, CloneIdentity(other))
+}
+
+type otherToken struct{}
+
+func (*otherToken) SetPolicyID(string) {}

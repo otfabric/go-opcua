@@ -4,9 +4,11 @@ package security
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/otfabric/go-opcua/internal/channelsec"
+	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -131,8 +133,11 @@ func (c *Caller) HasRole(role *ua.NodeID) bool {
 // Authorizer decides whether a caller may perform an operation on a
 // SecurityGroup (securityGroupID is "" for operations without one). It
 // returns nil to allow it, else an error, typically
-// ua.StatusBadUserAccessDenied. It is consulted after the secure channel
-// was found to be secure enough for the operation, see Authorize.
+// ua.StatusBadUserAccessDenied; an error that is a StatusCode other than a Bad
+// one refuses with Bad_UserAccessDenied. It is consulted after the secure
+// channel was found to be secure enough for the operation, see Authorize. It
+// gets a copy of the Caller: what it changes there changes nothing that is
+// checked afterwards, such as the RolePermissions of the SecurityGroup.
 type Authorizer func(ctx context.Context, c *Caller, op Operation, securityGroupID string) error
 
 // DefaultAuthorizer allows every operation to a caller with a user identity
@@ -179,5 +184,34 @@ func Authorize(ctx context.Context, a Authorizer, c *Caller, op Operation, secur
 	if a == nil {
 		a = DefaultAuthorizer
 	}
-	return a(ctx, c, op, securityGroupID)
+	err := a(ctx, c.snapshot(), op, securityGroupID)
+	var sc ua.StatusCode
+	if errors.As(err, &sc) && sc&0x80000000 == 0 {
+		// A Good or Uncertain code refuses as well, but not with a code
+		// that says the call succeeded.
+		return ua.StatusBadUserAccessDenied
+	}
+	return err
+}
+
+// snapshot returns a copy of c that shares no memory with it: what an
+// Authorizer gets, so that what it changes is not what is checked afterwards,
+// such as the RolePermissions of a SecurityGroup.
+func (c *Caller) snapshot() *Caller {
+	cp := *c
+	if c.SessionID != nil {
+		id := *c.SessionID
+		cp.SessionID = &id
+	}
+	cp.Identity = credentials.CloneIdentity(c.Identity)
+	if c.Roles != nil {
+		cp.Roles = make([]*ua.NodeID, len(c.Roles))
+		for i, r := range c.Roles {
+			if r != nil {
+				x := *r
+				cp.Roles[i] = &x
+			}
+		}
+	}
+	return &cp
 }

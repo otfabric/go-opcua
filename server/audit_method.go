@@ -112,7 +112,7 @@ func (s *Server) refuseCall(ctx context.Context, m *ua.CallMethodRequest, res *u
 	if audit != nil && s.auditing.Load() {
 		audit(ctx, m.ObjectID, m.MethodID, args, res.StatusCode)
 	}
-	if mc, ok := MethodCallerFromContext(ctx); observe != nil && ok && mc.SessionID != nil {
+	if mc, ok := callerOf(ctx); observe != nil && ok && mc.SessionID != nil {
 		observe(ctx, m.ObjectID, m.MethodID, args, res.StatusCode)
 	}
 	return res
