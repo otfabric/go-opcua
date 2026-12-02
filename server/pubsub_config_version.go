@@ -141,8 +141,17 @@ func (s *Server) writePubSubLocked(ctx context.Context) error {
 // application. If that cannot be stored it is tried again later, and the version
 // is not shown before.
 func (s *Server) notePubSub(ctx context.Context) {
+	s.notePubSubThen(ctx, nil)
+}
+
+// notePubSubThen is notePubSub that calls locked, if not nil, once it holds the
+// PubSub transaction and before it reads the configuration.
+func (s *Server) notePubSubThen(ctx context.Context, locked func()) {
 	rt := s.PubSub()
 	if rt == nil {
+		if locked != nil {
+			locked()
+		}
 		return
 	}
 	ps := &s.ps
@@ -150,6 +159,9 @@ func (s *Server) notePubSub(ctx context.Context) {
 	defer ps.txn.Unlock()
 	ps.background.Lock()
 	defer ps.background.Unlock()
+	if locked != nil {
+		locked()
+	}
 	if ps.closed.Load() || !ps.started || ps.broken || s.pubsubDigest(rt.Configuration(), nil) == ps.shown {
 		return
 	}
@@ -158,15 +170,15 @@ func (s *Server) notePubSub(ctx context.Context) {
 }
 
 // notePubSubSoon is notePubSub in the background, once for the changes until it
-// runs.
+// runs. It runs when it holds the PubSub transaction, and reads the configuration
+// after every change made until then: only a change made after that starts
+// another one. So at most one waits for the transaction, however often the
+// configuration changes meanwhile.
 func (s *Server) notePubSubSoon() {
 	if s.cfg.pubsub == nil || s.ps.noting.Swap(true) {
 		return
 	}
-	go func() {
-		s.ps.noting.Store(false)
-		s.notePubSub(context.Background())
-	}()
+	go s.notePubSubThen(context.Background(), func() { s.ps.noting.Store(false) })
 }
 
 // versionTime is t as a VersionTime, which is never 0.

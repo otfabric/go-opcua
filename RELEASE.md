@@ -1,5 +1,22 @@
 # go-opcua Releases
 
+## v1.48.1
+
+**Date:** 2026-12-02
+**Previous release:** v1.48.0
+
+### Fixed
+
+- A server with PubSub no longer stalls PubSub configuration Methods under heavy configuration
+  churn. Each change started a background note of the new configuration version that cleared
+  its pending flag before it waited for the PubSub transaction, so changes queued up to one
+  goroutine each, every one computing a digest of the whole configuration once it got the
+  lock; Methods behind them could wait past the client's request timeout. The note now clears
+  the flag only once it holds the transaction, so at most one note waits and it covers all
+  changes made before it reads the configuration.
+
+---
+
 ## v1.48.0
 
 **Date:** 2026-12-02

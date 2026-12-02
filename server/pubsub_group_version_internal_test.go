@@ -5,6 +5,8 @@ package server
 import (
 	"context"
 	"errors"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,4 +201,56 @@ func TestGroupVersionOf(t *testing.T) {
 	require.Zero(t, groupVersionOf(&ua.WriterGroupDataType{MessageSettings: json}))
 	require.Nil(t, withGroupVersion(nil, 1))
 	require.Same(t, json, withGroupVersion(json, 1))
+}
+
+// notingGoroutines counts the goroutines of notePubSubSoon.
+func notingGoroutines() int {
+	buf := make([]byte, 1<<22)
+	return strings.Count(string(buf[:runtime.Stack(buf, true)]), "server.(*Server).notePubSubThen(")
+}
+
+// Changes made while a background note waits for the PubSub transaction start
+// no further one: it reads the configuration once it has the transaction, after
+// them.
+func TestNotePubSubSoonCoalesces(t *testing.T) {
+	ctx := context.Background()
+	s := versionedServer(t, versionedConfig("opc.udp://127.0.0.1:4857", 10, 1), &fakeStore{})
+	require.NoError(t, s.startPubSub(ctx))
+	require.NoError(t, s.publishRestored(ctx))
+	before := notingGoroutines()
+
+	s.ps.txn.Lock()
+	s.notePubSubSoon()
+	// Once the note waits for the transaction, later changes are its own.
+	require.Eventually(t, func() bool { return notingGoroutines()-before == 1 }, 10*time.Second, time.Millisecond)
+	require.True(t, s.ps.noting.Load(), "the waiting note covers the later changes")
+	for range 100 {
+		s.notePubSubSoon()
+	}
+	require.LessOrEqual(t, notingGoroutines()-before, 1, "one note waits for the transaction")
+	_, err := s.PubSub().AddConnection(pubsub.UDPConnection("other", "opc.udp://127.0.0.1:4858", uint16(6)))
+	require.NoError(t, err)
+	shown := s.ps.shown
+	s.ps.txn.Unlock()
+
+	// The note runs and shows the configuration with the connection.
+	require.Eventually(t, func() bool {
+		s.ps.txn.Lock()
+		defer s.ps.txn.Unlock()
+		return !s.ps.noting.Load() && s.ps.shown != shown
+	}, 10*time.Second, time.Millisecond)
+	s.ps.txn.Lock()
+	defer s.ps.txn.Unlock()
+	require.Equal(t, s.pubsubDigest(s.PubSub().Configuration(), nil), s.ps.shown)
+}
+
+// Without a runtime there is nothing to note; the call is still told it holds
+// nothing back.
+func TestNotePubSubThenWithoutRuntime(t *testing.T) {
+	s, err := New(EndPoint("localhost", 0), InsecureNoSecurity())
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = s.Close() })
+	called := false
+	s.notePubSubThen(context.Background(), func() { called = true })
+	require.True(t, called)
 }
