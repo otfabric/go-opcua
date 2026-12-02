@@ -110,7 +110,11 @@ const (
 	// the session to make room for a new one: the session's secure channel
 	// had closed and its client had not come back (WithMaxSessions), or the
 	// user identity token of the session expired and its endpoint does not
-	// offer the Anonymous one (Part 4 §7.40.6).
+	// offer the Anonymous one (Part 4 §7.40.6). A session that was not
+	// activated and is closed for a new one (WithMaxSessions,
+	// WithMaxUnactivatedSessionsPerChannel) ends for this reason too, in the
+	// diagnostics and the audit events; the SessionObserver is not told
+	// about sessions that were never activated.
 	SessionClosedByServer
 )
 

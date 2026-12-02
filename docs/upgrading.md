@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.48.0
+
+| Change | What to do |
+|---|---|
+| A server closes a session that is not activated yet for a new one: the oldest one of a SecureChannel with 4 of them (`WithMaxUnactivatedSessionsPerChannel`), and at `WithMaxSessions` the oldest one of any channel (OPC 10000-4 §5.7.2). Its ActivateSession fails with `Bad_SessionIdInvalid` | Nothing for clients that activate a session right after creating it. A client that creates more sessions on one channel before activating them needs `WithMaxUnactivatedSessionsPerChannel` |
+
 ## To v1.47.0
 
 | Change | What to do |

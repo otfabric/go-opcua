@@ -104,9 +104,14 @@ type session struct {
 	statusMu      sync.Mutex
 	statusChanges []pendingStatusChange
 
-	// activated is set once ActivateSession succeeded. Until then the
-	// session cannot be used for anything but activating or closing it.
+	// activated is set once ActivateSession succeeded, under the lock of
+	// the broker (sessionBroker.activate). Until then the session cannot be
+	// used for anything but activating or closing it, and a new session may
+	// take its place (newSessionWithin).
 	activated atomic.Bool
+	// created orders the sessions by creation: the broker numbers the
+	// sessions it keeps from 1, under its lock.
+	created uint64
 	// failedActivations counts the ActivateSession requests in a row whose
 	// user was refused.
 	failedActivations atomic.Int32
@@ -128,9 +133,9 @@ type session struct {
 	// channelID is the SecureChannelId of the session's last request, 0
 	// before one or on a virtual channel (opc.https, UA JSON over opc.wss),
 	// which does not close. A session whose channel closed is abandoned
-	// until its client comes back; a full server reclaims the one abandoned
-	// longest, or else the longest idle one on a virtual channel
-	// (newSessionWithin).
+	// until its client comes back; a full server without a session that is
+	// not activated reclaims the one abandoned longest, or else the longest
+	// idle one on a virtual channel (newSessionWithin).
 	channelID atomic.Uint32
 
 	// diag holds the diagnostics of the session (diagnostics.go).
@@ -270,10 +275,16 @@ type sessionBroker struct {
 	// after it released its lock (see Server.sessionRemoved).
 	idNamespace func() uint16
 	removed     func(s *session, reason SessionCloseReason)
+	// limitHit counts a limit the broker reached (Server.limitHit), nil
+	// for none. It is called without sb.mu.
+	limitHit func(id limitID, transport string, n int)
 
 	// publishQueue is how many Publish requests a session queues (see
 	// publishQueueSize); below minPublishQueue, minPublishQueue.
 	publishQueue int
+
+	// created is the number of the session kept last (session.created).
+	created uint64
 }
 
 // minPublishQueue is the least number of Publish requests a session
@@ -312,26 +323,79 @@ func newAuthenticationToken() *ua.NodeID {
 }
 
 func (sb *sessionBroker) NewSession() *session {
-	s, _ := sb.newSessionWithin(0, nil)
+	s, _ := sb.newSessionWithin(sessionAdmission{})
 	return s
 }
 
-// newSessionWithin is NewSession for a server that keeps at most limit
-// sessions (0: no limit). The check and the insertion are one step, so
-// concurrent CreateSession requests cannot exceed the limit together.
+// sessionAdmission is what newSessionWithin admits a new session by.
+type sessionAdmission struct {
+	// limit is the most sessions the broker keeps (WithMaxSessions), 0 for
+	// no limit.
+	limit int
+	// unactivatedPerChannel is the most sessions that are not activated on
+	// one SecureChannel (WithMaxUnactivatedSessionsPerChannel), 0 for no
+	// limit.
+	unactivatedPerChannel int
+	// channelOpen reports whether the SecureChannel with the given id is
+	// still open; nil: no session is abandoned.
+	channelOpen func(id uint32) bool
+	// sc is the channel of the CreateSession request, channelID its
+	// SecureChannelId: 0 for a virtual channel (opc.https, UA JSON over
+	// opc.wss), which the clients of a security policy share and which
+	// unactivatedPerChannel does not apply to.
+	sc        *uasc.SecureChannel
+	channelID uint32
+}
+
+// reclaimRule is why the broker closed a session to admit a new one.
+type reclaimRule int
+
+const (
+	// reclaimUnactivatedOfChannel: the channel of the new session had
+	// unactivatedPerChannel sessions that are not activated; the oldest of
+	// them went.
+	reclaimUnactivatedOfChannel reclaimRule = iota + 1
+	// reclaimOldestUnactivated: the broker was full; the oldest session that
+	// is not activated went, of whichever channel (Part 4 §5.7.2).
+	reclaimOldestUnactivated
+	// reclaimAbandoned: the broker was full of activated sessions; one whose
+	// channel is gone, or an idle one of a virtual channel, went.
+	reclaimAbandoned
+)
+
+// newSessionWithin creates a session and keeps it, if the limits of a allow.
+// The checks and the insertion are one step, so concurrent CreateSession
+// requests cannot exceed a limit together.
 //
-// A full broker makes room by removing the session whose secure channel is
-// no longer open (channelOpen reports false for its channelID) and that was
-// used least recently, and returns it as reclaimed. A client that lost its
+// A session that is not activated is one the client has not yet proven it
+// may have (Part 4 §5.7.2: "The Session created with this Service shall not
+// be used until the Client calls the ActivateSession Service"), so a new one
+// may take its place:
+//
+//   - A SecureChannel keeps at most a.unactivatedPerChannel of them: at that
+//     number the oldest one of the channel is closed for the new one.
+//   - "To protect against misbehaving Clients and denial of service attacks,
+//     the Server shall close the oldest Session that is not activated before
+//     reaching the maximum number of supported Sessions" (Part 4 §5.7.2): at
+//     a.limit the oldest one of any channel is closed for the new one.
+//
+// The oldest is the one created first: a request with the
+// AuthenticationToken of a session keeps it from timing out, not from being
+// the oldest. An activated session is never closed to admit a session.
+//
+// A broker full of activated sessions makes room by closing the session
+// whose secure channel is no longer open (channelOpen reports false for its
+// channelID) and that was used least recently. A client that lost its
 // connection leaves its session behind until the session times out (up to
 // sessionTimeoutMax), so without this clients on an unreliable network
 // would fill the limit with sessions nobody can use and lock everyone out.
-// A session on an open channel is never reclaimed: that would let anyone
-// who can create sessions close the sessions of others. A session on a
-// virtual channel, which has no connection to close, is reclaimed once it
-// has been unused for virtualIdleReclaim, after the sessions of closed
-// channels. It returns a nil session when the broker is full of neither.
-func (sb *sessionBroker) newSessionWithin(limit int, channelOpen func(id uint32) bool) (created, reclaimed *session) {
+// An activated session on an open channel is never reclaimed: that would
+// let anyone who can create sessions close the sessions of others. A
+// session on a virtual channel, which has no connection to close, is
+// reclaimed once it has been unused for virtualIdleReclaim, after the
+// sessions of closed channels. It returns a nil session when the broker is
+// full and none of these can go.
+func (sb *sessionBroker) newSessionWithin(a sessionAdmission) (created, reclaimed *session) {
 	ns := uint16(1)
 	if sb.idNamespace != nil {
 		ns = sb.idNamespace()
@@ -346,28 +410,121 @@ func (sb *sessionBroker) newSessionWithin(limit int, channelOpen func(id uint32)
 	s.diag.created = time.Now()
 	s.obs.info.Created = s.diag.created
 	s.touch()
+	// Before the session is kept: the next CreateSession on the channel
+	// counts it.
+	if a.sc != nil {
+		s.channel.Store(a.sc)
+	}
+	s.channelID.Store(a.channelID)
 
 	sb.mu.Lock()
 	if sb.closed {
 		sb.mu.Unlock()
 		return s, nil
 	}
-	if limit > 0 && len(sb.s) >= limit {
-		key := sb.abandonedLocked(channelOpen)
-		if key == "" {
+	var rule reclaimRule
+	key := sb.unactivatedOfChannelLocked(a)
+	switch {
+	case key != "":
+		rule = reclaimUnactivatedOfChannel
+	case a.limit > 0 && len(sb.s) >= a.limit:
+		if key = sb.oldestUnactivatedLocked(); key != "" {
+			rule = reclaimOldestUnactivated
+		} else if key = sb.abandonedLocked(a.channelOpen); key != "" {
+			rule = reclaimAbandoned
+		} else {
 			sb.mu.Unlock()
 			return nil, nil
 		}
+	}
+	if key != "" {
 		reclaimed = sb.s[key]
 		delete(sb.s, key)
 	}
+	sb.created++
+	s.created = sb.created
 	sb.s[s.AuthTokenID.String()] = s
 	sb.mu.Unlock()
 	// Told outside the lock, like reapExpired.
-	if reclaimed != nil && sb.removed != nil {
-		sb.removed(reclaimed, SessionClosedByServer)
+	if reclaimed != nil {
+		sb.reclaimed(reclaimed, rule, a)
 	}
 	return s, reclaimed
+}
+
+// unactivatedOfChannelLocked returns the key of the oldest session that is
+// not activated on the channel of a, if the channel has
+// a.unactivatedPerChannel of them, else "". A virtual channel (channelID 0)
+// has none. sb.mu is held.
+func (sb *sessionBroker) unactivatedOfChannelLocked(a sessionAdmission) string {
+	if a.unactivatedPerChannel <= 0 || a.sc == nil || a.channelID == 0 {
+		return ""
+	}
+	n := 0
+	var oldestKey string
+	var oldest uint64
+	for k, s := range sb.s {
+		if s.activated.Load() || s.channel.Load() != a.sc {
+			continue
+		}
+		n++
+		if oldestKey == "" || s.created < oldest {
+			oldestKey, oldest = k, s.created
+		}
+	}
+	if n < a.unactivatedPerChannel {
+		return ""
+	}
+	return oldestKey
+}
+
+// oldestUnactivatedLocked returns the key of the session created first of
+// those that are not activated, of any channel, "" for none. sb.mu is held.
+func (sb *sessionBroker) oldestUnactivatedLocked() string {
+	var oldestKey string
+	var oldest uint64
+	for k, s := range sb.s {
+		if !s.activated.Load() && (oldestKey == "" || s.created < oldest) {
+			oldestKey, oldest = k, s.created
+		}
+	}
+	return oldestKey
+}
+
+// reclaimed reports a session that newSessionWithin closed to admit a new
+// one by rule, after sb.mu was released: as closed by the server, the same
+// as a session the server closes at shutdown.
+func (sb *sessionBroker) reclaimed(s *session, rule reclaimRule, a sessionAdmission) {
+	switch rule {
+	case reclaimUnactivatedOfChannel, reclaimOldestUnactivated:
+		sb.unactivatedReclaimed(s, rule, a)
+	default:
+		sb.logger.Info("session closed to make room: its secure channel is gone", "session_id", s.ID, "max_sessions", a.limit)
+		sb.countLimit(limSessionReclaimed)
+	}
+	if sb.removed != nil {
+		sb.removed(s, SessionClosedByServer)
+	}
+}
+
+// unactivatedReclaimed is where the broker tells that it closed a session
+// that was not activated to admit a new one; every such close passes here
+// once.
+func (sb *sessionBroker) unactivatedReclaimed(s *session, rule reclaimRule, a sessionAdmission) {
+	sb.countLimit(limPendingSessionEvicted)
+	if rule == reclaimUnactivatedOfChannel {
+		sb.logger.Info("session that was not activated closed to make room: too many on its secure channel",
+			"session_id", s.ID, "secure_channel_id", a.channelID, "max_unactivated_sessions_per_channel", a.unactivatedPerChannel)
+		return
+	}
+	sb.logger.Info("session that was not activated closed to make room: too many sessions", "session_id", s.ID, "max_sessions", a.limit)
+}
+
+// countLimit counts that the broker reached the limit id.
+func (sb *sessionBroker) countLimit(id limitID) {
+	if sb.limitHit != nil {
+		sb.limitHit(id, "", 1)
+	}
 }
 
 // virtualIdleReclaim is how long a session on a virtual channel must have
@@ -407,6 +564,20 @@ func (sb *sessionBroker) abandonedLocked(channelOpen func(id uint32) bool) strin
 		return closedKey
 	}
 	return idleKey
+}
+
+// activate marks s activated, unless the broker no longer keeps it: then
+// it was closed while its ActivateSession was handled, and ok is false. It
+// returns whether s was activated before. Under sb.mu, so that
+// newSessionWithin never closes a session it sees as not activated after
+// its activation.
+func (sb *sessionBroker) activate(s *session) (reactivated, ok bool) {
+	sb.mu.Lock()
+	defer sb.mu.Unlock()
+	if sb.s[s.AuthTokenID.String()] != s {
+		return false, false
+	}
+	return s.activated.Swap(true), true
 }
 
 func (sb *sessionBroker) Close(authToken *ua.NodeID) error {

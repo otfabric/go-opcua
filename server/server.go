@@ -300,6 +300,9 @@ type serverConfig struct {
 	maxSessions                int
 	maxSubscriptions           int
 	maxSubscriptionsPerSession int
+	// maxUnactivatedSessionsPerChannel is the limit of
+	// WithMaxUnactivatedSessionsPerChannel. Zero selects the default.
+	maxUnactivatedSessionsPerChannel int
 
 	// The monitored item and continuation point limits of
 	// monitored_item_limits.go and continuation_points.go. Zero selects the
@@ -600,6 +603,7 @@ func New(opts ...Option) (*Server, error) {
 	s.diag.bind()
 	s.sb.idNamespace = s.diag.sessionNamespace
 	s.sb.removed = s.sessionRemoved
+	s.sb.limitHit = s.limitHit
 	s.sb.publishQueue = publishQueueSize(cfg.subscriptionsPerSessionLimit())
 
 	if cfg.pubsub != nil && s.PubSub() == nil {
@@ -665,6 +669,7 @@ func newServerNoNS(opts ...Option) (*Server, error) {
 	s.auditing.Store(cfg.auditing)
 	s.diag = newServerDiagnostics(s, !cfg.diagnosticsOff)
 	s.sb.removed = s.sessionRemoved
+	s.sb.limitHit = s.limitHit
 	return s, nil
 }
 
