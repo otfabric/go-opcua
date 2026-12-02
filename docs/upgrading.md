@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.48.0
+
+| Change | What to do |
+|---|---|
+| The server revises CreateSubscription and ModifySubscription so that RevisedPublishingInterval × RevisedLifetimeCount is at most one hour: the LifetimeCount first, then the MaxKeepAliveCount (the LifetimeCount stays at least three of it), and a PublishingInterval above 20 minutes down to 20 minutes. A requested lifetime of up to 1 hour is not changed; durable subscriptions keep their own limit (`WithDurableSubscriptions`) | Clients that use the revised values need nothing. A server that has to keep longer subscriptions, for clients that come back after more than an hour, sets the lifetime: `server.WithMaxSubscriptionLifetime(24 * time.Hour)`. Every subscription that outlives its session is kept that long with its queues, so size it to the memory and clients you expect, or use durable subscriptions |
+
 ## To v1.47.0
 
 | Change | What to do |

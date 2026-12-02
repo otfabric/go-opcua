@@ -451,6 +451,7 @@ application that changes a default documents its own value.
 | History continuation points | 100 per Session | | MaxHistoryContinuationPoints | `continuation_point_rejected`, `continuation_point_evicted`; gauge `HistoryContinuationPoints` |
 | Memory of the Browse and Query continuation points | about 16 MiB per Session for each of the two (the References or nodes not yet returned, and the ContentFilter of a Query), 128 MiB in all; a new point that does not fit without the earlier ones of its Session is refused, a BrowseNext or QueryNext never is | `WithMaxContinuationPointBytesPerSession`, `WithMaxContinuationPointBytes` | | `continuation_point_rejected`, `continuation_point_evicted` |
 | Subscriptions | 1024 in all, 64 per Session | `WithMaxSubscriptions`, `WithMaxSubscriptionsPerSession` | MaxSubscriptions, MaxSubscriptionsPerSession | `subscription_rejected`; gauges `Subscriptions`, `OrphanedSubscriptions` |
+| Lifetime of a Subscription | 1 hour, PublishingInterval × LifetimeCount; a durable Subscription: 24 hours | `WithMaxSubscriptionLifetime`, `WithDurableSubscriptions` | | gauge `OrphanedSubscriptions` |
 | Publish requests | max(100, MaxSubscriptionsPerSession + 1) queued per Session; the oldest is answered `Bad_TooManyPublishRequests` | follows `WithMaxSubscriptionsPerSession` | | `publish_request_evicted`; gauge `QueuedPublishRequests` |
 | MonitoredItems | 100000 in all, 20000 per Session, 10000 per Subscription | `WithMaxMonitoredItems`, `WithMaxMonitoredItemsPerSession`, `WithMaxMonitoredItemsPerSubscription` | MaxMonitoredItems, MaxMonitoredItemsPerSubscription | `monitored_item_rejected`; gauge `MonitoredItems` |
 | Retransmission queue | 2 × the Publish requests per Session, at least 200 NotificationMessages, shared by the Subscriptions of the Session; the oldest sent is dropped. The 10 newest are kept as they were sent; older ones in their UA Binary encoding (see below) | follows `WithMaxSubscriptionsPerSession` | | `retransmission_discarded` |
@@ -487,6 +488,16 @@ a Session unacknowledged: each further message is encoded twice, which
 about doubles the CPU time of the Publish responses of such a Session. A
 client that acknowledges its messages with its next Publish requests costs
 nothing more.
+
+A Subscription whose Session is closed without DeleteSubscriptions, or
+times out, stays with its queues and unacknowledged NotificationMessages
+until its lifetime expires (OPC 10000-4 §5.14.1.1): no memory limit deletes
+it earlier. The server bounds that lifetime where it grants it, in
+CreateSubscription and ModifySubscription (see
+[Subscription Lifecycle](#subscription-lifecycle)): one hour by default, the
+default MaxSubscriptionLifetime of UA-.NETStandard. A longer lifetime is a
+deliberate choice of the application, `WithMaxSubscriptionLifetime(d)`; the
+counts alone would allow 100000 intervals of an hour, more than 11 years.
 
 The ServerCapabilities Properties are those of OPC 10000-5 §6.3.2;
 [security.md](security.md#session-and-subscription-limits-server) says how
@@ -2078,13 +2089,43 @@ the range the item reports `BadIndexRangeNoData` until it does.
 ### Subscription Lifecycle
 
 The server manages subscriptions with these services:
-- **CreateSubscription** / **ModifySubscription** — revise publishing interval; enforce `LifetimeCount >= 3 × MaxKeepAliveCount`
+- **CreateSubscription** / **ModifySubscription** — revise publishing interval; enforce `LifetimeCount >= 3 × MaxKeepAliveCount`; keep the lifetime, PublishingInterval × LifetimeCount, within the maximum (below)
 - **CreateMonitoredItems** — client adds nodes (or event notifiers) to watch
 - **Publish** — notifications, keepalives, `MoreNotifications` (the rest goes out at once with the next Publish request, Part 4 §5.14.1.2), ACK / AvailableSequenceNumbers; the first message, a keep-alive if there is nothing to report, at the end of the first publishing interval; a keep-alive that is due without a Publish request answers the next one at once
 - **SetPublishingMode** — pause holds queues; resume delivers queued windows
 - **SetMonitoringMode** — Disabled / Sampling / Reporting per item
 - **Republish** / **TransferSubscriptions** — retransmission and ownership transfer, to a session of the same user ([Sessions and SecureChannels](security.md#sessions-and-securechannels-server)); `sendInitialValues` repeats the last value of every reporting data item without a queued one
 - **DeleteSubscriptions** — remove subscriptions; lifetime expiry also removes idle subs: after LifetimeCount publishing intervals without a Publish request and without a Service call of the session that names the subscription (Part 4 §5.14.1.1)
+
+**Revision of the parameters.** "The Server should attempt to honour the
+Client request for this parameter, but may negotiate this value up or down
+to meet its own constraints" (OPC 10000-4 §5.14.2.2 and §5.14.3.2, for the
+publishing interval and the keep-alive count), and "The lifetime of the
+Subscription shall be a minimum of three times the keep-alive interval
+negotiated by the Server". The server revises in this order:
+
+1. The PublishingInterval to 10 ms … 1 hour (0, negative or NaN: 10 ms), the
+   MaxKeepAliveCount to 1 … 10000, the LifetimeCount to 3 … 100000.
+2. The lifetime to the maximum of `WithMaxSubscriptionLifetime`, one hour by
+   default. A PublishingInterval above a third of the maximum is lowered to
+   that third, in whole milliseconds, as even the smallest counts take three
+   intervals; then the LifetimeCount to the intervals that fit, and the
+   MaxKeepAliveCount to a third of them.
+3. The LifetimeCount up to three MaxKeepAliveCounts.
+
+| Requested (interval, LifetimeCount, MaxKeepAliveCount) | Revised, with the default of one hour |
+|---|---|
+| 1 s, 600, 10 | 1 s, 600, 10 |
+| 1 s, 10000, 10 | 1 s, 3600, 10 |
+| 1 s, 10000, 3000 | 1 s, 3600, 1200 |
+| 1 min, 3000, 1000 | 1 min, 60, 20 |
+| 1 hour, 100, 10 | 20 min, 3, 1 |
+| 100 ms, 10000, 3000 (the client defaults of this library) | 100 ms, 10000, 3000 |
+
+`WithMaxSubscriptionLifetime(0)` or a negative value is the default; values
+below 30 ms, three of the fastest intervals, are 30 ms. The option is read
+when the server is made: it changes no Subscription that exists. A durable
+Subscription is not bounded by it (below).
 
 ### Methods of the Server Object
 
@@ -2120,6 +2161,18 @@ the same user takes it over with TransferSubscriptions. It does not survive a
 restart of the server, which Part 4 §6.8 asks for ("Store MonitoredItem settings
 and queues"); see [LIMITATIONS.md](../LIMITATIONS.md). A library choice, as
 Part 4 leaves the numbers to the profiles of OPC 10000-7.
+
+The maximum of `WithMaxSubscriptionLifetime` applies to the Subscription
+until it becomes durable: CreateSubscription and ModifySubscription before
+SetSubscriptionDurable revise to it. SetSubscriptionDurable then sets the
+LifetimeCount from the hours, up to `MaxLifetimeInHours`, with the
+PublishingInterval and MaxKeepAliveCount the Subscription has. A later
+ModifySubscription of the durable Subscription revises the PublishingInterval
+and MaxKeepAliveCount as in step 1 only, and the LifetimeCount up to the
+count of `MaxLifetimeInHours`, not to `WithMaxSubscriptionLifetime`: durable mode is there "to allow much longer
+lifetimes and queue sizes than for normal Subscriptions" (Part 4 §6.8). A
+`WithMaxSubscriptionLifetime` above `MaxLifetimeInHours` gives normal
+Subscriptions the longer lifetime.
 
 ```go
 srv, _ := server.New(

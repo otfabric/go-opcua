@@ -1985,6 +1985,7 @@ A client can open sessions and subscriptions before it has proven anything: Crea
 | `WithMaxSessions(n)` | 100 | CreateSession: `Bad_TooManySessions` (Part 4 §5.7.2) |
 | `WithMaxSubscriptions(n)` | 1024 (all sessions) | CreateSubscription: `Bad_TooManySubscriptions` (Part 4 §5.14.2) |
 | `WithMaxSubscriptionsPerSession(n)` | 64 | CreateSubscription: `Bad_TooManySubscriptions`; TransferSubscriptions: `Bad_TooManySubscriptions` in the TransferResult of each subscription beyond the limit |
+| `WithMaxSubscriptionLifetime(d)` | 1 hour | None: CreateSubscription and ModifySubscription revise PublishingInterval × LifetimeCount to at most `d` (Part 4 §5.14.2.2, §5.14.3.2) |
 
 The defaults are those of open62541 (`maxSessions`, `maxSubscriptions`, `maxSubscriptionsPerSession`); UA-.NETStandard also allows 100 sessions. Zero or a negative value selects the default; there is no unlimited setting.
 
@@ -1994,6 +1995,7 @@ The defaults are those of open62541 (`maxSessions`, `maxSubscriptions`, `maxSubs
 - A client that loses its connection leaves its session behind until the session timeout expires (up to 30 minutes). A full server therefore closes the session whose secure channel has been gone longest to make room for a new one. Sessions on an open channel are never closed for this, so creating sessions cannot push other clients out.
 - opc.https and UA JSON over opc.wss have no connection that closes, so an abandoned session there looks like an idle one. When no session of a closed channel is left, a full server closes the one on these transports that has been unused longest, once it has been unused for 30 s. A client keeps its session by using it more often than that (Publish requests, or a periodic read of the server status); a client that floods CreateSession can push out sessions idle that long. The go-opcua client closes a session it gives up on and waits longer after each `Bad_TooManySessions`, up to 30 s.
 - Subscriptions of a session closed with `DeleteSubscriptions=false` keep counting against `WithMaxSubscriptions` until their lifetime expires or another session takes them over, but no longer against any session.
+- Such a subscription keeps its queues and unacknowledged NotificationMessages for its whole lifetime (Part 4 §5.14.1.1); the server never deletes it earlier to free memory. `WithMaxSubscriptionLifetime` bounds that lifetime when it is granted: one hour by default (the default MaxSubscriptionLifetime of UA-.NETStandard), where the counts alone allow more than 11 years. A durable subscription has the limit of `WithDurableSubscriptions` instead (24 hours by default).
 - The limits are published in ServerCapabilities as `MaxSessions`, `MaxSubscriptions` and `MaxSubscriptionsPerSession` (Part 5 §6.3.2), so clients can read them.
 
 Size the limits to the clients you expect: an engineering tool and a few HMIs need far fewer than the defaults, and a smaller limit bounds the memory an unauthenticated client can tie up.

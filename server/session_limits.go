@@ -4,6 +4,7 @@ package server
 
 import (
 	"math"
+	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -62,6 +63,58 @@ func WithMaxSubscriptionsPerSession(n int) Option {
 		s.maxSubscriptionsPerSession = n
 		return nil
 	}
+}
+
+// defaultMaxSubscriptionLifetime is the longest lifetime the server grants
+// a subscription that is not durable: one hour, the default
+// MaxSubscriptionLifetime of the ServerConfiguration of UA-.NETStandard.
+const defaultMaxSubscriptionLifetime = time.Hour
+
+// lowestMaxSubscriptionLifetime is the shortest maximum lifetime the
+// revision can keep to: three of the fastest publishing intervals, the
+// lifetime of a subscription with the smallest counts (a LifetimeCount of
+// three times a MaxKeepAliveCount of 1, Part 4 §5.14.2.2).
+const lowestMaxSubscriptionLifetime = 3 * minPublishingIntervalMS * time.Millisecond
+
+// WithMaxSubscriptionLifetime sets the longest lifetime the server grants a
+// subscription: CreateSubscription and ModifySubscription revise the
+// requested parameters so that RevisedPublishingInterval ×
+// RevisedLifetimeCount is at most d. "The Server should attempt to honour
+// the Client request for this parameter, but may negotiate this value up
+// or down to meet its own constraints" (Part 4 §5.14.2.2, §5.14.3.2): the
+// LifetimeCount is lowered first, then the MaxKeepAliveCount, so that the
+// LifetimeCount stays at least three times the MaxKeepAliveCount, and the
+// PublishingInterval when even the smallest counts take longer than d.
+//
+// A subscription whose session is closed without DeleteSubscriptions, or
+// times out, stays for this lifetime with its queues and the
+// NotificationMessages that wait for an acknowledgement (Part 4
+// §5.14.1.1); the server never deletes it earlier. The option bounds that
+// commitment when it is made. The lifetime of a durable subscription
+// (SetSubscriptionDurable, WithDurableSubscriptions) has its own limit and
+// is not bounded by d.
+//
+// The default is one hour. Zero or a negative value selects the default; a
+// value below 30 ms, three of the fastest publishing intervals, is taken as
+// 30 ms.
+func WithMaxSubscriptionLifetime(d time.Duration) Option {
+	return func(s *serverConfig) error {
+		s.maxSubscriptionLifetime = d
+		return nil
+	}
+}
+
+// subscriptionLifetimeLimit returns the limit of WithMaxSubscriptionLifetime
+// in milliseconds, the unit of the publishing interval.
+func (s *serverConfig) subscriptionLifetimeLimit() float64 {
+	d := s.maxSubscriptionLifetime
+	switch {
+	case d <= 0:
+		d = defaultMaxSubscriptionLifetime
+	case d < lowestMaxSubscriptionLifetime:
+		d = lowestMaxSubscriptionLifetime
+	}
+	return float64(d) / float64(time.Millisecond)
 }
 
 // limitOrDefault returns n, or def for zero or a negative n.

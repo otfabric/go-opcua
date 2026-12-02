@@ -300,6 +300,9 @@ type serverConfig struct {
 	maxSessions                int
 	maxSubscriptions           int
 	maxSubscriptionsPerSession int
+	// maxSubscriptionLifetime is the limit of WithMaxSubscriptionLifetime
+	// (session_limits.go). Zero or negative selects the default.
+	maxSubscriptionLifetime time.Duration
 
 	// The monitored item and continuation point limits of
 	// monitored_item_limits.go and continuation_points.go. Zero selects the
