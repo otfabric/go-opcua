@@ -1,5 +1,31 @@
 # go-opcua Releases
 
+## v1.49.0
+
+**Date:** 2026-12-02
+**Previous release:** v1.48.1
+
+Budgets of the memory and work of a server as a whole, kept where it accepts something.
+Check [docs/upgrading.md](docs/upgrading.md#to-v1490) before the upgrade.
+
+### Added
+
+- `WithMaxQueuedBytes` (default 3 GiB) bounds what the subscriptions of a server hold
+  together: the queues of their monitored items and the values those compare with or
+  aggregate, the items themselves, and the NotificationMessages kept for Republish, also of
+  subscriptions whose session ended. What the server accepted it keeps: a retransmission
+  queue keeps its messages until they are acknowledged or it is full, and a subscription
+  whose session ended lives its lifetime (OPC 10000-4 §5.14.1.1). Beyond the budget the
+  queues overflow as full ones do (§5.13.1.5); while it is used up, CreateSubscription and
+  each item of CreateMonitoredItems are `Bad_OutOfMemory` ("Not enough memory to complete
+  the operation", Part 4 §7.38.2, Table 178), and a NotificationMessage has at most 64 KiB
+  of notifications, the rest following with moreNotifications (§5.14.5.2). Each
+  subscription may always use 1/16 of the budget divided by `WithMaxSubscriptions`.
+- `ResourceUsage.QueuedBytes` and `QueuedBytesLimit`; `LimitAdmissionRejected` counts the
+  refusals of the budget.
+
+---
+
 ## v1.48.1
 
 **Date:** 2026-12-02
