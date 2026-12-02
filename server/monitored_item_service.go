@@ -166,6 +166,7 @@ func (item *MonitoredItem) enqueue(n *ua.MonitoredItemNotification) {
 	item.markSemantics(n)
 	if item.starves(n.Value) {
 		n.Value = starvedValue(n.Value)
+		item.Sub.limitHit(limQueueStarved)
 	}
 	size := max(intOfUint32(item.queueSize), 1)
 	w := dataNotificationWeight + valueWeight(n.Value)
@@ -182,6 +183,7 @@ func (item *MonitoredItem) enqueue(n *ua.MonitoredItemNotification) {
 	}
 	// Queue full — apply discard policy and set Overflow InfoBit.
 	item.Sub.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.queueOverflows })
+	item.Sub.limitHit(limQueueOverflow)
 	marked := n
 	if item.discardOldest {
 		for len(item.queue) > 0 && full() {
@@ -583,6 +585,8 @@ func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.
 // createItems creates the items of req, given their aggregate configurations
 // and checks, and begins the samples of their initial values.
 func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, cfgs map[int]aggregate.Config, checks []itemCheck) (_ ua.Response, initial []itemSample, _ error) {
+	rejected := 0
+	defer func() { s.SubService.srv.limitHit(limMonitoredItemRejected, "", rejected) }() // after s.Mu
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -649,6 +653,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 				StatusCode:   ua.StatusBadTooManyMonitoredItems,
 				FilterResult: ua.NewExtensionObject(nil),
 			}
+			rejected++
 			continue
 		}
 		if itemreq == nil || itemreq.ItemToMonitor == nil {

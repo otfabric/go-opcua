@@ -30,6 +30,10 @@ type SubscriptionService struct {
 	// request that is still being handled then must not start a
 	// subscription that nothing would stop. Guarded by Mu.
 	closed bool
+
+	// owners are the subscriptions of Subs and their sessions, for
+	// ResourceUsage.
+	owners subOwners
 }
 
 // nextSubscriptionID returns an id that is not in use. Ids are handed out
@@ -100,6 +104,9 @@ func (s *SubscriptionService) deleteSubscription(id uint32) *Subscription {
 func (s *SubscriptionService) removeNeedsLock(id uint32) *Subscription {
 	sub := s.Subs[id]
 	delete(s.Subs, id)
+	if sub != nil {
+		s.owners.remove(sub)
+	}
 	return sub
 }
 
@@ -143,6 +150,8 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 		return nil, ua.StatusBadSessionIDInvalid
 	}
 
+	rejected := 0
+	defer func() { s.srv.limitHit(limSubscriptionRejected, "", rejected) }() // after s.Mu
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	if s.closed {
@@ -151,6 +160,7 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 	// Bad_TooManySubscriptions: the server or the session has reached its
 	// maximum number of subscriptions (Part 4 §5.14.2.3).
 	if len(s.Subs) >= s.srv.cfg.subscriptionLimit() || s.subscriptionsOfLocked(sess) >= s.srv.cfg.subscriptionsPerSessionLimit() {
+		rejected = 1
 		return nil, ua.StatusBadTooManySubscriptions
 	}
 
@@ -177,6 +187,7 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 	sub.publishingEnabled = req.PublishingEnabled
 
 	s.Subs[newsubid] = sub
+	s.owners.set(sub, sess)
 	sub.running = true
 	sub.Start()
 
@@ -641,6 +652,8 @@ type transferred struct {
 // transfer moves the subscriptions of req to the session requester on sc and
 // returns the results and the subscriptions that left another session.
 func (s *SubscriptionService) transfer(req *ua.TransferSubscriptionsRequest, requester *session, sc *uasc.SecureChannel) (_ []*ua.TransferResult, left []transferred) {
+	rejected := 0
+	defer func() { s.srv.limitHit(limSubscriptionRejected, "", rejected) }() // after the locks
 	items := s.srv.MonitoredItemService
 	if items != nil {
 		items.Mu.Lock() // taken before s.Mu, as CreateMonitoredItems does
@@ -689,6 +702,7 @@ func (s *SubscriptionService) transfer(req *ua.TransferSubscriptionsRequest, req
 			results[i] = &ua.TransferResult{
 				StatusCode: ua.StatusBadTooManySubscriptions,
 			}
+			rejected++
 			continue
 		}
 		owned++

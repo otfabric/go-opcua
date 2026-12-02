@@ -78,6 +78,7 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 	for i := range req.NodesToBrowse {
 		if cps.full() {
 			resp.Results[i] = &ua.BrowseResult{StatusCode: ua.StatusBadNoContinuationPoints}
+			s.srv.limitHit(limContinuationPointRejected, "", 1)
 			continue
 		}
 		br := req.NodesToBrowse[i]
@@ -210,6 +211,7 @@ func (s *ViewService) next(cps *cpRequest[browseContinuation], sc *uasc.SecureCh
 func (s *ViewService) store() *cpStore[browseContinuation] {
 	if s.cps == nil {
 		s.cps = newCPStore[browseContinuation]()
+		s.cps.evicted = s.srv.cpEvicted
 	}
 	return s.cps
 }

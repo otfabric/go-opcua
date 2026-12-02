@@ -119,6 +119,8 @@ func (w *channelWriter) touch() { w.used.Store(int64(time.Since(monoEpoch))) }
 type httpConns struct {
 	max   int
 	check func([]*x509.Certificate) error
+	// limits counts the connections refused and closed at max.
+	limits *limitCounters
 
 	mu    sync.Mutex
 	conns map[net.Conn]httpConn
@@ -137,6 +139,12 @@ func newHTTPConns(limit int, check func([]*x509.Certificate) error) *httpConns {
 
 // state is the ConnState hook of the HTTP server.
 func (h *httpConns) state(c net.Conn, state http.ConnState) {
+	hit := numLimits
+	defer func() { // after h.mu
+		if hit != numLimits {
+			h.limits.hit(hit, transportHTTPS, 1)
+		}
+	}()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	hc, known := h.conns[c]
@@ -144,8 +152,9 @@ func (h *httpConns) state(c net.Conn, state http.ConnState) {
 	case http.StateNew:
 		if len(h.conns) >= h.max {
 			victim := h.unusedLocked()
+			hit = limConnectionEvicted
 			if victim == nil {
-				victim = c
+				victim, hit = c, limConnectionRefused
 			}
 			h.closeLocked(victim)
 			if victim == c {
@@ -165,6 +174,13 @@ func (h *httpConns) state(c net.Conn, state http.ConnState) {
 	default: // closed, or no longer of the HTTP server
 		delete(h.conns, c)
 	}
+}
+
+// count returns the number of connections.
+func (h *httpConns) count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.conns)
 }
 
 // recheck validates the TLS client certificates again and closes the connections

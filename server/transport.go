@@ -249,7 +249,7 @@ func (s *Server) serveTransports(ctx context.Context) {
 		s.wl.ServeWebSocketJSON(s.wj.serve)
 	}
 	if s.wl != nil {
-		go s.acceptAndRegister(ctx, s.wl)
+		go s.acceptAndRegister(withTransport(ctx, transportWSS), s.wl)
 	}
 	if s.hs != nil {
 		s.hs.start()

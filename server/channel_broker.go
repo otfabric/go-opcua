@@ -73,6 +73,9 @@ type channelBroker struct {
 	writeTimeout time.Duration
 	maxPending   int
 
+	// limits counts the connections refused and closed at maxChannels.
+	limits *limitCounters
+
 	// msgChan is the common channel that all messages from all channels
 	// get funneled into for handling
 	msgChan chan inbound
@@ -238,6 +241,7 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	}
 
 	w = newChannelWriter(sc, conn, c.logger, c.writeTimeout, c.maxPending)
+	w.transport = transportOf(ctx)
 
 	var assigned map[*uasc.SecureChannel]bool
 	if c.assigned != nil {
@@ -253,6 +257,7 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	if !room {
 		c.mu.Unlock()
 		c.logger.Warn("connection refused: too many channels", "remote_addr", conn.RemoteAddr(), "max_connections", c.maxChannels)
+		c.limits.hit(limConnectionRefused, transportOf(ctx), 1)
 		c.refuseBusy(ctx, conn)
 		return ua.StatusBadTCPServerTooBusy
 	}
@@ -266,6 +271,9 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	// that Close waits for exactly the channels it has seen.
 	c.wg.Add(1)
 	c.mu.Unlock()
+	if victim != nil {
+		c.limits.hit(limConnectionEvicted, victim.transport, 1)
+	}
 
 	go w.run()
 
@@ -530,6 +538,14 @@ func (c *channelBroker) forward(ctx context.Context, w *channelWriter, queue <-c
 		case c.msgChan <- in:
 		}
 	}
+}
+
+// channelCount returns the number of SecureChannels the broker keeps, those
+// that WithMaxConnections bounds.
+func (c *channelBroker) channelCount() int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return len(c.s)
 }
 
 // addWriter registers the response writer of a channel that has no

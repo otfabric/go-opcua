@@ -150,8 +150,12 @@ the client did not send, no internal error text, peer address or secret.
 
 ### What is not tracked
 
-`SessionAbortCount` stays 0: a session outlives the loss of its secure
-channel and ends by CloseSession or timeout. The arrays have no variable per
+`SessionAbortCount` counts the sessions "closed due to errors" (Part 5
+§12.9): those the server closes after too many refused user identity tokens
+in a row. A session outlives the loss of its secure channel, so that is not
+counted; nor are the sessions the server closes for other reasons (a full
+server reclaiming one, an expired user identity token, `Server.CloseSession`,
+shutdown), which the definition does not name. The arrays have no variable per
 element (Part 5 lets a server omit them). Publish responses sent after the request
 waited (the usual case) carry no DiagnosticInfos.
 
@@ -435,28 +439,33 @@ The core capacities of a server, as the ConformanceUnit Documentation - Core
 Capacities of OPC 10000-7 asks an application to document them. An
 application that changes a default documents its own value.
 
-| Capacity | Default | Option | Published as |
-|---|---|---|---|
-| SecureChannels | 1000, one per connection of `opc.tcp` and `opc.wss`, as many connections of `opc.https`, and of `opcua+uajson` (docs/security.md); 8 in use per reverse connect target | `WithMaxConnections`, `ReverseConnectMaxConnections` | |
-| Requests of one SecureChannel in flight | 256; with that many the server reads no further request of the channel until one is answered (a queued Publish request does not count). On `opc.https` and `opcua+uajson`, whose clients share a channel, 256 of one Session, and of the requests without an activated Session of one network address; as many again wait, and more are refused with `Bad_ResourceUnavailable` | | |
-| Request message | 2 MiB (`uacp.DefaultServerACK.MaxMessageSize`), receive buffer 65535 bytes, 512 chunks | `uacp.DefaultServerACK` | MaxStringLength, MaxByteStringLength |
-| Variant array | 65535 elements over all dimensions (`ua.MaxVariantArrayLength`) | `ua.MaxVariantArrayLength` | MaxArrayLength |
-| Sessions | 100 | `WithMaxSessions` | MaxSessions |
-| Browse continuation points | 10 per Session | `WithMaxBrowseContinuationPoints` | MaxBrowseContinuationPoints |
-| Query continuation points | 5 per Session | `WithMaxQueryContinuationPoints` | MaxQueryContinuationPoints |
-| History continuation points | 100 per Session | | MaxHistoryContinuationPoints |
-| Subscriptions | 1024 in all, 64 per Session | `WithMaxSubscriptions`, `WithMaxSubscriptionsPerSession` | MaxSubscriptions, MaxSubscriptionsPerSession |
-| Publish requests | max(100, MaxSubscriptionsPerSession + 1) queued per Session; the oldest is answered `Bad_TooManyPublishRequests` | follows `WithMaxSubscriptionsPerSession` | |
-| MonitoredItems | 100000 in all, 20000 per Session, 10000 per Subscription | `WithMaxMonitoredItems`, `WithMaxMonitoredItemsPerSession`, `WithMaxMonitoredItemsPerSubscription` | MaxMonitoredItems, MaxMonitoredItemsPerSubscription |
-| Retransmission queue | 2 × the Publish requests per Session, at least 200 NotificationMessages, shared by the Subscriptions of the Session; the oldest sent is dropped | follows `WithMaxSubscriptionsPerSession` | |
-| Queue of a sampled (data) MonitoredItem | 100; up to 10000 in a durable Subscription | `WithDurableSubscriptions` | MaxMonitoredItemsQueueSize (the larger) |
-| Queue of an event MonitoredItem | 1000 for QueueSize 0, at most 10000 | | |
-| Queues and raw values of all MonitoredItems | 4194304 fields per Session, half of it per Subscription (a data value is two, 64 bytes of a large one a field more) | `WithMaxQueuedPerSession` | |
-| QueryFirst | 100 NodeTypes, 1000 DataToReturn in all; about 1 MiB of values in a response | | |
-| `MemoryFile` | 16 MiB | `MemoryFile.MaxSize` | |
-| `MemoryDirectory` | 4096 files and directories, 64 MiB of files | `MemoryDirectory.MaxEntries`, `MaxBytes`, `MaxFileSize` | |
-| Values of one history of the `Historian` | 16 MiB, or 64 bytes for each value of `EnableNode` | `Historian.SetMaxBytes` | |
-| Operations per call | 32 per service; SubscriptionIds: as many as Subscriptions, at least 1024 | `WithOperationLimits` | OperationLimits |
+| Capacity | Default | Option | Published as | Counted as |
+|---|---|---|---|---|
+| SecureChannels | 1000, one per connection of `opc.tcp` and `opc.wss`, as many connections of `opc.https`, and of `opcua+uajson` (docs/security.md); 8 in use per reverse connect target | `WithMaxConnections`, `ReverseConnectMaxConnections` | | `connection_refused`, `connection_evicted` with the transport; gauges `SecureChannels`, `HTTPSConnections`, `UAJSONConnections` |
+| Requests of one SecureChannel in flight | 256; with that many the server reads no further request of the channel until one is answered (a queued Publish request does not count). On `opc.https` and `opcua+uajson`, whose clients share a channel, 256 of one Session, and of the requests without an activated Session of one network address; as many again wait, and more are refused with `Bad_ResourceUnavailable` | | | `request_refused` (`opc.https`, `opcua+uajson`), also for HTTP 503 and 413 |
+| Request message | 2 MiB (`uacp.DefaultServerACK.MaxMessageSize`), receive buffer 65535 bytes, 512 chunks | `uacp.DefaultServerACK` | MaxStringLength, MaxByteStringLength | |
+| Variant array | 65535 elements over all dimensions (`ua.MaxVariantArrayLength`) | `ua.MaxVariantArrayLength` | MaxArrayLength | |
+| Sessions | 100 | `WithMaxSessions` | MaxSessions | `session_rejected`; `session_reclaimed` (activated), `pending_session_evicted` (not activated); gauges `Sessions`, `UnactivatedSessions` |
+| Browse continuation points | 10 per Session | `WithMaxBrowseContinuationPoints` | MaxBrowseContinuationPoints | `continuation_point_rejected`, `continuation_point_evicted`; gauge `BrowseContinuationPoints` |
+| Query continuation points | 5 per Session | `WithMaxQueryContinuationPoints` | MaxQueryContinuationPoints | `continuation_point_evicted`; gauge `QueryContinuationPoints` |
+| History continuation points | 100 per Session | | MaxHistoryContinuationPoints | `continuation_point_rejected`, `continuation_point_evicted`; gauge `HistoryContinuationPoints` |
+| Subscriptions | 1024 in all, 64 per Session | `WithMaxSubscriptions`, `WithMaxSubscriptionsPerSession` | MaxSubscriptions, MaxSubscriptionsPerSession | `subscription_rejected`; gauges `Subscriptions`, `OrphanedSubscriptions` |
+| Publish requests | max(100, MaxSubscriptionsPerSession + 1) queued per Session; the oldest is answered `Bad_TooManyPublishRequests` | follows `WithMaxSubscriptionsPerSession` | | `publish_request_evicted`; gauge `QueuedPublishRequests` |
+| MonitoredItems | 100000 in all, 20000 per Session, 10000 per Subscription | `WithMaxMonitoredItems`, `WithMaxMonitoredItemsPerSession`, `WithMaxMonitoredItemsPerSubscription` | MaxMonitoredItems, MaxMonitoredItemsPerSubscription | `monitored_item_rejected`; gauge `MonitoredItems` |
+| Retransmission queue | 2 × the Publish requests per Session, at least 200 NotificationMessages, shared by the Subscriptions of the Session; the oldest sent is dropped | follows `WithMaxSubscriptionsPerSession` | | `retransmission_discarded` |
+| Queue of a sampled (data) MonitoredItem | 100; up to 10000 in a durable Subscription | `WithDurableSubscriptions` | MaxMonitoredItemsQueueSize (the larger) | `queue_overflow` |
+| Queue of an event MonitoredItem | 1000 for QueueSize 0, at most 10000 | | | `queue_overflow`, once per EventQueueOverflowEventType event |
+| Queues and raw values of all MonitoredItems | 4194304 fields per Session, half of it per Subscription (a data value is two, 64 bytes of a large one a field more) | `WithMaxQueuedPerSession` | | `queue_overflow`, `queue_starved` |
+| QueryFirst | 100 NodeTypes, 1000 DataToReturn in all; about 1 MiB of values in a response | | | |
+| `MemoryFile` | 16 MiB | `MemoryFile.MaxSize` | | |
+| `MemoryDirectory` | 4096 files and directories, 64 MiB of files | `MemoryDirectory.MaxEntries`, `MaxBytes`, `MaxFileSize` | | |
+| Values of one history of the `Historian` | 16 MiB, or 64 bytes for each value of `EnableNode` | `Historian.SetMaxBytes` | | |
+| Operations per call | 32 per service; SubscriptionIds: as many as Subscriptions, at least 1024 | `WithOperationLimits` | OperationLimits | |
+| Handles of a FileType object | 32 | `FileConfig.MaxHandles` | | `file_handle_rejected` |
+
+"Counted as" names the `server.LimitKind` of `Server.ResourceUsage().Rejected`
+and of `ResourceMetrics.OnLimit`, and the gauges of `ResourceUsage`
+([Observability](../OBSERVABILITY.md#resource-limits)).
 
 The ServerCapabilities Properties are those of OPC 10000-5 §6.3.2;
 [security.md](security.md#session-and-subscription-limits-server) says how

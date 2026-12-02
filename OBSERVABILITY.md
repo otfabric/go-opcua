@@ -71,7 +71,9 @@ subscription, session and session security diagnostics arrays, and a
 SessionDiagnosticsObject per session. Any OPC UA client can read them; in
 process use `Server.ServerDiagnosticsSummary()`. `server.WithServerDiagnostics(false)`
 starts with them off, and EnabledFlag (writable by SecurityAdmin and
-ConfigureAdmin) switches them at run time.
+ConfigureAdmin) switches them at run time. SessionAbortCount counts the
+sessions "closed due to errors" (Part 5 §12.9): those the server closes after
+too many refused user identity tokens in a row.
 
 The client reads them with typed helpers (`Client.ServerDiagnosticsSummary`,
 `SessionDiagnostics`, `SubscriptionDiagnostics`, ...). `opcua.ReturnDiagnostics(mask)`
@@ -83,6 +85,70 @@ and the [client guide](docs/client-guide.md#server-diagnostics).
 PubSub has its own diagnostics objects (Part 14 §9.1.11): `PubSub.Diagnostics`
 and, in a server, the PublishSubscribe information model. See
 [PubSub](docs/pubsub.md).
+
+## Resource limits
+
+`Server.ResourceUsage()` returns what the server holds of the resources its
+limits bound, and how often each limit was reached since the server was
+created. It is cheap and safe to call at any time, also from the callback
+below.
+
+| Gauge | What it counts |
+|---|---|
+| `SecureChannels` | SecureChannels of `opc.tcp`, `opc.wss` and reverse connections (`WithMaxConnections`) |
+| `HTTPSConnections`, `UAJSONConnections` | Connections of `opc.https` and of `opcua+uajson` (`WithMaxConnections` each) |
+| `Sessions`, `UnactivatedSessions` | Sessions (`WithMaxSessions`), and those not activated yet |
+| `QueuedPublishRequests` | Publish requests waiting in the queues of the sessions |
+| `Subscriptions`, `OrphanedSubscriptions` | Subscriptions (`WithMaxSubscriptions`), and those whose session has ended |
+| `MonitoredItems` | Monitored items of all subscriptions (`WithMaxMonitoredItems`) |
+| `BrowseContinuationPoints`, `QueryContinuationPoints`, `HistoryContinuationPoints` | Continuation points of all sessions |
+
+`ResourceUsage.Rejected` counts, by `server.LimitKind`, every refused or
+dropped thing (a CreateMonitoredItems request with 10 refused items counts
+10). It has every kind and is a copy.
+
+| `LimitKind` | Counted when |
+|---|---|
+| `connection_refused` | A new connection is refused at `WithMaxConnections` (`opc.tcp`, `opc.wss`: Bad_TcpServerTooBusy) |
+| `connection_evicted` | A connection without a session, or without a request, is closed to make room |
+| `session_rejected` | CreateSession fails with Bad_TooManySessions |
+| `session_reclaimed` | An activated session whose SecureChannel is gone is closed to make room for a new one |
+| `pending_session_evicted` | A session that was not activated is closed to make room for a new one |
+| `subscription_rejected` | CreateSubscription, or a TransferSubscriptions result, is Bad_TooManySubscriptions |
+| `monitored_item_rejected` | A CreateMonitoredItems item is Bad_TooManyMonitoredItems |
+| `continuation_point_rejected` | A Browse or HistoryRead operation is Bad_NoContinuationPoints |
+| `continuation_point_evicted` | A continuation point of an earlier request of the session is freed for a new one |
+| `publish_request_evicted` | A queued Publish request is answered Bad_TooManyPublishRequests to make room |
+| `queue_overflow` | A monitored item queue drops a notification (as MonitoringQueueOverflowCount and EventQueueOverflowCount count it), or the events sent on `EventNotifyChannel` drop their oldest |
+| `queue_starved` | A data item reports Bad_OutOfMemory: the queue budget (`WithMaxQueuedPerSession`) has no room for the value |
+| `retransmission_discarded` | The retransmission queue of a session drops an unacknowledged NotificationMessage |
+| `request_refused` | A request on `opc.https` or `opcua+uajson` is refused before it is served: HTTP 503 (too many being read), HTTP 413 (body above 2 MiB), Bad_ResourceUnavailable (too many of its client wait) |
+| `file_handle_rejected` | Open of a FileType object fails with Bad_TooManyOperations (`FileConfig.MaxHandles`) |
+| `admission_rejected` | A request is refused because accepting it would exceed a resource budget of the server; reserved, no limit counts it yet |
+
+To be told as it happens, give `server.WithMetrics` a value that also
+implements `server.ResourceMetrics`:
+
+```go
+type metrics struct{ /* ServerMetrics methods */ }
+
+func (m *metrics) OnLimit(kind server.LimitKind, transport string) {
+    limitsHit.WithLabelValues(string(kind), transport).Inc()
+}
+```
+
+`OnLimit` is called synchronously on the goroutine that reached the limit,
+once per refused or dropped thing, and must not block. `transport` is
+`opc.tcp`, `opc.wss`, `opc.https` or `opcua+uajson` for
+`connection_refused`, `connection_evicted` and `request_refused`, and empty
+otherwise. For the queue kinds it is called with locks of the subscription
+held: it may call `ResourceUsage`, but no other method of the server. A
+`ServerMetrics` without `OnLimit` works as before; a panicking `OnLimit` is
+recovered and logged.
+
+Not counted: the handshakes of a listener that `uacp` closes at its own
+limit, and the chunks and partial messages `uasc` refuses; both close the
+connection.
 
 ## Audit events
 

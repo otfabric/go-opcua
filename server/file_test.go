@@ -246,6 +246,7 @@ func TestFileHandle_ActivateSession(t *testing.T) {
 // 10000-20 §4.2.2).
 func TestFileHandles(t *testing.T) {
 	s := newFileServer(t)
+	r := recordLimits(s)
 	ctx1, _ := fileSession(s)
 	ctx2, _ := fileSession(s)
 	changed := make(chan struct{}, 64)
@@ -287,6 +288,7 @@ func TestFileHandles(t *testing.T) {
 	require.Equal(t, ua.StatusOK, sc)
 	_, sc = f.Open(ctx1, fileModeRead)
 	require.Equal(t, ua.StatusBadTooManyOperations, sc)
+	requireLimit(t, s, r, LimitFileHandleRejected, "", 1)
 
 	// "When a client closes a file the handle becomes invalid."
 	for _, h := range []uint32{r1, r3} {

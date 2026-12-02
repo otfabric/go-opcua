@@ -440,6 +440,13 @@ func (d *serverDiagnostics) trackItem(item *MonitoredItem) {
 	}
 }
 
+// itemCount returns the number of monitored items of the index.
+func (d *serverDiagnostics) itemCount() int {
+	d.itemsMu.Lock()
+	defer d.itemsMu.Unlock()
+	return len(d.items)
+}
+
 // untrackItem removes a deleted monitored item from the index.
 func (d *serverDiagnostics) untrackItem(item *MonitoredItem) {
 	if d == nil || item == nil {
@@ -934,6 +941,16 @@ func (d *serverDiagnostics) sessionRemoved(sess *session, timedOut bool) {
 	if sn := d.sessions[sess]; sn != nil {
 		d.dropNodesLocked(sn)
 		delete(d.sessions, sess)
+	}
+}
+
+// sessionAborted counts a session the server closed because of errors:
+// SessionAbortCount is "The number of client sessions that were closed due
+// to errors since the server was started (or restarted)" (OPC 10000-5
+// §12.9, ServerDiagnosticsSummaryDataType).
+func (d *serverDiagnostics) sessionAborted() {
+	if d != nil && d.enabled.Load() {
+		d.sessionAborts.Add(1)
 	}
 }
 

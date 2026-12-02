@@ -17,6 +17,7 @@ import (
 // any more is in TestEventAccess_ReceiveEvents.
 func TestDiagnostics_DiscardedMessages(t *testing.T) {
 	srv := newTestServer()
+	r := recordLimits(srv)
 	svc, a, _ := newTestSubscription(srv)
 	b := sessionSub(a.Session, a.ID+1)
 	b.srv = svc
@@ -50,6 +51,7 @@ func TestDiagnostics_DiscardedMessages(t *testing.T) {
 	b.moveLocked(other)
 	b.Mu.Unlock()
 	require.Equal(t, uint32(1+size), discarded(b), "they were sent before those of the other session")
+	requireLimit(t, srv, r, LimitRetransmissionDiscarded, "", 3+size)
 
 	// Not while diagnostics are disabled; enabling resets.
 	srv.SetServerDiagnosticsEnabled(false)
@@ -96,6 +98,7 @@ func TestDiagnostics_SubscriptionStates(t *testing.T) {
 // of type EventQueueOverflowEventType" (Part 5 §12.15).
 func TestDiagnostics_QueueOverflows(t *testing.T) {
 	srv := newTestServer()
+	r := recordLimits(srv)
 	_, sub, _ := newTestSubscription(srv)
 	srv.diag.subCounters(sub.ID)
 	diag := func() *ua.SubscriptionDiagnosticsDataType { return srv.diag.subscriptionDiagnostics(sub) }
@@ -121,4 +124,5 @@ func TestDiagnostics_QueueOverflows(t *testing.T) {
 		}
 	}
 	require.Equal(t, uint32(2), diag().EventQueueOverflowCount, "one event of a queue, whatever it has lost")
+	requireLimit(t, srv, r, LimitQueueOverflow, "", 4+2)
 }

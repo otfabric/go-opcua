@@ -56,6 +56,7 @@ func newWSSJSONServer(s *Server) *wssJSONServer {
 // connection is served.
 func (w *wssJSONServer) start() {
 	w.vc = newVirtualChannels(w.srv, map[string]ua.MessageSecurityMode{ua.SecurityPolicyURINone: ua.MessageSecurityModeNone})
+	w.vc.transport = transportUAJSON
 }
 
 // close closes the connections, ends their requests and waits for them.
@@ -81,6 +82,12 @@ func (w *wssJSONServer) close() {
 // is closing, or when it has as many connections as it keeps and each has a
 // request in flight. Otherwise the one without for the longest time goes.
 func (w *wssJSONServer) add(cc *wssJSONConn) bool {
+	hit := numLimits
+	defer func() { // after w.mu
+		if hit != numLimits {
+			w.srv.limitHit(hit, transportUAJSON, 1)
+		}
+	}()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
@@ -90,8 +97,10 @@ func (w *wssJSONServer) add(cc *wssJSONConn) bool {
 		victim := w.unusedLocked()
 		w.srv.cfg.logger.Warn("wss json: too many connections", "max_connections", n, "refused", victim == nil)
 		if victim == nil {
+			hit = limConnectionRefused
 			return false
 		}
+		hit = limConnectionEvicted
 		delete(w.conns, victim.c)
 		// Not here: closing a WebSocket sends a message.
 		go func() { _ = victim.c.Close() }()
@@ -114,6 +123,13 @@ func (w *wssJSONServer) unusedLocked() *wssJSONConn {
 		cc.mu.Unlock()
 	}
 	return oldest
+}
+
+// count returns the number of connections.
+func (w *wssJSONServer) count() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.conns)
 }
 
 func (w *wssJSONServer) remove(c uacp.MessageConn) {

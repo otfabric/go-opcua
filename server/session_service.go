@@ -112,11 +112,17 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	sess, reclaimed := s.srv.sb.newSessionWithin(s.srv.cfg.sessionLimit(), s.srv.cb.channelOpen)
 	if sess == nil {
 		s.srv.cfg.logger.Warn("CreateSession rejected: too many sessions", "max_sessions", s.srv.cfg.sessionLimit())
+		s.srv.limitHit(limSessionRejected, "", 1)
 		return nil, ua.StatusBadTooManySessions
 	}
 	sess.channelID.Store(requestChannelID(ctx))
 	if reclaimed != nil {
 		s.srv.cfg.logger.Info("session closed to make room: its secure channel is gone", "session_id", reclaimed.ID, "max_sessions", s.srv.cfg.sessionLimit())
+		if reclaimed.activated.Load() {
+			s.srv.limitHit(limSessionReclaimed, "", 1)
+		} else {
+			s.srv.limitHit(limPendingSessionEvicted, "", 1)
+		}
 	}
 
 	// Ensure session timeout is reasonable
@@ -455,8 +461,11 @@ func (s *SessionService) countFailedActivation(sess *session, err error) {
 		!errors.Is(err, ua.StatusBadIdentityTokenInvalid) {
 		return
 	}
-	if sess.failedActivations.Add(1) == maxFailedActivations {
-		s.srv.closeKeepingSubscriptions(sess, slog.LevelWarn, "too many user identity tokens of a session were refused: the session is closed")
+	if sess.failedActivations.Add(1) == maxFailedActivations &&
+		s.srv.closeKeepingSubscriptions(sess, slog.LevelWarn, "too many user identity tokens of a session were refused: the session is closed") {
+		// Closed because of the errors of its ActivateSession requests:
+		// SessionAbortCount (diagnostics.go, sessionAborted).
+		s.srv.diag.sessionAborted()
 	}
 }
 
@@ -836,6 +845,7 @@ func (s *Server) queuePublishRequest(sess *session, pr PubReq) {
 		s.cfg.logger.Warn("too many publish requests: answering the oldest with Bad_TooManyPublishRequests")
 		s.faultPublishRequest(old, pr.Channel, ua.StatusBadTooManyPublishRequests)
 	}
+	s.limitHit(limPublishRequestEvicted, "", len(evicted))
 }
 
 // cancelPublishRequests answers the Publish requests queued on sess whose

@@ -294,6 +294,8 @@ func (c *virtualChannel) forget(reqID uint32) {
 type virtualChannels struct {
 	srv      *Server
 	channels map[string]*virtualChannel // by security policy URI
+	// transport is opc.https or opcua+uajson, for ResourceMetrics.
+	transport string
 
 	// ctx ends with stop; it ends the requests that wait in the server.
 	ctx    context.Context
@@ -411,6 +413,7 @@ func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req 
 	reqID, err := c.acquire(ctx, v.clientOf(c.sc, req, remote))
 	if stderrors.Is(err, errTooManyRequests) {
 		v.srv.cfg.logger.Warn("request refused: too many wait to be served", "remote_addr", remote)
+		v.srv.limitHit(limRequestRefused, v.transport, 1)
 		return &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), ua.StatusBadResourceUnavailable)}
 	}
 	if err != nil {
@@ -476,6 +479,7 @@ func newHTTPSServer(ctx context.Context, s *Server, addr string, tlsConfig *tls.
 		readTimeout: httpsReadTimeout,
 		conns:       newHTTPConns(s.cfg.connectionLimit(), s.push.checkTLSPeer),
 	}
+	h.conns.limits = s.limits
 	h.hs = &http.Server{
 		Handler:           h,
 		TLSConfig:         tlsConfig,
@@ -543,6 +547,7 @@ func (h *httpsServer) start() {
 	s := h.srv
 	h.mu.Lock()
 	h.vc = newVirtualChannels(s, s.httpsModes())
+	h.vc.transport = transportHTTPS
 	h.started = true
 	h.mu.Unlock()
 	go func() {
@@ -722,10 +727,14 @@ func (h *httpsServer) writeTimeout() time.Duration {
 func (h *httpsServer) read(w http.ResponseWriter, r *http.Request, isJSON bool) (ua.Request, ua.Response, int) {
 	host := hostOf(r.RemoteAddr)
 	if !h.startReading(host) {
+		h.srv.limitHit(limRequestRefused, transportHTTPS, 1)
 		return nil, nil, http.StatusServiceUnavailable
 	}
 	defer h.endReading(host)
 	body, status := readHTTPSBody(w, r, isJSON)
+	if status == http.StatusRequestEntityTooLarge {
+		h.srv.limitHit(limRequestRefused, transportHTTPS, 1)
+	}
 	if status != http.StatusOK {
 		return nil, nil, status
 	}

@@ -96,9 +96,21 @@ func TestFailedActivations(t *testing.T) {
 	}
 	fail(maxFailedActivations - 1)
 	require.NoError(t, guardActivate(svc, sc, token, "secret"))
+	require.Zero(t, srv.ServerDiagnosticsSummary().SessionAbortCount)
 	fail(maxFailedActivations)
 	require.Nil(t, srv.sb.peek(token))
 	require.ErrorIs(t, guardActivate(svc, sc, token, "secret"), ua.StatusBadSessionIDInvalid)
+	// "closed due to errors" (Part 5 §12.9).
+	require.Equal(t, uint32(1), srv.ServerDiagnosticsSummary().SessionAbortCount)
+
+	// Not while diagnostics are disabled, nor without them.
+	srv.SetServerDiagnosticsEnabled(false)
+	token = guardSession(t, svc, sc)
+	fail(maxFailedActivations)
+	require.Nil(t, srv.sb.peek(token))
+	srv.SetServerDiagnosticsEnabled(true)
+	require.Zero(t, srv.ServerDiagnosticsSummary().SessionAbortCount, "enabling resets")
+	(*serverDiagnostics)(nil).sessionAborted()
 }
 
 // TestCreateSession_RefusedMakesNoRoom: a full server closes no session for a

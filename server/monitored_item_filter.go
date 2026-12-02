@@ -594,6 +594,7 @@ func (s *MonitoredItemService) endSample(p itemSample) {
 		if !p.force && item.hasLast && item.last.status == cur.status && item.last.value == nil {
 			return
 		}
+		item.Sub.limitHit(limQueueStarved)
 	}
 
 	if !p.readEnd.IsZero() && dv != nil && dv.ServerTimestamp.IsZero() {

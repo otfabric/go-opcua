@@ -64,8 +64,9 @@ func send(sc *uasc.SecureChannel, req ua.Request) (ua.Response, error) {
 // Session is closed (OPC 10000-4 §5.6.2.1); a channel with a Session never is, and
 // with Sessions on all of them a new one is refused.
 func TestMaxConnections(t *testing.T) {
+	r := &limitRecorder{}
 	s, err := New(EndPoint("localhost", 0), ListenOn("127.0.0.1:0"), InsecureNoSecurity(),
-		EnableAuthMode(ua.UserTokenTypeAnonymous), WithMaxConnections(3))
+		EnableAuthMode(ua.UserTokenTypeAnonymous), WithMaxConnections(3), WithMetrics(r))
 	require.NoError(t, err)
 	require.NoError(t, s.Start(context.Background()))
 	cleanup.Register(t, func() { _ = s.Close() })
@@ -92,6 +93,7 @@ func TestMaxConnections(t *testing.T) {
 
 	_, d, err := openChannel(t, endpoint)
 	require.NoError(t, err)
+	requireLimit(t, s, r, LimitConnectionEvicted, "opc.tcp", 1)
 	require.Error(t, endpoints(c), "the oldest unused channel without a session")
 	for _, sc := range []*uasc.SecureChannel{a, b, d} {
 		require.NoError(t, endpoints(sc))
@@ -100,9 +102,11 @@ func TestMaxConnections(t *testing.T) {
 	session(d)
 	_, _, err = openChannel(t, endpoint)
 	require.ErrorIs(t, err, ua.StatusBadTCPServerTooBusy)
+	requireLimit(t, s, r, LimitConnectionRefused, "opc.tcp", 1)
 	for _, sc := range []*uasc.SecureChannel{a, b, d} {
 		require.NoError(t, endpoints(sc))
 	}
+	require.Equal(t, 3, s.ResourceUsage().SecureChannels)
 }
 
 // TestRefuseBusy: a client that is refused gets to read why while it sends, and the
@@ -187,7 +191,9 @@ func (c *stateConn) isClosed() bool {
 // TestHTTPConns: at the limit a new connection takes the place of the one that
 // has been without a request longest, and is closed without one.
 func TestHTTPConns(t *testing.T) {
+	r := &limitRecorder{}
 	h := newHTTPConns(3, nil)
+	h.limits = newLimitCounters(r, silentLogger())
 	a, b, c, d, e := newStateConn(), newStateConn(), newStateConn(), newStateConn(), newStateConn()
 	for i, conn := range []*stateConn{a, b, c} {
 		h.state(conn, http.StateNew)
@@ -205,6 +211,10 @@ func TestHTTPConns(t *testing.T) {
 	h.state(e, http.StateNew)
 	<-e.closed
 	require.Len(t, h.conns, 3)
+	require.Equal(t, 1, r.count(LimitConnectionEvicted, "opc.https"))
+	require.Equal(t, 1, r.count(LimitConnectionRefused, "opc.https"))
+	require.Equal(t, uint64(1), h.limits.counts()[LimitConnectionRefused])
+	require.Equal(t, 3, h.count())
 	h.state(c, http.StateIdle)
 	h.state(c, http.StateClosed)
 	e = newStateConn()
@@ -266,6 +276,7 @@ func (c *waitingConn) Close() error {
 // TestWSSJSONConnections: the same for opcua+uajson.
 func TestWSSJSONConnections(t *testing.T) {
 	s := newTestServer()
+	r := recordLimits(s)
 	s.cfg.maxConnections = 2
 	w := newWSSJSONServer(s)
 	conn := func() *waitingConn { return &waitingConn{end: make(chan struct{})} }
@@ -295,12 +306,15 @@ func TestWSSJSONConnections(t *testing.T) {
 	cb.mu.Unlock()
 	cc := serve(conn())
 	<-b.end
+	requireLimit(t, s, r, LimitConnectionEvicted, "opcua+uajson", 1)
+	require.Equal(t, 2, w.count())
 
 	ca.begin()
 	cc.begin()
 	refused := conn()
 	w.serve(refused)
 	<-refused.end
+	requireLimit(t, s, r, LimitConnectionRefused, "opcua+uajson", 1)
 	ca.end()
 	cc.end()
 	w.close()

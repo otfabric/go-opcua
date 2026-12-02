@@ -44,6 +44,7 @@ func (f *samplerFixture) charges(items ...*MonitoredItem) {
 // others.
 func TestDataQueueBudget(t *testing.T) {
 	f, sess := budgetFixture(t, 2000) // 1000 for the subscription
+	r := recordLimits(f.srv)
 	node := f.node("rw_string")
 	item := f.add(1, node, func(mi *MonitoredItem) { mi.queueSize = 100 })
 	lengths := func() (out []int) {
@@ -76,6 +77,7 @@ func TestDataQueueBudget(t *testing.T) {
 	f.set(node, text(1001, "g"))
 	require.Equal(t, []int{990, 0}, lengths())
 	require.False(t, item.sampleDue.IsZero(), "it is sampled again")
+	requireLimit(t, f.srv, r, LimitQueueStarved, "", 1)
 	f.charges(item)
 
 	// The retry finds room once there is some.
@@ -136,6 +138,7 @@ func TestDataQueueBudget(t *testing.T) {
 // needs room too.
 func TestDataQueueBudget_Enqueue(t *testing.T) {
 	f, _ := budgetFixture(t, 2000)
+	r := recordLimits(f.srv)
 	item := f.add(1, f.node("rw_string"), nil)
 	f.svc.Mu.Lock()
 	item.enqueue(&ua.MonitoredItemNotification{Value: DataValueFromValue(text(1001, "a"))})
@@ -144,6 +147,7 @@ func TestDataQueueBudget_Enqueue(t *testing.T) {
 	require.Equal(t, ua.StatusBadOutOfMemory, item.queue[0].Value.Status)
 	require.Nil(t, item.queue[0].Value.Value)
 	f.charges(item)
+	requireLimit(t, f.srv, r, LimitQueueStarved, "", 1)
 }
 
 // TestDataQueueBudget_LastValue: an item holds the value its samples are

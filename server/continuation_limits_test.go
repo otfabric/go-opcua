@@ -162,6 +162,7 @@ func TestContinuationPointsPerRequest(t *testing.T) {
 // for any remaining operations" (Part 4 §7.9).
 func TestBrowse_NoContinuationPoints(t *testing.T) {
 	srv := newTestServer()
+	r := recordLimits(srv)
 	srv.cfg.maxBrowseContinuationPoints = 2
 	svc := &ViewService{srv: srv}
 	srv.view = svc
@@ -180,6 +181,9 @@ func TestBrowse_NoContinuationPoints(t *testing.T) {
 	}
 	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusBadNodeIDUnknown, ua.StatusOK,
 		ua.StatusBadNoContinuationPoints, ua.StatusBadNoContinuationPoints}, got)
+	requireLimit(t, srv, r, LimitContinuationPointRejected, "", 2)
+	requireLimit(t, srv, r, LimitContinuationPointEvicted, "", 1)
+	require.Equal(t, 2, srv.ResourceUsage().BrowseContinuationPoints)
 	require.Equal(t, ua.StatusBadContinuationPointInvalid, browseNext(t, svc, hdr, earlier))
 
 	// BrowseNext keeps to the RequestedMaxReferencesPerNode of the Browse

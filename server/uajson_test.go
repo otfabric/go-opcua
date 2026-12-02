@@ -76,7 +76,8 @@ func decodeJSONResponse(t *testing.T, b []byte) ua.Response {
 }
 
 func TestHTTPSJSON(t *testing.T) {
-	_, url, c, _ := startUAJSONServer(t, InsecureNoSecurity())
+	r := &limitRecorder{}
+	s, url, c, _ := startUAJSONServer(t, InsecureNoSecurity(), WithMetrics(r))
 	getEndpoints := []byte(`{"UaTypeId":"i=426","RequestHeader":{"RequestHandle":9}}`)
 
 	for _, ct := range []string{uasc.HTTPSJSONContentType, uasc.HTTPSJSONContentTypeLegacy, "application/json; charset=utf-8"} {
@@ -137,6 +138,7 @@ func TestHTTPSJSON(t *testing.T) {
 	require.NoError(t, zw.Close())
 	resp, _ = postJSON(t, c, url, uasc.HTTPSJSONContentType, "gzip", z.Bytes())
 	require.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode, "the limit applies decompressed")
+	requireLimit(t, s, r, LimitRequestRefused, "opc.https", 1)
 }
 
 func TestHTTPSJSONDisabled(t *testing.T) {

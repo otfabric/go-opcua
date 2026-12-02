@@ -257,6 +257,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 			cpReq.settle()
 		case cpReq.full():
 			results[i] = &ua.HistoryReadResult{StatusCode: ua.StatusBadNoContinuationPoints}
+			s.srv.limitHit(limContinuationPointRejected, "", 1)
 			continue
 		}
 

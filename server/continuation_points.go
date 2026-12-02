@@ -113,6 +113,9 @@ type cpStore[T any] struct {
 	order map[string][]string
 	// onFree is told about the points that are freed without being used.
 	onFree func(T)
+	// evicted is told how many points of earlier requests a new one freed,
+	// without c.mu.
+	evicted func(n int)
 }
 
 func newCPStore[T any]() *cpStore[T] {
@@ -209,6 +212,9 @@ func (q *cpRequest[T]) store(data T) []byte {
 	c.order[q.owner] = append(c.order[q.owner], string(tok))
 	c.mu.Unlock()
 	c.free(freed)
+	if len(freed) > 0 && c.evicted != nil {
+		c.evicted(len(freed))
+	}
 	return tok
 }
 
@@ -231,6 +237,9 @@ func (c *cpStore[T]) len() int {
 	defer c.mu.Unlock()
 	return len(c.cps)
 }
+
+// cpEvicted counts n continuation points freed to make room for new ones.
+func (s *Server) cpEvicted(n int) { s.limitHit(limContinuationPointEvicted, "", n) }
 
 // sessionKey is the owner key of the continuation points of sess.
 func sessionKey(sess *session) string {

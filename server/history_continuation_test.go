@@ -138,6 +138,7 @@ func (p *cpProvider) ReadAtTime(*ua.NodeID, []time.Time, bool) (*ua.HistoryReadR
 // response. The provider holds no point the server does not.
 func TestHistoryRead_ContinuationPoints(t *testing.T) {
 	srv := newTestServer()
+	r := recordLimits(srv)
 	ns, _ := addTestNamespace(srv)
 	good, bad := ua.NewStringNodeID(ns.ID(), "good"), ua.NewStringNodeID(ns.ID(), "bad")
 	p := &cpProvider{held: map[string]bool{}, read: map[string]bool{}, bad: bad}
@@ -175,6 +176,8 @@ func TestHistoryRead_ContinuationPoints(t *testing.T) {
 	require.Equal(t, ua.StatusOK, st[maxHistoryContinuationPoints-1])
 	require.Equal(t, ua.StatusBadNoContinuationPoints, st[maxHistoryContinuationPoints])
 	require.Equal(t, ua.StatusBadNoContinuationPoints, st[maxHistoryContinuationPoints+1])
+	requireLimit(t, srv, r, LimitContinuationPointRejected, "", 2)
+	require.Equal(t, maxHistoryContinuationPoints, srv.ResourceUsage().HistoryContinuationPoints)
 	cps = cps[:maxHistoryContinuationPoints]
 
 	// All of them go on at once, behind one that begins.
@@ -193,6 +196,7 @@ func TestHistoryRead_ContinuationPoints(t *testing.T) {
 	// on.
 	next, st = read(raw, begin, again(cps[0]), again(cps[0]), again([]byte("unknown")))
 	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusOK, ua.StatusBadContinuationPointInvalid, ua.StatusBadContinuationPointInvalid}, st)
+	requireLimit(t, srv, r, LimitContinuationPointEvicted, "", 1)
 	_, st = read(raw, again(cps[1]))
 	require.Equal(t, ua.StatusBadContinuationPointInvalid, st[0])
 

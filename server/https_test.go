@@ -82,11 +82,11 @@ func TestRequestHandleOf(t *testing.T) {
 
 // startHTTPSServer starts a server with an HTTPS endpoint and returns it with
 // the base URL to post to.
-func startHTTPSServer(tb testing.TB) (*Server, string, *http.Client) {
+func startHTTPSServer(tb testing.TB, opts ...Option) (*Server, string, *http.Client) {
 	tb.Helper()
 	pki, err := testpki.TLS()
 	require.NoError(tb, err)
-	s, err := New(
+	s, err := New(append([]Option{
 		EndPoint("localhost", 0),
 		ListenOn("127.0.0.1:0"),
 		HTTPSEndPoint("localhost", 0),
@@ -94,7 +94,7 @@ func startHTTPSServer(tb testing.TB) (*Server, string, *http.Client) {
 		TLSConfig(pki.ServerConfig()),
 		InsecureNoSecurity(),
 		EnableAuthMode(ua.UserTokenTypeAnonymous),
-	)
+	}, opts...)...)
 	require.NoError(tb, err)
 	require.NoError(tb, s.Start(context.Background()))
 	cleanup.Register(tb, func() { _ = s.Close() })

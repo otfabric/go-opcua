@@ -221,7 +221,8 @@ func TestVirtualChannelClientOf(t *testing.T) {
 // TestHTTPSClientsInFlight: the requests of sessions do not keep those without
 // one waiting, nor the requests of one address those of a session.
 func TestHTTPSClientsInFlight(t *testing.T) {
-	s, url, c := startHTTPSServer(t)
+	r := &limitRecorder{}
+	s, url, c := startHTTPSServer(t, WithMetrics(r))
 	ch := s.hs.vc.channels[ua.SecurityPolicyURINone]
 	encode := func(req ua.Request) []byte {
 		b, err := uasc.EncodeServiceMessage(req)
@@ -269,6 +270,7 @@ func TestHTTPSClientsInFlight(t *testing.T) {
 	}, 5*time.Second, time.Millisecond)
 	refused := s.hs.vc.serve(ctx, "", "127.0.0.1:1", read(nil))
 	require.Equal(t, ua.StatusBadResourceUnavailable, refused.Header().ServiceResult)
+	requireLimit(t, s, r, LimitRequestRefused, "opc.https", 1)
 	cancel()
 	for range ch.perClient {
 		require.Nil(t, <-ended)
@@ -290,6 +292,7 @@ func TestHTTPSClientsInFlight(t *testing.T) {
 // bounded, for each address and for all.
 func TestHTTPSReaders(t *testing.T) {
 	h := &httpsServer{srv: newTestServer(), readTimeout: 5 * time.Second}
+	limits := recordLimits(h.srv)
 	for range httpsMaxReadersOf {
 		require.True(t, h.startReading("192.0.2.1"))
 	}
@@ -305,6 +308,7 @@ func TestHTTPSReaders(t *testing.T) {
 	h.ServeHTTP(rec, r)
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	require.Equal(t, "1", rec.Header().Get("Retry-After"))
+	requireLimit(t, h.srv, limits, LimitRequestRefused, "opc.https", 1)
 
 	for range httpsMaxReadersOf {
 		h.endReading("192.0.2.1")

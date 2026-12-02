@@ -74,6 +74,7 @@ func queuedIDs(sess *session) []uint32 {
 // Regression: the new request was refused and the oldest stayed queued.
 func TestQueuePublishRequest_EvictsOldest(t *testing.T) {
 	srv := newTestServer()
+	r := recordLimits(srv)
 	faults := recordFaults(srv)
 	sess := &session{PublishRequests: make(chan PubReq, 3)}
 	other := &session{PublishRequests: make(chan PubReq, 3)}
@@ -95,6 +96,7 @@ func TestQueuePublishRequest_EvictsOldest(t *testing.T) {
 	require.Equal(t, []uint32{1, 2, 3}, faults.faulted())
 	require.Equal(t, []uint32{4, 5, 6}, queuedIDs(sess))
 	require.Equal(t, []uint32{100}, queuedIDs(other))
+	requireLimit(t, srv, r, LimitPublishRequestEvicted, "", 3)
 }
 
 // TestPublishQueue_Concurrent queues, takes, cancels and releases Publish

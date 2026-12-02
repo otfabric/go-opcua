@@ -185,16 +185,17 @@ func (s *Server) closeExpired(sess *session) {
 
 // closeKeepingSubscriptions closes a session. Its subscriptions are kept, as
 // those of a session that timed out: the user may transfer them with a new
-// token. It logs msg.
-func (s *Server) closeKeepingSubscriptions(sess *session, level slog.Level, msg string) {
+// token. It logs msg, and reports false if the session was closed already.
+func (s *Server) closeKeepingSubscriptions(sess *session, level slog.Level, msg string) bool {
 	if s.sb.closeID(sess.ID) == nil {
-		return
+		return false
 	}
 	s.cfg.logger.Log(context.Background(), level, msg, "session_id", sess.ID)
 	if ss := s.SubscriptionService; ss != nil {
 		ss.releasePublishRequests(sess, ua.StatusBadSessionClosed)
 	}
 	s.sessionRemoved(sess, SessionClosedByServer)
+	return true
 }
 
 // identityExpired reports whether the user identity token of the session

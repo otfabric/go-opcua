@@ -192,13 +192,23 @@ func (s *Server) SetHistorian(h HistoryProvider) {
 	s.histMu.Lock()
 	s.historian = h
 	if h == nil {
-		s.historyCPs = newHistoryCPRegistry(nil)
+		s.setHistoryCPs(nil)
 	} else {
-		s.historyCPs = newHistoryCPRegistry(h.ReleaseContinuation)
+		s.setHistoryCPs(h.ReleaseContinuation)
 	}
 	s.syncAggregateFunctions(h)
 	s.histMu.Unlock()
 	s.notifyHistoryCapabilities()
+}
+
+// setHistoryCPs gives the server a new continuation point registry of
+// HistoryRead, whose points the provider is told about with onRelease. Caller
+// holds histMu, or no other goroutine uses the server yet.
+func (s *Server) setHistoryCPs(onRelease func([]byte)) {
+	r := newHistoryCPRegistry(onRelease)
+	r.cps.evicted = s.cpEvicted
+	s.historyCPs = r
+	s.historyCPsNow.Store(r)
 }
 
 // history returns the history provider of the server and its continuation

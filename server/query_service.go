@@ -89,6 +89,7 @@ func WithQuery(enabled bool) Option {
 func (s *QueryService) store() *cpStore[queryContinuation] {
 	if s.cps == nil {
 		s.cps = newCPStore[queryContinuation]()
+		s.cps.evicted = s.srv.cpEvicted
 	}
 	return s.cps
 }

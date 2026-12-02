@@ -57,12 +57,15 @@ func TestMonitoredItemLimits(t *testing.T) {
 
 	t.Run("per subscription", func(t *testing.T) {
 		srv := newTestServer()
+		r := recordLimits(srv)
 		srv.cfg.maxMonitoredItemsPerSubscription = 3
 		_, hdr := newItemTestSub(t, srv, 1)
 		st := createItemsN(t, srv, hdr, 1, node, 4)
 		require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusOK, ua.StatusOK, ua.StatusBadTooManyMonitoredItems}, st)
 		st = createItemsN(t, srv, hdr, 1, node, 1)
 		require.Equal(t, []ua.StatusCode{ua.StatusBadTooManyMonitoredItems}, st)
+		requireLimit(t, srv, r, LimitMonitoredItemRejected, "", 2)
+		require.Equal(t, 3, srv.ResourceUsage().MonitoredItems)
 	})
 
 	t.Run("per session", func(t *testing.T) {

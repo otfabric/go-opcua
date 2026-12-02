@@ -75,6 +75,8 @@ type channelWriter struct {
 	conn    *uacp.Conn
 	logger  *slog.Logger
 	timeout time.Duration
+	// transport is that of the connection, for ResourceMetrics.
+	transport string
 
 	queue chan outbound
 	slots chan struct{}

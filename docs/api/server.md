@@ -2514,6 +2514,78 @@ func LDSSkipServerURICheck() LDSOption
 
 LDSSkipServerURICheck accepts a registration on a secured channel whose ServerUri is not the application URI of the certificate the channel was opened with. Without it an application can only register (and unregister) itself. It still needs a channel opened with a client certificate: a channel without one (opc.https, opcua+uajson) is treated like one without security, see LDSAllowInsecureRegistration.
 
+### type LimitKind
+
+```go
+type LimitKind string
+```
+
+LimitKind names what the server did when one of its limits was reached: it refused something, or made room by dropping something older. The values are stable strings, suited as metric labels.
+
+```go
+const (
+	// LimitConnectionRefused: a new connection was refused because the
+	// server has as many as WithMaxConnections allows and none can make
+	// room (opc.tcp and opc.wss: Bad_TcpServerTooBusy).
+	LimitConnectionRefused LimitKind = "connection_refused"
+	// LimitConnectionEvicted: a connection without a session (opc.tcp,
+	// opc.wss) or without a request (opc.https, opcua+uajson) was closed to
+	// make room for a new one.
+	LimitConnectionEvicted LimitKind = "connection_evicted"
+	// LimitSessionRejected: CreateSession failed with Bad_TooManySessions.
+	LimitSessionRejected LimitKind = "session_rejected"
+	// LimitSessionReclaimed: an activated session whose secure channel was
+	// gone was closed to make room for a new one (WithMaxSessions).
+	LimitSessionReclaimed LimitKind = "session_reclaimed"
+	// LimitPendingSessionEvicted: a session that was not activated was
+	// closed to make room for a new one (WithMaxSessions).
+	LimitPendingSessionEvicted LimitKind = "pending_session_evicted"
+	// LimitSubscriptionRejected: CreateSubscription failed, or a
+	// TransferSubscriptions result was, Bad_TooManySubscriptions.
+	LimitSubscriptionRejected LimitKind = "subscription_rejected"
+	// LimitMonitoredItemRejected: an item of CreateMonitoredItems got
+	// Bad_TooManyMonitoredItems.
+	LimitMonitoredItemRejected LimitKind = "monitored_item_rejected"
+	// LimitContinuationPointRejected: an operation of Browse or HistoryRead
+	// got Bad_NoContinuationPoints.
+	LimitContinuationPointRejected LimitKind = "continuation_point_rejected"
+	// LimitContinuationPointEvicted: a continuation point of an earlier
+	// Browse, QueryFirst or HistoryRead of the session was freed to make
+	// room for a new one.
+	LimitContinuationPointEvicted LimitKind = "continuation_point_evicted"
+	// LimitPublishRequestEvicted: a queued Publish request was answered
+	// with Bad_TooManyPublishRequests to make room for a new one.
+	LimitPublishRequestEvicted LimitKind = "publish_request_evicted"
+	// LimitQueueOverflow: a full queue of a monitored item dropped a
+	// notification (the overflow of MonitoringQueueOverflowCount and
+	// EventQueueOverflowCount), or the queue of the events an application
+	// sends on a subscription's EventNotifyChannel dropped its oldest.
+	LimitQueueOverflow LimitKind = "queue_overflow"
+	// LimitQueueStarved: a data monitored item reported Bad_OutOfMemory
+	// instead of a value: the queue budget (WithMaxQueuedPerSession) had no
+	// room for it.
+	LimitQueueStarved LimitKind = "queue_starved"
+	// LimitRetransmissionDiscarded: the retransmission queue of a session
+	// was full and dropped its oldest NotificationMessage before it was
+	// acknowledged.
+	LimitRetransmissionDiscarded LimitKind = "retransmission_discarded"
+	// LimitRequestRefused: a request on opc.https or opcua+uajson was
+	// refused before it was served: too many requests being read (HTTP
+	// 503), a body above 2 MiB (HTTP 413), or too many requests of its
+	// client waiting to be served (Bad_ResourceUnavailable).
+	LimitRequestRefused LimitKind = "request_refused"
+	// LimitFileHandleRejected: Open of a FileType object failed with
+	// Bad_TooManyOperations: it has FileConfig.MaxHandles open.
+	LimitFileHandleRejected LimitKind = "file_handle_rejected"
+	// LimitAdmissionRejected: a request was refused because accepting it
+	// would exceed a resource budget of the server. No limit of the server
+	// counts it yet; it is reserved for budgets that span the server.
+	LimitAdmissionRejected LimitKind = "admission_rejected"
+)
+```
+
+The kinds of limits the server counts. Each is counted once per refused or dropped thing: a CreateMonitoredItems request of which 10 items are refused counts 10 LimitMonitoredItemRejected.
+
 ### type LimitState
 
 ```go
@@ -4481,7 +4553,7 @@ The default is 64. Zero or a negative value selects the default.
 func WithMetrics(m ServerMetrics) Option
 ```
 
-WithMetrics sets a metrics callback handler for the server. All methods are called synchronously; implementations must be non-blocking.
+WithMetrics sets a metrics callback handler for the server. All methods are called synchronously; implementations must be non-blocking. If m also implements [ResourceMetrics](#type-resourcemetrics), it is told about every limit the server reaches (see [Server.ResourceUsage](#func-server-resourceusage)).
 
 #### func WithModelChangeEvents
 
@@ -5485,6 +5557,59 @@ type Rejection struct {
 
 Rejection describes a request of a client that the server refused, for [SessionObserver.OnRejected](#func-sessionobserver-onrejected).
 
+### type ResourceMetrics
+
+```go
+type ResourceMetrics interface {
+	OnLimit(kind LimitKind, transport string)
+}
+```
+
+ResourceMetrics is told every time a limit of the server is reached. The value given to [WithMetrics](#func-withmetrics) receives the calls if it implements this interface as well as [ServerMetrics](#type-servermetrics); a ServerMetrics without OnLimit is used as before.
+
+OnLimit is called synchronously on the goroutine that reached the limit, once per refused or dropped thing, and must not block: increment a counter. transport is "opc.tcp", "opc.wss", "opc.https" or "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted and LimitRequestRefused, and empty for the other kinds. For the queue kinds it is called with locks of the subscription held: it may call [Server.ResourceUsage](#func-server-resourceusage), which takes none of them, but no other method of the Server. A panicking OnLimit is recovered and logged.
+
+### type ResourceUsage
+
+```go
+type ResourceUsage struct {
+	// SecureChannels are those of opc.tcp, opc.wss and reverse connections,
+	// which WithMaxConnections bounds together.
+	SecureChannels int
+	// HTTPSConnections and UAJSONConnections are the connections of
+	// opc.https and of opcua+uajson, each bounded by WithMaxConnections.
+	HTTPSConnections  int
+	UAJSONConnections int
+
+	// Sessions are those the server keeps (WithMaxSessions), the
+	// UnactivatedSessions of them created and not activated yet.
+	Sessions            int
+	UnactivatedSessions int
+	// QueuedPublishRequests are the Publish requests that wait in the
+	// queues of the sessions for a notification.
+	QueuedPublishRequests int
+
+	// Subscriptions are all subscriptions (WithMaxSubscriptions), the
+	// OrphanedSubscriptions of them those whose session has ended: they
+	// live until their lifetime expires or a client transfers them.
+	Subscriptions         int
+	OrphanedSubscriptions int
+	// MonitoredItems are those of all subscriptions (WithMaxMonitoredItems).
+	MonitoredItems int
+
+	// The continuation points the sessions hold together.
+	BrowseContinuationPoints  int
+	QueryContinuationPoints   int
+	HistoryContinuationPoints int
+
+	// Rejected counts, by kind, how often a limit was reached since the
+	// server was created. It has every LimitKind, and is a copy.
+	Rejected map[LimitKind]uint64
+}
+```
+
+ResourceUsage is what the server holds of the resources its limits bound, at one moment, and how often each limit was reached since the server was created. The counts are taken one after the other while the server runs, so they need not add up exactly.
+
 ### type ReverseConnect
 
 ```go
@@ -5980,6 +6105,10 @@ type Server struct {
 	// historian provides optional HistoryRead support (nil = unsupported).
 
 	// historyCPs binds opaque HistoryRead continuation points to sessions.
+	// historyCPsNow is the same registry for ResourceUsage, which does not
+	// take histMu (setHistoryCPs).
+
+	// limits counts the limits the server reached (ResourceUsage).
 
 	// histEventsAll marks the notifiers whose event history stores whole
 	// events (EnableEventHistory without a filter), keyed by NodeID.String().
@@ -6628,6 +6757,14 @@ func (s *Server) ReservePubSubIDs(ctx context.Context, writerGroups, dataSetWrit
 ReservePubSubIDs reserves WriterGroupIds and DataSetWriterIds for the session of the Method call in ctx, as the ReserveIds Method of PublishSubscribe.PubSubConfiguration (Part 14 §9.1.3.7.5) does. The transport profile does not matter for them: the server has one id space.
 
 It returns Bad\_NotSupported when the server has no PubSub information model ([WithPubSub](#func-withpubsub)) and Bad\_SessionIDInvalid without a session.
+
+#### func (Server) ResourceUsage
+
+```go
+func (s *Server) ResourceUsage() ResourceUsage
+```
+
+ResourceUsage returns what the server holds of the resources its limits bound, and how often each limit was reached. It is safe for concurrent use, also from [ResourceMetrics.OnLimit](#func-resourcemetrics-onlimit).
 
 #### func (Server) ReverseConnects
 
@@ -7300,6 +7437,9 @@ type SubscriptionService struct {
 	// closed is set while the server is shut down: a CreateSubscription
 	// request that is still being handled then must not start a
 	// subscription that nothing would stop. Guarded by Mu.
+
+	// owners are the subscriptions of Subs and their sessions, for
+	// ResourceUsage.
 
 }
 ```

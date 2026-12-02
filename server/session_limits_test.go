@@ -96,7 +96,8 @@ func TestCreateSession_TooManySessions(t *testing.T) {
 // the server-wide subscription limits (Part 4 §5.14.2:
 // Bad_TooManySubscriptions) and that a deleted subscription frees its place.
 func TestCreateSubscription_TooManySubscriptions(t *testing.T) {
-	srv, newSession := limitServer(t, WithMaxSubscriptions(3), WithMaxSubscriptionsPerSession(2))
+	r := &limitRecorder{}
+	srv, newSession := limitServer(t, WithMaxSubscriptions(3), WithMaxSubscriptionsPerSession(2), WithMetrics(r))
 	a, err := newSession()
 	require.NoError(t, err)
 	b, err := newSession()
@@ -113,6 +114,7 @@ func TestCreateSubscription_TooManySubscriptions(t *testing.T) {
 	require.NoError(t, err)
 	_, err = createSubscription(srv, b)
 	require.ErrorIs(t, err, ua.StatusBadTooManySubscriptions, "server-wide")
+	requireLimit(t, srv, r, LimitSubscriptionRejected, "", 2)
 
 	resp, err := srv.SubscriptionService.DeleteSubscriptions(context.Background(), scNone(), &ua.DeleteSubscriptionsRequest{
 		RequestHeader: a, SubscriptionIDs: []uint32{subA},
@@ -127,7 +129,8 @@ func TestCreateSubscription_TooManySubscriptions(t *testing.T) {
 // does not move more subscriptions into a session than
 // WithMaxSubscriptionsPerSession allows.
 func TestTransferSubscriptions_PerSessionLimit(t *testing.T) {
-	srv, newSession := limitServer(t, WithMaxSubscriptionsPerSession(2))
+	r := &limitRecorder{}
+	srv, newSession := limitServer(t, WithMaxSubscriptionsPerSession(2), WithMetrics(r))
 	from, err := newSession()
 	require.NoError(t, err)
 	to, err := newSession()
@@ -152,6 +155,10 @@ func TestTransferSubscriptions_PerSessionLimit(t *testing.T) {
 	require.Equal(t, ua.StatusBadNothingToDo, results[0].StatusCode, "a subscription the session owns already")
 	require.Equal(t, ua.StatusOK, results[1].StatusCode)
 	require.Equal(t, ua.StatusBadTooManySubscriptions, results[2].StatusCode)
+	requireLimit(t, srv, r, LimitSubscriptionRejected, "", 1)
+	u := srv.ResourceUsage()
+	require.Equal(t, 3, u.Subscriptions)
+	require.Zero(t, u.OrphanedSubscriptions)
 
 	srv.SubscriptionService.Mu.Lock()
 	sub := srv.SubscriptionService.Subs[s2]
@@ -274,7 +281,8 @@ func TestSessionBroker_ReclaimsAbandoned(t *testing.T) {
 // before the request was handled. The client of such a session never got the
 // response, so the session is never activated; a full server reclaims it.
 func TestCreateSession_ReclaimsSessionOfClosedChannel(t *testing.T) {
-	srv, _ := limitServer(t, WithMaxSessions(1))
+	r := &limitRecorder{}
+	srv, _ := limitServer(t, WithMaxSessions(1), WithMetrics(r))
 	sessions := &SessionService{srv: srv}
 	create := func(channelID uint32) (*ua.CreateSessionResponse, error) {
 		ctx := context.WithValue(context.Background(), secureChannelIDKey{}, channelID)
@@ -298,9 +306,23 @@ func TestCreateSession_ReclaimsSessionOfClosedChannel(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, srv.sb.peek(first.AuthenticationToken), "the session of the closed channel was reclaimed")
 	require.NotNil(t, srv.sb.peek(second.AuthenticationToken))
+	requireLimit(t, srv, r, LimitPendingSessionEvicted, "", 1)
+	requireLimit(t, srv, r, LimitSessionReclaimed, "", 0)
+	require.Equal(t, 1, srv.ResourceUsage().UnactivatedSessions)
 
 	// A virtual channel (0) never closes: its session stays, the server is full.
 	srv.sb.peek(second.AuthenticationToken).channelID.Store(0)
 	_, err = create(4713)
 	require.ErrorIs(t, err, ua.StatusBadTooManySessions)
+	requireLimit(t, srv, r, LimitSessionRejected, "", 1)
+
+	// An activated session of a closed channel is reclaimed as well.
+	srv.sb.peek(second.AuthenticationToken).channelID.Store(4712)
+	srv.sb.peek(second.AuthenticationToken).activated.Store(true)
+	_, err = create(4714)
+	require.NoError(t, err)
+	require.Nil(t, srv.sb.peek(second.AuthenticationToken))
+	requireLimit(t, srv, r, LimitSessionReclaimed, "", 1)
+	requireLimit(t, srv, r, LimitPendingSessionEvicted, "", 1)
+	requireLimit(t, srv, r, LimitAdmissionRejected, "", 0)
 }

@@ -466,6 +466,7 @@ func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, authorized 
 	}
 	if len(f.handles) >= f.cfg.MaxHandles {
 		f.mu.Unlock()
+		f.s.limitHit(limFileHandleRejected, "", 1)
 		return 0, ua.StatusBadTooManyOperations
 	}
 	// A handle is never 0: CreateFile returns 0 for no handle (OPC

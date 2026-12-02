@@ -55,6 +55,7 @@ func (q *retransmissionQueue) trimLocked() {
 	if n := len(q.msgs) - q.size(); n > 0 {
 		for _, m := range q.msgs[:n] {
 			m.sub.countDiscarded()
+			m.sub.limitHit(limRetransmissionDiscarded)
 		}
 		q.msgs = slices.Delete(q.msgs, 0, n)
 	}
@@ -64,6 +65,13 @@ func (q *retransmissionQueue) trimLocked() {
 // (Part 5 §12.15, discardedMessageCount).
 func (s *Subscription) countDiscarded() {
 	s.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.discarded })
+}
+
+// limitHit counts that a limit of the subscription's server was reached.
+func (s *Subscription) limitHit(id limitID) {
+	if s != nil && s.srv != nil {
+		s.srv.srv.limitHit(id, "", 1)
+	}
 }
 
 // get returns the message of sub with the sequence number seq.
@@ -146,6 +154,9 @@ func (s *Subscription) moveLocked(sess *session) {
 	s.Session = sess
 	s.moves++
 	s.retransmissionLocked().merge(msgs)
+	if s.srv != nil {
+		s.srv.owners.move(s, sess)
+	}
 }
 
 // storeSentMessage keeps a notification message for Republish. sent is what

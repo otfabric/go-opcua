@@ -205,6 +205,7 @@ func (s *Subscription) loseEvent(item *MonitoredItem) {
 // (Part 5 §6.4.33).
 func (s *Subscription) overflowEvent(item *MonitoredItem) *ua.EventFieldList {
 	s.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.eventOverflows })
+	s.limitHit(limQueueOverflow)
 	ev := &BaseEvent{
 		EventID:    newEventID(),
 		EventType:  ua.NewNumericNodeID(0, id.EventQueueOverflowEventType),
@@ -238,6 +239,7 @@ func (s *Subscription) queueLooseEvent(ef *ua.EventFieldList) {
 	s.evSeq++
 	if len(s.looseEvents) >= int(maxEventQueueSize) {
 		s.looseEvents = slices.Delete(s.looseEvents, 0, 1)
+		s.limitHit(limQueueOverflow)
 	}
 	s.looseEvents = append(s.looseEvents, queuedEvent{seq: s.evSeq, ef: ef})
 }
