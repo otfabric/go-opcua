@@ -1,5 +1,24 @@
 # go-opcua Releases
 
+## v1.47.0
+
+**Date:** 2026-12-02
+**Previous release:** v1.46.0
+
+Check [docs/upgrading.md](docs/upgrading.md#to-v1470) before the upgrade.
+
+### Changed
+
+- A Responder of PubSub Actions over a broker answers at the `action-response` topic of the
+  request queue (OPC 10000-14 §7.3.4.7.10) and at the topics that
+  `pubsub.WithActionResponseTopics` names, no longer at any other topic by default. A request
+  with another ResponseAddress is rejected before its Action runs. Part 14 lets a Requestor
+  name any ResponseAddress (Table 204); this is a policy of the library, so that a request
+  cannot make a Responder publish with its rights where it was not configured to.
+  `WithActionResponseTopics("#")` takes any topic, except those of the runtime and those that
+  begin with `$`, as before.
+
+---
 ## v1.46.0
 
 **Date:** 2026-12-01

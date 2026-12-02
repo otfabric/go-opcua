@@ -453,7 +453,7 @@ func TestQueueCredentialsActions(t *testing.T) {
 			r.TransportSettings = readerQueue("other", "", "conn")
 			AttachReaderGroups(conn, ReaderGroup("rg", r))
 			var calls atomic.Int32
-			opts := []Option{b.credentials(), WithActionHandler("Calc", 1, func(ctx context.Context, in []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			opts := []Option{b.credentials(), WithActionResponseTopics("response"), WithActionHandler("Calc", 1, func(ctx context.Context, in []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 				calls.Add(1)
 				return addHandler(ctx, in)
 			})}

@@ -1389,7 +1389,9 @@ WithActionOptions sets the limits of the PubSub Actions.
 func WithActionResponseTopics(filters ...string) Option
 ```
 
-WithActionResponseTopics sets the topics of a message broker a Responder answers Action requests at, as MQTT topic filters (+ and #) or, on AMQP, addresses: a request with another ResponseAddress is ignored. The action-response topic of the request queue is always one of them, and without filters the only one. Without the option it is any topic but those the runtime itself publishes and takes requests at and those that begin with $, which are never one.
+WithActionResponseTopics sets the topics of a message broker a Responder answers Action requests at besides the action-response topic of the request queue (Part 14 §7.3.4.7.10), which is always one: MQTT topic filters (+ and #, so "#" is any topic) or, on AMQP, addresses. A request with another ResponseAddress is ignored and counted as rejected, before its Action runs. Without the option, and without filters, the action-response topic is the only one. The topics the runtime itself publishes and takes requests at, and those that begin with $, are never one.
+
+This is a policy of the library, not of Part 14, whose Requestor may name any ResponseAddress (Table 204): a Responder publishes with its own rights at the broker, so it answers elsewhere only where it was configured to.
 
 #### func WithChunkReassembly
 

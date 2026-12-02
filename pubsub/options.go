@@ -132,7 +132,7 @@ type options struct {
 	actions            ActionOptions
 	actionHandlers     map[actionKey]ActionHandler
 	methodCaller       ActionMethodCaller
-	responseTopics     []string // nil: any
+	responseTopics     []string // besides the action-response topic
 	inflateLimit       int
 	nonceForToken      bool
 	namespaces         func() []string

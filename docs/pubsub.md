@@ -2283,12 +2283,23 @@ res, err := requestor.CallAction(ctx, pubsub.ActionTarget{
   Responder's writer group (`ActionRequestTopic` gives the default
   `<prefix>/<encoding>/action-request/<responder>/<group>`), the responses to
   the ResponseAddress of the request or the matching `action-response` topic.
-  A Responder does not answer at a topic its runtime publishes or takes requests
-  at on that broker, nor at one that begins with `$`. Every other one is taken,
-  unless `pubsub.WithActionResponseTopics` lists the topics it may answer at
-  besides the `action-response` topic of its request queue. A request with
-  another ResponseAddress is ignored and counted as rejected. It is a safeguard
-  of this library; set the rights of the Responder at the broker as well.
+  A Responder answers at the `action-response` topic of its request queue
+  (§7.3.4.7.10), and at another ResponseAddress only when
+  `pubsub.WithActionResponseTopics` lists it: MQTT topic filters, or AMQP
+  addresses. `WithActionResponseTopics("#")` takes any topic. Never one that its
+  runtime publishes or takes requests at on that broker, nor one that begins with
+  `$`. A request with another ResponseAddress is ignored and counted as rejected,
+  before its Action runs. Part 14 lets a Requestor name any ResponseAddress
+  (Table 204); this library does not let a request make a Responder publish with
+  the Responder's rights where it was not configured to. Set the rights of the
+  Responder at the broker as well.
+
+  ```go
+  // Requestors that name their own reply topics below replies/.
+  ps, err := pubsub.New(cfg,
+      pubsub.WithActionHandler("Calc", 1, handler),
+      pubsub.WithActionResponseTopics("replies/+"))
+  ```
   On UDP the requests go to the connection address of the Responder
   (`ActionTarget.RequestAddress`, default the Requestor's own address, e.g. a
   shared multicast group) and the responses to the ResponseAddress, which a

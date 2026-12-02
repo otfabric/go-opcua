@@ -587,6 +587,10 @@ behaviour you may notice, and the deviations of peers are in
 - PubSub Actions over UDP: a host name in the ResponseAddress of a request
   (OPC 10000-14 §7.3.2.3) is refused, so that a request does not have the
   Responder look up names (docs/pubsub.md#actions).
+- PubSub Actions over a broker: a ResponseAddress other than the
+  action-response topic of the request queue (OPC 10000-14 Table 204) is
+  refused unless `pubsub.WithActionResponseTopics` names it
+  (docs/pubsub.md#actions).
 - PubSub DataSetReaders: a Topic in a DatagramDataSetReaderTransportDataType
   (OPC 10000-14 §6.4.1.6.4) is refused, as no field of a datagram has it.
 - PubSub discovery of PubSubConnections (`DiscoverConnections`): UADP on a

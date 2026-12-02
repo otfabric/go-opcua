@@ -9,6 +9,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -201,7 +202,7 @@ func TestE2EActionMQTT5(t *testing.T) {
 				return SetJSONCompression(SetMQTTVersion(MQTTConnection(name, b.URL(), id, MappingJSON), MQTTVersion5), compression)
 			}
 			rcfg, qcfg := brokerActionPair(conn("Responder", 1), conn("Requestor", 2), MappingJSON, queue)
-			resp := startReal(t, rcfg, WithActionHandler("Calc", 1, addHandler))
+			resp := startReal(t, rcfg, WithActionHandler("Calc", 1, addHandler), WithActionResponseTopics("e2e5"+compression+"/replies/+"))
 			req := startReal(t, qcfg)
 			tg := calcTarget()
 			tg.RequestAddress = queue
@@ -216,6 +217,52 @@ func TestE2EActionMQTT5(t *testing.T) {
 			require.Equal(t, map[string]bool{want: true}, types)
 		})
 	}
+}
+
+// TestActionResponseTopicsDefault: without WithActionResponseTopics a Responder
+// answers at the action-response topic of the request queue only. A request with
+// another ResponseAddress is rejected before its Action runs.
+func TestActionResponseTopicsDefault(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	topics := map[string]int{}
+	b := mqttbroker.New(mqttbroker.Options{OnPublish: func(_ string, p *imqtt.Publish) {
+		mu.Lock()
+		defer mu.Unlock()
+		topics[p.Topic]++
+	}})
+	require.NoError(t, b.Start())
+	cleanup.Register(t, b.Close)
+	queue := ActionRequestTopic("rd", MappingJSON, "1", "Actions")
+	rcfg, qcfg := brokerActionPair(MQTTConnection("Responder", b.URL(), uint16(1), MappingJSON), MQTTConnection("Requestor", b.URL(), uint16(2), MappingJSON), MappingJSON, queue)
+	var calls atomic.Int32
+	resp := startReal(t, rcfg, WithActionHandler("Calc", 1, func(ctx context.Context, in []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		calls.Add(1)
+		return addHandler(ctx, in)
+	}))
+	req := startReal(t, qcfg)
+	tg := calcTarget()
+	tg.RequestAddress = queue
+	e2eCall(t, resp, req, tg)
+	n := calls.Load()
+	require.NotZero(t, n)
+
+	conn := mustID(t, resp, KindConnection, Root, "Responder")
+	tg.RequestMetaData = MetaData("CalcRequest", Field{Name: "A", Type: ua.TypeIDInt32}, Field{Name: "B", Type: ua.TypeIDInt32})
+	tg.ResponseAddress, tg.Timeout = "replies/2", time.Minute
+	ctx, cancel := context.WithCancel(context.Background())
+	called := make(chan error, 1)
+	go func() {
+		_, err := req.CallAction(ctx, tg, int32s(1, 2))
+		called <- err
+	}()
+	require.Eventually(t, func() bool { return actCounters(resp, conn).ActionRequestsRejected == 1 }, 30*time.Second, time.Millisecond)
+	cancel()
+	require.Error(t, <-called)
+	require.Equal(t, n, calls.Load(), "the Action of a refused request does not run")
+	mu.Lock()
+	defer mu.Unlock()
+	require.Zero(t, topics["replies/2"])
 }
 
 // TestActionResponseTopics: a Responder answers at no topic of its own, at none that
@@ -280,20 +327,22 @@ func TestActionResponseTopics(t *testing.T) {
 		mu.Unlock()
 	}
 
-	// Without the option any other topic, with no filters none.
+	// Without the option and without filters no other topic, with "#" any other one
+	// but those that begin with $.
 	m := &transport.Message{Topic: queue}
-	nm := &message.NetworkMessage{Action: &message.ActionHeader{ResponseAddress: "elsewhere"}}
 	c := &connection{broker: true}
 	for _, tc := range []struct {
 		opts []Option
 		ok   bool
-	}{{nil, true}, {[]Option{WithActionResponseTopics()}, false}} {
+	}{{nil, false}, {[]Option{WithActionResponseTopics()}, false}, {[]Option{WithActionResponseTopics("#")}, true}} {
 		p := &PubSub{log: slog.New(slog.DiscardHandler)}
 		for _, o := range tc.opts {
 			o(&p.opts)
 		}
-		_, ok := p.replyAddress(c, encJSON, nm, m)
+		_, ok := p.replyAddress(c, encJSON, &message.NetworkMessage{Action: &message.ActionHeader{ResponseAddress: "elsewhere"}}, m)
 		require.Equal(t, tc.ok, ok)
+		_, ok = p.replyAddress(c, encJSON, &message.NetworkMessage{Action: &message.ActionHeader{ResponseAddress: "$SYS/x"}}, m)
+		require.False(t, ok)
 		to, ok := p.replyAddress(c, encJSON, &message.NetworkMessage{Action: &message.ActionHeader{}}, m)
 		require.True(t, ok)
 		require.Equal(t, defaultResponseTopic(queue), to.topic)

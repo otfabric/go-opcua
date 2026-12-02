@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.47.0
+
+| Change | What to do |
+|---|---|
+| A Responder of PubSub Actions over a broker answers only at the `action-response` topic of its request queue, unless `pubsub.WithActionResponseTopics` names others. A request with another ResponseAddress is rejected (`ActionRequestsRejected`) and its Action does not run; the Requestor times out | Give the Responder the topics of the Requestors that set a ResponseAddress: `pubsub.WithActionResponseTopics("replies/+")`, or `"#"` for any topic as before. Requestors of go-opcua without `ActionTarget.ResponseAddress` use the default topic and need nothing |
+
 ## To v1.46.0
 
 | Change | What to do |
@@ -67,7 +73,7 @@ in minor releases, and most have no option to restore the behaviour before.
 | SetPublishingMode, TransferSubscriptions and DeleteSubscriptions take at most as many SubscriptionIds as `WithMaxSubscriptions`, at least 1024 | None |
 | A PubSub connection ignores the secured messages of a new sender when it has 4096 others of the kind and SecurityGroup (16384 ActionRequests without RequestorId), and forgets none for it | Let Requestors send a RequestorId; set the MessageReceiveTimeout of readers whose publishers come and go ([pubsub guide](pubsub.md)) |
 | RawData of a secured message is decoded with the DataSetMetaData of a secured reader that takes it, if there is one, not with that of an unsecured reader | Give the secured readers their DataSetMetaData |
-| A Responder of Actions over a broker does not answer at a topic its runtime publishes or takes requests at, nor at one that begins with `$` | Nothing. Limit the topics further with `pubsub.WithActionResponseTopics` ([pubsub guide](pubsub.md)) |
+| A Responder of Actions over a broker does not answer at a topic its runtime publishes or takes requests at, nor at one that begins with `$` | Nothing. Limit the topics further with `pubsub.WithActionResponseTopics` ([pubsub guide](pubsub.md)); from v1.47.0 they are limited by default |
 | `remote.Client.ReadConfiguration` returns the NamespaceIndexes of the NamespaceArray and refuses a file with an index that has no namespace; `remote.Client` takes Methods, Status and State with a BrowseName of namespace 0 only | Nothing, unless you mapped the Namespaces of the file yourself |
 | `sks.EndpointDialer` for an SKS without an ApplicationUri connects to the host of its URL and wants a certificate for that host (`Bad_CertificateHostNameInvalid`) | Set the ApplicationUri in the SecurityKeyServices, as Part 14 has it, or use a host name of the certificate in the URL |
 | `sks.KeySource` waits at least `Config.MinRetry` (1 s by default) between two scheduled calls | Set it for an SKS with a KeyLifetime below 2 s |
