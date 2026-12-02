@@ -29,7 +29,14 @@ func TestCloseConnectionsPrune(t *testing.T) {
 		rt := f.srv.PubSub()
 		baseline := len(rt.Components())
 		for i := range 5 {
-			ep := f.operational(t, fmt.Sprintf("Cycle%d", i), -1)
+			// What the close removes does not depend on data flowing: the
+			// cycles do not wait for the endpoint to become Operational,
+			// which over UDP takes as long as the host gives it.
+			r := f.fullRequest(fmt.Sprintf("Cycle%d", i))
+			r.ConnectionEndpointConfigurations[0].ConnectionEndpoint.Parameter.CleanupTimeout = -1
+			res := f.establish(t, r)
+			require.Equal(t, ua.StatusOK, res.Status, "%+v", res.ConnectionEndpointConfigurationResults)
+			ep := res.ConnectionEndpointConfigurationResults[0].ConnectionEndpointID
 			assert.Greater(t, len(rt.Components()), baseline)
 			sc, results := f.close(t, true, ep)
 			require.Equal(t, ua.StatusOK, sc, "%v", results)
