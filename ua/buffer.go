@@ -3,6 +3,7 @@
 package ua
 
 import (
+	"bytes"
 	"encoding/binary"
 	"io"
 	"math"
@@ -152,10 +153,20 @@ func (b *Buffer) ReadFloat64() float64 {
 }
 
 func (b *Buffer) ReadString() string {
-	return string(b.ReadBytes())
+	// The conversion copies: the string does not share memory with the message.
+	return string(b.readByteString())
 }
 
+// ReadBytes reads a ByteString. The result is a copy: a value that is kept,
+// such as a ByteString NodeId or a written value, does not keep the whole
+// message it came in alive.
 func (b *Buffer) ReadBytes() []byte {
+	return bytes.Clone(b.readByteString())
+}
+
+// readByteString reads a ByteString and returns the bytes of the message
+// itself, nil for an empty or null value.
+func (b *Buffer) readByteString() []byte {
 	n := b.ReadUint32()
 	if b.err != nil {
 		return nil

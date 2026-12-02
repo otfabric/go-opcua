@@ -194,6 +194,8 @@ func TestPublish_AcknowledgementsProcessedOnReceipt(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, uint32(2), pr.ID)
 	require.Equal(t, []ua.StatusCode{ua.StatusOK}, pr.ackResults())
+	require.Nil(t, pr.Req.SubscriptionAcknowledgements, "a queued request does not keep its acknowledgements")
+	require.Equal(t, hdr.AuthenticationToken, pr.Req.RequestHeader.AuthenticationToken)
 
 	// A StatusChangeNotification that is due answers the request at once, with
 	// the results.

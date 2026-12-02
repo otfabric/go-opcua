@@ -370,7 +370,12 @@ func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChanne
 		return nil, ua.StatusBadNoSubscription
 	}
 
-	s.srv.queuePublishRequest(session, PubReq{Req: req, ID: reqID, Channel: sc, received: time.Now(), acks: &ackResults})
+	// The queued request keeps the results of its acknowledgements, not the
+	// acknowledgements themselves: they are processed, and a request may
+	// carry as many as its message holds.
+	queued := *req
+	queued.SubscriptionAcknowledgements = nil
+	s.srv.queuePublishRequest(session, PubReq{Req: &queued, ID: reqID, Channel: sc, received: time.Now(), acks: &ackResults})
 
 	// The last subscription may have left the session, and the requests queued
 	// before this one may have been answered, since it was looked at above.
