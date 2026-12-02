@@ -5,6 +5,7 @@ package ua
 import (
 	"fmt"
 	"log/slog"
+	"reflect"
 )
 
 // svcreg contains all known service request/response objects.
@@ -30,20 +31,35 @@ func ServiceTypeID(v interface{}) uint16 {
 }
 
 func DecodeService(b []byte) (*ExpandedNodeID, interface{}, error) {
+	typeID, v, _, err := DecodeServiceMemory(b)
+	return typeID, v, err
+}
+
+// DecodeServiceMemory is DecodeService that also returns about how many bytes
+// of memory the decoded service object holds: the length of b, which bounds
+// its strings and byte strings, and the memory the decoder counted for the
+// elements of its arrays and for its values that may nest (Variant,
+// DataValue, DiagnosticInfo, ExtensionObject), which is at most 16 bytes for
+// each byte of b and 16 MiB more. The objects that decode themselves (NodeId,
+// QualifiedName and the like) count only with their bytes in b.
+func DecodeServiceMemory(b []byte) (*ExpandedNodeID, any, int, error) {
 	typeID := new(ExpandedNodeID)
 	n, err := typeID.Decode(b)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	b = b[n:]
 
 	v := svcreg.New(typeID.NodeID)
 	if v == nil {
-		return nil, nil, StatusBadServiceUnsupported
+		return nil, nil, 0, StatusBadServiceUnsupported
 	}
 
 	slog.Debug("decoding service", "type", fmt.Sprintf("%T", v), "bytes", len(b))
 
-	_, err = Decode(b, v)
-	return typeID, v, err
+	left := decodeBudget(len(b))
+	budget := *left
+	val := reflect.ValueOf(v)
+	_, err = decode(b, val, val.Type().String(), 0, left)
+	return typeID, v, n + len(b) + (budget-*left)*budgetUnit, err
 }

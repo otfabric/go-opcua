@@ -563,11 +563,21 @@ type MessageBody struct {
 	RequestID       uint32
 	SecureChannelID uint32
 	Err             error
-	// contains filtered or unexported fields
+
+	// memory is about the memory body holds (ua.DecodeServiceMemory).
+
 }
 ```
 
 MessageBody is the content of a secure channel message sent between a client and a server and represents a service request or response.
+
+#### func (MessageBody) Memory
+
+```go
+func (b MessageBody) Memory() int
+```
+
+Memory returns about how many bytes of memory the decoded service object of the message holds, as ua.DecodeServiceMemory counts them; 0 for a message without one.
 
 #### func (MessageBody) Request
 

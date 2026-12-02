@@ -51,6 +51,8 @@ type MessageBody struct {
 	Err             error
 
 	body any
+	// memory is about the memory body holds (ua.DecodeServiceMemory).
+	memory int
 }
 
 func (b MessageBody) Request() ua.Request {
@@ -59,6 +61,11 @@ func (b MessageBody) Request() ua.Request {
 	}
 	return nil
 }
+
+// Memory returns about how many bytes of memory the decoded service object
+// of the message holds, as ua.DecodeServiceMemory counts them; 0 for a
+// message without one.
+func (b MessageBody) Memory() int { return b.memory }
 
 func (b MessageBody) Response() ua.Response {
 	if x, ok := b.body.(ua.Response); ok {
@@ -678,13 +685,13 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 			// and subsequently remove it and the TypeID from all service
 			// structs and tests. We also need to add a deadline to all
 			// handlers and check them periodically to time them out.
-			_, body, err := ua.DecodeService(b)
+			_, body, memory, err := ua.DecodeServiceMemory(b)
 			if err != nil {
 				msg.Err = err
 				return msg
 			}
 
-			msg.body = body
+			msg.body, msg.memory = body, memory
 
 			// An OPN message carries OpenSecureChannel (Part 6 §6.7.4):
 			// its sender is not known before it is answered. The other

@@ -12,6 +12,7 @@ in minor releases, and most have no option to restore the behaviour before.
 | Change | What to do |
 |---|---|
 | The subscriptions of a server hold about 3 GiB together (`WithMaxQueuedBytes`): their queues, monitored items and the NotificationMessages kept for Republish, also of subscriptions whose session ended. Beyond it queues overflow; while it is used up, CreateSubscription and the items of CreateMonitoredItems are `Bad_OutOfMemory` | Nothing for 100000 monitored items with full queues of numbers, which take about 1.7 GiB. A server with many large values queued, or with clients that do not acknowledge, sets the budget: `server.WithMaxQueuedBytes(8 << 30)`, and watches `ResourceUsage().QueuedBytes` |
+| The requests a server has received and not answered yet are bounded over all connections and transports: `WithMaxConnections` × `WithMaxPendingResponses` of them and about 1 GiB of decoded requests (`WithMaxRequestsInFlight`, `WithMaxRequestBytesInFlight`). Beyond either a request waits and its connection is not read; nothing is refused | Nothing for servers whose application answers requests as they come. A server whose ValueWriters, Methods or history providers hold many large requests at once sets the bytes: `server.WithMaxRequestBytesInFlight(4 << 30)`, and watches `request_backpressure` and `ResourceUsage().RequestBytesInFlight` |
 
 ## To v1.48.0
 

@@ -99,6 +99,7 @@ below.
 | `HTTPSConnections`, `UAJSONConnections` | Connections of `opc.https` and of `opcua+uajson` (`WithMaxConnections` each) |
 | `Sessions`, `UnactivatedSessions` | Sessions (`WithMaxSessions`), and those not activated yet |
 | `QueuedPublishRequests` | Publish requests waiting in the queues of the sessions |
+| `RequestsInFlight`, `RequestBytesInFlight` | Requests of all transports received and not answered yet (`WithMaxRequestsInFlight`), and about the memory they hold decoded (`WithMaxRequestBytesInFlight`) |
 | `Subscriptions`, `OrphanedSubscriptions` | Subscriptions (`WithMaxSubscriptions`), and those whose session has ended |
 | `MonitoredItems` | Monitored items of all subscriptions (`WithMaxMonitoredItems`) |
 | `QueuedBytes`, `QueuedBytesLimit` | About how many bytes the subscriptions hold together (queues, items, messages kept for Republish, also of subscriptions whose session ended), and `WithMaxQueuedBytes` |
@@ -127,6 +128,7 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `request_refused` | A request on `opc.https` or `opcua+uajson` is refused before it is served: HTTP 503 (too many being read), HTTP 413 (body above 2 MiB), Bad_ResourceUnavailable (too many of its client wait) |
 | `file_handle_rejected` | Open of a FileType object fails with Bad_TooManyOperations (`FileConfig.MaxHandles`) |
 | `admission_rejected` | CreateSubscription, or an item of CreateMonitoredItems, is Bad_OutOfMemory: the memory of the subscriptions (`WithMaxQueuedBytes`) is used up |
+| `request_backpressure` | A request waits before it is served because the requests in flight of the server reached `WithMaxRequestsInFlight` or `WithMaxRequestBytesInFlight`; its connection is not read meanwhile. Nothing is refused |
 
 To be told as it happens, give `server.WithMetrics` a value that also
 implements `server.ResourceMetrics`:
@@ -142,8 +144,8 @@ func (m *metrics) OnLimit(kind server.LimitKind, transport string) {
 `OnLimit` is called synchronously on the goroutine that reached the limit,
 once per refused or dropped thing, and must not block. `transport` is
 `opc.tcp`, `opc.wss`, `opc.https` or `opcua+uajson` for
-`connection_refused`, `connection_evicted` and `request_refused`, and empty
-otherwise. For the queue kinds it is called with locks of the subscription
+`connection_refused`, `connection_evicted`, `request_refused` and
+`request_backpressure`, and empty otherwise. For the queue kinds it is called with locks of the subscription
 held: it may call `ResourceUsage`, but no other method of the server. A
 `ServerMetrics` without `OnLimit` works as before; a panicking `OnLimit` is
 recovered and logged.

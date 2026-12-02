@@ -2584,6 +2584,11 @@ const (
 	// an item of CreateMonitoredItems, was Bad_OutOfMemory because the
 	// memory of the subscriptions (WithMaxQueuedBytes) was used up.
 	LimitAdmissionRejected LimitKind = "admission_rejected"
+	// LimitRequestBackpressure: a request waited before it was served
+	// because the requests in flight had reached WithMaxRequestsInFlight or
+	// WithMaxRequestBytesInFlight; its connection was not read from
+	// meanwhile. No request is refused for it.
+	LimitRequestBackpressure LimitKind = "request_backpressure"
 )
 ```
 
@@ -4557,6 +4562,32 @@ WithMaxQueuedPerSession sets how much the queues of the event and data items of 
 
 The default is 4194304, 256 MiB of large values. Zero or a negative value selects the default.
 
+#### func WithMaxRequestBytesInFlight
+
+```go
+func WithMaxRequestBytesInFlight(n int64) Option
+```
+
+WithMaxRequestBytesInFlight sets about how many bytes of memory the requests in flight (WithMaxRequestsInFlight) may hold together, over all connections and transports. A request is counted with its length and what the decoder counted for its arrays and structured values (a UA Binary message of n bytes takes at most 16 n bytes and 16 MiB more, see docs/encodings.md); a JSON request with the length of its document.
+
+It is enforced by back pressure, with the fair share and the bound of WithMaxRequestsInFlight: the requests in flight hold at most twice the limit, plus one request per connection. A request has been decoded when it is admitted, so a connection also holds the one request that waits.
+
+The default is 1 GiB. Zero or a negative value selects the default.
+
+#### func WithMaxRequestsInFlight
+
+```go
+func WithMaxRequestsInFlight(n int) Option
+```
+
+WithMaxRequestsInFlight sets how many requests the server has in flight at a time, over all connections and transports together (opc.tcp, opc.wss, opc.https and opcua+uajson): received, and not answered yet by the services or the application. Each takes a goroutine and its decoded request until it is answered; Publish requests that wait for a notification do not count.
+
+It is enforced by back pressure, never by refusing or dropping a request: a request beyond the limit waits until another one is answered, and its connection is not read from meanwhile, as at WithMaxPendingResponses. Each wait counts as LimitRequestBackpressure. On opc.https and opcua+uajson a request waits after it has been read, within the bounds of its session or network address (see WithMaxPendingResponses).
+
+One connection cannot take the limit from the others: a connection, or on opc.https and opcua+uajson a session or the network address of requests without one, that has fewer requests in flight than its fair share (the limit divided by those that have requests in flight or waiting, at least one) is admitted beyond the limit, up to twice the limit, and the first request of each is always admitted. The requests in flight may thus exceed the limit, by at most the limit again plus one request per connection.
+
+The default is WithMaxConnections × WithMaxPendingResponses (256000 with their defaults): the most the connections of opc.tcp and opc.wss could have in flight without this limit. Zero or a negative value selects the default.
+
 #### func WithMaxSessions
 
 ```go
@@ -5629,7 +5660,7 @@ type ResourceMetrics interface {
 
 ResourceMetrics is told every time a limit of the server is reached. The value given to [WithMetrics](#func-withmetrics) receives the calls if it implements this interface as well as [ServerMetrics](#type-servermetrics); a ServerMetrics without OnLimit is used as before.
 
-OnLimit is called synchronously on the goroutine that reached the limit, once per refused or dropped thing, and must not block: increment a counter. transport is "opc.tcp", "opc.wss", "opc.https" or "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted and LimitRequestRefused, and empty for the other kinds. For the queue kinds it is called with locks of the subscription held: it may call [Server.ResourceUsage](#func-server-resourceusage), which takes none of them, but no other method of the Server. A panicking OnLimit is recovered and logged.
+OnLimit is called synchronously on the goroutine that reached the limit, once per refused or dropped thing, and must not block: increment a counter. transport is "opc.tcp", "opc.wss", "opc.https" or "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted, LimitRequestRefused and LimitRequestBackpressure, and empty for the other kinds. For the queue kinds it is called with locks of the subscription held: it may call [Server.ResourceUsage](#func-server-resourceusage), which takes none of them, but no other method of the Server. A panicking OnLimit is recovered and logged.
 
 ### type ResourceUsage
 
@@ -5650,6 +5681,12 @@ type ResourceUsage struct {
 	// QueuedPublishRequests are the Publish requests that wait in the
 	// queues of the sessions for a notification.
 	QueuedPublishRequests int
+
+	// RequestsInFlight are the requests of all transports received and not
+	// answered yet (WithMaxRequestsInFlight), RequestBytesInFlight about the
+	// memory they hold (WithMaxRequestBytesInFlight).
+	RequestsInFlight     int
+	RequestBytesInFlight int64
 
 	// Subscriptions are all subscriptions (WithMaxSubscriptions), the
 	// OrphanedSubscriptions of them those whose session has ended: they
@@ -6185,6 +6222,9 @@ type Server struct {
 	// take histMu (setHistoryCPs).
 
 	// limits counts the limits the server reached (ResourceUsage).
+
+	// inflight bounds the requests in flight over all transports
+	// (WithMaxRequestsInFlight, WithMaxRequestBytesInFlight).
 
 	// histEventsAll marks the notifiers whose event history stores whole
 	// events (EnableEventHistory without a filter), keyed by NodeID.String().

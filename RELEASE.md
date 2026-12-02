@@ -23,6 +23,17 @@ Check [docs/upgrading.md](docs/upgrading.md#to-v1490) before the upgrade.
   subscription may always use 1/16 of the budget divided by `WithMaxSubscriptions`.
 - `ResourceUsage.QueuedBytes` and `QueuedBytesLimit`; `LimitAdmissionRejected` counts the
   refusals of the budget.
+- `WithMaxRequestsInFlight` and `WithMaxRequestBytesInFlight` bound the requests a server
+  has received and not answered yet, over `opc.tcp`, `opc.wss`, `opc.https` and
+  `opcua+uajson` together (defaults: `WithMaxConnections` × `WithMaxPendingResponses`, and
+  1 GiB of decoded requests). Beyond them a request waits and its connection is not read;
+  nothing is refused. A connection, or a Session or address on `opc.https` and
+  `opcua+uajson`, below its fair share is still admitted, up to twice the limit, and its
+  first request always.
+- `LimitRequestBackpressure` (`request_backpressure`) counts each request that waits;
+  `ResourceUsage.RequestsInFlight` and `RequestBytesInFlight` are the gauges.
+- `ua.DecodeServiceMemory` and `uasc.MessageBody.Memory`: about how much memory a decoded
+  service message holds.
 
 ---
 

@@ -657,7 +657,7 @@ func TestDataTypeEncodings(t *testing.T) {
 	require.NoError(t, err)
 	const body = `,"UaEncoding":1,"UaBody":"AQAAAA=="`
 	require.Contains(t, string(b), `"UaTypeId":"nsu=`+uri+`;i=3001"`+body)
-	req, fault := s.decodeDirectRequest(context.Background(), []byte(`{"UaTypeId":"i=671","RequestHeader":{},"NodesToWrite":[{"NodeId":"i=1","AttributeId":13,"Value":{"UaType":22,"Value":{"UaTypeId":"nsu=`+uri+`;i=3001"`+body+`}}}]}`), true)
+	req, fault, _ := s.decodeDirectRequest(context.Background(), []byte(`{"UaTypeId":"i=671","RequestHeader":{},"NodesToWrite":[{"NodeId":"i=1","AttributeId":13,"Value":{"UaType":22,"Value":{"UaTypeId":"nsu=`+uri+`;i=3001"`+body+`}}}]}`), true)
 	require.Nil(t, fault)
 	got := req.(*ua.WriteRequest).NodesToWrite[0].Value.Value.Value().(*ua.ExtensionObject)
 	require.Equal(t, n(5001).String(), got.TypeID.NodeID.String())

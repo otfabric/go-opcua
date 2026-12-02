@@ -22,9 +22,15 @@ type brokerPair struct {
 	cb  *channelBroker
 	w   *channelWriter
 	csc *uasc.SecureChannel
+	// cancel ends the context of the receive loop, which closes received
+	// when it has returned.
+	cancel   context.CancelFunc
+	received chan struct{}
 }
 
-func newBrokerPair(t *testing.T) *brokerPair {
+// newBrokerPair opens the channel; setup, if given, prepares the pair before
+// its receive loop starts.
+func newBrokerPair(t *testing.T, setup ...func(*brokerPair)) *brokerPair {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
@@ -62,12 +68,17 @@ func newBrokerPair(t *testing.T) *brokerPair {
 	}, make(chan error, 1))
 	require.NoError(t, err)
 
-	p := &brokerPair{
-		cb:  newChannelBroker(silentLogger(), endpoint, nil),
-		w:   newChannelWriter(ssc, sconn, silentLogger(), 0, 0),
-		csc: csc,
-	}
 	received := make(chan struct{})
+	p := &brokerPair{
+		cb:       newChannelBroker(silentLogger(), endpoint, nil),
+		w:        newChannelWriter(ssc, sconn, silentLogger(), 0, 0),
+		csc:      csc,
+		cancel:   cancel,
+		received: received,
+	}
+	for _, f := range setup {
+		f(p)
+	}
 	go p.w.run()
 	go func() {
 		defer close(received)

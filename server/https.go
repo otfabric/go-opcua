@@ -69,6 +69,11 @@ type virtualChannel struct {
 	// perClient is how many requests of one client may be in flight.
 	perClient int
 
+	// lim bounds the requests in flight of the server
+	// (WithMaxRequestsInFlight); each client is a holder of its own. Nil:
+	// no bound.
+	lim *inflightLimiter
+
 	mu     sync.Mutex
 	nextID uint32 // the request id given last
 
@@ -76,7 +81,7 @@ type virtualChannel struct {
 	// while the server has it, and that nothing has answered yet.
 	waiting map[uint32]chan ua.Response
 	shares  map[requestClient]*clientShare
-	held    map[uint32]*clientShare // by the request id that holds a slot
+	held    map[uint32]heldRequest // by the request id that holds a slot
 
 	// sessions are the slots of the requests of sessions, others those of all
 	// the rest: neither takes from the other.
@@ -119,6 +124,15 @@ type clientShare struct {
 	pool   *requestPool
 	slots  chan struct{}
 	users  int // requests that wait for a slot or hold one; guarded by virtualChannel.mu
+	// holder is what the client has in flight of the server's requests.
+	holder inflightHolder
+}
+
+// heldRequest is a request that holds a slot of its client, and the bytes it
+// holds of those of the server in flight.
+type heldRequest struct {
+	share *clientShare
+	size  int64
 }
 
 var (
@@ -140,7 +154,7 @@ func newVirtualChannel(sc *uasc.SecureChannel, logger *slog.Logger, timeout time
 		perClient: maxPending,
 		waiting:   make(map[uint32]chan ua.Response),
 		shares:    make(map[requestClient]*clientShare),
-		held:      make(map[uint32]*clientShare),
+		held:      make(map[uint32]heldRequest),
 		sessions:  requestPool{slots: make(chan struct{}, maxPending*virtualChannelClients)},
 		others:    requestPool{slots: make(chan struct{}, maxPending*virtualChannelOthers)},
 	}
@@ -151,10 +165,12 @@ func newVirtualChannel(sc *uasc.SecureChannel, logger *slog.Logger, timeout time
 }
 
 // acquire takes an in-flight slot for a request of client, of those of the
-// client first and then of those of the clients of its kind, and gives the
+// client first, then of those of the clients of its kind and then a place
+// among the requests in flight of the server for its size bytes, and gives the
 // request its id. It returns errTooManyRequests if too many wait for one, and
-// errRequestEnded if ctx ended first.
-func (c *virtualChannel) acquire(ctx context.Context, client requestClient) (uint32, error) {
+// errRequestEnded if ctx ended first. transport names the connection for
+// LimitRequestBackpressure.
+func (c *virtualChannel) acquire(ctx context.Context, client requestClient, size int64, transport string) (uint32, error) {
 	pool := &c.others
 	if client.session {
 		pool = &c.sessions
@@ -191,9 +207,17 @@ func (c *virtualChannel) acquire(ctx context.Context, client requestClient) (uin
 		c.mu.Unlock()
 		return 0, errRequestEnded
 	}
+	if !c.lim.admit(ctx, nil, &sh.holder, size, transport) {
+		c.mu.Lock()
+		<-pool.slots
+		<-sh.slots
+		c.unuse(sh)
+		c.mu.Unlock()
+		return 0, errRequestEnded
+	}
 	c.mu.Lock()
 	reqID := c.newIDLocked()
-	c.held[reqID] = sh
+	c.held[reqID] = heldRequest{share: sh, size: size}
 	c.mu.Unlock()
 	if !c.w.acquire(ctx) {
 		c.releaseShare(reqID)
@@ -207,7 +231,8 @@ func (c *virtualChannel) newIDLocked() uint32 {
 	for {
 		c.nextID++
 		_, waits := c.waiting[c.nextID]
-		if c.nextID != 0 && !waits && c.held[c.nextID] == nil {
+		_, held := c.held[c.nextID]
+		if c.nextID != 0 && !waits && !held {
 			return c.nextID
 		}
 	}
@@ -226,14 +251,15 @@ func (c *virtualChannel) unuse(sh *clientShare) {
 func (c *virtualChannel) releaseShare(reqID uint32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	sh := c.held[reqID]
-	if sh == nil {
+	h, ok := c.held[reqID]
+	if !ok {
 		return
 	}
 	delete(c.held, reqID)
-	<-sh.slots
-	<-sh.pool.slots
-	c.unuse(sh)
+	<-h.share.slots
+	<-h.share.pool.slots
+	c.unuse(h.share)
+	c.lim.release(&h.share.holder, h.size)
 }
 
 // deliver hands resp to the request reqID if it still waits for it. It never
@@ -311,6 +337,7 @@ func newVirtualChannels(s *Server, modes map[string]ua.MessageSecurityMode) *vir
 	for policy, mode := range modes {
 		sc := uasc.NewCryptoChannel(s.cfg.virtualConfig(policy, mode))
 		c := newVirtualChannel(sc, s.cfg.logger, s.cfg.responseWriteTimeout, s.cfg.maxPendingResponses)
+		c.lim = s.inflight
 		v.channels[policy] = c
 		s.overTLS.Store(sc, channelsec.Security{
 			Mode: mode, TransportConfidentiality: true, TransportIntegrity: true,
@@ -388,8 +415,8 @@ func hostOf(remote string) string {
 
 // serve has req of the client at address remote served on the virtual channel
 // of policy and returns its response, or nil if ctx or the channels ended
-// first.
-func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req ua.Request) ua.Response {
+// first. size is about the memory req holds (decodeDirectRequest).
+func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req ua.Request, size int64) ua.Response {
 	if policy == "" {
 		// Without the header the server assumes None (Part 6 §7.4.1).
 		policy = ua.SecurityPolicyURINone
@@ -410,7 +437,7 @@ func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req 
 	// Take an in-flight slot like a request on a secure conversation; it
 	// is released when the response has been handed over, also when the
 	// client has gone: until then the request occupies the server.
-	reqID, err := c.acquire(ctx, v.clientOf(c.sc, req, remote))
+	reqID, err := c.acquire(ctx, v.clientOf(c.sc, req, remote), size, v.transport)
 	if stderrors.Is(err, errTooManyRequests) {
 		v.srv.cfg.logger.Warn("request refused: too many wait to be served", "remote_addr", remote)
 		v.srv.limitHit(limRequestRefused, v.transport, 1)
@@ -664,7 +691,7 @@ func (h *httpsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req, fault, status := h.read(w, r, isJSON)
+	req, fault, size, status := h.read(w, r, isJSON)
 	if status != http.StatusOK {
 		if status == http.StatusServiceUnavailable {
 			w.Header().Set("Retry-After", "1")
@@ -687,7 +714,7 @@ func (h *httpsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	resp := fault
 	if req != nil {
-		resp = h.vc.serve(r.Context(), r.Header.Get(uasc.HTTPSSecurityPolicyHeader), r.RemoteAddr, req)
+		resp = h.vc.serve(r.Context(), r.Header.Get(uasc.HTTPSSecurityPolicyHeader), r.RemoteAddr, req, size)
 	}
 	_ = rc.SetWriteDeadline(time.Now().Add(h.writeTimeout()))
 	if resp == nil {
@@ -722,13 +749,14 @@ func (h *httpsServer) writeTimeout() time.Duration {
 	return defaultResponseWriteTimeout
 }
 
-// read reads and decodes a request. It returns the HTTP status of one that
-// cannot be read, and the fault of one that cannot be decoded.
-func (h *httpsServer) read(w http.ResponseWriter, r *http.Request, isJSON bool) (ua.Request, ua.Response, int) {
+// read reads and decodes a request, and returns it with about the memory it
+// holds. It returns the HTTP status of one that cannot be read, and the fault
+// of one that cannot be decoded.
+func (h *httpsServer) read(w http.ResponseWriter, r *http.Request, isJSON bool) (ua.Request, ua.Response, int64, int) {
 	host := hostOf(r.RemoteAddr)
 	if !h.startReading(host) {
 		h.srv.limitHit(limRequestRefused, transportHTTPS, 1)
-		return nil, nil, http.StatusServiceUnavailable
+		return nil, nil, 0, http.StatusServiceUnavailable
 	}
 	defer h.endReading(host)
 	body, status := readHTTPSBody(w, r, isJSON)
@@ -736,10 +764,10 @@ func (h *httpsServer) read(w http.ResponseWriter, r *http.Request, isJSON bool) 
 		h.srv.limitHit(limRequestRefused, transportHTTPS, 1)
 	}
 	if status != http.StatusOK {
-		return nil, nil, status
+		return nil, nil, 0, status
 	}
-	req, fault := h.srv.decodeDirectRequest(r.Context(), body, isJSON)
-	return req, fault, http.StatusOK
+	req, fault, size := h.srv.decodeDirectRequest(r.Context(), body, isJSON)
+	return req, fault, size, http.StatusOK
 }
 
 // readHTTPSBody reads the body of a request, at most httpsMaxRequestSize
@@ -798,11 +826,14 @@ var jsonDecodes = make(chan struct{}, max(2, runtime.GOMAXPROCS(0)))
 // decodeDirectRequest decodes the request of a transport without secure
 // conversation, in UA Binary or as a JSON message. A body that is not a
 // request is answered with the ServiceFault it returns instead.
-// It returns neither if ctx ended first.
-func (s *Server) decodeDirectRequest(ctx context.Context, body []byte, isJSON bool) (ua.Request, ua.Response) {
+// It returns neither if ctx ended first. size is about the memory the request
+// holds: what ua.DecodeServiceMemory counts for UA Binary, the length of the
+// document for JSON.
+func (s *Server) decodeDirectRequest(ctx context.Context, body []byte, isJSON bool) (req ua.Request, fault ua.Response, size int64) {
 	var (
-		v   any
-		err error
+		v      any
+		err    error
+		memory = len(body)
 	)
 	if isJSON {
 		// Decoding only computes: more at the same time would take more
@@ -810,14 +841,14 @@ func (s *Server) decodeDirectRequest(ctx context.Context, body []byte, isJSON bo
 		select {
 		case jsonDecodes <- struct{}{}:
 		case <-ctx.Done():
-			return nil, nil
+			return nil, nil, 0
 		}
 		v, err = func() (any, error) {
 			defer func() { <-jsonDecodes }()
 			return s.jsonCodec().Decode(body)
 		}()
 	} else {
-		_, v, err = ua.DecodeService(body)
+		_, v, memory, err = ua.DecodeServiceMemory(body)
 	}
 	if err != nil {
 		status := ua.StatusBadDecodingError
@@ -829,13 +860,13 @@ func (s *Server) decodeDirectRequest(ctx context.Context, body []byte, isJSON bo
 		if isJSON {
 			handle = jsonRequestHandle(body)
 		}
-		return nil, &ua.ServiceFault{ResponseHeader: responseHeader(handle, status)}
+		return nil, &ua.ServiceFault{ResponseHeader: responseHeader(handle, status)}, 0
 	}
 	req, ok := v.(ua.Request)
 	if !ok {
-		return nil, &ua.ServiceFault{ResponseHeader: responseHeader(0, ua.StatusBadServiceUnsupported)}
+		return nil, &ua.ServiceFault{ResponseHeader: responseHeader(0, ua.StatusBadServiceUnsupported)}, 0
 	}
-	return req, nil
+	return req, nil, int64(memory)
 }
 
 // jsonRequestHandle returns the RequestHandle of a JSON message that cannot

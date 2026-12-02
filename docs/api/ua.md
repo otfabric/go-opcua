@@ -1306,6 +1306,14 @@ Specification: Part 6, 5.2.2.10.
 func DecodeService(b []byte) (*ExpandedNodeID, interface{}, error)
 ```
 
+#### func DecodeServiceMemory
+
+```go
+func DecodeServiceMemory(b []byte) (*ExpandedNodeID, any, int, error)
+```
+
+DecodeServiceMemory is DecodeService that also returns about how many bytes of memory the decoded service object holds: the length of b, which bounds its strings and byte strings, and the memory the decoder counted for the elements of its arrays and for its values that may nest (Variant, DataValue, DiagnosticInfo, ExtensionObject), which is at most 16 bytes for each byte of b and 16 MiB more. The objects that decode themselves (NodeId, QualifiedName and the like) count only with their bytes in b.
+
 #### func ExtensionObjectTypeID
 
 ```go

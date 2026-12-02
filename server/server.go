@@ -167,6 +167,9 @@ type Server struct {
 
 	// limits counts the limits the server reached (ResourceUsage).
 	limits *limitCounters
+	// inflight bounds the requests in flight over all transports
+	// (WithMaxRequestsInFlight, WithMaxRequestBytesInFlight).
+	inflight *inflightLimiter
 
 	// histEventsAll marks the notifiers whose event history stores whole
 	// events (EnableEventHistory without a filter), keyed by NodeID.String().
@@ -294,6 +297,11 @@ type serverConfig struct {
 	// response writers. Zero selects the default.
 	responseWriteTimeout time.Duration
 	maxPendingResponses  int
+
+	// maxRequestsInFlight and maxRequestBytesInFlight are the limits of
+	// inflight_limits.go. Zero selects the default.
+	maxRequestsInFlight     int
+	maxRequestBytesInFlight int64
 
 	// maxConnections is the limit of WithMaxConnections.
 	maxConnections int
@@ -523,6 +531,7 @@ func New(opts ...Option) (*Server, error) {
 
 	s.publishNamespaces()
 	s.limits = newLimitCounters(cfg.metrics, cfg.logger)
+	s.inflight = newInflightLimiter(cfg, func(transport string) { s.limitHit(limRequestBackpressure, transport, 1) })
 	s.setHistoryCPs(nil)
 	s.disc = newDiscoveryManager(s)
 	s.ps.defaultPub = cfg.pubsubPublisherID()
@@ -669,6 +678,7 @@ func newServerNoNS(opts ...Option) (*Server, error) {
 		},
 	}
 	s.limits = newLimitCounters(cfg.metrics, cfg.logger)
+	s.inflight = newInflightLimiter(cfg, func(transport string) { s.limitHit(limRequestBackpressure, transport, 1) })
 	s.setHistoryCPs(nil)
 	s.disc = newDiscoveryManager(s)
 	s.ps.defaultPub = cfg.pubsubPublisherID()
@@ -1013,6 +1023,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.cb.channelClosed = s.channelClosed
 	s.cb.writeTimeout = s.cfg.responseWriteTimeout
 	s.cb.maxPending = s.cfg.maxPendingResponses
+	s.cb.inflight = s.inflight
 
 	// Discovery: the mDNS responder, the cleanup of registered servers and
 	// the registration with other discovery servers. Only the multicast

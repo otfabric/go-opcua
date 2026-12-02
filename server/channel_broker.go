@@ -72,6 +72,9 @@ type channelBroker struct {
 	// WithResponseWriteTimeout and WithMaxPendingResponses.
 	writeTimeout time.Duration
 	maxPending   int
+	// inflight bounds the requests in flight of all channels
+	// (WithMaxRequestsInFlight); nil: no bound.
+	inflight *inflightLimiter
 
 	// limits counts the connections refused and closed at maxChannels.
 	limits *limitCounters
@@ -242,6 +245,9 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 
 	w = newChannelWriter(sc, conn, c.logger, c.writeTimeout, c.maxPending)
 	w.transport = transportOf(ctx)
+	if c.inflight != nil {
+		w.inflight = &inflightRequests{lim: c.inflight}
+	}
 
 	var assigned map[*uasc.SecureChannel]bool
 	if c.assigned != nil {
@@ -335,6 +341,10 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 	defer func() {
 		close(queue)
 		<-forwarded
+		// The requests forward did not hand on end here.
+		for in := range queue {
+			w.unread(in.reqID)
+		}
 	}()
 
 	// A panic while decoding a message cannot be attributed to a request
@@ -381,6 +391,10 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 				if !w.acquire(ctx) {
 					return
 				}
+				if !w.inflight.admit(ctx, w.done, msg.RequestID, 0, w.transport) {
+					w.release()
+					return
+				}
 				if err := w.send(msg.RequestID, fault); err != nil {
 					c.logger.Error("error sending service fault", "secure_channel_id", secureChannelID, "error", err)
 					return
@@ -419,6 +433,12 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 		// it reads the responses, and it keeps the queue from filling up: it
 		// has room for every slot.
 		if !w.acquire(ctx) {
+			return
+		}
+		// Then a place among the requests in flight of all channels
+		// (WithMaxRequestsInFlight): the channel is not read meanwhile.
+		if !w.inflight.admit(ctx, w.done, msg.RequestID, int64(msg.Memory()), w.transport) {
+			w.release()
 			return
 		}
 		queue <- inbound{reqID: msg.RequestID, req: msg.Request(), sc: sc, secureChannelID: secureChannelID, w: w}
@@ -532,8 +552,10 @@ func (c *channelBroker) forward(ctx context.Context, w *channelWriter, queue <-c
 	for in := range queue {
 		select {
 		case <-ctx.Done():
+			w.unread(in.reqID)
 			return
 		case <-w.done:
+			w.unread(in.reqID)
 			return
 		case c.msgChan <- in:
 		}

@@ -443,6 +443,7 @@ application that changes a default documents its own value.
 |---|---|---|---|---|
 | SecureChannels | 1000, one per connection of `opc.tcp` and `opc.wss`, as many connections of `opc.https`, and of `opcua+uajson` (docs/security.md); 8 in use per reverse connect target | `WithMaxConnections`, `ReverseConnectMaxConnections` | | `connection_refused`, `connection_evicted` with the transport; gauges `SecureChannels`, `HTTPSConnections`, `UAJSONConnections` |
 | Requests of one SecureChannel in flight | 256; with that many the server reads no further request of the channel until one is answered (a queued Publish request does not count). On `opc.https` and `opcua+uajson`, whose clients share a channel, 256 of one Session, and of the requests without an activated Session of one network address; as many again wait, and more are refused with `Bad_ResourceUnavailable` | | | `request_refused` (`opc.https`, `opcua+uajson`), also for HTTP 503 and 413 |
+| Requests in flight of the server | WithMaxConnections × WithMaxPendingResponses (256000) requests, and about 1 GiB of decoded requests, over all connections and transports; beyond either a request waits and its connection is not read (back pressure, nothing is refused). A connection, or a Session or network address of `opc.https` and `opcua+uajson`, below its fair share (the limit divided by those with requests in flight) is still admitted up to twice the limit, and its first request always (see below) | `WithMaxRequestsInFlight`, `WithMaxRequestBytesInFlight` | | `request_backpressure`; gauges `RequestsInFlight`, `RequestBytesInFlight` |
 | Request message | 2 MiB (`uacp.DefaultServerACK.MaxMessageSize`), receive buffer 65535 bytes, 512 chunks | `uacp.DefaultServerACK` | MaxStringLength, MaxByteStringLength | |
 | Variant array | 65535 elements over all dimensions (`ua.MaxVariantArrayLength`) | `ua.MaxVariantArrayLength` | MaxArrayLength | |
 | Sessions | 100; at the limit the oldest session that is not activated is closed for a new one (OPC 10000-4 §5.7.2) | `WithMaxSessions` | MaxSessions | `session_rejected`; `session_reclaimed` (activated), `pending_session_evicted` (not activated); gauges `Sessions`, `UnactivatedSessions` |
@@ -470,6 +471,27 @@ application that changes a default documents its own value.
 "Counted as" names the `server.LimitKind` of `Server.ResourceUsage().Rejected`
 and of `ResourceMetrics.OnLimit`, and the gauges of `ResourceUsage`
 ([Observability](../OBSERVABILITY.md#resource-limits)).
+
+A request is in flight from when the server has read it until a service or
+the application has answered it; a Publish request that waits for a
+notification is not. Each takes a goroutine and its decoded request: measured
+on darwin/arm64 with go1.27, about 4.5 KiB of heap and 2.2 KiB of stack for a
+small request, and for a large one about its length plus what the decoder
+counts for its arrays and structured values (1.0 × the length for a Write or
+Call of a 2 MiB ByteString; at most 16 bytes per byte and 16 MiB more, see
+[encodings](encodings.md#limits-and-hostile-input)).
+`WithMaxRequestBytesInFlight` counts the requests with that estimate
+(`ua.DecodeServiceMemory`; a JSON request with the length of its document), and
+bounds them together to 1 GiB by default: two channels with 256 requests of
+2 MiB each fit before any waits.
+
+At the limits a request waits instead of being served, and its connection is
+not read (on `opc.https` and `opcua+uajson` the request waits after it has been
+read, within the bounds of its Session or address above). One connection cannot
+starve the others: a connection below its fair share is admitted beyond the
+limit up to twice the limit, and the first request of each always. The
+requests in flight therefore hold at most twice the limit plus one request per
+connection, and each connection one more that has been read and waits.
 
 A sent NotificationMessage stays in the retransmission queue until the
 client acknowledges it or the queue overflows (OPC 10000-4 §5.14.1.1). The

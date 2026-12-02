@@ -700,6 +700,44 @@ func TestTransport_BackPressureNeverDropsRequests(t *testing.T) {
 	awaitValue(t, ch, 0, int32(43))
 }
 
+// TestTransport_InFlightLimitNeverDropsRequests runs concurrent requests over
+// two channels against a server that allows one request, and one byte, in
+// flight over all its connections. The limit is applied by back pressure: every
+// request still gets its own, correct response, on both channels.
+func TestTransport_InFlightLimitNeverDropsRequests(t *testing.T) {
+	srv, url := newServer(t, server.WithMaxRequestsInFlight(1), server.WithMaxRequestBytesInFlight(1))
+	f := testutil.AddFixture(t, srv)
+	ctx := context.Background()
+	clients := []*opcua.Client{newClient(t, url), newClient(t, url)}
+
+	nodes := []*ua.NodeID{f.Int16, f.Int32, f.Int64, f.String}
+	want := []any{int16(-1234), int32(42), int64(-9_000_000_000), "hello"}
+	const workers, rounds = 16, 10
+	errs := make(chan error, workers)
+	for w := range workers {
+		go func() {
+			c := clients[w%len(clients)]
+			for r := range rounds {
+				i := (w + r) % len(nodes)
+				dv, err := c.ReadValue(ctx, nodes[i])
+				if err != nil {
+					errs <- fmt.Errorf("worker %d round %d: %w", w, r, err)
+					return
+				}
+				if dv.Value.Value() != want[i] {
+					errs <- fmt.Errorf("worker %d round %d: node %s returned %v, want %v", w, r, nodes[i], dv.Value.Value(), want[i])
+					return
+				}
+			}
+			errs <- nil
+		}()
+	}
+	for range workers {
+		require.NoError(t, <-errs)
+	}
+	require.Zero(t, srv.ResourceUsage().Rejected[server.LimitRequestRefused], "nothing is refused for the limit")
+}
+
 // TestTransport_RequestTooLargeForServer verifies a request exceeding the
 // server's message-size limit is refused without taking the channel down.
 func TestTransport_RequestTooLargeForServer(t *testing.T) {

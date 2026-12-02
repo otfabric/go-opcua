@@ -77,6 +77,10 @@ type channelWriter struct {
 	timeout time.Duration
 	// transport is that of the connection, for ResourceMetrics.
 	transport string
+	// inflight are the requests of the channel that hold a place among the
+	// requests in flight of the server (WithMaxRequestsInFlight); nil for a
+	// virtual channel, whose sessions and addresses hold them.
+	inflight *inflightRequests
 
 	queue chan outbound
 	slots chan struct{}
@@ -162,9 +166,17 @@ func (w *channelWriter) release() {
 	}
 }
 
+// unread ends request reqID, which was read and never handed to the handler:
+// the channel or the server ended first.
+func (w *channelWriter) unread(reqID uint32) {
+	w.inflight.release(reqID)
+	w.release()
+}
+
 // park returns the slot of request reqID, which is answered later (a Publish
 // request).
 func (w *channelWriter) park(reqID uint32) {
+	w.inflight.release(reqID)
 	if w.parked != nil {
 		w.parked(reqID)
 	}
@@ -192,6 +204,9 @@ func (w *channelWriter) drain(timeout time.Duration) {
 // send queues the response of a request that holds a slot. It does not block:
 // the queue has room for every slot.
 func (w *channelWriter) send(reqID uint32, resp ua.Response) error {
+	// The request is answered: it is no longer in flight in the server,
+	// whether or not its response can still be written.
+	w.inflight.release(reqID)
 	select {
 	case <-w.done:
 		w.release()
