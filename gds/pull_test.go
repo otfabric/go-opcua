@@ -63,6 +63,32 @@ func gdsServer(t *testing.T, cfg gdsserver.Config) (*gdsserver.GDS, string) {
 	return gd, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
 }
 
+// approveAll approves the requests of g that wait, as the CertificateAuthority
+// does with GDS.ApproveRequest, until the test ends: Config.AutoApprove holds
+// the first request of an application.
+func approveAll(t *testing.T, g *gdsserver.GDS) {
+	t.Helper()
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		tick := time.NewTicker(5 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+			}
+			for _, r := range g.Requests() {
+				if r.State == gdsserver.RequestPending {
+					_ = g.ApproveRequest(context.Background(), r.ID, true)
+				}
+			}
+		}
+	}()
+	cleanup.Register(t, func() { close(done); <-stopped })
+}
+
 func pullClient(t *testing.T, url, user, pass string) *gds.PullClient {
 	t.Helper()
 	p := pki(t)
@@ -92,7 +118,8 @@ func serverRecord(uri string) *gds.ApplicationRecord {
 // the CA of the GDS.
 func TestPull_EnrollAndApply(t *testing.T) {
 	t.Parallel()
-	_, url := gdsServer(t, gdsserver.Config{AutoApprove: true})
+	g, url := gdsServer(t, gdsserver.Config{AutoApprove: true})
+	approveAll(t, g)
 	ctx := ctxOf(t)
 	admin := pullClient(t, url, adminUser, adminPass)
 

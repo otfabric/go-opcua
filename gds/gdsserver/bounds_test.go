@@ -43,6 +43,7 @@ func TestCertificates_IssuedBound(t *testing.T) {
 		t.Helper()
 		rid, err := start()
 		require.NoError(t, err)
+		e.approve(rid)
 		_, err = self.FinishRequest(ctx, appID, rid)
 		require.NoError(t, err)
 	}

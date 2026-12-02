@@ -3746,6 +3746,10 @@ ECDSA, Ed25519, Ed448); new key pairs as PEM or PFX; the RolePermissions of the 
 the audit events of the GDS NodeSet with `server.WithAuditing`.
 
 `Config{Store, CertificateTypes, Issuers, CAName, CALifetime, CertificateLifetime, CRLLifetime, RSAKeySize, AutoApprove, RequestLifetime, MaxRequests, MaxApplications, SelfAdmin, Now, Logger}`.
+`AutoApprove` approves renewals only: requests whose certificate carries nothing that an approved,
+valid certificate of the application of the same group and type does not; `Approval`
+(`ApprovalAdministrator`, `ApprovalRenewal`) on `Request`, `IssuedCertificate` and `PendingRequest`
+records how a request was approved.
 See [docs/server-guide.md](docs/server-guide.md#global-discovery-server-pull-model).
 
 ## Package `uafx`

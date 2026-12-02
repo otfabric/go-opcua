@@ -319,7 +319,7 @@ func crlsRevoke(crls [][]byte, cert *x509.Certificate) bool {
 
 // startGDSGoServer starts a go-opcua server with gdsserver: the RSA CA is
 // that of the test PKI, the user gds-admin has the DiscoveryAdmin and
-// CertificateAuthorityAdmin roles.
+// CertificateAuthorityAdmin roles, and every request is approved.
 func startGDSGoServer(t *testing.T) (string, *gdsserver.GDS) {
 	t.Helper()
 	caCert, caKey := loadTestCA(t)
@@ -365,7 +365,30 @@ func startGDSGoServer(t *testing.T) (string, *gdsserver.GDS) {
 	if err := s.Start(context.Background()); err != nil {
 		t.Fatalf("server.Start: %v", err)
 	}
+	// The CertificateAuthority approves every request (GDS.ApproveRequest):
+	// AutoApprove holds the first request of an application, and the client
+	// calls FinishRequest until the certificate is issued.
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+			}
+			for _, r := range g.Requests() {
+				if r.State == gdsserver.RequestPending {
+					_ = g.ApproveRequest(context.Background(), r.ID, true)
+				}
+			}
+		}
+	}()
 	cleanup.Register(t, func() {
+		close(done)
+		<-stopped
 		g.Close()
 		_ = s.Close()
 	})

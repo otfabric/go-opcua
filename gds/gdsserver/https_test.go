@@ -81,6 +81,7 @@ func TestHTTPS(t *testing.T) {
 	ca := gds.NewPullClient(dial(full, userCAAdmin))
 	req, err := ca.StartSigningRequest(ctx, appID, nil, nil, csr)
 	require.NoError(t, err)
+	e.approve(req)
 	_, err = ca.FinishRequest(ctx, appID, req)
 	require.NoError(t, err)
 	_, err = ca.StartNewKeyPairRequest(ctx, appID, nil)

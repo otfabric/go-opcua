@@ -294,6 +294,7 @@ func TestIssuers(t *testing.T) {
 	self := e.anonymous()
 	reqID, err := self.StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
+	e.approve(reqID)
 	res, err := self.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	require.NoError(t, e.caAdmin().RevokeCertificate(ctx, appID, res.Certificate))
@@ -528,6 +529,7 @@ func TestConcurrentFinish(t *testing.T) {
 	for range 3 {
 		reqID, err := clients[0].StartNewKeyPairRequest(ctx, appID, nil)
 		require.NoError(t, err)
+		e.approve(reqID)
 		var wg sync.WaitGroup
 		results := make([]error, len(clients))
 		for i, c := range clients {
@@ -623,6 +625,7 @@ func TestRequestGoneWhileIssuing(t *testing.T) {
 	reqID, err := e.anonymous().StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
 	rid = e.gds.RequestID(reqID)
+	e.approve(reqID)
 	armed.Store(true)
 	_, err = e.anonymous().FinishRequest(ctx, appID, reqID)
 	armed.Store(false)
@@ -660,12 +663,14 @@ func TestRevokedWhileIssuing(t *testing.T) {
 	key := newKey(t, testpki.CurveP256)
 	first, err := ca.StartSigningRequest(ctx, appID, nil, nil, csrFor(t, key, testClientURI))
 	require.NoError(t, err)
+	e.approve(first)
 	res, err := ca.FinishRequest(ctx, appID, first)
 	require.NoError(t, err)
 	cert = res.Certificate
 	self := e.pull(dialOpts{cert: cert, key: key})
 	reqID, err := self.StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
+	e.approve(reqID)
 	rid = e.gds.RequestID(reqID)
 	armed.Store(true)
 	_, err = self.FinishRequest(ctx, appID, reqID)
@@ -694,9 +699,15 @@ func TestRevocationEndsRequests(t *testing.T) {
 		require.NoError(t, err)
 		return rid
 	}
-	res, err := ca.FinishRequest(ctx, appID, start(appID))
+	first := start(appID)
+	e.approve(first)
+	res, err := ca.FinishRequest(ctx, appID, first)
 	require.NoError(t, err)
+	// open is a renewal that AutoApprove approves; kept waits.
 	open, kept := start(appID), start(other)
+	require.Equal(t, ApprovalRenewal, e.pending(open).Approval)
+	require.Equal(t, RequestPending, e.pending(kept).State)
+	e.approve(kept)
 
 	failOn(e.store, "DeleteRequest")
 	require.ErrorIs(t, ca.RevokeCertificate(ctx, appID, res.Certificate), ua.StatusBadInternalError)
@@ -710,8 +721,12 @@ func TestRevocationEndsRequests(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadInvalidArgument)
 	_, err = ca.FinishRequest(ctx, other, kept)
 	require.NoError(t, err)
-	// A new request of the application is possible.
-	_, err = ca.FinishRequest(ctx, appID, start(appID))
+	// A new request of the application is possible; the revoked certificate
+	// authorizes nothing.
+	again := start(appID)
+	require.Equal(t, RequestPending, e.pending(again).State)
+	e.approve(again)
+	_, err = ca.FinishRequest(ctx, appID, again)
 	require.NoError(t, err)
 }
 

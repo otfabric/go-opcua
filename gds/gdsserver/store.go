@@ -30,6 +30,11 @@ import (
 // The values passed to a Store and returned by it are not shared with the
 // GDS afterwards: an implementation may keep them as they are, and must
 // not change them.
+//
+// A Store keeps every field, those added in later versions too:
+// Request.Approval and IssuedCertificate.Approval are what Config.AutoApprove
+// decides with. One that loses them makes the GDS hold the requests for
+// GDS.ApproveRequest; it never approves more.
 type Store interface {
 	// Load returns the complete state, the zero State for a new store.
 	Load(ctx context.Context) (*State, error)
@@ -90,7 +95,32 @@ type IssuedCertificate struct {
 	// CertificateGroup is the group it was issued for: GroupApplication,
 	// GroupHTTPS or GroupUserToken.
 	CertificateGroup string
+	// Approval is that of the request it was issued for. ApprovalNone, as
+	// for a certificate an earlier version issued, which did not record it,
+	// authorizes no request of Config.AutoApprove.
+	Approval Approval
 }
+
+// Approval tells how a certificate request was approved, and so whether the
+// certificate issued for it authorizes Config.AutoApprove to approve later
+// requests of the application for what the certificate carries.
+type Approval string
+
+// The approvals of a request.
+const (
+	// ApprovalNone: not approved, or approved by an earlier version of the
+	// GDS that did not record how. It authorizes nothing.
+	ApprovalNone Approval = ""
+	// ApprovalAdministrator: GDS.ApproveRequest approved it.
+	ApprovalAdministrator Approval = "Administrator"
+	// ApprovalRenewal: Config.AutoApprove approved it, because a certificate
+	// of the application that was issued with an approval that authorizes
+	// carries everything its certificate gets.
+	ApprovalRenewal Approval = "Renewal"
+)
+
+// authorizes reports an approval that authorizes Config.AutoApprove.
+func (a Approval) authorizes() bool { return a == ApprovalAdministrator || a == ApprovalRenewal }
 
 // The certificate groups of the Directory, as Request.CertificateGroup and
 // IssuedCertificate.CertificateGroup name them.
@@ -105,8 +135,8 @@ type RequestState int
 
 // The states of a certificate request (Part 12 §7.9.5): a new request
 // waits for the approval of a CertificateAuthorityAdmin (or is approved at
-// once with Config.AutoApprove); FinishRequest issues the certificate of an
-// approved request and removes the request.
+// once with Config.AutoApprove, within what it authorizes); FinishRequest
+// issues the certificate of an approved request and removes the request.
 const (
 	RequestPending RequestState = iota
 	RequestApproved
@@ -156,6 +186,20 @@ type Request struct {
 	DomainNames        []string
 	PrivateKeyFormat   string
 	PrivateKeyPassword string
+
+	// ApplicationURI is the ApplicationUri the certificate gets and
+	// ApplicationName the first name of the application, its common name
+	// when the request names no subject: those of the record when the
+	// request is made, as DomainNames. A request stored by an earlier
+	// version has neither and gets those of the record when GDS.ApproveRequest
+	// approves it.
+	ApplicationURI  string
+	ApplicationName string
+
+	// Approval tells how the request was approved (State RequestApproved).
+	// A request that an earlier version approved has none and waits for
+	// GDS.ApproveRequest again.
+	Approval Approval
 }
 
 // Issuer is a certificate authority of the GDS.

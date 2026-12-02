@@ -72,6 +72,7 @@ func TestApplicationURI(t *testing.T) {
 	ca := e.caAdmin()
 	reqID, err := ca.StartNewKeyPairRequest(ctx, a, nil)
 	require.NoError(t, err)
+	e.approve(reqID)
 	res, err := ca.FinishRequest(ctx, a, reqID)
 	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(res.Certificate)
@@ -124,6 +125,7 @@ func TestApplicationURI_Stored(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadEntryExists)
 
 	// It gets no certificate, for an administrator neither.
+	e.approve(req)
 	_, err = ca.FinishRequest(ctx, old, req)
 	require.ErrorIs(t, err, ua.StatusBadRequestNotAllowed)
 	_, err = ca.StartNewKeyPairRequest(ctx, old, nil)

@@ -7,6 +7,14 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.50.0
+
+| Change | What to do |
+|---|---|
+| `gdsserver.Config.AutoApprove` approves only renewals: a request whose certificate carries nothing (ApplicationUri, subject, host names, IP addresses) that a certificate of the application of the same group and type does not, one the GDS issued for an approved request and that is neither revoked nor expired. Every other request waits for `GDS.ApproveRequest`: the first request of an application, requests of a CertificateAuthorityAdmin, and names the application gave itself in its DiscoveryUrls. Certificates issued and requests approved before v1.50.0 authorize nothing, and those requests wait again | Expect the first request of each application after the upgrade to wait for one approval; its renewals are approved at once after that. List the requests that wait with `GDS.Requests` (each with its ApplicationUri, DomainNames and subject), check the names, and call `GDS.ApproveRequest(ctx, r.ID, true)`, or `false` to reject one. Until then FinishRequest returns `Bad_NothingToDo`: give the clients that enroll (`gds.PullClient.WaitForCertificate`, `Enroll`) a timeout that leaves time for the approval. An application whose host names change gets a certificate for the new ones after an approval |
+| The ApplicationUri and the application name a certificate gets are fixed when the request is made, as its host names were | Change the record before the request, not between the approval and FinishRequest |
+| A `Store` of your own keeps `Request.Approval`, `Request.ApplicationURI`, `Request.ApplicationName` and `IssuedCertificate.Approval` | Persist the new fields. A Store that drops them makes the GDS hold every request for approval |
+
 ## To v1.49.1
 
 | Change | What to do |

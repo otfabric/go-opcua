@@ -264,6 +264,7 @@ func TestCertificates_NewKeyPair(t *testing.T) {
 		PrivateKeyPassword: "secret",
 	})
 	require.NoError(t, err)
+	e.approve(reqID)
 	res, err := self.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	_, err = gds.DecodePrivateKey(gds.PrivateKeyFormatPEM, res.PrivateKey, "wrong")
@@ -280,6 +281,7 @@ func TestCertificates_NewKeyPair(t *testing.T) {
 	// Without names: those of the discovery URLs and the application name.
 	reqID, err = self.StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
+	e.approve(reqID)
 	res, err = self.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	cert, err = x509.ParseCertificate(res.Certificate)
@@ -292,6 +294,7 @@ func TestCertificates_NewKeyPair(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 	reqID, err = e.caAdmin().StartNewKeyPairRequest(ctx, appID, &gds.NewKeyPairRequest{DomainNames: []string{"other.example"}})
 	require.NoError(t, err)
+	e.approve(reqID)
 	_, err = e.caAdmin().FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 
@@ -326,6 +329,7 @@ func TestCertificates_AllTypes(t *testing.T) {
 	for _, typ := range DefaultCertificateTypes {
 		reqID, err := self.StartNewKeyPairRequest(ctx, appID, &gds.NewKeyPairRequest{CertificateType: typ})
 		require.NoError(t, err, typ)
+		e.approve(reqID)
 		res, err := self.FinishRequest(ctx, appID, reqID)
 		require.NoError(t, err, typ)
 		key, err := gds.DecodePrivateKey(gds.PrivateKeyFormatPEM, res.PrivateKey, "")
@@ -360,6 +364,7 @@ func TestCertificates_AllTypes(t *testing.T) {
 		}[curve]
 		reqID, err := self.StartSigningRequest(ctx, appID, nil, typ, csrFor(t, newKey(t, curve), testClientURI))
 		require.NoError(t, err, curve)
+		e.approve(reqID)
 		res, err := self.FinishRequest(ctx, appID, reqID)
 		require.NoError(t, err, curve)
 		cert, err := uapolicy.ParseCertificate(res.Certificate)
@@ -371,6 +376,7 @@ func TestCertificates_AllTypes(t *testing.T) {
 	}
 	reqID, err := self.StartSigningRequest(ctx, appID, nil, gds.RsaSha256ApplicationCertificateType, csrFor(t, p.ClientKey, testClientURI))
 	require.NoError(t, err)
+	e.approve(reqID)
 	_, err = self.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 
@@ -403,6 +409,7 @@ func TestCertificates_SelfAdminByIssuedCertificate(t *testing.T) {
 	ca := e.caAdmin()
 	reqID, err := ca.StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
+	e.approve(reqID)
 	res, err := ca.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	key, err := gds.DecodePrivateKey(gds.PrivateKeyFormatPEM, res.PrivateKey, "")
@@ -437,6 +444,7 @@ func TestCertificates_Revocation(t *testing.T) {
 		t.Helper()
 		reqID, err := self.StartNewKeyPairRequest(ctx, appID, nil)
 		require.NoError(t, err)
+		e.approve(reqID)
 		res, err := self.FinishRequest(ctx, appID, reqID)
 		require.NoError(t, err)
 		return res.Certificate

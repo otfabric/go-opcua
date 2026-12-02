@@ -19,3 +19,5 @@ Include a clear description, steps to reproduce, and the impact. We will acknowl
 ## Security-related documentation
 
 For configuration and usage (certificates, encryption policies, authentication), see [docs/security.md](docs/security.md).
+What a Global Discovery Server approves, and what `gdsserver.Config.AutoApprove` approves
+without an administrator, is in [docs/security.md](docs/security.md#approving-gds-certificate-requests).

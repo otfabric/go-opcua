@@ -147,6 +147,7 @@ func TestFileStore_GDS(t *testing.T) {
 	appID := e.registerClient()
 	reqID, err := e.anonymous().StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
+	e.approve(reqID)
 	_, err = e.anonymous().FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	for _, sub := range []string{"applications", "requests", "issuers"} {

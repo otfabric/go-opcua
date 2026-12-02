@@ -1,5 +1,54 @@
 # go-opcua Releases
 
+## v1.50.0
+
+**Date:** 2026-12-02
+**Previous release:** v1.49.1
+
+A GDS with `Config.AutoApprove` approves the renewals of what was approved, and every
+other certificate request waits for its CertificateAuthority. Check
+[docs/upgrading.md](docs/upgrading.md#to-v1500) before the upgrade.
+
+### Breaking
+
+- gds/gdsserver: `Config.AutoApprove` approves a certificate request at once only when
+  the application has a certificate of the same certificate group and type that carries
+  everything the new one gets: its ApplicationUri, its subject and each of its host
+  names and IP addresses. That certificate must have been issued by the GDS for a
+  request that `GDS.ApproveRequest` approved, or that AutoApprove approved this way, and
+  be neither revoked (RevokeCertificate, UnregisterApplication, or on the CRL of its CA)
+  nor expired. Every other request waits for `GDS.ApproveRequest` and FinishRequest
+  returns `Bad_NothingToDo` until then (Part 12 §7.9.5): the first request of an
+  application, a request of a CertificateAuthorityAdmin, and a request for a host name
+  or IP address that only the record has. An application may still change its own
+  DiscoveryUrls (Part 12 §6.5.7); the names it gets that way are no longer certified
+  without an approval. AutoApprove approved every request. No option restores that: it
+  is not safe, since it certified host names that nobody approved. Certificates issued
+  and requests approved before v1.50.0 do not record how they were approved: those
+  certificates authorize nothing, and those requests wait for approval again.
+- gds/gdsserver: the ApplicationUri and the application name (the common name of a
+  certificate whose request names no subject) of a certificate are fixed when the
+  request is made, as its host names already were. FinishRequest issues the certificate
+  that was approved, whatever UpdateApplication changed between the approval and the
+  issuance. The application name was taken when the certificate was issued. No option
+  restores that: what is issued has to be what was approved.
+
+### Added
+
+- gds/gdsserver: `Approval` (`ApprovalNone`, `ApprovalAdministrator`, `ApprovalRenewal`)
+  tells how a request was approved, in `Request.Approval`, `IssuedCertificate.Approval`
+  and `PendingRequest.Approval`; `Request.ApplicationURI` and `Request.ApplicationName`
+  hold what the certificate gets of the record. `MemoryStore` and `FileStore` keep them,
+  and the files of earlier versions load. A `Store` of the application has to keep them
+  too; one that does not makes the GDS hold requests for approval.
+
+### Changed
+
+- examples/gds-pull approves the requests with `GDS.ApproveRequest` instead of
+  `Config.AutoApprove`.
+
+---
+
 ## v1.49.1
 
 **Date:** 2026-12-02

@@ -9,6 +9,7 @@ import (
 	"crypto/elliptic"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"errors"
 	"fmt"
 	"net"
@@ -87,33 +88,80 @@ func (g *GDS) pruneRequestsLocked(ctx context.Context) {
 }
 
 // addRequestLocked stores a new request of the application and returns
-// its RequestId.
-func (g *GDS) addRequestLocked(ctx context.Context, req *Request) (*ua.NodeID, ua.StatusCode) {
+// its RequestId. What the certificate gets of the record is fixed now
+// (Request.ApplicationURI, ApplicationName).
+func (g *GDS) addRequestLocked(ctx context.Context, app *Application, req *Request) (*ua.NodeID, ua.StatusCode) {
 	g.pruneRequestsLocked(ctx)
 	n := 0
 	for _, r := range g.reqs {
-		if r.ApplicationID == req.ApplicationID {
+		if r.ApplicationID == app.ID {
 			n++
 		}
 	}
-	if n >= g.cfg.MaxRequests {
-		return nil, ua.StatusBadTooManyOperations
-	}
-	if app := g.apps[req.ApplicationID]; app != nil && n+len(g.unexpiredLocked(app)) >= g.cfg.MaxCertificates {
+	if n >= g.cfg.MaxRequests || n+len(g.unexpiredLocked(app)) >= g.cfg.MaxCertificates {
 		return nil, ua.StatusBadTooManyOperations
 	}
 	req.ID = uuid.NewString()
+	req.ApplicationID = app.ID
 	req.Created = g.now()
-	if g.cfg.AutoApprove {
-		req.State = RequestApproved
+	req.ApplicationURI = app.Record.ApplicationURI
+	req.ApplicationName = firstName(app.Record)
+	if g.cfg.AutoApprove && g.authorizedLocked(app, req) {
+		req.State, req.Approval = RequestApproved, ApprovalRenewal
 	}
 	if err := g.store.PutRequest(ctx, req); err != nil {
 		g.log.Warn("gds: storing the request failed", "error", err)
 		return nil, ua.StatusBadInternalError
 	}
 	g.reqs[req.ID] = req
-	g.log.Info("gds: certificate request", "application_id", req.ApplicationID, "request_id", req.ID, "state", req.State)
+	g.log.Info("gds: certificate request", "application_id", req.ApplicationID, "request_id", req.ID, "state", req.State,
+		"approval", req.Approval)
 	return g.guidNode(req.ID), ua.StatusOK
+}
+
+// firstName returns the first ApplicationName of a record, "" if it has none.
+func firstName(rec *gds.ApplicationRecord) string {
+	if len(rec.ApplicationNames) > 0 && rec.ApplicationNames[0] != nil {
+		return rec.ApplicationNames[0].Text
+	}
+	return ""
+}
+
+// authorizedLocked reports whether Config.AutoApprove may approve a request:
+// the application has a certificate of the group and type of the request
+// that the GDS issued with an approval that authorizes (Approval.authorizes),
+// that is neither revoked nor expired, and that carries everything the
+// certificate of the request gets: the ApplicationUri, the subject and each
+// host name and IP address. What the record says now authorizes nothing.
+func (g *GDS) authorizedLocked(app *Application, req *Request) bool {
+	l, err := leafOf(req)
+	if err != nil {
+		return false
+	}
+	// The subject of a certificate is its RDNSequence as the template has it
+	// (crypto/x509).
+	subject, err := asn1.Marshal(l.subject.ToRDNSequence())
+	if err != nil {
+		return false
+	}
+	now := g.now()
+	for _, ic := range g.validIssuedLocked(app, g.groupByKey(req.CertificateGroup)) {
+		if !ic.Approval.authorizes() || ic.CertificateType != req.CertificateType {
+			continue
+		}
+		cert, _ := uapolicy.ParseCertificate(ic.Certificate)
+		if now.After(cert.NotAfter) || !bytes.Equal(cert.RawSubject, subject) || !slices.Contains(certURIs(cert), l.uri) {
+			continue
+		}
+		if !slices.ContainsFunc(l.dns, func(d string) bool {
+			return !slices.ContainsFunc(cert.DNSNames, func(c string) bool { return strings.EqualFold(c, d) })
+		}) && !slices.ContainsFunc(l.ips, func(ip net.IP) bool {
+			return !slices.ContainsFunc(cert.IPAddresses, ip.Equal)
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseCSR parses a PKCS #10 request, with the keys of every certificate
@@ -176,8 +224,7 @@ func (g *GDS) startSigningRequest(ctx context.Context, c *caller, args []*ua.Var
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	rid, sc := g.addRequestLocked(ctx, &Request{
-		ApplicationID:      app.ID,
+	rid, sc := g.addRequestLocked(ctx, app, &Request{
 		CertificateType:    ct.id,
 		CertificateGroup:   gr.key,
 		CertificateRequest: slices.Clone(der),
@@ -280,8 +327,7 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 			return nil, sc
 		}
 	}
-	rid, sc := g.addRequestLocked(ctx, &Request{
-		ApplicationID:      app.ID,
+	rid, sc := g.addRequestLocked(ctx, app, &Request{
 		CertificateType:    ct.id,
 		CertificateGroup:   gr.key,
 		SubjectName:        subject,
@@ -303,7 +349,9 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 // approval, Bad_RequestNotAllowed when it was rejected (or is of a record that
 // gets no certificate, see isNormal) and
 // Bad_InvalidArgument for an unknown or completed request. The rights of the
-// caller, and the request, are those when the certificate is issued.
+// caller, and the request, are those when the certificate is issued; the
+// certificate is what the request fixed (leafOf), whatever the record says
+// meanwhile.
 func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	if sc := c.channelCheck(true); sc != ua.StatusOK {
 		return nil, sc
@@ -339,13 +387,12 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 		return nil, sc
 	}
 	req = cloneRequest(req)
-	rec := cloneRecord(app.Record)
 	g.issuing[rid] = true
 	g.mu.Unlock()
 
 	// Key generation and signing happen without the lock (g.cas does not
 	// change after Attach, nor do the certificate and key of a CA).
-	certDER, keyPEM, issuer, sc := g.issue(rec, req)
+	certDER, keyPEM, issuer, sc := g.issue(req)
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -363,7 +410,7 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 	}
 	app = cloneApplication(app)
 	app.Certificates = append(g.unexpiredLocked(app), &IssuedCertificate{CertificateType: req.CertificateType, Certificate: certDER,
-		CertificateGroup: req.CertificateGroup})
+		CertificateGroup: req.CertificateGroup, Approval: req.Approval})
 	if sc := g.putApplicationLocked(ctx, app, nil); sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -394,14 +441,12 @@ func (g *GDS) newKey(ct *certType) (crypto.Signer, error) {
 	return ct.generate(g.cfg.RSAKeySize)
 }
 
-// issue makes the certificate (and for a new key pair request the private
-// key, encoded) of an approved request, and returns the CA that signed it.
-func (g *GDS) issue(rec *gds.ApplicationRecord, req *Request) (certDER, keyData []byte, issuer *ca, sc ua.StatusCode) {
-	ct := certTypes[req.CertificateType]
-	now := g.now()
-	l := &leaf{uri: rec.ApplicationURI, notBefore: now.Add(-clockSkew), notAfter: now.Add(g.cfg.CertificateLifetime)}
-	// The host names were fixed when the request was made (Request.
-	// DomainNames), not taken from the record as it is now.
+// leafOf returns the certificate of a request, without its validity and,
+// for a new key pair, its key: all of it as the request fixed it when it
+// was made (DomainNames, ApplicationURI, ApplicationName, the subject), not
+// as the record is now.
+func leafOf(req *Request) (*leaf, error) {
+	l := &leaf{uri: req.ApplicationURI}
 	for _, d := range req.DomainNames {
 		if ip := net.ParseIP(d); ip != nil {
 			l.ips = append(l.ips, ip)
@@ -409,29 +454,39 @@ func (g *GDS) issue(rec *gds.ApplicationRecord, req *Request) (certDER, keyData 
 			l.dns = append(l.dns, d)
 		}
 	}
-	name := ""
-	if len(rec.ApplicationNames) > 0 && rec.ApplicationNames[0] != nil {
-		name = rec.ApplicationNames[0].Text
-	}
-	var key crypto.Signer
 	if len(req.CertificateRequest) > 0 {
 		csr, err := parseCSR(req.CertificateRequest)
 		if err != nil {
-			return nil, nil, nil, ua.StatusBadInvalidArgument
+			return nil, err
 		}
 		l.pub = csr.PublicKey
 		l.subject = csr.Subject
 	} else {
-		var err error
+		l.subject, _ = parseSubjectName(req.SubjectName)
+	}
+	if len(l.subject.Names) == 0 && l.subject.CommonName == "" && len(l.subject.Organization) == 0 {
+		l.subject = pkix.Name{CommonName: req.ApplicationName}
+	}
+	return l, nil
+}
+
+// issue makes the certificate (and for a new key pair request the private
+// key, encoded) of an approved request, and returns the CA that signed it.
+func (g *GDS) issue(req *Request) (certDER, keyData []byte, issuer *ca, sc ua.StatusCode) {
+	ct := certTypes[req.CertificateType]
+	l, err := leafOf(req)
+	if err != nil {
+		return nil, nil, nil, ua.StatusBadInvalidArgument
+	}
+	now := g.now()
+	l.notBefore, l.notAfter = now.Add(-clockSkew), now.Add(g.cfg.CertificateLifetime)
+	var key crypto.Signer
+	if l.pub == nil {
 		if key, err = g.newKey(ct); err != nil {
 			g.log.Warn("gds: key generation failed", "error", err)
 			return nil, nil, nil, ua.StatusBadInternalError
 		}
 		l.pub = key.Public()
-		l.subject, _ = parseSubjectName(req.SubjectName)
-	}
-	if len(l.subject.Names) == 0 && l.subject.CommonName == "" && len(l.subject.Organization) == 0 {
-		l.subject = pkix.Name{CommonName: name}
 	}
 	issuer = g.cas[ct.issuerFor(l.pub)]
 	if issuer == nil {
@@ -439,7 +494,7 @@ func (g *GDS) issue(rec *gds.ApplicationRecord, req *Request) (certDER, keyData 
 		// StartSigningRequest).
 		return nil, nil, nil, ua.StatusBadInvalidArgument
 	}
-	certDER, err := issuer.issue(l)
+	certDER, err = issuer.issue(l)
 	if err != nil {
 		g.log.Warn("gds: signing the certificate failed", "error", err)
 		return nil, nil, nil, ua.StatusBadInternalError
@@ -765,12 +820,15 @@ type PendingRequest struct {
 	// SubjectName is the subject of the certificate: the one
 	// StartNewKeyPairRequest names, or that of the CertificateRequest
 	// (RFC 2253); empty when the request has none, and the certificate gets the
-	// first name of the application. The GDS does not compare it with the
-	// record of the application: whoever approves the request does.
+	// first name the application had when the request was made. The GDS does
+	// not compare it with the record of the application: whoever approves the
+	// request does.
 	SubjectName string
 	// CertificateRequest is the PKCS #10 request (DER) of a
 	// StartSigningRequest.
 	CertificateRequest []byte
+	// Approval tells how an approved request was approved (Request.Approval).
+	Approval Approval
 }
 
 // Requests returns the open certificate requests, oldest first.
@@ -790,6 +848,7 @@ func (g *GDS) Requests() []*PendingRequest {
 			SubjectName:      r.SubjectName,
 
 			CertificateRequest: slices.Clone(r.CertificateRequest),
+			Approval:           r.Approval,
 		}
 		if !p.NewKeyPair {
 			if csr, err := parseCSR(r.CertificateRequest); err == nil {
@@ -819,7 +878,10 @@ var ErrUnknownRequest = errors.New("gdsserver: unknown certificate request")
 
 // ApproveRequest approves (approve true) or rejects a pending certificate
 // request by its ID (the GUID of the RequestId). The CertificateAuthority
-// of an application decides with it when Config.AutoApprove is not set.
+// of an application decides with it about every request that
+// Config.AutoApprove does not approve. A certificate issued for a request it
+// approved authorizes Config.AutoApprove to approve its renewals
+// (ApprovalAdministrator).
 func (g *GDS) ApproveRequest(ctx context.Context, requestID string, approve bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -836,7 +898,12 @@ func (g *GDS) ApproveRequest(ctx context.Context, requestID string, approve bool
 	r = cloneRequest(r)
 	r.State = RequestRejected
 	if approve {
-		r.State = RequestApproved
+		r.State, r.Approval = RequestApproved, ApprovalAdministrator
+		if app := g.apps[r.ApplicationID]; app != nil && r.ApplicationURI == "" {
+			// Of an earlier version: what is approved is the record as it is
+			// now, which GDS.Requests showed.
+			r.ApplicationURI, r.ApplicationName = app.Record.ApplicationURI, firstName(app.Record)
+		}
 	}
 	if err := g.store.PutRequest(ctx, r); err != nil {
 		return err

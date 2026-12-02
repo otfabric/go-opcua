@@ -99,6 +99,7 @@ func (e *env) issueOne(appID *ua.NodeID) []byte {
 	ca := e.caAdmin()
 	rid, err := ca.StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(e.t, err)
+	e.approve(rid)
 	res, err := ca.FinishRequest(ctx, appID, rid)
 	require.NoError(e.t, err)
 	return res.Certificate

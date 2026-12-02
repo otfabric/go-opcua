@@ -121,6 +121,7 @@ func TestAudit(t *testing.T) {
 	require.Equal(t, "PFX", in[5].Value())
 	require.Nil(t, in[6].Value(), "the password is left out")
 
+	e.approve(reqID)
 	res, err := ca.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	ev = next()
@@ -221,6 +222,7 @@ func TestAudit_RBAC(t *testing.T) {
 	reqID, err := e.caAdmin().StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
 	e.requireMethod(t, gdsid.DirectoryStartNewKeyPairRequest, next())
+	e.approve(reqID)
 	_, err = e.caAdmin().FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	e.requireMethod(t, gdsid.DirectoryFinishRequest, next())

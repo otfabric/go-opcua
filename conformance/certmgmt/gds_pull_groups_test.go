@@ -54,6 +54,8 @@ func TestGDSPull_HTTPSGroup(t *testing.T) {
 	require.NoError(t, err)
 	reqID, err := admin.StartSigningRequest(ctx, appID, g.DefaultHTTPSGroup(), ua.NewNumericNodeID(0, id.HTTPSCertificateType), csr)
 	require.NoError(t, err)
+	// AutoApprove holds the first request of an application.
+	require.NoError(t, g.ApproveRequest(ctx, g.RequestID(reqID), true))
 	res, err := admin.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(res.Certificate)
@@ -93,6 +95,7 @@ func TestGDSPull_BrainpoolPFXFileStore(t *testing.T) {
 	require.NoError(t, err)
 	reqID, err := admin.StartSigningRequest(ctx, appID, nil, bp, csr)
 	require.NoError(t, err)
+	require.NoError(t, g.ApproveRequest(ctx, g.RequestID(reqID), true))
 	res, err := admin.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	require.True(t, uapolicy.KeyMatchesCertificate(key, res.Certificate))
@@ -105,6 +108,7 @@ func TestGDSPull_BrainpoolPFXFileStore(t *testing.T) {
 	reqID, err = admin.StartNewKeyPairRequest(ctx, appID, &gds.NewKeyPairRequest{
 		CertificateType: gds.EccNistP256ApplicationCertificateType, PrivateKeyFormat: gds.PrivateKeyFormatPFX, PrivateKeyPassword: "pfx-pw"})
 	require.NoError(t, err)
+	require.NoError(t, g.ApproveRequest(ctx, g.RequestID(reqID), true))
 	res, err = admin.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	k, err := gds.DecodePrivateKey(gds.PrivateKeyFormatPFX, res.PrivateKey, "pfx-pw")
@@ -175,6 +179,7 @@ func TestGDSPull_AuditEvents(t *testing.T) {
 	require.True(t, ev[5].Value().(*ua.NodeID).Equal(g.DefaultApplicationGroup()))
 	require.True(t, ev[6].Value().(*ua.NodeID).Equal(gds.EccNistP256ApplicationCertificateType))
 
+	require.NoError(t, g.ApproveRequest(ctx, g.RequestID(reqID), true))
 	res, err := admin.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	ev = next()

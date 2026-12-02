@@ -670,6 +670,43 @@ listed by GetRejectedList.
   certificate expires and TrustListOutOfDate when a trust list has not been
   updated for `TrustListUpdateFrequency`.
 
+### Approving GDS certificate requests
+
+A GDS (package `gds/gdsserver`) issues a certificate for a request that its
+CertificateAuthority approved (Part 12 §7.9.5): `GDS.Requests` lists the requests
+with the host names, IP addresses and subject the certificate gets, and
+`GDS.ApproveRequest` approves or rejects one. FinishRequest returns
+`Bad_NothingToDo` until then. What the certificate gets is fixed when the request is
+made; a later UpdateApplication does not change what is issued.
+
+`Config.AutoApprove` approves renewals and nothing else. A request is approved at
+once when the application has a certificate that:
+
+- was issued by this GDS for a request that `GDS.ApproveRequest` approved, or that
+  AutoApprove approved this way (`IssuedCertificate.Approval` records which);
+- is of the same certificate group and certificate type;
+- is neither revoked (RevokeCertificate, UnregisterApplication, or on the CRL of its
+  CA) nor expired;
+- carries the ApplicationUri, the subject and every host name and IP address of the
+  new certificate.
+
+Every other request waits for `GDS.ApproveRequest`, whoever makes it, a
+CertificateAuthorityAdmin too:
+
+- the first request of an application;
+- a request for a host name or IP address that no such certificate carries,
+  including names the application gave itself: an application may change its
+  DiscoveryUrls (Part 12 §6.5.7), and discovery information is no authorization
+  for a certificate;
+- another subject, another certificate type, or the other certificate group.
+
+Certificates issued before v1.50.0 do not record how they were approved and
+authorize nothing, and requests approved before v1.50.0 wait for approval again.
+After one approval of an application's request its renewals are approved again. A
+`Store` other than `MemoryStore` and `FileStore` keeps `Request.Approval`,
+`Request.ApplicationURI`, `Request.ApplicationName` and `IssuedCertificate.Approval`;
+one that loses them makes the GDS hold requests, never approve more.
+
 ### Inline credentials
 
 The password of a broker may be in the properties of a PubSub configuration. It is better
@@ -2121,6 +2158,7 @@ A client makes a `MemoryFile` at most 16 MiB large (`MaxSize`), and a `MemoryDir
 - [ ] With the Brainpool policies, or on a small machine, lower `WithHandshakeRate` to what its CPUs can do beside the established sessions
 - [ ] Keep `WithOperationLimits` and the monitored item limits as small as the clients allow; enable `WithQuery` only where clients need it
 - [ ] With `WithPushManagement`, grant SecurityAdmin to authenticated users only and persist changes with `pushstore.OpenDir` (or another `CertificateStore`) if they must survive a restart; keep its directory on local storage, owned by the server's user
+- [ ] On a GDS, check the host names and the subject of each request in `GDS.Requests` before `GDS.ApproveRequest` approves it; `Config.AutoApprove` approves only renewals of what was approved ([Approving GDS certificate requests](#approving-gds-certificate-requests))
 - [ ] On a Local Discovery Server, keep secured registration (no `LDSAllowInsecureRegistration`) and configure `WithClientTrustList`
 - [ ] Enable `WithMulticastDiscovery` only on interfaces where the server should be discoverable, and never trust a discovered URL without validating the server certificate
 - [ ] Monitor certificate expiration dates

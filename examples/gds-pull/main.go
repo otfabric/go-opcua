@@ -7,16 +7,18 @@
 //
 // Everything runs in one process:
 //
-//  1. a GDS on opc.tcp://localhost:4850 with a generated CA, approving every
-//     request (gdsserver.Config.AutoApprove),
+//  1. a GDS on opc.tcp://localhost:4850 with a generated CA, whose
+//     CertificateAuthority approves every request it lists
+//     (gdsserver.GDS.Requests, GDS.ApproveRequest),
 //  2. an administrator (DiscoveryAdmin and CertificateAuthorityAdmin) that
 //     registers a server application and enrolls it (gds.PullClient.Enroll),
 //  3. the enrolled server, started with Enrollment.ServerOptions, and a
 //     client enrolled the same way that connects to it.
 //
 // A GDS in production has the key of its CA in an HSM or a file that only it
-// reads, approves the requests itself, and validates its administrators against
-// a directory of users.
+// reads, checks the names and the subject of a request before it approves it
+// (gdsserver.Config.AutoApprove approves only the renewals of what was approved),
+// and validates its administrators against a directory of users.
 //
 // Usage:
 //
@@ -156,7 +158,6 @@ func startGDS(ctx context.Context, cert []byte, key crypto.Signer, adminCert []b
 	}
 	gd, err := gdsserver.Attach(srv, gdsserver.Config{
 		CertificateTypes: []*ua.NodeID{gds.EccNistP256ApplicationCertificateType},
-		AutoApprove:      true,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -165,9 +166,38 @@ func startGDS(ctx context.Context, cert []byte, key crypto.Signer, adminCert []b
 	if err := srv.Start(ctx); err != nil {
 		log.Fatal(err)
 	}
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go approve(gd, done, stopped)
 	return "opc.tcp://localhost:4850", func() {
+		close(done)
+		<-stopped
 		gd.Close()
 		_ = srv.Close()
+	}
+}
+
+// approve is the CertificateAuthority of the example: it approves every
+// request that waits, until done is closed.
+func approve(gd *gdsserver.GDS, done <-chan struct{}, stopped chan<- struct{}) {
+	defer close(stopped)
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+		}
+		for _, r := range gd.Requests() {
+			if r.State != gdsserver.RequestPending {
+				continue
+			}
+			if err := gd.ApproveRequest(context.Background(), r.ID, true); err != nil {
+				log.Printf("approve %s: %v", r.ID, err)
+				continue
+			}
+			log.Printf("approved the request of %s for %v", r.ApplicationURI, r.DomainNames)
+		}
 	}
 }
 

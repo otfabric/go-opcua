@@ -55,6 +55,7 @@ func TestGroups_HTTPS(t *testing.T) {
 	require.NoError(t, err)
 	reqID, err := ca.StartSigningRequest(ctx, appID, httpsGroup, httpsType, der)
 	require.NoError(t, err)
+	e.approve(reqID)
 	res, err := ca.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(res.Certificate)
@@ -95,6 +96,7 @@ func TestGroups_HTTPS(t *testing.T) {
 	// A key the GDS generates, ECDSA as the GDS has no RSA CA.
 	reqID, err = ca.StartNewKeyPairRequest(ctx, appID, &gds.NewKeyPairRequest{CertificateGroup: httpsGroup})
 	require.NoError(t, err)
+	e.approve(reqID)
 	res, err = ca.FinishRequest(ctx, appID, reqID)
 	require.NoError(t, err)
 	k, err := gds.DecodePrivateKey(gds.PrivateKeyFormatPEM, res.PrivateKey, "")
@@ -197,6 +199,7 @@ func TestPFX(t *testing.T) {
 	for _, format := range []string{gds.PrivateKeyFormatPFX, "pfx"} {
 		reqID, err := self.StartNewKeyPairRequest(ctx, appID, &gds.NewKeyPairRequest{PrivateKeyFormat: format, PrivateKeyPassword: "secret"})
 		require.NoError(t, err)
+		e.approve(reqID)
 		res, err := self.FinishRequest(ctx, appID, reqID)
 		require.NoError(t, err)
 		key, certs, err := uapolicy.ParsePFX(res.PrivateKey, "secret")

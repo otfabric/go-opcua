@@ -99,9 +99,20 @@ type Config struct {
 	// (default 2048). A generated RSA CA has 3072 bits.
 	RSAKeySize int
 
-	// AutoApprove approves every certificate request when it is made. By
-	// default a request waits until GDS.ApproveRequest approves or rejects
-	// it, and FinishRequest returns Bad_NothingToDo until then.
+	// AutoApprove approves a certificate request when it is made if the
+	// application has a certificate of the same certificate group and type
+	// that carries everything the new one gets: its ApplicationUri, its
+	// subject and each of its host names and IP addresses. That certificate
+	// must have been issued by this GDS for a request that GDS.ApproveRequest
+	// approved, or that AutoApprove approved this way
+	// (IssuedCertificate.Approval), and be neither revoked nor expired. A
+	// renewal is approved; any other request waits for GDS.ApproveRequest, as
+	// by default, the first request of an application, one with a host name
+	// that the application's DiscoveryUrls got since, and requests of a
+	// CertificateAuthorityAdmin included. The DiscoveryUrls of the record
+	// alone authorize nothing. Certificates issued before v1.50.0 do not
+	// record their approval and authorize nothing either. FinishRequest
+	// returns Bad_NothingToDo while a request waits.
 	AutoApprove bool
 
 	// RequestLifetime is how long a request that FinishRequest did not
@@ -308,9 +319,17 @@ func (g *GDS) load(ctx context.Context) error {
 		}
 	}
 	for _, r := range st.Requests {
-		if r != nil && r.ID != "" {
-			g.reqs[r.ID] = r
+		if r == nil || r.ID == "" {
+			continue
 		}
+		if r.State == RequestApproved && (!r.Approval.authorizes() || r.ApplicationURI == "") {
+			// Approved by a version that did not record how, or what: it
+			// waits for an administrator.
+			r.State, r.Approval = RequestPending, ApprovalNone
+			g.log.Warn("gds: an approved certificate request of an earlier version waits for approval again",
+				"application_id", r.ApplicationID, "request_id", r.ID)
+		}
+		g.reqs[r.ID] = r
 	}
 	g.meta = st.Meta
 	if g.meta == nil {

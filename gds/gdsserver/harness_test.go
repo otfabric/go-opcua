@@ -243,6 +243,32 @@ func clientRecord() *gds.ApplicationRecord {
 	return r
 }
 
+// approve approves a request that waits, as the CertificateAuthority does
+// (GDS.ApproveRequest): Config.AutoApprove holds every request that no
+// certificate of the application authorizes, its first one too.
+func (e *env) approve(reqID *ua.NodeID) {
+	e.t.Helper()
+	rid := e.gds.RequestID(reqID)
+	for _, r := range e.gds.Requests() {
+		if r.ID == rid && r.State == RequestPending {
+			require.NoError(e.t, e.gds.ApproveRequest(context.Background(), rid, true))
+		}
+	}
+}
+
+// pending returns the open request with the RequestId (GDS.Requests).
+func (e *env) pending(reqID *ua.NodeID) *PendingRequest {
+	e.t.Helper()
+	rid := e.gds.RequestID(reqID)
+	for _, r := range e.gds.Requests() {
+		if r.ID == rid {
+			return r
+		}
+	}
+	e.t.Fatalf("no request %s", rid)
+	return nil
+}
+
 // selfAdminAll accepts every certificate with the URI of the record.
 func selfAdminAll(*gds.ApplicationRecord, *x509.Certificate) bool { return true }
 

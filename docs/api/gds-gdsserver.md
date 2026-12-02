@@ -40,7 +40,7 @@ The methods carry the RolePermissions of the GDS NodeSet, which the server and t
 
 #### Certificate requests {#hdr-Certificate_requests}
 
-A request waits for approval (GDS.Requests, GDS.ApproveRequest) unless Config.AutoApprove is set; FinishRequest returns Bad\_NothingToDo while it waits and issues the certificate once it is approved. A signing request must carry the ApplicationUri of the application and a key of the certificate type, of any key type (uapolicy parses and checks the request); the issued certificate gets the host names of the discovery URLs as they are when the request is made (Request.DomainNames, shown by GDS.Requests): a later UpdateApplication does not change them, and a wildcard host is refused with Bad\_InvalidArgument. The private key of StartNewKeyPairRequest is returned as PEM (PKCS #8, encrypted with PBES2 when a password is given) or PFX (PKCS #12 with the certificate and its issuer, protected with the password).
+A request waits for approval (GDS.Requests, GDS.ApproveRequest); FinishRequest returns Bad\_NothingToDo while it waits and issues the certificate once it is approved. Config.AutoApprove approves renewals at once: a request whose certificate carries nothing (ApplicationUri, subject, host names, IP addresses) that a certificate of the application of the same group and type does not, one that the GDS issued with an approval (IssuedCertificate.Approval) and that is neither revoked nor expired. Every other request waits, the first request of an application too: the DiscoveryUrls that an application may change itself (Part 12 §6.5.7) are no authorization for a certificate. What the certificate gets of the record is fixed when the request is made, and FinishRequest issues that. A signing request must carry the ApplicationUri of the application and a key of the certificate type, of any key type (uapolicy parses and checks the request); the issued certificate gets the host names of the discovery URLs as they are when the request is made (Request.DomainNames, shown by GDS.Requests): a later UpdateApplication does not change them, and a wildcard host is refused with Bad\_InvalidArgument. The private key of StartNewKeyPairRequest is returned as PEM (PKCS #8, encrypted with PBES2 when a password is given) or PFX (PKCS #12 with the certificate and its issuer, protected with the password).
 
 #### Audit events {#hdr-Audit_events}
 
@@ -125,6 +125,30 @@ type Application struct {
 
 Application is an application of the directory.
 
+### type Approval
+
+```go
+type Approval string
+```
+
+Approval tells how a certificate request was approved, and so whether the certificate issued for it authorizes Config.AutoApprove to approve later requests of the application for what the certificate carries.
+
+```go
+const (
+	// ApprovalNone: not approved, or approved by an earlier version of the
+	// GDS that did not record how. It authorizes nothing.
+	ApprovalNone Approval = ""
+	// ApprovalAdministrator: GDS.ApproveRequest approved it.
+	ApprovalAdministrator Approval = "Administrator"
+	// ApprovalRenewal: Config.AutoApprove approved it, because a certificate
+	// of the application that was issued with an approval that authorizes
+	// carries everything its certificate gets.
+	ApprovalRenewal Approval = "Renewal"
+)
+```
+
+The approvals of a request.
+
 ### type Config
 
 ```go
@@ -175,9 +199,20 @@ type Config struct {
 	// (default 2048). A generated RSA CA has 3072 bits.
 	RSAKeySize int
 
-	// AutoApprove approves every certificate request when it is made. By
-	// default a request waits until GDS.ApproveRequest approves or rejects
-	// it, and FinishRequest returns Bad_NothingToDo until then.
+	// AutoApprove approves a certificate request when it is made if the
+	// application has a certificate of the same certificate group and type
+	// that carries everything the new one gets: its ApplicationUri, its
+	// subject and each of its host names and IP addresses. That certificate
+	// must have been issued by this GDS for a request that GDS.ApproveRequest
+	// approved, or that AutoApprove approved this way
+	// (IssuedCertificate.Approval), and be neither revoked nor expired. A
+	// renewal is approved; any other request waits for GDS.ApproveRequest, as
+	// by default, the first request of an application, one with a host name
+	// that the application's DiscoveryUrls got since, and requests of a
+	// CertificateAuthorityAdmin included. The DiscoveryUrls of the record
+	// alone authorize nothing. Certificates issued before v1.50.0 do not
+	// record their approval and authorize nothing either. FinishRequest
+	// returns Bad_NothingToDo while a request waits.
 	AutoApprove bool
 
 	// RequestLifetime is how long a request that FinishRequest did not
@@ -338,7 +373,7 @@ The methods need a session over a secured channel; srv should offer SignAndEncry
 func (g *GDS) ApproveRequest(ctx context.Context, requestID string, approve bool) error
 ```
 
-ApproveRequest approves (approve true) or rejects a pending certificate request by its ID (the GUID of the RequestId). The CertificateAuthority of an application decides with it when Config.AutoApprove is not set.
+ApproveRequest approves (approve true) or rejects a pending certificate request by its ID (the GUID of the RequestId). The CertificateAuthority of an application decides with it about every request that Config.AutoApprove does not approve. A certificate issued for a request it approved authorizes Config.AutoApprove to approve its renewals (ApprovalAdministrator).
 
 #### func (GDS) CertificateAuthorityAdminRole
 
@@ -451,6 +486,10 @@ type IssuedCertificate struct {
 	// CertificateGroup is the group it was issued for: GroupApplication,
 	// GroupHTTPS or GroupUserToken.
 	CertificateGroup string
+	// Approval is that of the request it was issued for. ApprovalNone, as
+	// for a certificate an earlier version issued, which did not record it,
+	// authorizes no request of Config.AutoApprove.
+	Approval Approval
 }
 ```
 
@@ -604,12 +643,15 @@ type PendingRequest struct {
 	// SubjectName is the subject of the certificate: the one
 	// StartNewKeyPairRequest names, or that of the CertificateRequest
 	// (RFC 2253); empty when the request has none, and the certificate gets the
-	// first name of the application. The GDS does not compare it with the
-	// record of the application: whoever approves the request does.
+	// first name the application had when the request was made. The GDS does
+	// not compare it with the record of the application: whoever approves the
+	// request does.
 	SubjectName string
 	// CertificateRequest is the PKCS #10 request (DER) of a
 	// StartSigningRequest.
 	CertificateRequest []byte
+	// Approval tells how an approved request was approved (Request.Approval).
+	Approval Approval
 }
 ```
 
@@ -647,6 +689,20 @@ type Request struct {
 	DomainNames        []string
 	PrivateKeyFormat   string
 	PrivateKeyPassword string
+
+	// ApplicationURI is the ApplicationUri the certificate gets and
+	// ApplicationName the first name of the application, its common name
+	// when the request names no subject: those of the record when the
+	// request is made, as DomainNames. A request stored by an earlier
+	// version has neither and gets those of the record when GDS.ApproveRequest
+	// approves it.
+	ApplicationURI  string
+	ApplicationName string
+
+	// Approval tells how the request was approved (State RequestApproved).
+	// A request that an earlier version approved has none and waits for
+	// GDS.ApproveRequest again.
+	Approval Approval
 }
 ```
 
@@ -668,7 +724,7 @@ const (
 )
 ```
 
-The states of a certificate request (Part 12 §7.9.5): a new request waits for the approval of a CertificateAuthorityAdmin (or is approved at once with Config.AutoApprove); FinishRequest issues the certificate of an approved request and removes the request.
+The states of a certificate request (Part 12 §7.9.5): a new request waits for the approval of a CertificateAuthorityAdmin (or is approved at once with Config.AutoApprove, within what it authorizes); FinishRequest issues the certificate of an approved request and removes the request.
 
 #### func (RequestState) String
 
@@ -740,3 +796,5 @@ The GDS reads the whole state when it is attached to a server and keeps it in me
 A Store holds secrets: the private keys of the certificate authorities (Issuer.PrivateKey) and the passwords of pending new key pair requests (Request.PrivateKeyPassword). A persistent implementation must protect them.
 
 The values passed to a Store and returned by it are not shared with the GDS afterwards: an implementation may keep them as they are, and must not change them.
+
+A Store keeps every field, those added in later versions too: Request.Approval and IssuedCertificate.Approval are what Config.AutoApprove decides with. One that loses them makes the GDS hold the requests for GDS.ApproveRequest; it never approves more.

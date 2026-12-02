@@ -82,9 +82,17 @@
 //
 // # Certificate requests
 //
-// A request waits for approval (GDS.Requests, GDS.ApproveRequest) unless
-// Config.AutoApprove is set; FinishRequest returns Bad_NothingToDo while it
-// waits and issues the certificate once it is approved. A signing request
+// A request waits for approval (GDS.Requests, GDS.ApproveRequest);
+// FinishRequest returns Bad_NothingToDo while it waits and issues the
+// certificate once it is approved. Config.AutoApprove approves renewals at
+// once: a request whose certificate carries nothing (ApplicationUri, subject,
+// host names, IP addresses) that a certificate of the application of the same
+// group and type does not, one that the GDS issued with an approval
+// (IssuedCertificate.Approval) and that is neither revoked nor expired. Every
+// other request waits, the first request of an application too: the
+// DiscoveryUrls that an application may change itself (Part 12 §6.5.7) are
+// no authorization for a certificate. What the certificate gets of the record
+// is fixed when the request is made, and FinishRequest issues that. A signing request
 // must carry the ApplicationUri of the application and a key of the
 // certificate type, of any key type (uapolicy parses and checks the
 // request); the issued certificate gets the host names of the discovery
