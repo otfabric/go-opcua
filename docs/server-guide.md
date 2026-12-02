@@ -448,7 +448,7 @@ application that changes a default documents its own value.
 | Subscriptions | 1024 in all, 64 per Session | `WithMaxSubscriptions`, `WithMaxSubscriptionsPerSession` | MaxSubscriptions, MaxSubscriptionsPerSession |
 | Publish requests | max(100, MaxSubscriptionsPerSession + 1) queued per Session; the oldest is answered `Bad_TooManyPublishRequests` | follows `WithMaxSubscriptionsPerSession` | |
 | MonitoredItems | 100000 in all, 20000 per Session, 10000 per Subscription | `WithMaxMonitoredItems`, `WithMaxMonitoredItemsPerSession`, `WithMaxMonitoredItemsPerSubscription` | MaxMonitoredItems, MaxMonitoredItemsPerSubscription |
-| Retransmission queue | 2 × the Publish requests per Session, at least 200 NotificationMessages, shared by the Subscriptions of the Session; the oldest sent is dropped | follows `WithMaxSubscriptionsPerSession` | |
+| Retransmission queue | 2 × the Publish requests per Session, at least 200 NotificationMessages, shared by the Subscriptions of the Session; the oldest sent is dropped. The 10 newest are kept as they were sent; older ones in their UA Binary encoding (see below) | follows `WithMaxSubscriptionsPerSession` | |
 | Queue of a sampled (data) MonitoredItem | 100; up to 10000 in a durable Subscription | `WithDurableSubscriptions` | MaxMonitoredItemsQueueSize (the larger) |
 | Queue of an event MonitoredItem | 1000 for QueueSize 0, at most 10000 | | |
 | Queues and raw values of all MonitoredItems | 4194304 fields per Session, half of it per Subscription (a data value is two, 64 bytes of a large one a field more) | `WithMaxQueuedPerSession` | |
@@ -457,6 +457,26 @@ application that changes a default documents its own value.
 | `MemoryDirectory` | 4096 files and directories, 64 MiB of files | `MemoryDirectory.MaxEntries`, `MaxBytes`, `MaxFileSize` | |
 | Values of one history of the `Historian` | 16 MiB, or 64 bytes for each value of `EnableNode` | `Historian.SetMaxBytes` | |
 | Operations per call | 32 per service; SubscriptionIds: as many as Subscriptions, at least 1024 | `WithOperationLimits` | OperationLimits |
+
+A sent NotificationMessage stays in the retransmission queue until the
+client acknowledges it or the queue overflows (OPC 10000-4 §5.14.1.1). The
+10 newest messages of a Session are kept as they were sent. Once 10 newer
+ones are queued, a message is encoded once more and kept as its UA Binary
+encoding, which takes about a fifth of the memory: with small values (an
+Int64 and two timestamps), about 43 bytes for each notification kept,
+against about 221 bytes decoded. A full queue of 200 messages of 1 MiB each
+takes about 200 MiB instead of about 1 GiB. Republish decodes the message
+again, after the access rights are checked again, and the client receives
+the same encoding as the first time. A message is kept decoded when the
+decoder of the library would not take its encoding back the same way (an
+array of more than `ua.MaxVariantArrayLength` elements, a ByteString of
+length zero, a structure of a type that is not registered, for instance).
+
+The encoding costs CPU only for clients that leave more than 10 messages of
+a Session unacknowledged: each further message is encoded twice, which
+about doubles the CPU time of the Publish responses of such a Session. A
+client that acknowledges its messages with its next Publish requests costs
+nothing more.
 
 The ServerCapabilities Properties are those of OPC 10000-5 §6.3.2;
 [security.md](security.md#session-and-subscription-limits-server) says how

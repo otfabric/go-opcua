@@ -286,6 +286,31 @@ func sentValues(out []*ua.MonitoredItemNotification, items []*MonitoredItem) []s
 	return sent
 }
 
+// keptItems returns sent without the repetitions of a value item right after
+// another value of it: resendable checks the access of an item once, at its
+// first value, so the checks are the same. The slice has the length it needs.
+func keptItems(sent []sentItem) []sentItem {
+	repeats := func(i int) bool {
+		return i > 0 && sent[i].event == nil && sent[i-1].event == nil && sent[i].item == sent[i-1].item
+	}
+	n := 0
+	for i := range sent {
+		if !repeats(i) {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]sentItem, 0, n)
+	for i, x := range sent {
+		if !repeats(i) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 // mayReceiveNow is mayReceive; an AccessController that panics denies.
 func (s *Server) mayReceiveNow(item *MonitoredItem, event *BaseEvent) (ok bool) {
 	defer func() {
@@ -302,7 +327,10 @@ func (s *Server) mayReceiveNow(item *MonitoredItem, event *BaseEvent) (ok bool) 
 // that the session may not receive any more is removed and not sent again.
 // Caller must not hold s.Mu.
 func (s *Subscription) resendable(seq uint32) *ua.NotificationMessage {
-	m, _ := s.sentMessage(seq)
+	m, ok := s.sentMessage(seq)
+	if !ok {
+		return nil
+	}
 	checked := make(map[*MonitoredItem]bool)
 	for _, x := range m.items {
 		ok := true
@@ -320,5 +348,5 @@ func (s *Subscription) resendable(seq uint32) *ua.NotificationMessage {
 			return nil
 		}
 	}
-	return m.msg
+	return m.message()
 }

@@ -27,11 +27,162 @@ type retransmissionQueue struct {
 
 // sentMessage is a message of a retransmission queue. items is what of it
 // needs access rights when it is sent again (monitored_item_access.go).
+//
+// msg is the message as it was sent. Once keptDecoded newer messages are in
+// the queue it is nil, and seq, publishTime and data keep the message in a
+// compact form (see compactOld).
 type sentMessage struct {
-	sub   *Subscription
-	msg   *ua.NotificationMessage
-	items []sentItem
-	at    time.Time
+	sub         *Subscription
+	seq         uint32
+	msg         *ua.NotificationMessage
+	publishTime time.Time
+	data        []sentData
+	// compacting is set while the message is encoded outside the lock.
+	compacting bool
+	items      []sentItem
+	at         time.Time
+}
+
+// newSentMessage returns the entry of msg, sent now for sub.
+func newSentMessage(sub *Subscription, msg *ua.NotificationMessage, sent []sentItem) sentMessage {
+	return sentMessage{sub: sub, seq: msg.SequenceNumber, msg: msg, publishTime: msg.PublishTime, items: keptItems(sent), at: time.Now()}
+}
+
+// keptDecoded is how many of the newest messages of a queue stay as they were
+// sent. "Clients are required to acknowledge NotificationMessages as they are
+// received" (Part 4 §5.14.1.1): a client that acknowledges a message before
+// keptDecoded more are sent to its session costs no encoding beyond that of
+// the Publish response. Older messages take the memory of their encoding.
+const keptDecoded = 10
+
+// sentData is a NotificationData of a compact message: the body of the
+// ExtensionObject in UA Binary, or, with body nil, the object itself.
+type sentData struct {
+	// eo is the object as it was sent when it is not encoded.
+	eo *ua.ExtensionObject
+	// typeID is the TypeId of the object, events whether body is an
+	// EventNotificationList rather than a DataChangeNotification.
+	typeID *ua.ExpandedNodeID
+	events bool
+	body   []byte
+}
+
+// compactData returns the compact form of the NotificationData of a message.
+// The bodies of the DataChangeNotification and EventNotificationList objects
+// are kept in UA Binary, which takes a fraction of the memory of the decoded
+// values. An object of another type, one that cannot be encoded, and one that
+// would not decode back to the same encoding (decodeCheck) is kept as it was
+// sent.
+func compactData(msg *ua.NotificationMessage) []sentData {
+	if msg.NotificationData == nil {
+		return nil
+	}
+	data := make([]sentData, len(msg.NotificationData))
+	for i, eo := range msg.NotificationData {
+		data[i] = compactObject(eo)
+	}
+	return data
+}
+
+func compactObject(eo *ua.ExtensionObject) sentData {
+	if eo == nil || eo.EncodingMask != ua.ExtensionObjectBinary {
+		return sentData{eo: eo}
+	}
+	var (
+		events bool
+		ok     bool
+		c      decodeCheck
+	)
+	switch v := eo.Value.(type) {
+	case *ua.DataChangeNotification:
+		ok = v != nil && c.dataChanges(v)
+	case *ua.EventNotificationList:
+		ok, events = v != nil && c.events(v), true
+	}
+	if !ok {
+		return sentData{eo: eo}
+	}
+	body, err := ua.Encode(eo.Value)
+	if err != nil || !c.fits(len(body)) {
+		return sentData{eo: eo}
+	}
+	// The encoder grows its buffer: only the bytes of the body are kept.
+	return sentData{typeID: eo.TypeID, events: events, body: slices.Clone(body)}
+}
+
+// message returns the NotificationMessage that m keeps. A compact message is
+// decoded again, with the UA Binary encoding it had when it was sent.
+func (m sentMessage) message() *ua.NotificationMessage {
+	if m.msg != nil {
+		return m.msg
+	}
+	msg := &ua.NotificationMessage{SequenceNumber: m.seq, PublishTime: m.publishTime}
+	if m.data != nil {
+		msg.NotificationData = make([]*ua.ExtensionObject, len(m.data))
+	}
+	for i, d := range m.data {
+		msg.NotificationData[i] = d.extensionObject()
+	}
+	return msg
+}
+
+// extensionObject returns the object that d keeps, its body decoded as the
+// receiver of a message decodes it. compactObject keeps only bodies that
+// decodeCheck finds the decoder takes back, so a body that does not decode
+// should not occur. Should it, the body is sent as the encoded body it is
+// rather than lost: an ExtensionObject "may be serialized as a ByteString
+// [...] by the application and then passed to the encoder" (Part 6
+// §5.2.2.15). Its UA Binary encoding is that of the message as it was sent;
+// in JSON it is a body with UaEncoding 1 then.
+func (d sentData) extensionObject() *ua.ExtensionObject {
+	if d.body == nil {
+		return d.eo
+	}
+	eo := &ua.ExtensionObject{TypeID: d.typeID, EncodingMask: ua.ExtensionObjectBinary}
+	var v any = new(ua.DataChangeNotification)
+	if d.events {
+		v = new(ua.EventNotificationList)
+	}
+	if _, err := ua.Decode(d.body, v); err != nil {
+		eo.RawBody = d.body
+		return eo
+	}
+	eo.Value = v
+	return eo
+}
+
+// compactOld puts the messages older than the keptDecoded newest ones in
+// their compact form. They are encoded outside the lock of the queue.
+func (q *retransmissionQueue) compactOld() {
+	for _, msg := range q.takeOld() {
+		q.putCompact(msg, compactData(msg))
+	}
+}
+
+// takeOld marks the messages older than the keptDecoded newest ones that are
+// not compact yet, and returns them.
+func (q *retransmissionQueue) takeOld() []*ua.NotificationMessage {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var old []*ua.NotificationMessage
+	for i := range len(q.msgs) - keptDecoded {
+		if m := &q.msgs[i]; m.msg != nil && !m.compacting {
+			m.compacting = true
+			old = append(old, m.msg)
+		}
+	}
+	return old
+}
+
+// putCompact replaces msg with its compact form data. A message that has left
+// the queue meanwhile stays as it is.
+func (q *retransmissionQueue) putCompact(msg *ua.NotificationMessage, data []sentData) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if i := slices.IndexFunc(q.msgs, func(m sentMessage) bool { return m.msg == msg }); i >= 0 {
+		m := &q.msgs[i]
+		m.msg, m.data, m.compacting = nil, data, false
+	}
 }
 
 // size is how many messages the queue keeps: "The Session maintains a
@@ -71,7 +222,7 @@ func (q *retransmissionQueue) get(sub *Subscription, seq uint32) (sentMessage, b
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for _, m := range q.msgs {
-		if m.sub == sub && m.msg.SequenceNumber == seq {
+		if m.sub == sub && m.seq == seq {
 			return m, true
 		}
 	}
@@ -84,7 +235,7 @@ func (q *retransmissionQueue) remove(sub *Subscription, seq uint32) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	n := len(q.msgs)
-	q.msgs = slices.DeleteFunc(q.msgs, func(m sentMessage) bool { return m.sub == sub && m.msg.SequenceNumber == seq })
+	q.msgs = slices.DeleteFunc(q.msgs, func(m sentMessage) bool { return m.sub == sub && m.seq == seq })
 	return len(q.msgs) < n
 }
 
@@ -97,6 +248,8 @@ func (q *retransmissionQueue) take(sub *Subscription) []sentMessage {
 		if m.sub != sub {
 			return false
 		}
+		// compactOld finds it no more: the queue it goes to compacts it.
+		m.compacting = false
 		out = append(out, m)
 		return true
 	})
@@ -121,7 +274,7 @@ func (q *retransmissionQueue) sequenceNumbers(sub *Subscription) []uint32 {
 	out := []uint32{}
 	for _, m := range q.msgs {
 		if m.sub == sub {
-			out = append(out, m.msg.SequenceNumber)
+			out = append(out, m.seq)
 		}
 	}
 	return out
@@ -151,12 +304,16 @@ func (s *Subscription) moveLocked(sess *session) {
 // storeSentMessage keeps a notification message for Republish. sent is what
 // of the message needs access rights when it is sent again.
 func (s *Subscription) storeSentMessage(msg *ua.NotificationMessage, sent []sentItem) {
+	m := newSentMessage(s, msg, sent)
 	s.Mu.Lock()
-	defer s.Mu.Unlock()
 	if s.deleted {
+		s.Mu.Unlock()
 		return
 	}
-	s.retransmissionLocked().add(sentMessage{sub: s, msg: msg, items: sent, at: time.Now()})
+	q := s.retransmissionLocked()
+	q.add(m)
+	s.Mu.Unlock()
+	q.compactOld()
 }
 
 // forgetSentLocked drops the sent messages of a deleted subscription. s.Mu

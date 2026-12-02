@@ -97,7 +97,7 @@ func TestRetransmissionQueue_Transfer(t *testing.T) {
 	require.Len(t, from.retransmission.msgs, 1)
 	var order []uint32
 	for _, m := range to.retransmission.msgs {
-		order = append(order, m.sub.ID*10+m.msg.SequenceNumber)
+		order = append(order, m.sub.ID*10+m.seq)
 	}
 	require.Equal(t, []uint32{11, 31, 12, 32}, order, "in the order they were sent")
 
