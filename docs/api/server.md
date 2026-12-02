@@ -2580,8 +2580,9 @@ const (
 	// Bad_TooManyOperations: it has FileConfig.MaxHandles open.
 	LimitFileHandleRejected LimitKind = "file_handle_rejected"
 	// LimitAdmissionRejected: a request was refused because accepting it
-	// would exceed a resource budget of the server. No limit of the server
-	// counts it yet; it is reserved for budgets that span the server.
+	// would exceed a resource budget of the server: CreateSubscription, or
+	// an item of CreateMonitoredItems, was Bad_OutOfMemory because the
+	// memory of the subscriptions (WithMaxQueuedBytes) was used up.
 	LimitAdmissionRejected LimitKind = "admission_rejected"
 )
 ```
@@ -3020,6 +3021,9 @@ type MonitoredItem struct {
 
 	// What queue, lastSent and last take of the budgets, and what the item has
 	// been charged for them (value_budget.go).
+
+	// pooled is set once the item takes monitoredItemBytes of the memory
+	// budget of the server (queue_pool.go).
 
 	// isEvent marks an item on the EventNotifier attribute.
 
@@ -4531,6 +4535,18 @@ WithMaxQueryContinuationPoints sets how many QueryFirst continuation points one 
 
 The default is 5. Zero or a negative value selects the default.
 
+#### func WithMaxQueuedBytes
+
+```go
+func WithMaxQueuedBytes(n int64) Option
+```
+
+WithMaxQueuedBytes sets about how many bytes the subscriptions of the server hold together: the queues of their monitored items, the values those compare with or aggregate, the items themselves, and the NotificationMessages kept for Republish, also of subscriptions whose session has ended.
+
+Beyond it the queues of the items overflow as full ones do, CreateSubscription and the items of CreateMonitoredItems are Bad\_OutOfMemory, and NotificationMessages are smaller (64 KiB of notifications). Messages kept for Republish and subscriptions whose session ended are kept as before. Each subscription may always use 1/16 of it divided by WithMaxSubscriptions.
+
+The default is 3 GiB. Zero or a negative value selects the default.
+
 #### func WithMaxQueuedPerSession
 
 ```go
@@ -5642,6 +5658,11 @@ type ResourceUsage struct {
 	OrphanedSubscriptions int
 	// MonitoredItems are those of all subscriptions (WithMaxMonitoredItems).
 	MonitoredItems int
+	// QueuedBytes is about how many bytes the subscriptions hold together,
+	// those whose session ended included: queues, items and the messages
+	// kept for Republish. QueuedBytesLimit is WithMaxQueuedBytes.
+	QueuedBytes      int64
+	QueuedBytesLimit int64
 
 	// The continuation points the sessions hold together.
 	BrowseContinuationPoints  int
@@ -6143,6 +6164,9 @@ type Server struct {
 
 	// cpMemory is what the Browse and Query continuation points of all
 	// sessions hold (WithMaxContinuationPointBytes).
+
+	// qpool is the budget of the memory of the subscriptions
+	// (WithMaxQueuedBytes).
 
 	// eventItems tracks event-monitored-item filter state.
 
@@ -7449,6 +7473,9 @@ type Subscription struct {
 	// the items with queued events
 	// evWeight is what the queued events take of the budgets, evAccount the
 	// counter of the session they take it from (event_budget.go).
+
+	// poolBytes is what the subscription holds of the memory budget of the
+	// server (queue_pool.go).
 
 	// durable is set by SetSubscriptionDurable (subscription_durable.go):
 	// the subscription has the lifetime and queue sizes of a durable

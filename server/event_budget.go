@@ -36,6 +36,7 @@ func eventWeight(ef *ua.EventFieldList) int64 {
 // chargeLocked takes n of the budgets, or gives -n back. s.evMu must be held.
 func (s *Subscription) chargeLocked(n int64) {
 	s.evWeight += n
+	s.poolCharge(n * poolBytesPerField)
 	if s.evAccount != nil {
 		s.evAccount.Add(n)
 	}
@@ -57,7 +58,8 @@ func (s *Subscription) accountLocked(sess *session) {
 	s.chargeLocked(w)
 }
 
-// hasRoomLocked reports whether the budgets have w left. s.evMu must be held.
+// hasRoomLocked reports whether the budgets have w left, that of the server
+// (WithMaxQueuedBytes) included. s.evMu must be held.
 func (s *Subscription) hasRoomLocked(w int64) bool {
 	limit := int64(maxSessionEventFields)
 	if s.srv != nil && s.srv.srv != nil {
@@ -67,7 +69,8 @@ func (s *Subscription) hasRoomLocked(w int64) bool {
 			limit *= max(1, int64(cfg.durable.maxQueueSize()/maxEventQueueSize))
 		}
 	}
-	return s.evWeight+w <= limit/2 && (s.evAccount == nil || s.evAccount.Load()+w <= limit)
+	return s.evWeight+w <= limit/2 && (s.evAccount == nil || s.evAccount.Load()+w <= limit) &&
+		s.poolFits(w*poolBytesPerField)
 }
 
 // removeLocked removes the n events at i from the queue of item. Sub.evMu must

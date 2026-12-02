@@ -150,8 +150,12 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 		return nil, ua.StatusBadSessionIDInvalid
 	}
 
-	rejected := 0
-	defer func() { s.srv.limitHit(limSubscriptionRejected, "", rejected) }() // after s.Mu
+	rejected, refused := 0, 0
+	defer func() {
+		// after s.Mu
+		s.srv.limitHit(limSubscriptionRejected, "", rejected)
+		s.srv.limitHit(limAdmissionRejected, "", refused)
+	}()
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	if s.closed {
@@ -162,6 +166,13 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 	if len(s.Subs) >= s.srv.cfg.subscriptionLimit() || s.subscriptionsOfLocked(sess) >= s.srv.cfg.subscriptionsPerSessionLimit() {
 		rejected = 1
 		return nil, ua.StatusBadTooManySubscriptions
+	}
+	// The memory of the subscriptions is used up (WithMaxQueuedBytes,
+	// queue_pool.go): "Not enough memory to complete the operation" (Part 4
+	// §7.38.2, Table 178).
+	if !s.srv.admits() {
+		refused = 1
+		return nil, ua.StatusBadOutOfMemory
 	}
 
 	newsubid := s.nextSubscriptionID()
@@ -935,6 +946,9 @@ type Subscription struct {
 	// counter of the session they take it from (event_budget.go).
 	evWeight  int64
 	evAccount *atomic.Int64
+	// poolBytes is what the subscription holds of the memory budget of the
+	// server (queue_pool.go).
+	poolBytes atomic.Int64
 
 	// durable is set by SetSubscriptionDurable (subscription_durable.go):
 	// the subscription has the lifetime and queue sizes of a durable

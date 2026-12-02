@@ -91,6 +91,9 @@ func (s *MonitoredItemService) removeItemsNeedsLock(items []*MonitoredItem) {
 			item.Sub.dropEventQueue(item)
 		}
 		item.release()
+		if item.pooled {
+			item.Sub.poolCharge(-monitoredItemBytes)
+		}
 		if item.Req != nil && item.Req.ItemToMonitor != nil && item.Req.ItemToMonitor.NodeID != nil {
 			nodes[item.Req.ItemToMonitor.NodeID.String()] = struct{}{}
 		}
@@ -463,6 +466,9 @@ type MonitoredItem struct {
 	// been charged for them (value_budget.go).
 	queueWeight, lastSentWeight, lastWeight int64
 	charged                                 int64
+	// pooled is set once the item takes monitoredItemBytes of the memory
+	// budget of the server (queue_pool.go).
+	pooled bool
 
 	// isEvent marks an item on the EventNotifier attribute.
 	isEvent bool
@@ -585,8 +591,12 @@ func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.
 // createItems creates the items of req, given their aggregate configurations
 // and checks, and begins the samples of their initial values.
 func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, cfgs map[int]aggregate.Config, checks []itemCheck) (_ ua.Response, initial []itemSample, _ error) {
-	rejected := 0
-	defer func() { s.SubService.srv.limitHit(limMonitoredItemRejected, "", rejected) }() // after s.Mu
+	rejected, refused := 0, 0
+	defer func() {
+		// after s.Mu
+		s.SubService.srv.limitHit(limMonitoredItemRejected, "", rejected)
+		s.SubService.srv.limitHit(limAdmissionRejected, "", refused)
+	}()
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -654,6 +664,16 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 				FilterResult: ua.NewExtensionObject(nil),
 			}
 			rejected++
+			continue
+		}
+		if !s.SubService.srv.admits() {
+			// The memory of the subscriptions is used up (WithMaxQueuedBytes,
+			// queue_pool.go): Bad_OutOfMemory (Part 4 §7.38.2, Table 178).
+			res[i] = &ua.MonitoredItemCreateResult{
+				StatusCode:   ua.StatusBadOutOfMemory,
+				FilterResult: ua.NewExtensionObject(nil),
+			}
+			refused++
 			continue
 		}
 		if itemreq == nil || itemreq.ItemToMonitor == nil {
@@ -762,6 +782,8 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 
 		// book keeping of the new item
 		s.Items[item.ID] = &item
+		item.pooled = true
+		sub.poolCharge(monitoredItemBytes)
 		s.diagnostics().trackItem(&item)
 		list, ok := s.Nodes[item.Req.ItemToMonitor.NodeID.String()]
 		if !ok {

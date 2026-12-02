@@ -459,6 +459,7 @@ application that changes a default documents its own value.
 | Queue of a sampled (data) MonitoredItem | 100; up to 10000 in a durable Subscription | `WithDurableSubscriptions` | MaxMonitoredItemsQueueSize (the larger) | `queue_overflow` |
 | Queue of an event MonitoredItem | 1000 for QueueSize 0, at most 10000 | | | `queue_overflow`, once per EventQueueOverflowEventType event |
 | Queues and raw values of all MonitoredItems | 4194304 fields per Session, half of it per Subscription (a data value is two, 64 bytes of a large one a field more) | `WithMaxQueuedPerSession` | | `queue_overflow`, `queue_starved` |
+| Memory of all Subscriptions: queues, compared and aggregated values, MonitoredItems (2.5 KiB each) and the retransmission queues, also of Subscriptions whose Session ended | about 3 GiB; each Subscription may always use 1/16 of it divided by `WithMaxSubscriptions`. Queues overflow beyond it; while it is used up, CreateSubscription and CreateMonitoredItems items are `Bad_OutOfMemory` and a NotificationMessage has at most 64 KiB of notifications. Kept messages are never dropped for it (see below) | `WithMaxQueuedBytes` | | `queue_overflow`, `admission_rejected`; gauges `QueuedBytes`, `QueuedBytesLimit` |
 | QueryFirst | 100 NodeTypes, 1000 DataToReturn in all; about 1 MiB of values in a response | | | |
 | `MemoryFile` | 16 MiB | `MemoryFile.MaxSize` | | |
 | `MemoryDirectory` | 4096 files and directories, 64 MiB of files | `MemoryDirectory.MaxEntries`, `MaxBytes`, `MaxFileSize` | | |

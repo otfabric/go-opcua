@@ -55,7 +55,18 @@ func (s *Subscription) messageLimits(sess *session, sc *uasc.SecureChannel) mess
 			}
 		}
 	}
-	return limitsFor(limit, sc.IsJSON() || sc.IsWebSocketJSON())
+	l := limitsFor(limit, sc.IsJSON() || sc.IsWebSocketJSON())
+	if s.pool().usedUp() {
+		// The memory budget of the subscriptions is used up (queue_pool.go):
+		// the message, which the session keeps until it is acknowledged,
+		// takes less. MaxNotificationsPerPublish is "the maximum number of
+		// notifications that the Client wishes to receive in a single Publish
+		// response" (Part 4 §5.14.2.2); the rest follow with moreNotifications
+		// TRUE, "the number of Notifications that were ready to be sent could
+		// not be sent in a single response" (§5.14.5.2).
+		l.total = min(l.total, pressureMessageBytes)
+	}
+	return l
 }
 
 // add returns the bytes of a message of used bytes with n more, -1 if they do

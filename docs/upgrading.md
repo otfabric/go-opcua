@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.49.0
+
+| Change | What to do |
+|---|---|
+| The subscriptions of a server hold about 3 GiB together (`WithMaxQueuedBytes`): their queues, monitored items and the NotificationMessages kept for Republish, also of subscriptions whose session ended. Beyond it queues overflow; while it is used up, CreateSubscription and the items of CreateMonitoredItems are `Bad_OutOfMemory` | Nothing for 100000 monitored items with full queues of numbers, which take about 1.7 GiB. A server with many large values queued, or with clients that do not acknowledge, sets the budget: `server.WithMaxQueuedBytes(8 << 30)`, and watches `ResourceUsage().QueuedBytes` |
+
 ## To v1.48.0
 
 | Change | What to do |

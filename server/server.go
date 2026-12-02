@@ -140,6 +140,9 @@ type Server struct {
 	// cpMemory is what the Browse and Query continuation points of all
 	// sessions hold (WithMaxContinuationPointBytes).
 	cpMemory cpMemory
+	// qpool is the budget of the memory of the subscriptions
+	// (WithMaxQueuedBytes).
+	qpool *queuePool
 
 	// eventItems tracks event-monitored-item filter state.
 	eventItems *eventItemRegistry
@@ -313,6 +316,7 @@ type serverConfig struct {
 	maxMonitoredItems                int
 	maxMonitoredItemsPerSession      int
 	maxQueuedPerSession              int
+	maxQueuedBytes                   int64
 	maxMonitoredItemsPerSubscription int
 	maxBrowseContinuationPoints      int
 	maxQueryContinuationPoints       int
@@ -607,6 +611,7 @@ func New(opts ...Option) (*Server, error) {
 	s.sb.idNamespace = s.diag.sessionNamespace
 	s.sb.removed = s.sessionRemoved
 	s.sb.limitHit = s.limitHit
+	s.qpool = newQueuePool(cfg.queuedBytesLimit(), cfg.subscriptionLimit())
 	s.sb.publishQueue = publishQueueSize(cfg.subscriptionsPerSessionLimit())
 
 	if cfg.pubsub != nil && s.PubSub() == nil {
@@ -673,6 +678,7 @@ func newServerNoNS(opts ...Option) (*Server, error) {
 	s.diag = newServerDiagnostics(s, !cfg.diagnosticsOff)
 	s.sb.removed = s.sessionRemoved
 	s.sb.limitHit = s.limitHit
+	s.qpool = newQueuePool(cfg.queuedBytesLimit(), cfg.subscriptionLimit())
 	return s, nil
 }
 

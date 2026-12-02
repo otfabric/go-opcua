@@ -101,6 +101,7 @@ below.
 | `QueuedPublishRequests` | Publish requests waiting in the queues of the sessions |
 | `Subscriptions`, `OrphanedSubscriptions` | Subscriptions (`WithMaxSubscriptions`), and those whose session has ended |
 | `MonitoredItems` | Monitored items of all subscriptions (`WithMaxMonitoredItems`) |
+| `QueuedBytes`, `QueuedBytesLimit` | About how many bytes the subscriptions hold together (queues, items, messages kept for Republish, also of subscriptions whose session ended), and `WithMaxQueuedBytes` |
 | `BrowseContinuationPoints`, `QueryContinuationPoints`, `HistoryContinuationPoints` | Continuation points of all sessions |
 | `ContinuationPointBytes` | About how many bytes the Browse and Query continuation points hold together |
 
@@ -125,7 +126,7 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `retransmission_discarded` | The retransmission queue of a session drops an unacknowledged NotificationMessage |
 | `request_refused` | A request on `opc.https` or `opcua+uajson` is refused before it is served: HTTP 503 (too many being read), HTTP 413 (body above 2 MiB), Bad_ResourceUnavailable (too many of its client wait) |
 | `file_handle_rejected` | Open of a FileType object fails with Bad_TooManyOperations (`FileConfig.MaxHandles`) |
-| `admission_rejected` | A request is refused because accepting it would exceed a resource budget of the server; reserved, no limit counts it yet |
+| `admission_rejected` | CreateSubscription, or an item of CreateMonitoredItems, is Bad_OutOfMemory: the memory of the subscriptions (`WithMaxQueuedBytes`) is used up |
 
 To be told as it happens, give `server.WithMetrics` a value that also
 implements `server.ResourceMetrics`:

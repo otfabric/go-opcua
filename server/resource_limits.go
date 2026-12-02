@@ -74,8 +74,9 @@ const (
 	// Bad_TooManyOperations: it has FileConfig.MaxHandles open.
 	LimitFileHandleRejected LimitKind = "file_handle_rejected"
 	// LimitAdmissionRejected: a request was refused because accepting it
-	// would exceed a resource budget of the server. No limit of the server
-	// counts it yet; it is reserved for budgets that span the server.
+	// would exceed a resource budget of the server: CreateSubscription, or
+	// an item of CreateMonitoredItems, was Bad_OutOfMemory because the
+	// memory of the subscriptions (WithMaxQueuedBytes) was used up.
 	LimitAdmissionRejected LimitKind = "admission_rejected"
 )
 
@@ -248,6 +249,11 @@ type ResourceUsage struct {
 	OrphanedSubscriptions int
 	// MonitoredItems are those of all subscriptions (WithMaxMonitoredItems).
 	MonitoredItems int
+	// QueuedBytes is about how many bytes the subscriptions hold together,
+	// those whose session ended included: queues, items and the messages
+	// kept for Republish. QueuedBytesLimit is WithMaxQueuedBytes.
+	QueuedBytes      int64
+	QueuedBytesLimit int64
 
 	// The continuation points the sessions hold together.
 	BrowseContinuationPoints  int
@@ -297,6 +303,7 @@ func (s *Server) ResourceUsage() ResourceUsage {
 	if s.diag != nil {
 		u.MonitoredItems = s.diag.itemCount()
 	}
+	u.QueuedBytes, u.QueuedBytesLimit = s.queuedBytes()
 
 	if s.view != nil {
 		u.BrowseContinuationPoints = s.view.store().len()

@@ -41,11 +41,61 @@ type sentMessage struct {
 	compacting bool
 	items      []sentItem
 	at         time.Time
+	// bytes is what the message holds of the memory budget of the server
+	// (queue_pool.go), charged to sub.
+	bytes int64
 }
 
 // newSentMessage returns the entry of msg, sent now for sub.
 func newSentMessage(sub *Subscription, msg *ua.NotificationMessage, sent []sentItem) sentMessage {
-	return sentMessage{sub: sub, seq: msg.SequenceNumber, msg: msg, publishTime: msg.PublishTime, items: keptItems(sent), at: time.Now()}
+	m := sentMessage{sub: sub, seq: msg.SequenceNumber, msg: msg, publishTime: msg.PublishTime, items: keptItems(sent), at: time.Now()}
+	for _, eo := range msg.NotificationData {
+		m.bytes += notificationBytes(eo)
+	}
+	return m
+}
+
+// sentDataBytes is about how many bytes a compact NotificationData takes
+// beside its body.
+const sentDataBytes = 64
+
+// notificationBytes is about how many bytes of memory the NotificationData eo
+// takes, as the queue budget counts its notifications.
+func notificationBytes(eo *ua.ExtensionObject) int64 {
+	if eo == nil {
+		return sentDataBytes
+	}
+	var fields int64
+	switch v := eo.Value.(type) {
+	case *ua.DataChangeNotification:
+		for _, n := range v.MonitoredItems {
+			if n != nil {
+				fields += dataNotificationWeight + valueWeight(n.Value)
+			}
+		}
+	case *ua.EventNotificationList:
+		for _, ef := range v.Events {
+			if ef != nil {
+				fields += eventWeight(ef)
+			}
+		}
+	}
+	return sentDataBytes + int64(len(eo.RawBody)) + fields*poolBytesPerField
+}
+
+// bytes is about how many bytes of memory d takes.
+func (d sentData) bytes() int64 {
+	if d.body == nil {
+		return notificationBytes(d.eo)
+	}
+	return sentDataBytes + int64(len(d.body))
+}
+
+// release gives back what the messages hold of the memory budget.
+func release(msgs []sentMessage) {
+	for _, m := range msgs {
+		m.sub.poolCharge(-m.bytes)
+	}
 }
 
 // keptDecoded is how many of the newest messages of a queue stay as they were
@@ -182,6 +232,12 @@ func (q *retransmissionQueue) putCompact(msg *ua.NotificationMessage, data []sen
 	if i := slices.IndexFunc(q.msgs, func(m sentMessage) bool { return m.msg == msg }); i >= 0 {
 		m := &q.msgs[i]
 		m.msg, m.data, m.compacting = nil, data, false
+		var n int64
+		for _, d := range data {
+			n += d.bytes()
+		}
+		m.sub.poolCharge(n - m.bytes)
+		m.bytes = n
 	}
 }
 
@@ -199,6 +255,7 @@ func (q *retransmissionQueue) add(m sentMessage) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.msgs = append(q.msgs, m)
+	m.sub.poolCharge(m.bytes)
 	q.trimLocked()
 }
 
@@ -208,6 +265,7 @@ func (q *retransmissionQueue) trimLocked() {
 			m.sub.countDiscarded()
 			m.sub.limitHit(limRetransmissionDiscarded)
 		}
+		release(q.msgs[:n])
 		q.msgs = slices.Delete(q.msgs, 0, n)
 	}
 }
@@ -242,9 +300,13 @@ func (q *retransmissionQueue) get(sub *Subscription, seq uint32) (sentMessage, b
 func (q *retransmissionQueue) remove(sub *Subscription, seq uint32) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	n := len(q.msgs)
-	q.msgs = slices.DeleteFunc(q.msgs, func(m sentMessage) bool { return m.sub == sub && m.seq == seq })
-	return len(q.msgs) < n
+	i := slices.IndexFunc(q.msgs, func(m sentMessage) bool { return m.sub == sub && m.seq == seq })
+	if i < 0 {
+		return false
+	}
+	release(q.msgs[i : i+1])
+	q.msgs = slices.Delete(q.msgs, i, i+1)
+	return true
 }
 
 // take removes the messages of sub and returns them.
@@ -331,7 +393,7 @@ func (s *Subscription) storeSentMessage(msg *ua.NotificationMessage, sent []sent
 // must be held.
 func (s *Subscription) forgetSentLocked() {
 	s.deleted = true
-	s.retransmissionLocked().take(s)
+	release(s.retransmissionLocked().take(s))
 }
 
 // sentMessage returns the message with the sequence number seq of the
