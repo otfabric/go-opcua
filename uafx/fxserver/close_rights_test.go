@@ -25,6 +25,7 @@ import (
 
 // closeRights decides about the PubSub Methods of the sessions of a test.
 type closeRights struct {
+	admin fxtest.ConnectionAdmin
 	plain atomic.Bool // sessions activated now have no ConfigureAdmin
 	mu    sync.Mutex
 	deny  []string // the Methods the PubSubAuthorizer refuses
@@ -53,7 +54,7 @@ func (r *closeRights) options() []server.Option {
 			return ua.StatusOK
 		}),
 		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
-			roles := server.DefaultRoleMapper(tok)
+			roles := r.admin.Roles(server.DefaultRoleMapper(tok))
 			if !r.plain.Load() {
 				roles = append(roles, fxserver.ConfigureAdmin())
 			}
@@ -93,7 +94,7 @@ func TestCloseRights(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := &closeRights{}
-			f := newFX(t, fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}}, r.options()...)
+			f := newFXAdmin(t, &r.admin, fxtest.PrepareConnections, fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}}, r.options()...)
 			r.plain.Store(true)
 			plain := f.client(t, "urn:test:plain")
 			r.plain.Store(false)
@@ -162,7 +163,7 @@ func TestCloseRightsOfSeveral(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := &closeRights{}
-			f := newFX(t, fxserver.ConnectionOptions{}, r.options()...)
+			f := newFXAdmin(t, &r.admin, fxtest.PrepareConnections, fxserver.ConnectionOptions{}, r.options()...)
 			r.plain.Store(true)
 			plain := f.client(t, "urn:test:plain")
 			r.plain.Store(false)
@@ -220,7 +221,7 @@ func TestCloseRightsOfSeveral(t *testing.T) {
 func TestCloseRightsControl(t *testing.T) {
 	t.Parallel()
 	r := &closeRights{}
-	f := newFXWith(t, func(srv *server.Server) (fxserver.Namespaces, uint16, error) { return fxtest.PrepareControlGroups(srv) },
+	f := newFXAdmin(t, &r.admin, fxtest.PrepareControlGroups,
 		fxserver.ConnectionOptions{ControlAuthorizer: func(context.Context, fxserver.ControlRequest) ua.StatusCode { return ua.StatusOK }}, r.options()...)
 	res := f.establish(t, f.controlRequest("C"))
 	require.Equal(t, ua.StatusOK, res.Status, "%+v", res.ConnectionEndpointConfigurationResults)
@@ -248,7 +249,7 @@ func TestCloseRightsOfTheServer(t *testing.T) {
 	t.Run("CleanupTimeout", func(t *testing.T) {
 		t.Parallel()
 		r := &closeRights{}
-		f := newFX(t, fxserver.ConnectionOptions{}, r.options()...)
+		f := newFXAdmin(t, &r.admin, fxtest.PrepareConnections, fxserver.ConnectionOptions{}, r.options()...)
 		ep := f.operational(t, "P", 0)
 		r.refuse("*")
 		c, ok := f.srv.PubSub().Lookup(pubsub.KindConnection, pubsub.Root, subConn)
@@ -261,7 +262,7 @@ func TestCloseRightsOfTheServer(t *testing.T) {
 		t.Parallel()
 		for _, persistent := range []bool{false, true} {
 			r := &closeRights{}
-			f := newFX(t, fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}}, r.options()...)
+			f := newFXAdmin(t, &r.admin, fxtest.PrepareConnections, fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}}, r.options()...)
 			req := f.fullRequest("P")
 			req.ConnectionEndpointConfigurations[0].ConnectionEndpoint.Parameter.IsPersistent = persistent
 			before := pubsubIDs(f)
@@ -278,7 +279,7 @@ func TestCloseRightsOfTheServer(t *testing.T) {
 		t.Parallel()
 		r := &closeRights{}
 		opts := fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}}
-		f := newFX(t, opts, r.options()...)
+		f := newFXAdmin(t, &r.admin, fxtest.PrepareConnections, opts, r.options()...)
 		ep := f.persistent(t, "P")
 		fxserver.SetPubSubOps(f.conns, nil, func(pubsub.ComponentID) error { return errors.New("injected") }, nil)
 		sc, _ := f.closeAs(t, f.c, true, ep)
@@ -286,7 +287,7 @@ func TestCloseRightsOfTheServer(t *testing.T) {
 		require.NotNil(t, f.srv.Node(ep), "the removal is intended and not complete")
 		f.stop(t)
 		r.refuse("*")
-		f = newFX(t, opts, r.options()...)
+		f = newFXAdmin(t, &r.admin, fxtest.PrepareConnections, opts, r.options()...)
 		require.Nil(t, f.srv.Node(ep))
 		require.Zero(t, f.conns.Persistence().Records)
 		require.Empty(t, f.srv.PubSub().Configuration().Connections)

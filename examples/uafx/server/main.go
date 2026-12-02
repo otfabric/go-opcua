@@ -12,9 +12,10 @@
 // connect Motion over PubSub. The other Methods of Part 81 answer
 // Bad_MethodInvalid.
 //
-// The endpoint has no security, and every session has the Role ConfigureAdmin
-// (Part 3 §4.9.2), which the Methods need: everyone who reaches the port can
-// change the connections. That is for a test on one machine. A server in
+// The endpoint has no security, and every session has the Roles ConnectionAdmin
+// (Part 81 §5.9), which EstablishConnections and CloseConnections need, and
+// ConfigureAdmin (Part 3 §4.9.2), which the PubSub they configure needs:
+// everyone who reaches the port can change the connections. That is for a test on one machine. A server in
 // production has a certificate, trusts its clients, and gives the Role to its
 // administrators (docs/security.md).
 //
@@ -107,6 +108,7 @@ func (a *app) close() {
 // newApp returns a server, not started, with the UAFX model, PubSub, the
 // controller with its connection Methods and its initial health.
 func newApp(host string, port int) (*app, error) {
+	var connectionAdmin *ua.NodeID // set once the UAFX model is added
 	srv, err := server.New(
 		server.EndPoint(host, port),
 		server.InsecureNoSecurity(),
@@ -115,9 +117,11 @@ func newApp(host string, port int) (*app, error) {
 		// The connections configure PubSub through the PubSub information
 		// model (Part 14 §9.1.3, CloseAndUpdate §9.1.3.7.6).
 		server.WithPubSub(nil),
-		// Which needs the Role ConfigureAdmin: here every session has it.
+		// Which needs the Role ConfigureAdmin, and EstablishConnections and
+		// CloseConnections need ConnectionAdmin (Part 81 §6.2.4.1, §6.2.5.1):
+		// here every session has both.
 		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
-			return append(server.DefaultRoleMapper(tok), ua.RoleConfigureAdmin.NodeID())
+			return append(server.DefaultRoleMapper(tok), ua.RoleConfigureAdmin.NodeID(), connectionAdmin)
 		}),
 	)
 	if err != nil {
@@ -127,6 +131,9 @@ func newApp(host string, port int) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The Role ConnectionAdmin is a node of the UAFX Data namespace; the
+	// RoleMapper is called for sessions, after Start.
+	connectionAdmin = ns.ConnectionAdmin()
 	if err := fxserver.ImportNodeSet(srv, controller); err != nil {
 		return nil, fmt.Errorf("import controller.xml: %w", err)
 	}

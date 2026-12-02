@@ -74,7 +74,30 @@ type ConnectionOptions struct {
 	// recommend; the others get Bad_UserAccessDenied. InitLock, RenewLock
 	// and ExitLock are the owner's (OPC 10000-100 §7.5 to §7.7) and the
 	// AccessController's.
+	//
+	// It is a delegated decision: it replaces that default, the Role
+	// ConnectionAdmin, and nothing else. It is asked only for the calls the
+	// native checks of the Call service allow (the RolePermissions of the
+	// Object and the Method, AccessRestrictions, the AccessController and
+	// the Guards), and the other checks of the operation apply whatever it
+	// answers.
 	ControlAuthorizer ControlAuthorizer
+	// LegacyConnectionPermissions restores the access to EstablishConnections
+	// and CloseConnections of v1.49.0 and earlier, for deployments that need
+	// time to grant ConnectionAdmin: the Methods get no RolePermissions from
+	// the library, so where neither the NodeSet nor the application gives
+	// them any and their namespace has no DefaultRolePermissions, every
+	// session that the AccessController, the AccessRestrictions and the
+	// Guards admit may call them. Only that fallback changes: the native
+	// checks of the Call service, the ControlAuthorizer, the rights of the
+	// PubSub effects and the other checks of the Methods apply as without
+	// it. EnableConnections logs a warning when it is set. Without it
+	// EnableConnections gives each Method that has no RolePermissions, and
+	// whose namespace has no DefaultRolePermissions, RolePermissions that let
+	// the Role ConnectionAdmin call it and every session browse it, as Part
+	// 81 §6.2.4.1 and §6.2.5.1 recommend (see
+	// [server.Server.SetRolePermissionsUnlessConfigured]).
+	LegacyConnectionPermissions bool
 	// Store makes the AutomationComponents of the server support persistent
 	// ConnectionEndpoints (Part 81 §5.5.5, §6.6.2): SupportsPersistence
 	// becomes TRUE, an EstablishConnections with IsPersistent TRUE stores
@@ -327,6 +350,11 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 				return nil, err
 			}
 		}
+		if !opts.LegacyConnectionPermissions {
+			for _, m := range []*ua.NodeID{est, closeID} {
+				srv.SetRolePermissionsUnlessConfigured(m, connectionPermissions(ns))
+			}
+		}
 		srv.RegisterSerialMethod(n, est, c.establishHandler(ac))
 		srv.RegisterSerialMethod(n, closeID, c.closeHandler(ac))
 		for _, m := range []*ua.NodeID{est, closeID} {
@@ -338,6 +366,9 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 	}
 	if len(c.acs) == 0 {
 		return nil, fmt.Errorf("%w: the server has no AutomationComponent below FxRoot", ErrConnections)
+	}
+	if opts.LegacyConnectionPermissions {
+		c.log.Warn("fxserver: LegacyConnectionPermissions: EstablishConnections and CloseConnections without RolePermissions of their own are open to every session the AccessController admits; grant ConnectionAdmin and remove the option")
 	}
 	if opts.Log != nil {
 		// Its goroutine starts when nothing can fail any more.
@@ -412,6 +443,20 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 	go c.monitor()
 	enabled = true
 	return c, nil
+}
+
+// connectionPermissions are the RolePermissions EnableConnections gives
+// EstablishConnections and CloseConnections where nothing decides the access to
+// them: the Role ConnectionAdmin may call them, as Part 81 §6.2.4.1 and §6.2.5.1
+// recommend ("It is recommended that this Method be restricted to Client
+// connections that have the well-known Role ConnectionAdmin"), and every
+// session may browse them.
+func connectionPermissions(ns Namespaces) []*ua.RolePermissionType {
+	const call = ua.PermissionTypeBrowse | ua.PermissionTypeReadRolePermissions | ua.PermissionTypeCall
+	return []*ua.RolePermissionType{
+		{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeBrowse},
+		{RoleID: ns.ConnectionAdmin(), Permissions: call},
+	}
 }
 
 // ensureArguments gives the Method m the InputArguments and

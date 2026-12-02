@@ -11,6 +11,7 @@ package fxtest
 import (
 	_ "embed"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -197,4 +198,34 @@ func Index(srv *server.Server, uri string) (uint16, bool) {
 		idx++
 	}
 	return 0, false
+}
+
+// ConnectionAdmin gives the sessions of a test server the Role ConnectionAdmin
+// (Part 81 §5.9), which EstablishConnections and CloseConnections need, as a
+// RoleMapper of a deployment would: its NodeId is known once the UAFX model is
+// added, so the mapper reads it from here.
+type ConnectionAdmin struct {
+	role atomic.Pointer[ua.NodeID]
+}
+
+// Set makes the Role ConnectionAdmin of ns the one the mapper gives.
+func (a *ConnectionAdmin) Set(ns fxserver.Namespaces) { a.role.Store(ns.ConnectionAdmin()) }
+
+// Roles returns roles with ConnectionAdmin, once Set is called.
+func (a *ConnectionAdmin) Roles(roles []*ua.NodeID) []*ua.NodeID {
+	if r := a.role.Load(); r != nil {
+		return append(roles, r)
+	}
+	return roles
+}
+
+// Option is the RoleMapper of the server: the Roles of testutil.AdminRoles and
+// ConnectionAdmin.
+func (a *ConnectionAdmin) Option() server.Option {
+	return server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID {
+		return a.Roles([]*ua.NodeID{
+			ua.RoleConfigureAdmin.NodeID(), ua.RoleSecurityAdmin.NodeID(),
+			ua.RoleSecurityKeyServerAdmin.NodeID(), ua.RoleSecurityKeyServerPush.NodeID(),
+		})
+	})
 }

@@ -2,13 +2,16 @@
 
 ## v1.50.0
 
-**Date:** 2026-12-02
+**Date:** 2026-12-03
 **Previous release:** v1.49.1
 
 A GDS with `Config.AutoApprove` approves the renewals of what was approved, and every
 other certificate request waits for its CertificateAuthority.
 
-Secure defaults for the trust of client applications. Check
+Secure defaults for the trust of client applications.
+
+The Roles Part 81 and Part 12 recommend become the defaults of the UAFX connection
+Methods and of every push certificate management Method. Check
 [docs/upgrading.md](docs/upgrading.md#to-v1500) before the upgrade.
 
 ### Breaking
@@ -44,6 +47,21 @@ Secure defaults for the trust of client applications. Check
   certificate. The server starts with the empty list, and `Server.SetClientTrustList`
   gives it one later, which applies to open channels as before. SecurityPolicy None is not
   affected. Restore: `server.WithInsecureAcceptUntrustedClientCertificates()`.
+- UAFX: `fxserver.EnableConnections` gives EstablishConnections and CloseConnections
+  RolePermissions where nothing else decides who may call them: Call for the Role
+  ConnectionAdmin of the UAFX Data namespace and Browse for every session (OPC 10000-81
+  §6.2.4.1, §6.2.5.1). RolePermissions of the Methods, of their NodeSet or the
+  DefaultRolePermissions of their namespace (OPC 10000-3 §4.9.3) are kept. Other sessions
+  get `Bad_UserAccessDenied`. Restore: give the sessions ConnectionAdmin in the
+  RoleMapper, or set RolePermissions; `ConnectionOptions.LegacyConnectionPermissions`
+  leaves the Methods without and logs a warning.
+- Push management: GetCertificates, CreateSelfSignedCertificate and DeleteCertificate,
+  which the server adds to ServerConfiguration, have the RolePermissions namespace 0 gives
+  UpdateCertificate (SecurityAdmin, OPC 10000-12 §7.2), unless they have others.
+  `PushManagement.Authorizer` decides about the calls they allow, as for the other push
+  Methods. Restore: `PushManagement.LegacyMethodPermissions` leaves the three Methods
+  without RolePermissions, as before, and logs a warning; or give the Role an Authorizer
+  allows Call in the RolePermissions of the three Methods.
 
 ### Added
 
@@ -60,6 +78,12 @@ Secure defaults for the trust of client applications. Check
   still checked (Part 4 §5.7.2), and a session whose certificate it accepted does not get
   the Role TrustedApplication (OPC 10000-3 §4.9.2). `Server.Start` logs a warning; `New`
   fails when it is combined with a trust list, a validator or push management.
+- `server.(*Server).SetRolePermissionsUnlessConfigured`: RolePermissions a specification
+  recommends for a node, given only when it has none of its own or of its NodeSet, no
+  HasNoPermissions and its namespace no DefaultRolePermissions (OPC 10000-3 §4.9.3,
+  §5.2.9; OPC 10000-6 §F.3).
+- `fxserver.ConnectionOptions.LegacyConnectionPermissions`.
+- `server.PushManagement.LegacyMethodPermissions`.
 
 ### Changed
 
@@ -71,6 +95,10 @@ Secure defaults for the trust of client applications. Check
 - `ClientCertificateValidator` is documented as a delegated decision: it replaces the
   validation against the trust list and has to make the checks of Table 100 itself; the
   server makes the checks that do not depend on trust whatever it answers.
+- `PushManagement.Authorizer`, `ControlAuthorizer` and `CMAuthorizer` are documented as
+  delegated decisions: each replaces the Role the library asks for by default and is
+  asked only after the RolePermissions, AccessRestrictions, AccessController and Guards
+  of the Call service ([docs/security.md](docs/security.md#rolepermissions-what-to-configure)).
 
 ---
 

@@ -53,17 +53,21 @@ func newConnEnvWith(t *testing.T, o fxserver.ConnectionOptions, opts ...server.O
 	t.Helper()
 	o.Interval, o.Logger = 5*time.Millisecond, slog.New(slog.DiscardHandler)
 	e := &connEnv{udp: fmt.Sprintf("opc.udp://127.0.0.1:%d", testport.UDP(t))}
+	admin := &fxtest.ConnectionAdmin{}
 	e.srv, e.url = conformkit.NewServerPrepared(t, func(srv *server.Server) {
 		var err error
 		e.ns, e.test, err = fxtest.PrepareConnections(srv)
 		require.NoError(t, err)
+		admin.Set(e.ns)
 		e.conns, err = fxserver.EnableConnections(srv, e.ns, o)
 		require.NoError(t, err)
 		cleanup.Register(t, func() { _ = e.conns.Close() })
 	}, append([]server.Option{
 		server.ApplicationURI(testpki.ServerAppURI),
 		server.WithPubSub(nil),
-		testutil.AdminRoles(), // EstablishConnections configures the PubSub of the server
+		// EstablishConnections needs ConnectionAdmin and configures the
+		// PubSub of the server.
+		admin.Option(),
 	}, opts...)...)
 	return e
 }

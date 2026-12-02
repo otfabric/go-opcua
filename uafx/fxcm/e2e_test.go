@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
-	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
@@ -92,13 +91,14 @@ func newACWith(t *testing.T, name string, opts fxserver.ConnectionOptions, extra
 func buildAC(t *testing.T, name string, opts fxserver.ConnectionOptions, extra string, port int, pre func(*server.Server), srvOpts ...server.Option) *ac {
 	t.Helper()
 	uri := "urn:go-opcua:fxcm:" + name
+	admin := &fxtest.ConnectionAdmin{} // EstablishConnections and CloseConnections need ConnectionAdmin
 	srv, err := server.New(append([]server.Option{
 		server.EndPoint("localhost", port),
 		server.InsecureNoSecurity(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.ApplicationURI(uri),
 		server.WithPubSub(nil),
-		testutil.AdminRoles(),
+		admin.Option(),
 	}, srvOpts...)...)
 	require.NoError(t, err)
 	if pre != nil {
@@ -106,6 +106,7 @@ func buildAC(t *testing.T, name string, opts fxserver.ConnectionOptions, extra s
 	}
 	ns, test, err := fxtest.PrepareConnections(srv)
 	require.NoError(t, err)
+	admin.Set(ns)
 	if extra != "" {
 		require.NoError(t, fxserver.ImportNodeSet(srv, []byte(extra)))
 	}

@@ -1823,6 +1823,7 @@ func (s *Server) Namespace(id int) (NameSpace, error)
 func (s *Server) Namespaces() []NameSpace
 func (s *Server) SetNamespaceDefaults(namespaceURI string, d NamespaceDefaults) error
 func (s *Server) NamespaceDefaults(namespaceURI string) (NamespaceDefaults, bool)
+func (s *Server) SetRolePermissionsUnlessConfigured(nodeID *ua.NodeID, perms []*ua.RolePermissionType) bool
 func (as *NodeNameSpace) AddNodeVersion(n *Node) *Node
 
 type NamespaceDefaults struct {
@@ -1837,7 +1838,12 @@ DefaultUserRolePermissions and DefaultAccessRestrictions of the
 NamespaceMetadata Object of a namespace (Part 5 §6.3.13), which apply to its
 nodes without RolePermissions or AccessRestrictions of their own (Part 3
 §4.9.3, §5.2.9, §5.2.11), under every controller. A zero
-value removes them; an unknown URI is an error. `AddNodeVersion` gives a node a
+value removes them; an unknown URI is an error. `SetRolePermissionsUnlessConfigured`
+gives a node RolePermissions of its own when nothing decides its access yet: no
+RolePermissions of its own or of its NodeSet, no HasNoPermissions, no
+DefaultRolePermissions of its namespace. It is for the Roles a specification
+recommends, as `uafx/fxserver` does for ConnectionAdmin, and reports whether it set
+them. `AddNodeVersion` gives a node a
 NodeVersion Property, "0", so that the server reports its changes in
 GeneralModelChangeEvents (Part 3 §9.32.2). See the
 [server guide](docs/server-guide.md#namespace-metadata-and-default-permissions).
@@ -3184,7 +3190,8 @@ type PushManagement struct {
     MaxTrustListSize         uint32                // 0: 1 MiB
     MaxRejectedCertificates  int                   // 0: 64
     ApplyImmediately         bool                  // no transactions: changes apply when their method returns
-    Authorizer               PushAuthorizer        // nil: SecurityAdmin role (always an encrypted channel)
+    Authorizer               PushAuthorizer        // nil: SecurityAdmin role (always an encrypted channel); asked after the RolePermissions of the methods
+    LegacyMethodPermissions  bool                  // GetCertificates, CreateSelfSignedCertificate, DeleteCertificate without the SecurityAdmin default; logs a warning
     Store                    CertificateStore      // nil: nothing is persisted; pushstore.OpenDir: a directory, one write per ApplyChanges
     PFXPassword              func(ctx context.Context, certificateGroup, certificateType *ua.NodeID) (string, error)
     TrustListUpdateFrequency time.Duration         // UpdateFrequency; drives TrustListOutOfDate
@@ -3812,6 +3819,30 @@ type Namespaces struct{ DI, Data, AC, CM uint16 }
 ```
 
 The model only: the Methods of Part 81 have no handler and answer `Bad_MethodInvalid`.
+
+```go
+func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions) (*Connections, error)
+func EnableConnectionManager(srv *server.Server, ns Namespaces, opts ConnectionManagerOptions) (*ConnectionManager, error)
+func (ns Namespaces) ConnectionAdmin() *ua.NodeID
+
+type ConnectionOptions struct {
+    // …
+    ControlAuthorizer           ControlAuthorizer // nil: ConnectionAdmin may control a ControlGroup
+    LegacyConnectionPermissions bool              // EstablishConnections and CloseConnections without the ConnectionAdmin default
+}
+type ConnectionManagerOptions struct {
+    // …
+    Authorizer CMAuthorizer // nil: ConfigureAdmin may configure and process the sets
+}
+```
+
+`EnableConnections` serves EstablishConnections and CloseConnections. Since v1.50.0 it
+gives the two Methods RolePermissions where nothing else decides who may call them: Call
+for ConnectionAdmin, Browse for every session (Part 81 §6.2.4.1, §6.2.5.1).
+`LegacyConnectionPermissions` leaves them without and logs a warning.
+`ControlAuthorizer` and `CMAuthorizer` are delegated decisions: they replace the default
+Role and are asked only after the native checks of the Call service. See
+[docs/uafx.md](docs/uafx.md#who-may-call-them).
 
 ## Package `uafx/fxcm`
 

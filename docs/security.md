@@ -26,6 +26,8 @@ A client refuses to run without message security unless asked to, and trusts onl
 - **A missing server certificate is an error.** With Sign or SignAndEncrypt, a server that presents no certificate is refused (`errors.ErrNoCertificate`).
 - **The discovery answer is verified.** A client whose endpoint was selected from a `GetEndpoints` answer compares that answer with the endpoints of the CreateSession response and refuses the connection when they differ (`ua.StatusBadSecurityChecksFailed`, see [Auto-Detection](#auto-detection)); `InsecureSkipDiscoveredEndpointsCheck()` turns this off.
 - **Trust comes from your trust list only.** Server certificates are validated against `TrustedCertificates` and `TrustList`. The system CA pool is not used, because it serves web PKI names, not OPC UA application instance certificates (Part 4 §6.1.3). TLS for `opc.https` and `opc.wss` keeps its own roots (`TLSConfig`).
+- **UAFX connections need the Role ConnectionAdmin.** From v1.50.0, `fxserver.EnableConnections` gives EstablishConnections and CloseConnections RolePermissions for ConnectionAdmin where nothing else decides who may call them, as Part 81 §6.2.4.1 and §6.2.5.1 recommend ([UAFX guide](uafx.md#who-may-call-them)). `fxserver.ConnectionOptions.LegacyConnectionPermissions` restores the open Methods of earlier versions.
+- **Every certificate management Method needs the SecurityAdmin's RolePermissions.** From v1.50.0 GetCertificates, CreateSelfSignedCertificate and DeleteCertificate, which the server adds for push management, have the RolePermissions namespace 0 gives UpdateCertificate, unless they have others ([below](#push-certificate-management)). `PushManagement.LegacyMethodPermissions` restores the access before v1.50.0 and logs a warning.
 
 A server trusts only the client applications it is told to trust:
 
@@ -596,7 +598,15 @@ listed by GetRejectedList.
   Part 12 §7.4) and to sessions without the
   SecurityAdmin role (`Bad_UserAccessDenied`, Part 12 §7.2); grant the role
   with `WithRoleMapper` to an authenticated user only. `PushManagement.Authorizer`
-  replaces the role check, not that of the channel.
+  is a delegated decision: it replaces the check of the SecurityAdmin role in the
+  methods, not that of the channel, and it is asked only for the calls that the
+  RolePermissions of the methods allow. Namespace 0 gives the standard methods
+  RolePermissions for SecurityAdmin alone, and from v1.50.0 the server gives GetCertificates,
+  CreateSelfSignedCertificate and DeleteCertificate, which it adds, the same,
+  unless they have RolePermissions or namespace 0 has DefaultRolePermissions. An
+  Authorizer that lets another Role manage certificates needs that Role in the
+  RolePermissions of the methods as well
+  ([what to configure](#rolepermissions-what-to-configure)).
 - **The first trust list** must trust the manager's certificate (or its CA,
   with its CRL), or nobody can connect securely to change it.
 - **Every trust list needs the CRLs of its CAs.** One that is pushed without
@@ -1387,9 +1397,12 @@ What needs a Role, with the NodeSets that the library ships:
 | Function | Role |
 |---|---|
 | PubSub configuration Methods and changes through the PubSubConfiguration file, and the UAFX connections that configure PubSub for the client | ConfigureAdmin |
+| UAFX EstablishConnections and CloseConnections, from v1.50.0 and unless the NodeSet, the application or the DefaultRolePermissions of their namespace give them RolePermissions ([UAFX guide](uafx.md#who-may-call-them)) | ConnectionAdmin (of the UAFX Data namespace) |
+| UAFX control of a ControlGroup and BreakLock, unless a `ControlAuthorizer` decides | ConnectionAdmin |
+| UAFX ConnectionManager: Edit, Process, the writes of a set, the configuration file, BreakLock, unless a `CMAuthorizer` decides | ConfigureAdmin |
 | SKS: the Methods of SecurityGroups, PubSubKeyPushTargets and their folders | SecurityKeyServerAdmin |
 | SKS: SetSecurityKeys | SecurityKeyServerPush or SecurityKeyServerAdmin |
-| Push certificate management (ServerConfiguration, CertificateGroups, TrustLists) | SecurityAdmin |
+| Push certificate management (ServerConfiguration, CertificateGroups, TrustLists), with GetCertificates, CreateSelfSignedCertificate and DeleteCertificate from v1.50.0 | SecurityAdmin |
 | RoleSet: the Roles, their Properties and Methods | SecurityAdmin |
 | KeyCredentials (`WithKeyCredentials`, `WithManagedKeyCredentials`): the nodes | SecurityAdmin, ConfigureAdmin |
 | KeyCredentials: the Methods | SecurityAdmin |
@@ -1399,7 +1412,9 @@ What needs a Role, with the NodeSets that the library ships:
 | GDS: certificate requests, revocation | CertificateAuthorityAdmin, or the application itself |
 | Node management on nodes with RolePermissions or in a namespace with default ones | a Role with AddNode, DeleteNode, AddReference, RemoveReference |
 
-An Authorizer (`PushManagement.Authorizer`, `RoleManagement.Authorizer`, `WithPubSubAuthorizer`, that of the KeyService) decides about the calls that the RolePermissions allow: it no longer suffices alone. Nor do the RolePermissions: a call that the Authorizer refuses is refused whatever Role the session has.
+An Authorizer (`PushManagement.Authorizer`, `RoleManagement.Authorizer`, `WithPubSubAuthorizer`, that of the KeyService, and of UAFX `ControlAuthorizer` and `CMAuthorizer`) decides about the calls that the RolePermissions allow: it no longer suffices alone. Nor do the RolePermissions: a call that the Authorizer refuses is refused whatever Role the session has.
+
+`PushManagement.Authorizer`, `RoleManagement.Authorizer`, `ControlAuthorizer` and `CMAuthorizer` are delegated decisions: each replaces the Role the library asks for by default (SecurityAdmin; ConnectionAdmin for UAFX control, ConfigureAdmin for the ConnectionManager, the Roles Part 81 recommends) and nothing else. The native checks of the Call service (RolePermissions of the Object and the Method, AccessRestrictions, the `AccessController` and the Guards) come first and apply whatever the Authorizer answers. Where a Method has no RolePermissions, as the UAFX ControlGroup and ConnectionManager Methods of the NodeSets, the Authorizer is the only check of the Role; give the Methods RolePermissions to have both.
 
 To keep an intended access:
 
@@ -1443,6 +1458,8 @@ An application with an Authorizer of its own does both: the RoleMapper gives its
 | PubSub configuration, SKS administration, SetSecurityKeys | Call in the RolePermissions of the Methods; the Authorizer has to allow the caller |
 | GetSecurityKeys | Call in the RolePermissions of the SecurityGroup (`SecurityGroupConfig.RolePermissions`), and of its Object if that has any: access to the SKS gives the keys of no such group. The decision is about the SecurityGroup whose keys are handed out: one that is removed, replaced or modified while the Authorizer decides gives none (`KeyService.AuthorizedSecurityKeys`) |
 | Push management, role management | Call in the RolePermissions of the Methods, and `PushManagement.Authorizer`, `RoleManagement.Authorizer`; without an Authorizer it is SecurityAdmin alone |
+| UAFX EstablishConnections and CloseConnections | Call in the RolePermissions of the Methods, set before `fxserver.EnableConnections` |
+| UAFX control, ConnectionManager | `ControlAuthorizer`, `CMAuthorizer` |
 | RequestServerStateChange, the KeyCredential Methods | Call in the RolePermissions of the Method, beyond those of the NodeSet |
 | SessionSecurityDiagnosticsArray and the security diagnostics of other sessions; TransactionDiagnostics | Read in the RolePermissions of the Variable |
 | EnabledFlag of the diagnostics | Write in its RolePermissions |

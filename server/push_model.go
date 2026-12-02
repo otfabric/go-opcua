@@ -76,6 +76,11 @@ func (s *Server) buildPushModel() error {
 	s.addPushMethod(id.ServerConfigurationGetCertificates, "GetCertificates", id.ServerConfigurationTypeGetCertificates)
 	s.addPushMethod(id.ServerConfigurationCreateSelfSignedCertificate, "CreateSelfSignedCertificate", id.ServerConfigurationTypeCreateSelfSignedCertificate)
 	s.addPushMethod(id.ServerConfigurationDeleteCertificate, "DeleteCertificate", id.ServerConfigurationTypeDeleteCertificate)
+	if m.cfg.LegacyMethodPermissions {
+		m.logger().Warn("push management: LegacyMethodPermissions: GetCertificates, CreateSelfSignedCertificate and DeleteCertificate without RolePermissions of their own are not restricted to SecurityAdmin; configure their RolePermissions and remove the option")
+	} else {
+		s.restrictPushMethods()
+	}
 	register(id.ServerConfiguration, []method{
 		{"UpdateCertificate", id.ServerConfigurationUpdateCertificate, m.updateCertificate},
 		{"CreateSigningRequest", id.ServerConfigurationCreateSigningRequest, m.createSigningRequest},
@@ -131,6 +136,32 @@ func (s *Server) buildPushModel() error {
 		}
 	}
 	return nil
+}
+
+// pushAddedMethods are the certificate management Methods of ServerConfiguration
+// that the standard NodeSet has no RolePermissions for: those the library adds
+// (addPushMethod).
+var pushAddedMethods = []uint32{
+	id.ServerConfigurationGetCertificates,
+	id.ServerConfigurationCreateSelfSignedCertificate,
+	id.ServerConfigurationDeleteCertificate,
+}
+
+// restrictPushMethods gives the Methods of pushAddedMethods the RolePermissions
+// that namespace 0 has for UpdateCertificate, the SecurityAdmin's (Part 12 §7.2),
+// unless they have RolePermissions or namespace 0 DefaultRolePermissions, so that
+// all certificate management Methods are restricted alike and the Authorizer of
+// PushManagement decides about the calls that the RolePermissions allow.
+func (s *Server) restrictPushMethods() {
+	def := DefaultNodePermissions[id.ServerConfigurationUpdateCertificate]
+	perms := make([]*ua.RolePermissionType, len(def.RolePermissions))
+	for i := range def.RolePermissions {
+		rp := def.RolePermissions[i]
+		perms[i] = &rp
+	}
+	for _, mid := range pushAddedMethods {
+		s.SetRolePermissionsUnlessConfigured(ua.NewNumericNodeID(0, mid), perms)
+	}
 }
 
 // addPushProperty adds a Property with a standard NodeId to a node of

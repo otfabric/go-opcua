@@ -5292,10 +5292,28 @@ type PushManagement struct {
 	ApplyImmediately bool
 
 	// Authorizer decides who may call the certificate management methods
-	// (nil: sessions with the SecurityAdmin role, Part 12 §7.2). Whatever it
-	// decides, the methods are refused on channels that are not
-	// encrypted.
+	// (nil: sessions with the SecurityAdmin role, Part 12 §7.2). It is a
+	// delegated decision: it replaces that check of the SecurityAdmin role
+	// in the methods, and nothing else. It is asked only for the calls that
+	// the native checks of the Call service allow: the RolePermissions of
+	// the methods, which grant SecurityAdmin alone unless the application
+	// sets others (namespace 0 gives them to the standard methods, the
+	// server to GetCertificates, CreateSelfSignedCertificate and
+	// DeleteCertificate, which it adds), the AccessRestrictions, the
+	// AccessController and the Guards. Whatever it decides, the methods
+	// are refused on channels that are not encrypted.
 	Authorizer PushAuthorizer
+
+	// LegacyMethodPermissions restores the access to GetCertificates,
+	// CreateSelfSignedCertificate and DeleteCertificate before v1.50.0: the
+	// server does not give them the RolePermissions of SecurityAdmin, so
+	// where neither they nor namespace 0 have RolePermissions, the
+	// RolePermissions do not restrict who may call them, and the Authorizer
+	// (nil: the check of the SecurityAdmin role) decides. RolePermissions
+	// the application configures still apply, and the methods are still
+	// refused on channels that are not encrypted. New logs a warning. It
+	// is a compatibility option: configure RolePermissions instead.
+	LegacyMethodPermissions bool
 
 	// Store, if set, persists what ApplyChanges and ResetToServerDefaults
 	// apply. The server does not write files on its own: pushstore.OpenDir
@@ -7080,6 +7098,16 @@ func (s *Server) SetPubSubConfigurationHook(h PubSubConfigurationHook)
 ```
 
 SetPubSubConfigurationHook sets the hook that follows the changes of the PubSub configuration; nil removes it. One hook at a time: a second call replaces the first.
+
+#### func (Server) SetRolePermissionsUnlessConfigured
+
+```go
+func (s *Server) SetRolePermissionsUnlessConfigured(nodeID *ua.NodeID, perms []*ua.RolePermissionType) bool
+```
+
+SetRolePermissionsUnlessConfigured gives the node nodeID the RolePermissions perms when nothing decides the access to it yet: it has no RolePermissions, neither its own nor those of the NodeSet it comes from, it was not imported with HasNoPermissions, and its namespace has no DefaultRolePermissions (Part 3 §4.9.3, §5.2.9; Part 6 §F.3). It is for the Roles a specification recommends for a node whose NodeSet has none, such as ConnectionAdmin for the UAFX connection Methods (package fxserver): explicit permissions are never replaced.
+
+The RolePermissions become those of the node, as if written: the Read service returns them, an administrator replaces them by writing the RolePermissions Attribute (an empty array removes them, Part 3 §5.2.9), and DefaultRolePermissions that its namespace gets later do not apply to the node. They apply under every [AccessController](#type-accesscontroller). It reports whether it set them, false also when the server has no such node.
 
 #### func (Server) SetServerDiagnosticsEnabled
 

@@ -99,6 +99,13 @@ type ConnectionManagerOptions struct {
 	// Authorizer decides Edit, Process, SelectionList writes, file writes
 	// and BreakLock. Nil: the sessions with the well-known Role
 	// ConfigureAdmin (Part 3 §4.9.2), which §6.8.2 and F.3.2 recommend.
+	//
+	// It is a delegated decision: it replaces that default, the Role
+	// ConfigureAdmin, and nothing else. It is asked only for what the
+	// native checks allow (the RolePermissions, AccessRestrictions,
+	// AccessController and Guards of the Method or the Variable, and the
+	// Locks of the sets), and the checks of the configuration apply
+	// whatever it answers.
 	Authorizer CMAuthorizer
 	// MaxInactiveLockTime is how long the Lock of a set in edit lasts
 	// without RenewLock or a write of the set (OPC 10000-100 §7.2). Zero:

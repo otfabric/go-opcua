@@ -260,6 +260,13 @@ type ConnectionManagerOptions struct {
 	// Authorizer decides Edit, Process, SelectionList writes, file writes
 	// and BreakLock. Nil: the sessions with the well-known Role
 	// ConfigureAdmin (Part 3 §4.9.2), which §6.8.2 and F.3.2 recommend.
+	//
+	// It is a delegated decision: it replaces that default, the Role
+	// ConfigureAdmin, and nothing else. It is asked only for what the
+	// native checks allow (the RolePermissions, AccessRestrictions,
+	// AccessController and Guards of the Method or the Variable, and the
+	// Locks of the sets), and the checks of the configuration apply
+	// whatever it answers.
 	Authorizer CMAuthorizer
 	// MaxInactiveLockTime is how long the Lock of a set in edit lasts
 	// without RenewLock or a write of the set (OPC 10000-100 §7.2). Zero:
@@ -328,7 +335,30 @@ type ConnectionOptions struct {
 	// recommend; the others get Bad_UserAccessDenied. InitLock, RenewLock
 	// and ExitLock are the owner's (OPC 10000-100 §7.5 to §7.7) and the
 	// AccessController's.
+	//
+	// It is a delegated decision: it replaces that default, the Role
+	// ConnectionAdmin, and nothing else. It is asked only for the calls the
+	// native checks of the Call service allow (the RolePermissions of the
+	// Object and the Method, AccessRestrictions, the AccessController and
+	// the Guards), and the other checks of the operation apply whatever it
+	// answers.
 	ControlAuthorizer ControlAuthorizer
+	// LegacyConnectionPermissions restores the access to EstablishConnections
+	// and CloseConnections of v1.49.0 and earlier, for deployments that need
+	// time to grant ConnectionAdmin: the Methods get no RolePermissions from
+	// the library, so where neither the NodeSet nor the application gives
+	// them any and their namespace has no DefaultRolePermissions, every
+	// session that the AccessController, the AccessRestrictions and the
+	// Guards admit may call them. Only that fallback changes: the native
+	// checks of the Call service, the ControlAuthorizer, the rights of the
+	// PubSub effects and the other checks of the Methods apply as without
+	// it. EnableConnections logs a warning when it is set. Without it
+	// EnableConnections gives each Method that has no RolePermissions, and
+	// whose namespace has no DefaultRolePermissions, RolePermissions that let
+	// the Role ConnectionAdmin call it and every session browse it, as Part
+	// 81 §6.2.4.1 and §6.2.5.1 recommend (see
+	// [server.Server.SetRolePermissionsUnlessConfigured]).
+	LegacyConnectionPermissions bool
 	// Store makes the AutomationComponents of the server support persistent
 	// ConnectionEndpoints (Part 81 §5.5.5, §6.6.2): SupportsPersistence
 	// becomes TRUE, an EstablishConnections with IsPersistent TRUE stores

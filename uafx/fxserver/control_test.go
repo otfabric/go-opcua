@@ -433,18 +433,25 @@ func TestLockTime(t *testing.T) {
 
 	// Without ConnectionAdmin a client neither writes through the
 	// endpoint's Lock with SetConfigurationDataCmd nor releases its
-	// ControlGroups with CloseConnections and Remove; with it, it does.
+	// ControlGroups with CloseConnections and Remove: the RolePermissions of
+	// the Methods refuse the calls (TestConnectionMethodRoles has the
+	// ControlAuthorizer's refusal of such a client that may call them). With
+	// ConnectionAdmin it does both.
 	p := f.plainClient(t, appA)
-	cr := f.configureAs(t, p, ep, gainID, 7.0)
-	assert.Equal(t, []ua.StatusCode{ua.StatusBadUserAccessDenied}, cr.ConnectionEndpointConfigurationResults[0].ConfigurationDataResult)
+	_, err := uafx.EstablishConnections(context.Background(), p, f.id(ctlID), &uafx.EstablishConnectionsRequest{
+		CommandMask: uafx.SetConfigurationDataCmd,
+		ConnectionEndpointConfigurations: []*uafx.ConnectionEndpointConfiguration{{
+			FunctionalEntityNode: f.id(motionID), ConnectionEndpoint: &uafx.ConnectionEndpointDefinition{Node: ep},
+			ConfigurationData: []*uafx.NodeIDValuePair{{Key: &uafx.NodeIDArray{Node: f.id(gainID)}, Value: ua.MustVariant(7.0)}},
+		}},
+	})
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 	assert.NotEqual(t, 7.0, f.value(t, gainID))
-	sc, results, err := uafx.CloseConnections(context.Background(), p, f.id(ctlID), []*ua.NodeID{ep}, true)
-	require.NoError(t, err)
-	assert.Equal(t, ua.StatusUncertain, sc)
-	assert.Equal(t, []ua.StatusCode{ua.StatusBadUserAccessDenied}, results)
+	_, _, err = uafx.CloseConnections(context.Background(), p, f.id(ctlID), []*ua.NodeID{ep}, true)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 	assert.Equal(t, true, f.value(t, controlID+isControlled))
 	assert.Len(t, f.conns.Endpoints(), 2, "Preset and Renewed")
-	cr = f.configureAs(t, f.c, ep, gainID, 7.0)
+	cr := f.configureAs(t, f.c, ep, gainID, 7.0)
 	assert.Equal(t, ua.StatusOK, cr.Status)
 	assert.Equal(t, 7.0, f.value(t, gainID))
 	sc, _ = f.close(t, true, ep)

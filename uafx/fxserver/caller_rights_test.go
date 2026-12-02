@@ -12,6 +12,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/internal/testutil"
+	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -26,7 +27,8 @@ import (
 func TestEstablishEnableAccess(t *testing.T) {
 	t.Parallel()
 	var deny, plain atomic.Bool
-	f := newFX(t, fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}},
+	admin := &fxtest.ConnectionAdmin{}
+	f := newFXAdmin(t, admin, fxtest.PrepareConnections, fxserver.ConnectionOptions{Store: &fxstore.MemoryStore{}},
 		server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, method string) ua.StatusCode {
 			if deny.Load() && method == "Enable" {
 				return ua.StatusBadUserAccessDenied
@@ -34,7 +36,7 @@ func TestEstablishEnableAccess(t *testing.T) {
 			return ua.StatusOK
 		}),
 		server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
-			roles := server.DefaultRoleMapper(tok)
+			roles := admin.Roles(server.DefaultRoleMapper(tok))
 			if !plain.Load() {
 				roles = append(roles, fxserver.ConfigureAdmin())
 			}

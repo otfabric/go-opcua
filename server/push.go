@@ -87,10 +87,28 @@ type PushManagement struct {
 	ApplyImmediately bool
 
 	// Authorizer decides who may call the certificate management methods
-	// (nil: sessions with the SecurityAdmin role, Part 12 §7.2). Whatever it
-	// decides, the methods are refused on channels that are not
-	// encrypted.
+	// (nil: sessions with the SecurityAdmin role, Part 12 §7.2). It is a
+	// delegated decision: it replaces that check of the SecurityAdmin role
+	// in the methods, and nothing else. It is asked only for the calls that
+	// the native checks of the Call service allow: the RolePermissions of
+	// the methods, which grant SecurityAdmin alone unless the application
+	// sets others (namespace 0 gives them to the standard methods, the
+	// server to GetCertificates, CreateSelfSignedCertificate and
+	// DeleteCertificate, which it adds), the AccessRestrictions, the
+	// AccessController and the Guards. Whatever it decides, the methods
+	// are refused on channels that are not encrypted.
 	Authorizer PushAuthorizer
+
+	// LegacyMethodPermissions restores the access to GetCertificates,
+	// CreateSelfSignedCertificate and DeleteCertificate before v1.50.0: the
+	// server does not give them the RolePermissions of SecurityAdmin, so
+	// where neither they nor namespace 0 have RolePermissions, the
+	// RolePermissions do not restrict who may call them, and the Authorizer
+	// (nil: the check of the SecurityAdmin role) decides. RolePermissions
+	// the application configures still apply, and the methods are still
+	// refused on channels that are not encrypted. New logs a warning. It
+	// is a compatibility option: configure RolePermissions instead.
+	LegacyMethodPermissions bool
 
 	// Store, if set, persists what ApplyChanges and ResetToServerDefaults
 	// apply. The server does not write files on its own: pushstore.OpenDir

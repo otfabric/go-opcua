@@ -227,6 +227,63 @@ to. When an instance of a Method has no InputArguments or OutputArguments
 property, it gets those of the Method of AutomationComponentType, which the
 Call service checks the arguments against.
 
+#### Who may call them
+
+"It is recommended that this Method be restricted to Client connections that have
+the well-known Role ConnectionAdmin" (Part 81 §6.2.4.1, and §6.2.5.1 for
+CloseConnections). From v1.50.0 the server follows it: `EnableConnections` gives each
+EstablishConnections and CloseConnections of an AutomationComponent that has no
+RolePermissions, neither from its NodeSet nor from the application, that was not imported
+with HasNoPermissions, and whose namespace has no DefaultRolePermissions, these
+RolePermissions:
+
+| Role | Permissions |
+|---|---|
+| ConnectionAdmin (`Namespaces.ConnectionAdmin()`, i=5019 of the Data namespace) | Browse, ReadRolePermissions, Call |
+| Anonymous (every session) | Browse |
+
+A session without ConnectionAdmin gets `Bad_UserAccessDenied` for the call, before the
+handler runs, and the call is audited as refused. The Call service checks them under every
+`AccessController` (OPC 10000-3 §4.9.3). Grant the Role with a `server.RoleMapper`:
+
+```go
+var connectionAdmin *ua.NodeID // set once the UAFX model is added, before Start
+srv, err := server.New( /* ... */
+	server.WithRoleMapper(func(tok ua.IdentityToken) []*ua.NodeID {
+		roles := server.DefaultRoleMapper(tok)
+		if u, ok := tok.(*ua.UserNameIdentityToken); ok && u.UserName == "connection-manager" {
+			// ConfigureAdmin for the PubSub the calls configure.
+			roles = append(roles, connectionAdmin, ua.RoleConfigureAdmin.NodeID())
+		}
+		return roles
+	}))
+if err != nil {
+	return err
+}
+ns, err := fxserver.AddModel(srv)
+if err != nil {
+	return err
+}
+connectionAdmin = ns.ConnectionAdmin()
+```
+
+RolePermissions decide in place of the default when the NodeSet of the
+AutomationComponent has them, when the application sets them on the Methods before
+`EnableConnections` (`Node.SetAttribute` of `ua.AttributeIDRolePermissions`), and when the
+namespace of the Methods has DefaultRolePermissions (`server.Server.SetNamespaceDefaults`)
+then. The library never replaces them. The RolePermissions the library gives are those of
+the Method node: an administrator replaces them by writing the RolePermissions Attribute
+(an empty array removes them, OPC 10000-3 §5.2.9), and DefaultRolePermissions that the
+namespace gets after `EnableConnections` do not apply to the Methods. The RolePermissions of
+the AutomationComponent Object still apply as well (Part 3 §8.55, Call).
+
+`ConnectionOptions.LegacyConnectionPermissions` restores the behaviour of v1.49.0 and
+earlier for deployments that need time to grant the Role: the Methods get no
+RolePermissions from the library, so where nothing else gives them any, every session the
+`AccessController` admits may call them. `EnableConnections` logs a warning when it is set.
+It changes only that fallback: the `AccessController`, AccessRestrictions and Guards, the
+`ControlAuthorizer` and the rights of the PubSub effects apply as without it.
+
 An EstablishConnections whose arguments are not those of its declaration,
 or not what Table 8 requires for its CommandMask, is `Bad_InvalidArgument`
 (Table 9) with an inputArgumentResult for each such argument (OPC 10000-4
@@ -450,7 +507,8 @@ CleanupTimeout expired, an aborted EstablishConnections, and a removal it comple
 restart.
 
 This is the policy of this library and no rule of Part 81: §6.2.5.1 recommends the Role
-ConnectionAdmin for the Method and says nothing of the rights of Part 14.
+ConnectionAdmin for the Method, which the server applies by default ([who may call
+them](#who-may-call-them)), and says nothing of the rights of Part 14.
 
 ### Verification
 
@@ -531,19 +589,22 @@ The others get `Bad_UserAccessDenied`. A `server.RoleMapper`
 operation with the ControlGroup, the Lock of BreakLock, the LockContext
 and the caller, so an application can, for example, let clients control
 groups for themselves (an empty LockContext or their own ApplicationUri)
-but not for others. EstablishConnections and CloseConnections themselves,
-which §6.2.4.1 and §6.2.5.1 also recommend restricting to ConnectionAdmin,
-stay with the `AccessController` and RolePermissions, as in v1.37.0: the
-Methods of the NodeSet have no RolePermissions of their own, so a client
-without ConnectionAdmin can call them for
-ConnectionEndpoints that control no ControlGroups. What they configure,
+but not for others. It is a delegated decision: it replaces the default Role
+ConnectionAdmin of these operations and nothing else. It is asked only for the
+calls that the native checks of the Call service allow, so it cannot open
+EstablishConnections, CloseConnections or a ControlGroup Method to a session
+their RolePermissions refuse.
+
+EstablishConnections and CloseConnections themselves need ConnectionAdmin by
+default as well ([who may call them](#who-may-call-them)). What they configure,
 disable and remove in
 PubSub needs the Role ConfigureAdmin, or what the RolePermissions and the
 `PubSubAuthorizer` have instead, as if the client called the PubSub
 Methods (from v1.43.0 what is configured, from v1.45.0 what is closed, see
 [below](#rights-of-closeconnections)): the RoleMapper gives it. A deployment
-that restricts connections further sets RolePermissions on the Methods or
-`server.WithAccessController`.
+that lets other Roles establish connections sets RolePermissions on the
+Methods; one that restricts them further uses `server.WithAccessController`
+too.
 
 | Method | What the server does |
 |---|---|
@@ -2329,7 +2390,11 @@ its CloseAndUpdate and BreakLock need the well-known Role ConfigureAdmin
 `fxserver.ConfigureAdmin()` for a `server.RoleMapper`), as §6.8.2 and
 F.3.2 recommend; the others get `Bad_UserAccessDenied`.
 `ConnectionManagerOptions.Authorizer` (`CMAuthorizer`, `CMRequest`,
-`CMOperation`) replaces that policy.
+`CMOperation`) replaces that policy. It is a delegated decision: it replaces the
+default Role ConfigureAdmin and nothing else, and is asked only for what the
+RolePermissions, AccessRestrictions, `AccessController` and Guards of the Method or
+Variable allow. The Methods of the ConnectionManager NodeSet have no RolePermissions;
+give them RolePermissions to restrict them before the `Authorizer` is asked.
 
 ## Logs
 

@@ -111,9 +111,23 @@ func newControlFX(t *testing.T, opts fxserver.ConnectionOptions) *fx {
 
 func newFXWith(t *testing.T, prepare func(*server.Server) (fxserver.Namespaces, uint16, error), opts fxserver.ConnectionOptions, srvOpts ...server.Option) *fx {
 	t.Helper()
-	srv := newServer(t, append([]server.Option{testutil.AdminRoles(), testutil.EncryptedAs(appURI), server.WithPubSub(nil)}, srvOpts...)...)
+	return newFXAdmin(t, nil, prepare, opts, srvOpts...)
+}
+
+// newFXAdmin is newFXWith for a test with a RoleMapper of its own, which gives
+// the Role ConnectionAdmin with admin.Roles; nil: the sessions have the Roles of
+// testutil.AdminRoles and ConnectionAdmin.
+func newFXAdmin(t *testing.T, admin *fxtest.ConnectionAdmin, prepare func(*server.Server) (fxserver.Namespaces, uint16, error), opts fxserver.ConnectionOptions, srvOpts ...server.Option) *fx {
+	t.Helper()
+	mapper := testutil.AdminRoles()
+	if admin == nil {
+		admin = &fxtest.ConnectionAdmin{}
+		mapper = admin.Option()
+	}
+	srv := newServer(t, append([]server.Option{mapper, testutil.EncryptedAs(appURI), server.WithPubSub(nil)}, srvOpts...)...)
 	ns, test, err := prepare(srv)
 	require.NoError(t, err)
+	admin.Set(ns)
 	f := &fx{srv: srv, ns: ns, test: test, udp: fmt.Sprintf("opc.udp://127.0.0.1:%d", testport.UDP(t))}
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.DiscardHandler)
