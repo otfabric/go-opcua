@@ -1984,7 +1984,8 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithClientCertificateTrustList(caCertDER ...[]byte)` | Verify the client application certificate (DER) at `OpenSecureChannel` (and again at `CreateSession`) against the given trusted certificates; a certificate of a CA needs the CA's revocation list (`Server.SetClientTrustList`, `WithClientTrustList`); the client is told `BadSecurityChecksFailed` |
 | `WithClientTrustList(tl *ua.TrustListDataType)` | Verify it against a whole trust list, revocation lists included; `Server.SetClientTrustList` replaces it |
 | `WithTrustListValidation(o ua.TrustListValidationOptions)` | Suppress a missing revocation list |
-| `WithClientCertificateValidator(v ClientCertificateValidator)` | The application's own validator of client application certificates, called at the same points (a trust list it changes while the server runs, a rejected list for an administrator); replaces the one of `WithClientTrustList` and `WithClientCertificateTrustList`, refused with `WithPushManagement` |
+| `WithClientCertificateValidator(v ClientCertificateValidator)` | The application's own validator of client application certificates, called at the same points (a trust list it changes while the server runs, a rejected list for an administrator); replaces the one of `WithClientTrustList` and `WithClientCertificateTrustList`, refused with `WithPushManagement`. A delegated decision: it makes the checks of Part 4 §6.1.3 Table 100 itself; the server still checks the OpenSecureChannel signature, the channel and session certificate binding and the ApplicationUri |
+| `WithInsecureAcceptUntrustedClientCertificates()` | Accept every client application certificate without a trust decision, as servers without a trust list did before v1.50.0 (without any of the options above a server has an empty trust list and trusts no client). The other checks stay; such sessions never get the Role TrustedApplication; `Start` logs a warning; `New` fails with a trust list, a validator or `WithPushManagement` |
 | `ServerName(name string)` | Application name |
 | `ManufacturerName(s string)` | Manufacturer name |
 | `ProductName(s string)` | Product name |
@@ -2359,7 +2360,9 @@ type X509UserValidator func(certDER []byte) error
 // Return nil to accept, or ua.StatusBadCertificateUntrusted to reject.
 // The client is told Bad_SecurityChecksFailed (Part 4 §6.1.3 Table 100).
 // Configured via WithClientTrustList, WithClientCertificateTrustList or
-// WithClientCertificateValidator.
+// WithClientCertificateValidator. Without any of them (or push management)
+// the server has an empty trust list and trusts no client; see
+// WithInsecureAcceptUntrustedClientCertificates.
 type ClientCertificateValidator func(certDER []byte) error
 ```
 

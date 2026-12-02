@@ -28,7 +28,8 @@ import (
 // truncates and corrupts them.
 //
 // At the same time hostile applications, which hold certificates of their
-// own and so can open a secured channel, try to register servers they are
+// own that the discovery server trusts and so can open a secured channel, try
+// to register servers they are
 // not: the URI of a registered server with other discovery URLs, a made-up
 // URI, the unregistration of a registered server. Another one tries without
 // security.
@@ -74,7 +75,41 @@ func TestSecuredRegistrationECC(t *testing.T) {
 		defer legitMu.Unlock()
 		return legit[uri]
 	}
+	specs := []struct {
+		curve  string
+		policy string
+		pinned bool
+	}{
+		{testpki.CurveP256, ua.SecurityPolicyURIECCNistP256, false},
+		{testpki.CurveP256, ua.SecurityPolicyURIECCNistP256, true},
+		{testpki.CurveEd25519, ua.SecurityPolicyURIECCCurve25519, false},
+		{testpki.CurveEd25519, ua.SecurityPolicyURIECCCurve25519, true},
+	}
+	// The certificates of the registrants, which the discovery server trusts
+	// (OPC 10000-4 §6.1.3): self-signed, one per registrant.
+	ids := make([]*testpki.Identity, len(specs))
+	trusted := make([][]byte, len(specs))
+	for i, spec := range specs {
+		id, err := testpki.NewIdentity(spec.curve, fmt.Sprintf("Secured%d", i), fmt.Sprintf("urn:chaos:discovery:secured:%d", i), nil, nil)
+		if err != nil {
+			t.Fatalf("certificate of registrant %d: %v", i, err)
+		}
+		ids[i], trusted[i] = id, id.Cert
+	}
+	// The hostile applications below are trusted too: the URI check holds for
+	// every application the discovery server trusts.
+	hostileIDs := map[int]*testpki.Identity{}
+	for g, curve := range []string{testpki.CurveP256, testpki.CurveEd25519} {
+		who := fmt.Sprintf("hostile %d", g)
+		id, err := testpki.NewIdentity(curve, who, fmt.Sprintf("urn:chaos:discovery:hostile:%d", g), nil, nil)
+		if err != nil {
+			t.Fatalf("certificate of %s: %v", who, err)
+		}
+		hostileIDs[g] = id
+		trusted = append(trusted, id.Cert)
+	}
 	lds := mustStart(t, wd, serverOpts(
+		server.WithClientCertificateTrustList(trusted...),
 		server.ApplicationIdentity(ecc.Server[testpki.CurveP256].Cert, ecc.Server[testpki.CurveP256].Key),
 		server.ApplicationIdentity(ecc.Server[testpki.CurveEd25519].Cert, ecc.Server[testpki.CurveEd25519].Key),
 		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSign),
@@ -99,16 +134,6 @@ func TestSecuredRegistrationECC(t *testing.T) {
 		policy  string
 		closing atomic.Bool
 	}
-	specs := []struct {
-		curve  string
-		policy string
-		pinned bool
-	}{
-		{testpki.CurveP256, ua.SecurityPolicyURIECCNistP256, false},
-		{testpki.CurveP256, ua.SecurityPolicyURIECCNistP256, true},
-		{testpki.CurveEd25519, ua.SecurityPolicyURIECCCurve25519, false},
-		{testpki.CurveEd25519, ua.SecurityPolicyURIECCCurve25519, true},
-	}
 	var regs []*secured
 	for i, spec := range specs {
 		r := &secured{policy: spec.policy, registrant: &registrant{
@@ -116,10 +141,7 @@ func TestSecuredRegistrationECC(t *testing.T) {
 			name: fmt.Sprintf("Secured%d", i),
 			log:  &eventLog{},
 		}}
-		id, err := testpki.NewIdentity(spec.curve, r.name, r.uri, nil, nil)
-		if err != nil {
-			t.Fatalf("certificate of %s: %v", r.name, err)
-		}
+		id := ids[i]
 		legitMu.Lock()
 		legit[r.uri] = true
 		legitMu.Unlock()
@@ -218,11 +240,7 @@ func TestSecuredRegistrationECC(t *testing.T) {
 			// No certificate, no security.
 			wantErr = ua.StatusBadSecurityModeInsufficient
 		} else {
-			id, err := testpki.NewIdentity(curve, who, fmt.Sprintf("urn:chaos:discovery:hostile:%d", g), nil, nil)
-			if err != nil {
-				sink.Addf("%s: certificate: %v", who, err)
-				return
-			}
+			id := hostileIDs[g]
 			ctx, cancel := chaoskit.OpCtx()
 			eps, err := opcua.GetEndpoints(ctx, ldsURL)
 			cancel()

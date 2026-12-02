@@ -58,6 +58,19 @@ func AdminRoles() server.Option {
 	})
 }
 
+// TrustTestClients is the option of a server that trusts the client
+// application certificates of [testpki] (OPC 10000-4 §6.1.3): its self-signed
+// client certificates and its CAs with their revocation lists. A server without
+// a trust list trusts no client certificate.
+func TrustTestClients() server.Option {
+	p, err := testpki.Get()
+	if err != nil {
+		panic(fmt.Sprintf("testutil: test PKI: %v", err))
+	}
+	certs, crls := p.ClientTrust()
+	return server.WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: certs, TrustedCrls: crls})
+}
+
 // Encrypted is the option of a server that has an encrypted endpoint beside the
 // one of [NewTestServer], for the Methods that need an encrypted channel. The
 // server has the ApplicationUri of [testpki].
@@ -83,7 +96,8 @@ func EncryptedAs(uri string) server.Option {
 	}
 	c := v.(serverCert)
 	return join(server.Certificate(c.cert), server.PrivateKey(c.key),
-		server.EnableSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt))
+		server.EnableSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt),
+		TrustTestClients())
 }
 
 // join makes one option of opts.

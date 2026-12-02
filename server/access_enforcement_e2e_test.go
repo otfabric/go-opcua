@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
@@ -32,6 +33,7 @@ func newEnforcement(t *testing.T, setup func(*enforcement), opts ...server.Optio
 		server.EndPoint("localhost", 0), server.Certificate(p.ServerCert), server.PrivateKey(p.ServerKey),
 		server.InsecureNoSecurity(), server.AllowUsernameOnNone(),
 		server.EnableSecurity(basic256Sha256, ua.MessageSecurityModeSign), server.EnableSecurity(basic256Sha256, signAndEncrypt),
+		testutil.TrustTestClients(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous), server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(func(user, pass string) error {
 			if testUsers[user] != pass {

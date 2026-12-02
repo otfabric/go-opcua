@@ -306,7 +306,7 @@ func TestRevocation_Server(t *testing.T) {
 			for _, tt := range revocationCases(t, clientAppURI) {
 				t.Run(tt.name, func(t *testing.T) {
 					rec := &rejections{}
-					_, u := newServer(t, append(revocationServerOpts(t), server.WithTrustListValidation(tt.opts), server.WithSessionObserver(rec), opt(tt.list))...)
+					_, u := newServerWithoutTrust(t, append(revocationServerOpts(t), server.WithTrustListValidation(tt.opts), server.WithSessionObserver(rec), opt(tt.list))...)
 					w, ep := watchAudits(t, u), revocationEndpoint(t, u)
 					_, err := dialAs(t, u, ep, tt.peer)
 					if tt.want != ua.StatusOK {
@@ -331,7 +331,7 @@ func TestRevocation_User(t *testing.T) {
 	app := conformkit.PKI(t).ECC.Client[testpki.CurveP256]
 	for _, tt := range revocationCases(t, "urn:otfabric:user") {
 		t.Run(tt.name, func(t *testing.T) {
-			_, u := newServer(t, append(revocationServerOpts(t), server.WithPushManagement(server.PushManagement{
+			_, u := newServerWithoutTrust(t, append(revocationServerOpts(t), server.WithPushManagement(server.PushManagement{
 				TrustList:                    &ua.TrustListDataType{TrustedCertificates: [][]byte{app.Cert}},
 				UserTokenTrustList:           tt.list,
 				UserTokenTrustListValidation: tt.opts,

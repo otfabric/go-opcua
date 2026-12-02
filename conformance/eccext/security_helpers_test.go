@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -31,13 +32,16 @@ var secureModes = []ua.MessageSecurityMode{
 }
 
 // secureServerOpts returns server options enabling the server certificate and
-// every policy x mode combination, plus any extra options.
+// every policy x mode combination, a trust list with the client certificates
+// of the test PKI, plus any extra options (a trust option in extra replaces
+// the list).
 func secureServerOpts(t *testing.T, extra ...server.Option) []server.Option {
 	t.Helper()
 	p := pki(t)
 	opts := []server.Option{
 		server.Certificate(p.serverCert),
 		server.PrivateKey(p.serverKey),
+		testutil.TrustTestClients(),
 	}
 	for _, pol := range securePolicies {
 		for _, mode := range secureModes {

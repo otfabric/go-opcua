@@ -48,8 +48,19 @@ var SecureModes = []ua.MessageSecurityMode{
 }
 
 // SecureServerOpts returns server options enabling the server certificate and
-// every policy x mode combination, plus any extra options.
+// every policy x mode combination, a trust list with the client certificates
+// of the test PKI (testutil.TrustTestClients), plus any extra options. A trust
+// list or validator in extra replaces the trust list; for push management use
+// [SecureServerOptsWithoutTrust].
 func SecureServerOpts(t *testing.T, extra ...server.Option) []server.Option {
+	t.Helper()
+	return SecureServerOptsWithoutTrust(t, append([]server.Option{testutil.TrustTestClients()}, extra...)...)
+}
+
+// SecureServerOptsWithoutTrust is [SecureServerOpts] without the trust list,
+// for a server with a trust decision that cannot be combined with one
+// (WithPushManagement) or with none at all.
+func SecureServerOptsWithoutTrust(t *testing.T, extra ...server.Option) []server.Option {
 	t.Helper()
 	p := PKI(t)
 	opts := []server.Option{

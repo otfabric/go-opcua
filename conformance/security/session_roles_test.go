@@ -15,6 +15,7 @@ import (
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil"
+	"github.com/otfabric/go-opcua/internal/testutil/conformkit"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -59,10 +60,11 @@ func sessionRolesNodeSet() string {
 }
 
 // sessionRolesServer is a secure server with the RBACAccessController and the
-// nodes of sessionRolesNodeSet, which takes every kind of user.
+// nodes of sessionRolesNodeSet, which takes every kind of user. It has no trust
+// decision of its own: opts give it one.
 func sessionRolesServer(t *testing.T, opts ...server.Option) (*server.Server, string) {
 	t.Helper()
-	return newServerPrepared(t, func(srv *server.Server) {
+	return conformkit.NewServerPrepared(t, func(srv *server.Server) {
 		require.NoError(t, srv.ImportNodeSetXML([]byte(sessionRolesNodeSet())))
 		for i := range sessionRoleNames {
 			n := uint32(i)
@@ -72,7 +74,7 @@ func sessionRolesServer(t *testing.T, opts ...server.Option) (*server.Server, st
 					return nil, ua.StatusOK
 				})
 		}
-	}, secureServerOpts(t, append([]server.Option{
+	}, conformkit.SecureServerOptsWithoutTrust(t, append([]server.Option{
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.EnableAuthMode(ua.UserTokenTypeCertificate),
 		server.EnableAuthMode(ua.UserTokenTypeIssuedToken),
@@ -149,8 +151,10 @@ func TestSessionRoles(t *testing.T) {
 		opts    []server.Option
 		trusted bool
 	}{
-		"NoValidator": {nil, false},
-		"TrustList":   {[]server.Option{server.WithClientCertificateTrustList(p.ClientCert)}, true},
+		// A certificate accepted without validation is not that of a
+		// trusted application (OPC 10000-3 §4.9.2).
+		"Untrusted": {[]server.Option{server.WithInsecureAcceptUntrustedClientCertificates()}, false},
+		"TrustList": {[]server.Option{server.WithClientCertificateTrustList(p.ClientCert)}, true},
 	}
 	sessions := map[string]struct {
 		mode ua.MessageSecurityMode

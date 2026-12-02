@@ -6,7 +6,9 @@
 **Previous release:** v1.49.1
 
 A GDS with `Config.AutoApprove` approves the renewals of what was approved, and every
-other certificate request waits for its CertificateAuthority. Check
+other certificate request waits for its CertificateAuthority.
+
+Secure defaults for the trust of client applications. Check
 [docs/upgrading.md](docs/upgrading.md#to-v1500) before the upgrade.
 
 ### Breaking
@@ -32,6 +34,16 @@ other certificate request waits for its CertificateAuthority. Check
   that was approved, whatever UpdateApplication changed between the approval and the
   issuance. The application name was taken when the certificate was issued. No option
   restores that: what is issued has to be what was approved.
+- A server without `WithClientTrustList`, `WithClientCertificateTrustList`,
+  `WithClientCertificateValidator` or `WithPushManagement` validates the application
+  certificates of clients against an empty trust list, which trusts none of them
+  ("applications shall never communicate with another application that they do not
+  trust", OPC 10000-4 §6.1.3). OpenSecureChannel with a SecurityPolicy other than None is
+  refused with `Bad_SecurityChecksFailed` (Table 100), over `opc.tcp` and `opc.wss`, and so
+  is CreateSession over `opc.https` and `opcua+uajson`. Before, such a server accepted every
+  certificate. The server starts with the empty list, and `Server.SetClientTrustList`
+  gives it one later, which applies to open channels as before. SecurityPolicy None is not
+  affected. Restore: `server.WithInsecureAcceptUntrustedClientCertificates()`.
 
 ### Added
 
@@ -41,11 +53,24 @@ other certificate request waits for its CertificateAuthority. Check
   hold what the certificate gets of the record. `MemoryStore` and `FileStore` keep them,
   and the files of earlier versions load. A `Store` of the application has to keep them
   too; one that does not makes the GDS hold requests for approval.
+- `server.WithInsecureAcceptUntrustedClientCertificates()` accepts the application
+  certificate of every client, as servers without a trust list did before. It restores only
+  the decision of trust: the signature that proves the possession of the key, the
+  certificate of CreateSession being that of the SecureChannel and its ApplicationUri are
+  still checked (Part 4 §5.7.2), and a session whose certificate it accepted does not get
+  the Role TrustedApplication (OPC 10000-3 §4.9.2). `Server.Start` logs a warning; `New`
+  fails when it is combined with a trust list, a validator or push management.
 
 ### Changed
 
 - examples/gds-pull approves the requests with `GDS.ApproveRequest` instead of
   `Config.AutoApprove`.
+
+### Documentation
+
+- `ClientCertificateValidator` is documented as a delegated decision: it replaces the
+  validation against the trust list and has to make the checks of Table 100 itself; the
+  server makes the checks that do not depend on trust whatever it answers.
 
 ---
 

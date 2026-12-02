@@ -24,11 +24,12 @@ var (
 	endpointFor        = conformkit.EndpointFor
 	pendingValues      = conformkit.PendingValues
 
-	pki              = conformkit.PKI
-	securePolicies   = conformkit.SecurePolicies
-	secureModes      = conformkit.SecureModes
-	secureServerOpts = conformkit.SecureServerOpts
-	secureClientOpts = conformkit.SecureClientOpts
-	shortPolicy      = conformkit.ShortPolicy
-	userValidator    = conformkit.UserValidator
+	pki                          = conformkit.PKI
+	securePolicies               = conformkit.SecurePolicies
+	secureModes                  = conformkit.SecureModes
+	secureServerOpts             = conformkit.SecureServerOpts
+	secureServerOptsWithoutTrust = conformkit.SecureServerOptsWithoutTrust
+	secureClientOpts             = conformkit.SecureClientOpts
+	shortPolicy                  = conformkit.ShortPolicy
+	userValidator                = conformkit.UserValidator
 )

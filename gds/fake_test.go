@@ -32,6 +32,7 @@ func fakeServer(t *testing.T, sc map[uint32]handler, tl map[uint32]handler, kc .
 		server.Certificate(p.ServerCert),
 		server.PrivateKey(p.ServerKey),
 		testutil.AdminRoles(),
+		testutil.TrustTestClients(),
 		server.InsecureNoSecurity(),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),

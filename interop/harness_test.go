@@ -1737,6 +1737,7 @@ func startSecureGoServer(t *testing.T) string {
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableSecurity("Aes128_Sha256_RsaOaep", ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableSecurity("Aes256_Sha256_RsaPss", ua.MessageSecurityModeSignAndEncrypt),
+		trustPeerClients(t),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.AllowUsernameOnNone(),
@@ -1926,6 +1927,16 @@ func testCATrustList(t *testing.T) *ua.TrustListDataType {
 		t.Fatalf("revocation list of the test CA: %v", testCACRL.err)
 	}
 	return &ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Raw}, TrustedCrls: [][]byte{testCACRL.der}}
+}
+
+// trustPeerClients is the trust of a go-opcua server that peer clients reach
+// over a secure endpoint: the test CA with its revocation list, which signs
+// the application certificates of every peer client of the test PKI but
+// "untrusted". A server trusts no client certificate it is not told to (OPC
+// 10000-4 §6.1.3).
+func trustPeerClients(t *testing.T) server.Option {
+	t.Helper()
+	return server.WithClientTrustList(testCATrustList(t))
 }
 
 // startTrustGoServer starts a secure go-opcua server whose trust list

@@ -380,6 +380,7 @@ func TestOtfabricClient_X509User(t *testing.T) {
 	endpoint, _ := startGoServerWithOptions(t,
 		server.Certificate(loadGoServerCert(t)), server.PrivateKey(loadGoServerKey(t)),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		trustPeerClients(t),
 		server.EnableAuthMode(ua.UserTokenTypeCertificate),
 		server.WithX509UserValidator(func(cert []byte) error { got = cert; return nil }),
 	)

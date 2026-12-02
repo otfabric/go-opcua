@@ -130,8 +130,8 @@ func (s *Server) channelHas(sc *uasc.SecureChannel, profile string) bool {
 //
 // A certificate that passed with errors suppressed ([WithTrustListValidation])
 // is trusted: the trust list check cannot be suppressed (Part 4 §6.1.3 Table
-// 100). Without a validator the server accepts every certificate, so none is
-// trusted.
+// 100). With [WithInsecureAcceptUntrustedClientCertificates] the server
+// accepts every certificate without a validation, so none is trusted.
 func (s *Server) trustedClient(sc *uasc.SecureChannel, sess *session, leaf *x509.Certificate) bool {
 	if !sess.clientTrusted || sc == nil {
 		return false

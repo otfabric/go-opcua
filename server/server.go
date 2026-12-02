@@ -282,6 +282,7 @@ type serverConfig struct {
 	clientCertificateValidator ClientCertificateValidator
 	clientCheck                func(der []byte) certCheck // of a trust list, nil with another validator
 	clientTrust                *clientTrust               // WithClientTrustList
+	acceptUntrustedClients     bool                       // WithInsecureAcceptUntrustedClientCertificates
 	trustListOptions           trustlist.Options          // WithTrustListValidation
 	allowUsernameOnNone        bool
 	invalidTokenPadding        bool
@@ -480,6 +481,9 @@ func New(opts ...Option) (*Server, error) {
 	}
 	if cfg.roleSetStore != nil && cfg.roleMgmt == nil {
 		return nil, stderrors.New("server: WithRoleSetStore needs WithRoleManagement")
+	}
+	if err := cfg.applyClientTrustDefault(); err != nil {
+		return nil, err
 	}
 	var push *pushManager
 	if cfg.push != nil {
@@ -967,6 +971,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if err := s.cfg.checkMessageSecurity(); err != nil {
 		return err
 	}
+	s.cfg.warnUntrustedClients()
 	if err := s.checkRegistrations(); err != nil {
 		return err
 	}

@@ -552,6 +552,7 @@ func TestGoServer_Open62541Client_ReverseConnect_Secure(t *testing.T) {
 				server.Certificate(loadGoServerCert(t)),
 				server.PrivateKey(loadGoServerKey(t)),
 				server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+				trustPeerClients(t),
 			}, goServerECCOptions(t)...)
 			endpoint, hostPort, target, counter := reverseGoServer(t, opts...)
 

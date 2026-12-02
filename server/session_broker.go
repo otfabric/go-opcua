@@ -30,8 +30,9 @@ type session struct {
 	// on a virtual channel (SessionService.signer), nil for another one.
 	signer *uasc.SecureChannel
 	// clientTrusted: the server's ClientCertificateValidator or trust list
-	// accepted remoteCertificate in CreateSession. False without one, as
-	// nothing has been validated then.
+	// accepted remoteCertificate in CreateSession. False with
+	// WithInsecureAcceptUntrustedClientCertificates, as nothing has been
+	// validated then.
 	clientTrusted bool
 	// recheckAt is when remoteCertificate is validated again, in nanoseconds
 	// since monoEpoch; 0 for a session whose certificate is validated with

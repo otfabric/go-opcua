@@ -71,7 +71,8 @@ mandatory or optional, that the configuration provides, as QualifiedNames of
 namespace 0. The optional ones that depend on it: Security ECC Policy (an
 enabled curve25519 or nistP256 policy with a certificate), Session Change User
 (users can log on) and Security – No Application Authentication (message security,
-users, no Anonymous and no client certificate validation).
+users, no Anonymous and `WithInsecureAcceptUntrustedClientCertificates`, without
+which a server validates client certificates against a trust list, empty by default).
 `WithConformanceUnits(units...)` replaces the list. The two options are
 independent; nothing is certified by the OPC Foundation.
 `WithLocaleIDs(locales...)` sets the LocaleIdArray, `["en"]` by default, the
@@ -2595,6 +2596,11 @@ gd, err := gdsserver.Attach(srv, gdsserver.Config{
     CertificateTypes: []*ua.NodeID{gds.RsaSha256ApplicationCertificateType, gds.EccNistP256ApplicationCertificateType},
 })
 g.Store(gd)
+// The client applications the server trusts: the CAs of the GDS with their
+// CRLs, and the certificates of applications an administrator approved.
+tl := gd.TrustList()
+tl.TrustedCertificates = append(tl.TrustedCertificates, approvedDER...)
+srv.SetClientTrustList(tl)
 srv.Start(ctx)
 defer gd.Close() // before srv.Close; makes later calls fail with Bad_Shutdown
 ```
@@ -2606,6 +2612,7 @@ defer gd.Close() // before srv.Close; makes later calls fail with Bad_Shutdown
 | CA | One issuer per key type (RSA, NistP256, NistP384, BrainpoolP256r1, BrainpoolP384r1, Curve25519, Curve448), generated or given in `Config.Issuers` (one with the key of the stored CA keeps its revocations and CRL number, those of a CA with another key are kept apart in the Store; a trust list with one that another CA issued needs that CA and its CRL, which a CertificateAuthorityAdmin adds); DNS names and IP addresses from the discovery URLs or DomainNames; the CRL is re-signed on every revocation and, when a trust list is read and half of `CRLLifetime` has passed, regularly. A revoked certificate that has expired stays on the CRL until it was on a regular one that was signed after its expiry (RFC 5280 §3.3), one whose expiry is not known always. What leaves the CRL stays revoked for the GDS (CheckRevocationStatus) for `Config.RevocationRetention` after its expiry, of each CA the last 100000. Applications have to read it again before its NextUpdate |
 | Certificate groups | DefaultApplicationGroup (`Config.CertificateTypes`; trust list: every CA), DefaultHttpsGroup (HttpsCertificateType, RSA or ECDSA P-256 / P-384 TLS certificates, when the GDS has such a CA; a request may leave out the ApplicationUri; trust list: those CAs), DefaultUserTokenGroup (issues nothing; trust list: what a CertificateAuthorityAdmin adds). A client gets the application group, a server all three |
 | Trust list | GetCertificateGroups, GetCertificates (the valid certificates of a group, of all groups of the application for a null CertificateGroupId, OPC 10000-12 §7.9.8), GetTrustList and the TrustList object of each group (the CA certificates and their CRLs, plus the certificates a CertificateAuthorityAdmin adds), GetCertificateStatus, RevokeCertificate, CheckRevocationStatus; `GDS.TrustList`, `GDS.GroupTrustList` |
+| Client applications | The server that hosts the GDS validates the application certificates of its clients like any server: without a trust list it trusts none (OPC 10000-4 §6.1.3). Give it the CAs of the GDS with their CRLs (`GDS.TrustList`), so that the applications it issued certificates to are trusted, and the certificates of the applications an administrator approved, such as the self-signed certificate of an application that asks for its first one; or let such an application enroll through an administrator (`gds.PullClient.Enroll` of a CertificateAuthorityAdmin) on an application the server trusts. Read the list again after a revocation and before the CRLs reach their NextUpdate, and give it with `Server.SetClientTrustList` |
 | Authorization | Directory queries are open; register / update / unregister need DiscoveryAdmin; certificate requests, revocation and the trust list need CertificateAuthorityAdmin over an encrypted channel, or the application itself (a certificate the GDS issued to it, or one `Config.SelfAdmin` accepts); the TrustList object needs SecurityAdmin to write |
 | RolePermissions | The methods carry the RolePermissions of the GDS NodeSet (Call for DiscoveryAdmin, CertificateAuthorityAdmin, ...); the GDS refuses a session none of whose roles may call a method, except an application calling the self-administration methods for itself (`Server.SetCallPrivilege`). The server checks them before the GDS, under every `AccessController`; with the `RBACAccessController` it refuses self-administration by an application without a role |
 | Audit events | With `server.WithAuditing(true)`: ApplicationRegistrationChangedAuditEventType, CertificateRequestedAuditEventType, CertificateDeliveredAuditEventType and CertificateRevokedAuditEventType of the GDS NodeSet, on the Server object and the Directory, without passwords and private keys, and the TrustListUpdateRequestedAuditEventType and TrustListUpdatedAuditEventType of the TrustList objects; they go to the sessions with ReceiveEvents (SecurityAdmin) |

@@ -3,10 +3,12 @@
 package gds_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/otfabric/go-opcua/gds"
 	"github.com/otfabric/go-opcua/gds/gdsid"
 	"github.com/otfabric/go-opcua/gds/gdsserver"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
@@ -58,6 +61,7 @@ func gdsServer(t *testing.T, cfg gdsserver.Config) (*gdsserver.GDS, string) {
 	gd, err := gdsserver.Attach(srv, cfg)
 	require.NoError(t, err)
 	g.Store(gd)
+	trustGDS(t, srv, gd)
 	require.NoError(t, srv.Start(context.Background()))
 	cleanup.Register(t, func() { _ = srv.Close() })
 	return gd, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
@@ -363,6 +367,7 @@ func fakeGDS(t *testing.T, hs map[uint32]pullHandler) *gds.PullClient {
 		server.Certificate(p.ServerCert),
 		server.PrivateKey(p.ServerKey),
 		server.WithRoleMapper(func(ua.IdentityToken) []*ua.NodeID { return []*ua.NodeID{caAdmin.Load()} }),
+		testutil.TrustTestClients(),
 		server.InsecureNoSecurity(),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
@@ -562,4 +567,26 @@ func TestNewCertificateRequest(t *testing.T) {
 	csr, err = uapolicy.ParseCertificateRequest(der)
 	require.NoError(t, err)
 	require.NoError(t, uapolicy.CheckCertificateRequestSignature(csr))
+}
+
+// trustGDS gives srv, the server that hosts g, the trust list an administrator
+// configures for client applications: the CAs of the GDS with their revocation
+// lists, which the applications it issued certificates to chain to, and the
+// self-signed client certificates of the test PKI, as approved applications
+// that enroll for the first time. A server trusts no client application
+// certificate without a trust list (OPC 10000-4 §6.1.3).
+func trustGDS(t *testing.T, srv *server.Server, g *gdsserver.GDS) {
+	t.Helper()
+	tl := g.TrustList()
+	certs, crls := pki(t).ClientTrust()
+	add := func(dst *[][]byte, src [][]byte) {
+		for _, x := range src {
+			if !slices.ContainsFunc(*dst, func(y []byte) bool { return bytes.Equal(x, y) }) {
+				*dst = append(*dst, x)
+			}
+		}
+	}
+	add(&tl.TrustedCertificates, certs)
+	add(&tl.TrustedCrls, crls)
+	require.NoError(t, srv.SetClientTrustList(tl))
 }

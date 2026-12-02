@@ -499,8 +499,13 @@ func TestTrustListObject(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, tl.TrustedCertificates, tl2.TrustedCertificates)
 
-	// Others may not, and only the CertificateAuthorityAdmin writes.
-	_, err = client(dialOpts{user: userPlain, cert: pkiOf(t).ECC.Users[testpki.CurveP256].Cert, key: pkiOf(t).ECC.Users[testpki.CurveP256].Key}).ReadTrustList(ctx, ua.TrustListMasksAll)
+	// Others may not, and only the CertificateAuthorityAdmin writes. The
+	// other application is one the server trusts, but not the registered one.
+	other := pkiOf(t).ECC.Users[testpki.CurveP256]
+	host := hostTrustList(t, e.gds)
+	host.TrustedCertificates = append(host.TrustedCertificates, other.Cert)
+	require.NoError(t, e.srv.SetClientTrustList(host))
+	_, err = client(dialOpts{user: userPlain, cert: other.Cert, key: other.Key}).ReadTrustList(ctx, ua.TrustListMasksAll)
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
 	require.ErrorIs(t, client(dialOpts{user: userSecurityAdmin}).AddCertificate(ctx, extra, true), ua.StatusBadUserAccessDenied)
 	_, err = client(dialOpts{mode: ua.MessageSecurityModeNone, user: userCAAdmin}).ReadTrustList(ctx, ua.TrustListMasksAll)

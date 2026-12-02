@@ -335,6 +335,7 @@ func startGDSGoServer(t *testing.T) (string, *gdsserver.GDS) {
 		server.PrivateKey(loadGoServerKey(t)),
 		server.InsecureNoSecurity(),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		trustPeerClients(t), // the CA of the GDS signs what it issues as well
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(func(user, pass string) error {

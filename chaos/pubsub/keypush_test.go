@@ -35,6 +35,7 @@ func startPushTarget(t *testing.T, rings *security.KeyRings) *server.Server {
 		server.Certificate(p.ServerCert),
 		server.PrivateKey(p.ServerKey),
 		server.EnableSecurity(sksPolicy, sksMode),
+		testutil.TrustTestClients(), // the SKS that pushes presents the client certificate of the test PKI
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(func(user, pass string) error {
 			if user == "pub" && pass == "pw" {

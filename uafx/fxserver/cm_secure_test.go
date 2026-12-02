@@ -4,6 +4,7 @@ package fxserver_test
 
 import (
 	"context"
+	"crypto/rsa"
 	"crypto/x509"
 	"fmt"
 	"log/slog"
@@ -37,11 +38,25 @@ func TestConnectionManagerSecure(t *testing.T) {
 	srvCert, err := x509.ParseCertificate(der)
 	require.NoError(t, err)
 	users := map[string]string{"admin": "admin-secret", "viewer": "viewer-secret"}
+	// The application certificates of the clients, which the server trusts.
+	type appCert struct {
+		der []byte
+		key *rsa.PrivateKey
+	}
+	apps := map[string]appCert{}
+	var trusted [][]byte
+	for _, user := range []string{"admin", "viewer"} {
+		der, key, err := testpki.SelfSigned(user, "urn:test:"+user)
+		require.NoError(t, err)
+		apps[user] = appCert{der, key}
+		trusted = append(trusted, der)
+	}
 	srv, err := server.New(
 		server.EndPoint("localhost", 0),
 		server.ApplicationURI(appURI),
 		server.Certificate(der), server.PrivateKey(key),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		server.WithClientCertificateTrustList(trusted...),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(func(user, pass string) error {
 			if p, ok := users[user]; ok && p == pass {
@@ -86,8 +101,7 @@ func TestConnectionManagerSecure(t *testing.T) {
 
 	connect := func(user string) *opcua.Client {
 		t.Helper()
-		cder, ckey, err := testpki.SelfSigned(user, "urn:test:"+user)
-		require.NoError(t, err)
+		cder, ckey := apps[user].der, apps[user].key
 		addr := fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
 		eps, err := opcua.GetEndpoints(ctx, addr)
 		require.NoError(t, err)

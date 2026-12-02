@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
@@ -39,6 +40,7 @@ func TestVerifyServerHostName(t *testing.T) {
 		server.InsecureNoSecurity(),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSign),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+		testutil.TrustTestClients(),
 	)
 	require.NoError(t, err)
 	require.NoError(t, srv.Start(ctx))

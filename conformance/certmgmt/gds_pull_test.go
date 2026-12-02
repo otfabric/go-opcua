@@ -3,10 +3,12 @@
 package certmgmt
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -73,6 +75,7 @@ func gdsPullServer(t *testing.T, cfg gdsserver.Config, opts ...server.Option) (*
 	gd, err := gdsserver.Attach(srv, cfg)
 	require.NoError(t, err)
 	g.Store(gd)
+	require.NoError(t, srv.SetClientTrustList(gdsHostTrustList(t, gd)))
 	require.NoError(t, srv.Start(context.Background()))
 	cleanup.Register(t, func() {
 		gd.Close()
@@ -80,6 +83,30 @@ func gdsPullServer(t *testing.T, cfg gdsserver.Config, opts ...server.Option) (*
 	})
 	url := fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
 	return gd, url
+}
+
+// gdsHostTrustList is the trust list of the server that hosts g, as an
+// administrator configures it: the CAs of the GDS with their revocation lists,
+// which the applications it issued certificates to chain to, and the
+// self-signed client certificates of the test PKI, approved applications that
+// enroll for the first time. A server trusts no client application certificate
+// without a trust list (OPC 10000-4 §6.1.3).
+func gdsHostTrustList(t *testing.T, g *gdsserver.GDS) *ua.TrustListDataType {
+	t.Helper()
+	src, err := testpki.Get()
+	require.NoError(t, err)
+	tl := g.TrustList()
+	certs, crls := src.ClientTrust()
+	add := func(dst *[][]byte, src [][]byte) {
+		for _, x := range src {
+			if !slices.ContainsFunc(*dst, func(y []byte) bool { return bytes.Equal(x, y) }) {
+				*dst = append(*dst, x)
+			}
+		}
+	}
+	add(&tl.TrustedCertificates, certs)
+	add(&tl.TrustedCrls, crls)
+	return tl
 }
 
 func gdsPullClient(t *testing.T, url string, admin bool) (*opcua.Client, *gds.PullClient) {

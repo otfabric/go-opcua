@@ -44,12 +44,15 @@ func TestClientDialerHost(t *testing.T) {
 	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(der)
 	require.NoError(t, err)
+	cmDER, cmKey, err := testpki.SelfSigned("cm", cmURI)
+	require.NoError(t, err)
 	obs := &activated{urls: make(chan string, 16)}
 	srv, err := server.New(
 		server.EndPoint("localhost", 0), server.ListenOn("0.0.0.0:0"), server.ApplicationURI(uri),
 		server.Certificate(der), server.PrivateKey(key),
 		server.InsecureNoSecurity(),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		server.WithClientCertificateTrustList(cmDER),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.WithSessionObserver(obs),
 	)
@@ -59,8 +62,6 @@ func TestClientDialerHost(t *testing.T) {
 	// Its EndpointUrls name localhost.
 	byIP, byName := fmt.Sprintf("opc.tcp://127.0.0.1:%d", srv.Port()), fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
 
-	cmDER, cmKey, err := testpki.SelfSigned("cm", cmURI)
-	require.NoError(t, err)
 	d := &fxcm.ClientDialer{Certificate: cmDER, Options: []opcua.Option{
 		opcua.ApplicationURI(cmURI), opcua.AutoReconnect(false), opcua.InsecureNoSecurity(),
 		opcua.Certificate(cmDER), opcua.PrivateKey(cmKey), opcua.TrustedCertificates(cert),

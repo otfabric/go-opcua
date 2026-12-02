@@ -139,12 +139,15 @@ func TestEndpointDialerHost(t *testing.T) {
 	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(der)
 	require.NoError(t, err)
+	p, err := testpki.Get()
+	require.NoError(t, err)
 	obs := &activated{urls: make(chan string, 16)}
 	srv, err := server.New(
 		server.EndPoint("localhost", 0), server.ListenOn("0.0.0.0:0"), server.ApplicationURI(testpki.ServerAppURI),
 		server.Certificate(der), server.PrivateKey(key),
 		server.InsecureNoSecurity(),
 		server.EnableSecurity(policy256, encrypt),
+		server.WithClientCertificateTrustList(p.ClientCert), // the client of d
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.WithSessionObserver(obs),
 	)
@@ -156,8 +159,6 @@ func TestEndpointDialerHost(t *testing.T) {
 	// Its EndpointUrls name localhost.
 	byIP, byName := fmt.Sprintf("opc.tcp://127.0.0.1:%d", srv.Port()), fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
 
-	p, err := testpki.Get()
-	require.NoError(t, err)
 	d := &EndpointDialer{Certificate: p.ClientCert, Options: []opcua.Option{
 		opcua.AutoReconnect(false), opcua.InsecureNoSecurity(),
 		opcua.Certificate(p.ClientCert), opcua.PrivateKey(p.ClientKey), opcua.TrustedCertificates(cert),
@@ -283,7 +284,8 @@ func TestEndpointDialer_KeyCredential(t *testing.T) {
 	// An SKS that takes no user name.
 	p, err := testpki.Get()
 	require.NoError(t, err)
-	srv, err := server.New(server.EndPoint("localhost", 0), server.Certificate(p.ServerCert), server.PrivateKey(p.ServerKey), server.EnableSecurity(policy256, encrypt))
+	srv, err := server.New(server.EndPoint("localhost", 0), server.Certificate(p.ServerCert), server.PrivateKey(p.ServerKey), server.EnableSecurity(policy256, encrypt),
+		server.WithClientCertificateTrustList(p.ClientCert))
 	require.NoError(t, err)
 	require.NoError(t, srv.Start(ctx))
 	cleanup.Register(t, func() { _ = srv.Close() })

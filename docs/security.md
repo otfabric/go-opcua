@@ -27,6 +27,10 @@ A client refuses to run without message security unless asked to, and trusts onl
 - **The discovery answer is verified.** A client whose endpoint was selected from a `GetEndpoints` answer compares that answer with the endpoints of the CreateSession response and refuses the connection when they differ (`ua.StatusBadSecurityChecksFailed`, see [Auto-Detection](#auto-detection)); `InsecureSkipDiscoveredEndpointsCheck()` turns this off.
 - **Trust comes from your trust list only.** Server certificates are validated against `TrustedCertificates` and `TrustList`. The system CA pool is not used, because it serves web PKI names, not OPC UA application instance certificates (Part 4 §6.1.3). TLS for `opc.https` and `opc.wss` keeps its own roots (`TLSConfig`).
 
+A server trusts only the client applications it is told to trust:
+
+- **A server without a trust list trusts no client application certificate** (since v1.50.0). Without `WithClientTrustList`, `WithClientCertificateTrustList`, `WithClientCertificateValidator` or `WithPushManagement` it validates against an empty trust list: OpenSecureChannel with a SecurityPolicy other than None is refused with `Bad_SecurityChecksFailed` ("If this check fails on the Server side, the error Bad_SecurityChecksFailed shall be reported back to the Client", Part 4 §6.1.3 Table 100), and so is CreateSession over `opc.https` and `opcua+uajson`. The server starts; `Server.SetClientTrustList` gives it the list later, for example the one read from a GDS. SecurityPolicy None is not affected: its certificate is ignored (Part 4 §5.7.2.2). `server.WithInsecureAcceptUntrustedClientCertificates()` restores the earlier behaviour, see [below](#accepting-untrusted-client-certificates).
+
 ---
 
 ## Security Policies
@@ -1287,7 +1291,7 @@ The `RoleMapper` (`WithRoleMapper`) and the managed RoleSet (`WithRoleManagement
 
 - Permissions add up: "the Server goes through the list of Roles granted to the Session and logically ORs the Permissions" (Part 3 §4.9.3). What RolePermissions, or the DefaultRolePermissions of a namespace, grant to Anonymous they grant to everybody. RolePermissions cannot give the Anonymous role what authenticated sessions do not get.
 - Anonymous is a baseline role, not proof that a session has no user. Code that has to know looks at `Session.Identity()` (`MethodCaller.Identity`).
-- TrustedApplication follows from the validation of the certificate (`WithClientTrustList`, `WithClientCertificateTrustList`, `WithClientCertificateValidator` or push management), not from the configuration of a validator: the certificate of the session was accepted, is that of the SecureChannel, which is validated when the channel is opened and its token renewed (Part 4 §6.1.7), and the client proved the possession of its key. Without a validator the server accepts every certificate, so no session has the role. A validator of the application that returns nil has decided that it trusts the client. Errors suppressed with `WithTrustListValidation` do not take the trust away: the trust list check itself cannot be suppressed (Part 4 §6.1.3 Table 100). A session of opc.https with a SecurityPolicy other than None can have the role: its certificate is checked in the CreateSession / ActivateSession handshake (Part 6 §7.4.1) and at the rate of channel renewals (Part 4 §6.1.7). A TLS client certificate, validated by the listener or not, has no part in it. The certificate of an X.509 user is not that of the application.
+- TrustedApplication follows from the validation of the certificate (`WithClientTrustList`, `WithClientCertificateTrustList`, `WithClientCertificateValidator` or push management), not from the configuration of a validator: the certificate of the session was accepted, is that of the SecureChannel, which is validated when the channel is opened and its token renewed (Part 4 §6.1.7), and the client proved the possession of its key. With `WithInsecureAcceptUntrustedClientCertificates` the server accepts every certificate without a validation, so no session has the role. A validator of the application that returns nil has decided that it trusts the client. Errors suppressed with `WithTrustListValidation` do not take the trust away: the trust list check itself cannot be suppressed (Part 4 §6.1.3 Table 100). A session of opc.https with a SecurityPolicy other than None can have the role: its certificate is checked in the CreateSession / ActivateSession handshake (Part 6 §7.4.1) and at the rate of channel renewals (Part 4 §6.1.7). A TLS client certificate, validated by the listener or not, has no part in it. The certificate of an X.509 user is not that of the application.
 
 ### Managed roles (OPC 10000-18)
 
@@ -1321,8 +1325,8 @@ ApplicationsExclude and EndpointsExclude. What it means for security:
   Certificate, and only of one the server validated
   (`WithClientTrustList`, `WithClientCertificateTrustList`,
   `WithClientCertificateValidator` or
-  push management) on a signed channel: without a validator the server
-  accepts any certificate, so none counts as trusted.
+  push management) on a signed channel: a certificate accepted only through
+  `WithInsecureAcceptUntrustedClientCertificates` does not count as trusted.
 - Role and GroupId rules read the `roles` and `groups` claims of a JWT
   (Part 6 §6.5.2.3) the `IssuedTokenValidator` accepted; they are refused
   unless the server's issued token policy is `IssuedTokenTypeJWT`.
@@ -1654,8 +1658,44 @@ s, _ := server.New(
   the policy. Without push management `WithX509UserValidator` decides.
 
 A `WithClientCertificateValidator` decides for itself; the StatusCode it
-returns is mapped as above. `WithPushManagement` validates against its trust
+returns is mapped as above. It is a **delegated** decision: it replaces the
+validation against the trust list, so it makes the checks of Table 100 itself
+(the chain to a trusted certificate, validity, key usage, revocation). The
+server makes the checks that do not depend on trust whatever it answers: the
+signature of OpenSecureChannel that proves the possession of the key, the
+certificate of CreateSession being that of the SecureChannel, and the
+ApplicationUri of the certificate (Part 4 §5.7.2). A certificate it accepts is
+that of a trusted application. `WithPushManagement` validates against its trust
 list.
+
+| Configuration | Application certificate of a client (SecurityPolicy other than None) | Role TrustedApplication |
+|---|---|---|
+| Nothing (default since v1.50.0) | validated against an empty trust list: refused until `SetClientTrustList` gives one | for the certificates the list accepts |
+| `WithClientTrustList`, `WithClientCertificateTrustList` | validated against the list | for the certificates the list accepts |
+| `WithPushManagement` | validated against the trust list of the DefaultApplicationGroup | for the certificates the list accepts |
+| `WithClientCertificateValidator` | what the validator decides (delegated) | for the certificates it accepts |
+| `WithInsecureAcceptUntrustedClientCertificates()` | accepted without validation | never |
+
+#### Accepting untrusted client certificates
+
+`server.WithInsecureAcceptUntrustedClientCertificates()` makes a server accept
+the application certificate of every client, as servers without a trust list did
+before v1.50.0. Use it only where the users are authenticated and the network
+restricts who connects, and only until the trust list is configured:
+"applications shall never communicate with another application that they do not
+trust" (Part 4 §6.1.3).
+
+- It restores the decision of trust only. The signature of OpenSecureChannel,
+  the certificate of CreateSession being that of the SecureChannel, and the
+  ApplicationUri of the certificate are still checked (Part 4 §5.7.2), and
+  SecurityPolicy None is unchanged.
+- A session whose certificate was accepted this way does not get the Role
+  TrustedApplication, whatever the `RoleMapper` returns; Application rules of
+  the managed RoleSet do not match it.
+- `Server.Start` logs a warning that names the option.
+- It cannot be combined with a trust list, `WithClientCertificateValidator` or
+  `WithPushManagement`: `New` fails.
+- The server has no trust list for `SetClientTrustList` to replace.
 
 ### Certificates of Open Connections
 
@@ -1891,10 +1931,10 @@ therefore accepts `RegisterServer` and `RegisterServer2`
   and unregister itself, nobody else.
 
 Which certificates can open a secured channel at all is decided by
-`WithClientTrustList`. **Without a trust list every certificate is
-accepted**, so the two rules above only prove that the registrant holds the
-private key of *some* certificate with that URI; configure the trust list on
-a discovery server that is reachable by more than the machines you control.
+`WithClientTrustList`. Without a trust list no certificate is trusted (since
+v1.50.0); with `WithInsecureAcceptUntrustedClientCertificates` every
+certificate is accepted, and the two rules above only prove that the registrant
+holds the private key of *some* certificate with that URI.
 
 | Option | Effect | Use |
 |--------|--------|-----|
@@ -2147,7 +2187,7 @@ A client makes a `MemoryFile` at most 16 MiB large (`MaxSize`), and a `MemoryDir
 - [ ] Set file permissions on private keys (`0600`)
 - [ ] Validate server certificates with `TrustedCertificates()` or use `InsecureSkipVerify()` explicitly
 - [ ] Select endpoints from the `GetEndpoints` answer by pointer, or give the list with `DiscoveredEndpoints`, so that the client compares it with the CreateSession response; keep `InsecureSkipDiscoveredEndpointsCheck()` for servers whose lists are known to differ
-- [ ] On servers, configure `WithClientTrustList` (or the trust list of `WithPushManagement`, which replaces it) when accepting encrypted client connections, with the revocation list of every CA
+- [ ] On servers, configure `WithClientTrustList` (or the trust list of `WithPushManagement`, which replaces it) when accepting encrypted client connections, with the revocation list of every CA; without one no client application is trusted, and `WithInsecureAcceptUntrustedClientCertificates` is not for production
 - [ ] Replace the trust lists of clients and servers before the nextUpdate of their revocation lists, and alert when that fails
 - [ ] For `opc.wss` / `opc.https`, give the listeners a TLS certificate the clients trust (`server.TLSConfig`) and require TLS client certificates where the network calls for it
 - [ ] Enable `server.EnableUAJSON` only where TLS alone is acceptable protection: wss-uajson always runs at security policy None

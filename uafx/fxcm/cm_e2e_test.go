@@ -34,8 +34,9 @@ const (
 
 // newSecureAC is an AutomationComponent with a SignAndEncrypt
 // Basic256Sha256 endpoint and its own certificate, on which the user cmUser
-// has the Role ConnectionAdmin (Part 81 §5.9).
-func newSecureAC(t *testing.T, name string) (*ac, *x509.Certificate) {
+// has the Role ConnectionAdmin (Part 81 §5.9). It trusts the application
+// certificate client, that of the ConnectionManager (OPC 10000-4 §6.1.3).
+func newSecureAC(t *testing.T, name string, client []byte) (*ac, *x509.Certificate) {
 	t.Helper()
 	uri := "urn:go-opcua:fxcm:" + name
 	der, key, err := testpki.SelfSigned(name, uri)
@@ -53,6 +54,7 @@ func newSecureAC(t *testing.T, name string) (*ac, *x509.Certificate) {
 	a := newACWith(t, name, fxserver.ConnectionOptions{}, "",
 		server.Certificate(der), server.PrivateKey(key),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		server.WithClientCertificateTrustList(client),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(func(user, pass string) error {
 			if user == cmUser && pass == cmPass {
@@ -186,11 +188,11 @@ func processingEvents(t *testing.T, c *opcua.Client, cm *ua.NodeID) <-chan *ua.N
 func TestConnectionManagerLifecycle(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	a, aCert := newSecureAC(t, "life-a")
-	b, bCert := newSecureAC(t, "life-b")
-	require.NoError(t, fxtest.SetValue(b.srv, b.id(fxtest.ConnActual), 17.0))
 	der, key, err := testpki.SelfSigned("cm", cmURI)
 	require.NoError(t, err)
+	a, aCert := newSecureAC(t, "life-a", der)
+	b, bCert := newSecureAC(t, "life-b", der)
+	require.NoError(t, fxtest.SetValue(b.srv, b.id(fxtest.ConnActual), 17.0))
 	m := newManager(t, fxcm.Options{
 		Dialer: &fxcm.ClientDialer{
 			Options: []opcua.Option{

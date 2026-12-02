@@ -174,6 +174,7 @@ func (a *activations) take() []server.SessionInfo {
 type defaultCertServer struct {
 	host, namespace, uri string
 	certFile, keyFile    string
+	trust                *ua.TrustListDataType
 
 	rec      *opnRecorder
 	sessions activations
@@ -182,10 +183,11 @@ type defaultCertServer struct {
 
 // newDefaultCertServer returns a server that is not started, with the files of
 // its certificate in dir. Clients reach it at host; uri is its ApplicationUri
-// and namespace that of its one Variable, Scalar.Int32.
-func newDefaultCertServer(t *testing.T, dir, host, uri, namespace string) *defaultCertServer {
+// and namespace that of its one Variable, Scalar.Int32; trust is the trust
+// list of the client application certificates.
+func newDefaultCertServer(t *testing.T, dir, host, uri, namespace string, trust *ua.TrustListDataType) *defaultCertServer {
 	t.Helper()
-	s := &defaultCertServer{host: host, namespace: namespace, uri: uri,
+	s := &defaultCertServer{host: host, namespace: namespace, uri: uri, trust: trust,
 		certFile: filepath.Join(dir, "own", "certs", "cert.pem"), keyFile: filepath.Join(dir, "own", "private", "key.pem"),
 		rec: startOPNRecorder(t)}
 	cleanup.Register(t, func() {
@@ -211,6 +213,7 @@ func (s *defaultCertServer) newServer() (*server.Server, error) {
 		server.WithDefaultCertificate(s.certFile, s.keyFile),
 		server.InsecureNoSecurity(), // discovery without security
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		server.WithClientTrustList(s.trust),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.WithSessionObserver(&s.sessions))
 }
@@ -360,7 +363,7 @@ func TestOPNRecorder(t *testing.T) {
 	const uri, namespace = "urn:otfabric:go-opcua:interop:opn-recorder", "urn:otfabric:go-opcua:interop:opn-recorder:nodes"
 	p, err := testpki.Get()
 	require.NoError(t, err)
-	s := newDefaultCertServer(t, t.TempDir(), "localhost", uri, namespace)
+	s := newDefaultCertServer(t, t.TempDir(), "localhost", uri, namespace, &ua.TrustListDataType{TrustedCertificates: [][]byte{p.ClientCert}})
 	s.start(t)
 	cert := s.checkCertificate(t)
 	files := s.files(t)

@@ -426,6 +426,12 @@ behaviour you may notice, and the deviations of peers are in
   change them. A `WithX509UserValidator` without push management and a
   `WithClientCertificateValidator` check what the application makes them
   check.
+- A server without `WithClientTrustList`, `WithClientCertificateTrustList`,
+  `WithClientCertificateValidator` or `WithPushManagement` has an empty trust list
+  and trusts no client application (since v1.50.0). A server that hosts a GDS
+  (`gdsserver.Attach`) does not take the CAs and revocation lists of the GDS into
+  its client trust list by itself: the application gives them with
+  `Server.SetClientTrustList`, and again after a revocation.
 - Certificates of open connections (OPC 10000-4 §6.1.7) are validated again at
   each renewal of the SecurityToken and when a trust list is replaced; those of
   the sessions of opc.https, which have none, at that rate. Not done: a server

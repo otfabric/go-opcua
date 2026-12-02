@@ -241,6 +241,7 @@ func TestTransportRecorder(t *testing.T) {
 		server.PrivateKey(p.ServerKey),
 		server.InsecureNoSecurity(),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSign),
+		server.WithClientCertificateTrustList(p.ClientCert), // the client of session
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.TLSConfig(tp.ServerConfig()),
 		server.EnableUAJSON(),

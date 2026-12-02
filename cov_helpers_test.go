@@ -40,9 +40,12 @@ func newProxiedServer(t *testing.T, proxy *testutil.ChaosProxy, handlers map[uin
 
 func startScriptedServer(t *testing.T, handlers map[uint16]server.Handler, opts ...server.Option) *server.Server {
 	t.Helper()
+	// The clients of the tests present the certificates of the test PKI,
+	// which a server trusts only when told to (OPC 10000-4 §6.1.3).
 	all := append([]server.Option{
 		server.InsecureNoSecurity(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+		testutil.TrustTestClients(),
 	}, opts...)
 	srv, err := server.New(append([]server.Option{server.InsecureNoSecurity()}, all...)...)
 	if err != nil {

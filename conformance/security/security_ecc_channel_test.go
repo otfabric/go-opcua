@@ -98,6 +98,7 @@ func proxiedECCServer(t *testing.T, hook func(dir string, msg []byte) []byte, ex
 		server.ListenOn("localhost:0"),
 		server.InsecureNoSecurity(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+		testutil.TrustTestClients(),
 	}, mixedServerOpts(t, extra...)...)
 	srv, err := server.New(append([]server.Option{server.InsecureNoSecurity()}, opts...)...)
 	require.NoError(t, err)
@@ -569,6 +570,7 @@ func TestECC_ServerConfiguration(t *testing.T) {
 			server.ApplicationIdentity(id.cert, id.key),
 			server.EnableSecurity(ua.SecurityPolicyURIECCNistP384, ua.MessageSecurityModeSignAndEncrypt),
 			server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+			testutil.TrustTestClients(),
 		)
 		require.NoError(t, err)
 		require.NoError(t, srv.Start(context.Background()))

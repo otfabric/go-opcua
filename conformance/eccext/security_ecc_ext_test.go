@@ -346,6 +346,7 @@ func TestECCExt_CertificateTrust(t *testing.T) {
 			srv, url := newServer(t,
 				server.ApplicationIdentity(issued.cert, issued.key),
 				server.EnableSecurity(pol.uri, ua.MessageSecurityModeSign),
+				testutil.TrustTestClients(),
 			)
 			f := testutil.AddFixture(t, srv)
 			ep := endpointFor(t, url, pol.uri, ua.MessageSecurityModeSign)

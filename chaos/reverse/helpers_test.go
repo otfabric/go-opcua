@@ -126,6 +126,7 @@ func rsaProfile(t testing.TB) profile {
 			server.Certificate(p.rsaServer),
 			server.PrivateKey(p.rsaServerKey),
 			server.EnableSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt),
+			server.WithClientCertificateTrustList(p.rsaClient), // OPC 10000-4 §6.1.3
 		},
 		clientOpts: []opcua.Option{
 			opcua.Certificate(p.rsaClient),
@@ -159,6 +160,7 @@ func aeadProfile(t testing.TB, appURI string) profile {
 		serverOpts: []server.Option{
 			server.ApplicationIdentity(srv.Cert, srv.Key),
 			server.EnableSecurity(ua.SecurityPolicyURIECCNistP256AesGcm, ua.MessageSecurityModeSignAndEncrypt),
+			server.WithClientCertificateTrustList(cli.Cert), // OPC 10000-4 §6.1.3
 		},
 		clientOpts: []opcua.Option{
 			opcua.Certificate(cli.Cert),

@@ -711,6 +711,7 @@ func TestAEAD_CertificatesAndPolicies(t *testing.T) {
 			server.ApplicationIdentity(id.cert, id.key),
 			server.EnableSecurity(ua.SecurityPolicyURIECCNistP256AesGcm, ua.MessageSecurityModeSignAndEncrypt),
 			server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+			testutil.TrustTestClients(),
 		)
 		require.NoError(t, err)
 		require.NoError(t, srv.Start(ctx))
@@ -810,7 +811,11 @@ func TestAEAD_ReverseConnect(t *testing.T) {
 // the discovery server that its own certificate fits, and that certificate.
 func TestAEAD_DiscoveryRegistration(t *testing.T) {
 	ecc := pki(t).ecc
-	lds, ldsURL := newServer(t, aeadServerOpts(t, server.WithLocalDiscoveryServer())...)
+	// The discovery server trusts the certificates of its registrants: the
+	// clients of the test PKI and the Ed25519 one.
+	certs, crls := conformkit.PKI(t).ClientTrust()
+	lds, ldsURL := newServer(t, aeadServerOpts(t, server.WithLocalDiscoveryServer(),
+		server.WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: append(certs, ecc.edUser.cert), TrustedCrls: crls}))...)
 	registeredHere := func() []string {
 		var out []string
 		for _, rs := range lds.RegisteredServers() {

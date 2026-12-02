@@ -222,6 +222,7 @@ func TestTLSResumptionClient(t *testing.T) {
 			server.TLSConfig(testutil.TLS(t).ServerConfig()), server.InsecureNoSecurity(),
 			server.ApplicationIdentity(own.Cert, own.Key),
 			server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSign),
+			server.WithClientTrustList(&ua.TrustListDataType{TrustedCertificates: [][]byte{ca.Cert}, TrustedCrls: [][]byte{renewalCRL(t, ca)}}),
 			server.EnableAuthMode(ua.UserTokenTypeAnonymous))
 		require.NoError(t, err)
 		require.NoError(t, srv.Start(context.Background()))

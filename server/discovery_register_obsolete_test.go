@@ -39,7 +39,7 @@ func TestRegistration_ObsoletePolicies(t *testing.T) {
 		"another, the obsolete one left": {[]string{basic256, good}, nil, good},
 	} {
 		t.Run(name, func(t *testing.T) {
-			opts := []Option{Certificate(ldsCert), PrivateKey(ldsKey), InsecureNoSecurity()}
+			opts := []Option{Certificate(ldsCert), PrivateKey(ldsKey), InsecureNoSecurity(), WithClientCertificateTrustList(cert)}
 			for _, p := range tc.lds {
 				opts = append(opts, EnableSecurity(p, sae))
 			}

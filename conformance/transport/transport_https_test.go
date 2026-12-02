@@ -473,14 +473,15 @@ func requireUserTokenPolicy(t *testing.T, ep *ua.EndpointDescription, want strin
 // transport and require application authentication shall check application
 // Certificates during the CreateSession / ActivateSession handshake" (Part 6
 // §7.4.1). A session whose certificate the server validated there has the
-// TrustedApplication role (Part 3 §4.9.1), one with the policy None has not.
+// TrustedApplication role (Part 3 §4.9.1), one with the policy None or accepted
+// without validation has not.
 func TestTransportHTTPS_TrustedApplication(t *testing.T) {
 	for name, opts := range map[string][]server.Option{
-		"TrustList":   {server.WithClientCertificateTrustList(pki(t).ClientCert)},
-		"NoValidator": nil,
+		"TrustList": {server.WithClientCertificateTrustList(pki(t).ClientCert)},
+		"Untrusted": {server.WithInsecureAcceptUntrustedClientCertificates()},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f, srv, urls := transportServer(t, secureServerOpts(t, opts...)...)
+			f, srv, urls := transportServer(t, secureServerOptsWithoutTrust(t, opts...)...)
 			addr := urls[ua.TransportProfileHTTPS]
 			require.NoError(t, srv.Node(f.Int32).SetAttribute(ua.AttributeIDRolePermissions, server.DataValueFromValue([]*ua.ExtensionObject{
 				ua.NewExtensionObject(&ua.RolePermissionType{RoleID: ua.RoleAnonymous.NodeID(), Permissions: ua.PermissionTypeBrowse}),
@@ -502,7 +503,7 @@ func TestTransportHTTPS_TrustedApplication(t *testing.T) {
 			ep := endpointForTLS(t, addr, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign)
 			want := []string{"Anonymous"}
 			require.Equal(t, want, roles(newClient(t, addr, tlsClient(t))))
-			if opts != nil {
+			if name == "TrustList" {
 				want = append(want, "TrustedApplication")
 			}
 			require.Equal(t, want, roles(newClient(t, addr, append(secureClientOpts(t, ep, ua.UserTokenTypeAnonymous), tlsClient(t))...)))
@@ -528,7 +529,7 @@ func TestTransportHTTPS_SecurityMode(t *testing.T) {
 		"Sign and SignAndEncrypt": {[]ua.MessageSecurityMode{sign, encrypt}, true, ua.StatusOK},
 	} {
 		t.Run(name, func(t *testing.T) {
-			opts := []server.Option{server.Certificate(pki(t).ServerCert), server.PrivateKey(pki(t).ServerKey)}
+			opts := []server.Option{server.Certificate(pki(t).ServerCert), server.PrivateKey(pki(t).ServerKey), testutil.TrustTestClients()}
 			for _, mode := range tc.modes {
 				opts = append(opts, server.EnableSecurity(policy, mode))
 			}

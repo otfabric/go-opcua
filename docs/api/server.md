@@ -927,7 +927,9 @@ It is called for the renewals of the SecurityToken as well ("ApplicationInstance
 
 Return nil to accept the client, or a ua.StatusCode error to reject it. ua.StatusBadCertificateUntrusted is the appropriate code when the certificate is not in the server's configured trust store. The audit events, the [SessionObserver](#type-sessionobserver) and the log have the code; the client is told Bad\_SecurityChecksFailed instead of those for which OPC 10000-4 §6.1.3 Table 100 demands it, Bad\_CertificateUntrusted among them.
 
-When no validator is registered, the server accepts any application certificate (the secure channel still enforces message security; this validator controls trust-store based application-level access control).
+A validator is a delegated decision: it replaces the validation against the trust list of the server, so it has to make the checks of Table 100 itself (the chain to a trusted certificate, validity, key usage, revocation). The server makes the checks that do not depend on trust whatever it answers: the signature of OpenSecureChannel that proves the possession of the key, the certificate of the SecureChannel and of CreateSession being the same, and the ApplicationUri of the certificate (Part 4 §5.7.2). A certificate it accepts is that of a trusted application (the Role TrustedApplication, OPC 10000-3 §4.9.2).
+
+When no validator, trust list or push management is configured, the server validates against an empty trust list: it trusts no application certificate until one is given with [Server.SetClientTrustList](#func-server-setclienttrustlist). Before v1.50.0 it accepted every application certificate then; see [WithInsecureAcceptUntrustedClientCertificates](#func-withinsecureacceptuntrustedclientcertificates).
 
 ### type Clock
 
@@ -4390,6 +4392,18 @@ func WithIdentityExpiryDelay(d time.Duration) Option
 ```
 
 WithIdentityExpiryDelay sets how long after the expiration of its user identity token, an issued token or an X.509 certificate, a session keeps the identity: the "configurable time" of Part 4 §7.40.5 and §7.40.6. The default is 0: the server takes the identity within a second.
+
+#### func WithInsecureAcceptUntrustedClientCertificates
+
+```go
+func WithInsecureAcceptUntrustedClientCertificates() Option
+```
+
+WithInsecureAcceptUntrustedClientCertificates makes the server accept the application certificate of every client, as servers without a trust list or validator did before v1.50.0. It is not secure: "applications shall never communicate with another application that they do not trust" (OPC 10000-4 §6.1.3). Use it only where the users are authenticated and the network restricts who connects, until the trust list is configured ([WithClientTrustList](#func-withclienttrustlist), [WithClientCertificateTrustList](#func-withclientcertificatetrustlist), [WithPushManagement](#func-withpushmanagement)).
+
+It restores only the decision of trust. The server still verifies the signature that proves the possession of the key of the certificate, that the SecureChannel and CreateSession have the same certificate and that it is for the ApplicationUri of the client (Part 4 §5.7.2), and SecurityPolicy None stays as it is. A certificate accepted this way is not trusted: its sessions do not get the Role TrustedApplication (OPC 10000-3 §4.9.2), whatever the [RoleMapper](#type-rolemapper) returns. [Server.SetClientTrustList](#func-server-setclienttrustlist) has no trust list to replace.
+
+[Server.Start](#func-server-start) logs a warning. New fails when the option is combined with a trust list, a [ClientCertificateValidator](#type-clientcertificatevalidator) or [WithPushManagement](#func-withpushmanagement).
 
 #### func WithIssuedTokenExpiry
 

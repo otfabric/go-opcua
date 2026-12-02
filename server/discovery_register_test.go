@@ -159,15 +159,21 @@ func TestRegistration_InsecureRegisterAndUnregister(t *testing.T) {
 func TestRegistration_Secure(t *testing.T) {
 	ldsCert, ldsKey, err := testpki.SelfSigned("lds", "urn:test:register:lds")
 	require.NoError(t, err)
+	const uri, uri2, uri3 = "urn:test:register:secure", "urn:test:register:sign", "urn:test:register:refused"
+	cert, key, err := testpki.SelfSigned("registrant", uri)
+	require.NoError(t, err)
+	cert2, key2, err := testpki.SelfSigned("registrant 2", uri2)
+	require.NoError(t, err)
+	cert3, key3, err := testpki.SelfSigned("registrant 3", uri3)
+	require.NoError(t, err)
+	// The discovery server trusts the registrants (OPC 10000-4 §6.1.3).
 	lds, url := startedLDS(t, nil,
 		Certificate(ldsCert), PrivateKey(ldsKey),
 		InsecureNoSecurity(),
 		EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSign),
-		EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt))
+		EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		WithClientCertificateTrustList(cert, cert2, cert3))
 
-	const uri = "urn:test:register:secure"
-	cert, key, err := testpki.SelfSigned("registrant", uri)
-	require.NoError(t, err)
 	var seen []byte
 	_, events := registrant(t, url, uri, []RegistrationOption{RegisterCertificateValidator(func(der []byte) error { seen = der; return nil })},
 		Certificate(cert), PrivateKey(key), EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt))
@@ -179,9 +185,6 @@ func TestRegistration_Secure(t *testing.T) {
 	require.Contains(t, registeredURIs(lds), uri)
 
 	// A policy and mode of the endpoints of the discovery server.
-	const uri2 = "urn:test:register:sign"
-	cert2, key2, err := testpki.SelfSigned("registrant 2", uri2)
-	require.NoError(t, err)
 	_, events = registrant(t, url, uri2, []RegistrationOption{RegisterSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign)},
 		Certificate(cert2), PrivateKey(key2), EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt))
 	ev = nextEvent(t, events)
@@ -189,9 +192,6 @@ func TestRegistration_Secure(t *testing.T) {
 	require.Equal(t, ua.MessageSecurityModeSign, ev.SecurityMode)
 
 	// The certificate validator refuses the discovery server.
-	const uri3 = "urn:test:register:refused"
-	cert3, key3, err := testpki.SelfSigned("registrant 3", uri3)
-	require.NoError(t, err)
 	refused := errors.New("not this one")
 	_, events = registrant(t, url, uri3, []RegistrationOption{RegisterCertificateValidator(func([]byte) error { return refused })},
 		Certificate(cert3), PrivateKey(key3), EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt))

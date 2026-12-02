@@ -16,6 +16,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/chaoskit"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -379,6 +380,7 @@ func (s *sksServer) start() {
 			server.Certificate(p.ServerCert),
 			server.PrivateKey(p.ServerKey),
 			server.EnableSecurity(sksPolicy, sksMode),
+			testutil.TrustTestClients(), // the subscribers pull with the client certificate of the test PKI
 			server.EnableAuthMode(ua.UserTokenTypeUserName),
 			server.WithUsernameValidator(func(user, pass string) error {
 				if user == "pub" && pass == "pw" {

@@ -711,6 +711,7 @@ func TestSecurity_OnlyEnabledSecurityAccepted(t *testing.T) {
 		server.PrivateKey(p.ServerKey),
 		server.EnableSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
+		testutil.TrustTestClients(),
 	)
 	require.NoError(t, err)
 	require.NoError(t, srv.Start(context.Background()))

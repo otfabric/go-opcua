@@ -89,8 +89,9 @@ import (
 //     successfully ([WithClientTrustList], [WithClientCertificateTrustList],
 //     [WithClientCertificateValidator] or [WithPushManagement]; errors
 //     suppressed by [WithTrustListValidation] included) and the session uses
-//     a signed channel, opc.https with a SecurityPolicy among them; without
-//     a validator the server accepts every certificate, so none is trusted.
+//     a signed channel, opc.https with a SecurityPolicy among them; with
+//     [WithInsecureAcceptUntrustedClientCertificates] the server accepts every
+//     certificate without validating it, so none is trusted.
 //     The Applications and the
 //     Application rules use the ApplicationUri of the certificate (its URI
 //     subjectAltName, Part 6 §6.2.2).

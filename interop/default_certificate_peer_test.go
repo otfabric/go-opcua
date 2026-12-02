@@ -34,7 +34,7 @@ func assertDefaultCertificate(t *testing.T, imageEnv, defaultImage, clientPKI st
 	requireAdapterOp(t, imageEnv, defaultImage, "read")
 	const uri = "urn:otfabric:go-opcua:interop:default-certificate"
 	dir := t.TempDir()
-	s := newDefaultCertServer(t, filepath.Join(dir, "server"), "host.docker.internal", uri, interopNamespaceURI)
+	s := newDefaultCertServer(t, filepath.Join(dir, "server"), "host.docker.internal", uri, interopNamespaceURI, testCATrustList(t))
 	if _, err := os.Stat(s.certFile); !os.IsNotExist(err) {
 		t.Fatalf("the server has a certificate before its first start: %v", err)
 	}
@@ -44,7 +44,7 @@ func assertDefaultCertificate(t *testing.T, imageEnv, defaultImage, clientPKI st
 	t.Logf("default certificate %x", uapolicy.Thumbprint(cert.Raw))
 
 	// Another server of the same name and ApplicationUri, with its own key.
-	other := newDefaultCertServer(t, filepath.Join(dir, "other"), "host.docker.internal", uri, interopNamespaceURI)
+	other := newDefaultCertServer(t, filepath.Join(dir, "other"), "host.docker.internal", uri, interopNamespaceURI, testCATrustList(t))
 	if _, err := other.newServer(); err != nil {
 		t.Fatalf("server.New: %v", err)
 	}

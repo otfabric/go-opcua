@@ -293,6 +293,7 @@ func TestSKS_SetSecurityKeysRuntime(t *testing.T) {
 		server.Certificate(pki.ServerCert),
 		server.PrivateKey(pki.ServerKey),
 		server.EnableSecurity(basic256Sha256, signAndEncrypt),
+		testutil.TrustTestClients(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		testutil.AdminRoles(),
 		server.WithPubSub(nil),

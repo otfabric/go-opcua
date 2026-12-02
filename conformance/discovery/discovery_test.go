@@ -151,6 +151,9 @@ func TestDiscovery_RegisterWithLDS_Secured(t *testing.T) {
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSign),
 		server.WithLocalDiscoveryServer(),
+		// The registrants: a discovery server trusts the certificates of
+		// the servers that may register (OPC 10000-4 §6.1.3).
+		server.WithClientCertificateTrustList(p.clientCert, p.userCert, p.strangerCert),
 	)
 	// The subtests run in parallel against this one discovery server (every
 	// server start marks its test parallel), so each registers an application
@@ -274,6 +277,7 @@ func TestDiscovery_URICheckCanBeSkipped(t *testing.T) {
 		server.Certificate(p.serverCert), server.PrivateKey(p.serverKey),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
 		server.WithLocalDiscoveryServer(server.LDSSkipServerURICheck(), server.LDSMaxRegisteredServers(2)),
+		server.WithClientCertificateTrustList(p.clientCert), // the gateway
 	)
 	ep := endpointFor(t, ldsURL, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt)
 	c := dialDiscovery(t, ldsURL,

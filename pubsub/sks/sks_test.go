@@ -45,6 +45,7 @@ func startSKS(t *testing.T, ks *security.KeyService) *sksServer {
 		server.Certificate(p.ServerCert),
 		server.PrivateKey(p.ServerKey),
 		server.EnableSecurity(policy256, encrypt),
+		server.WithClientCertificateTrustList(p.ClientCert), // the client of dial
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(func(user, pass string) error {

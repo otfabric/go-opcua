@@ -91,9 +91,10 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 
 	// Validate the client's application certificate against the server's
 	// configured trust store (Part 4 §5.7.2.2, §6.1.3), before another
-	// session may have to make room. Skip validation when
-	// no validator is configured (the secure channel still enforces message
-	// integrity; this is an additional application-level trust check).
+	// session may have to make room. A server without a validator of its own
+	// has an empty trust list; only with
+	// WithInsecureAcceptUntrustedClientCertificates is there none, and the
+	// certificate is accepted without being trusted.
 	// The validation of the certificate and the signature of the response
 	// are asymmetric cryptography for a client that has not authenticated
 	// yet: paced by WithHandshakeRate.

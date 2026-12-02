@@ -1130,6 +1130,7 @@ func TestGoServer_AsyncOpcuaClient_ReverseConnect_Secure(t *testing.T) {
 			server.Certificate(loadGoServerCert(t)),
 			server.PrivateKey(loadGoServerKey(t)),
 			server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+			trustPeerClients(t),
 		)
 		pki := pkiDir(t)
 		mounts := []string{

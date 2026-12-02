@@ -181,6 +181,28 @@ func build() (*PKI, error) {
 	return p, nil
 }
 
+// ClientTrust returns the trust list of a server that trusts the client
+// application instance certificates of the PKI (OPC 10000-4 §6.1.3): the
+// self-signed client certificates, RSA and of every curve, and the CAs with
+// their revocation lists, so that the client certificates they issued are
+// trusted too. The server, user and stranger certificates are not in it.
+func (p *PKI) ClientTrust() (certs, crls [][]byte) {
+	certs = [][]byte{p.ClientCert, p.CACert}
+	crls = [][]byte{p.CACRL}
+	if e := p.ECC; e != nil {
+		for _, curve := range Curves {
+			if id := e.Client[curve]; id != nil {
+				certs = append(certs, id.Cert)
+			}
+			if ca := e.CAs[curve]; ca != nil {
+				certs, crls = append(certs, ca.Cert), append(crls, e.CRLs[curve])
+			}
+		}
+		certs, crls = append(certs, e.CACert), append(crls, e.CACRL)
+	}
+	return certs, crls
+}
+
 // CertTemplate returns the template of an application instance certificate
 // for localhost with the given common name and, unless empty, application
 // URI.

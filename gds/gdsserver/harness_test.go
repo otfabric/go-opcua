@@ -3,11 +3,13 @@
 package gdsserver
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/x509"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -117,10 +119,41 @@ func (e *env) start() {
 	gd, err := Attach(srv, e.cfg)
 	require.NoError(t, err)
 	g.Store(gd)
+	e.trust(srv, gd)
 	require.NoError(t, srv.Start(context.Background()))
 	cleanup.Register(t, func() { _ = srv.Close() })
 	e.srv, e.gds = srv, gd
 	e.url = fmt.Sprintf("opc.tcp://localhost:%d", srv.Port())
+}
+
+// trust gives srv, the server that hosts g, the trust list an administrator
+// configures for client applications: the CAs of the GDS with their revocation
+// lists, which the applications it issued certificates to chain to, and the
+// self-signed client certificates of the test PKI, as approved applications
+// that enroll for the first time. A server trusts no client application
+// certificate without a trust list (OPC 10000-4 §6.1.3). The revocation lists
+// are those of now: the GDS itself refuses a revoked certificate of the
+// application (isSelf).
+func (e *env) trust(srv *server.Server, g *GDS) {
+	e.t.Helper()
+	require.NoError(e.t, srv.SetClientTrustList(hostTrustList(e.t, g)))
+}
+
+// hostTrustList is the trust list of the server that hosts g (env.trust).
+func hostTrustList(t *testing.T, g *GDS) *ua.TrustListDataType {
+	t.Helper()
+	tl := g.TrustList()
+	certs, crls := pkiOf(t).ClientTrust()
+	add := func(dst *[][]byte, src [][]byte) {
+		for _, x := range src {
+			if !slices.ContainsFunc(*dst, func(y []byte) bool { return bytes.Equal(x, y) }) {
+				*dst = append(*dst, x)
+			}
+		}
+	}
+	add(&tl.TrustedCertificates, certs)
+	add(&tl.TrustedCrls, crls)
+	return tl
 }
 
 // restart replaces the server by a new one with the same Store.

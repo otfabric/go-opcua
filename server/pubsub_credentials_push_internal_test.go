@@ -314,8 +314,9 @@ func TestManagedCredentials_Encrypted(t *testing.T) {
 	_, sc = get(ctx, obj, getEncryptingKey, []*ua.Variant{ua.MustVariant(""), ua.MustVariant("")})
 	require.Equal(t, ua.StatusBadNodeIDUnknown, sc)
 
-	// Nobody to validate the signing certificate of an ECC secret.
-	s, c, ctx = newServer()
+	// Nobody to validate the signing certificate of an ECC secret: a server
+	// that accepts every client certificate without validating it.
+	s, c, ctx = newServer(WithInsecureAcceptUntrustedClientCertificates())
 	obj = c.comp.obj.ID()
 	policy, _ = key(p256)
 	require.Equal(t, aes, policy)

@@ -177,16 +177,19 @@ func TestConformanceUnitsDefault(t *testing.T) {
 
 		// Users: without Anonymous the certificate of the client may be
 		// only for the messages.
-		{"Users", append([]Option{tcp, secure, cert}, anyUser...), []string{eccUnit}},
+		// Since v1.50.0 a server without a trust list trusts no client
+		// certificate: it authenticates applications with an empty list.
+		{"Users", append([]Option{tcp, secure, cert}, anyUser...), []string{eccUnit, noAppAuth}},
+		{"UsersUntrusted", append([]Option{tcp, secure, cert, WithInsecureAcceptUntrustedClientCertificates()}, anyUser...), []string{eccUnit}},
 		{"UsersTrustList", append([]Option{tcp, secure, cert, WithClientCertificateTrustList(p.CACert)}, anyUser...), []string{eccUnit, noAppAuth}},
 		{"UsersAndAnonymous", append(anyUser, full...), []string{eccUnit, noAppAuth}},
 		{"UsersWithoutValidator", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeUserName)}, optional},
 		{"UsersOnNone", append([]Option{tcp, InsecureNoSecurity(), cert}, anyUser...), append([]string{certUnit}, optional...)},
 		{"UsersOnNoneAllowed", append([]Option{tcp, InsecureNoSecurity(), cert, AllowUsernameOnNone()}, anyUser...), []string{certUnit, eccUnit, noAppAuth}},
-		{"X509Users", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeCertificate), WithX509UserValidator(func([]byte) error { return nil })}, []string{eccUnit}},
+		{"X509Users", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeCertificate), WithX509UserValidator(func([]byte) error { return nil })}, []string{eccUnit, noAppAuth}},
 		{"X509UsersWithoutValidator", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeCertificate)}, optional},
 		{"IssuedTokens", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeIssuedToken),
-			WithIssuedTokenValidator(func(*ua.IssuedIdentityToken) error { return nil })}, []string{eccUnit}},
+			WithIssuedTokenValidator(func(*ua.IssuedIdentityToken) error { return nil })}, []string{eccUnit, noAppAuth}},
 		{"IssuedTokensWithoutValidator", []Option{tcp, secure, cert, EnableAuthMode(ua.UserTokenTypeIssuedToken)}, optional},
 
 		{"Roles", append([]Option{WithAccessController(NewRBACAccessController(nil))}, full...), []string{eccUnit, noAppAuth, changeUser}},

@@ -275,6 +275,7 @@ func startRenewalGoServer(t *testing.T) (string, *atomic.Int64) {
 		server.PrivateKey(loadGoServerKey(t)),
 		server.InsecureNoSecurity(),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		trustPeerClients(t),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.SetLogger(slog.New(openChannelCounter{n: renewals})),
 	)

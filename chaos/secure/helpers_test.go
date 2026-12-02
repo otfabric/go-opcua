@@ -219,7 +219,8 @@ func (e *env) objectsID() *ua.NodeID         { return ua.NewNumericNodeID(e.ns, 
 // instance certificate per key type (RSA, ECC P-256, ECC P-384, Ed25519,
 // brainpoolP256r1, brainpoolP384r1, Ed448) that
 // offers every policy under test in both secure modes, the None endpoint, and
-// anonymous and username identities.
+// anonymous and username identities, and trusts the client certificates of
+// the test PKI.
 func secureServerOptions(t testing.TB) []server.Option {
 	t.Helper()
 	p := pki(t)
@@ -231,6 +232,7 @@ func secureServerOptions(t testing.TB) []server.Option {
 		server.Certificate(p.ServerCert),
 		server.PrivateKey(p.ServerKey),
 		server.SetLogger(chaoskit.Logger()),
+		testutil.TrustTestClients(), // the clients present the certificates of the test PKI
 	}
 	for _, curve := range eccCurves {
 		opts = append(opts, server.ApplicationIdentity(p.ECC.Server[curve].Cert, p.ECC.Server[curve].Key))

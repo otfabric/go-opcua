@@ -197,7 +197,10 @@ func TestIssuerCertificates_Endpoints(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	p := newChainPKI(t, curveKey(t, testpki.CurveP256))
-	_, urls := testutil.NewTransportTestServer(t, server.ApplicationIdentity(p.server.Cert, p.server.Key),
+	// The client sends no issuers here: the server has the intermediate.
+	trust := *p.trust
+	trust.IssuerCertificates = [][]byte{p.inter.Cert}
+	_, urls := testutil.NewTransportTestServer(t, server.ApplicationIdentity(p.server.Cert, p.server.Key), server.WithClientTrustList(&trust),
 		server.IssuerCertificates(p.inter.Cert, p.root.Cert), server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSign))
 	connect := func(change func(*ua.EndpointDescription)) error {
 		var eps []*ua.EndpointDescription

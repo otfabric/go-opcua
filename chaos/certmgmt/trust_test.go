@@ -316,7 +316,11 @@ func TestServerTrustListChangesUnderLoad(t *testing.T) {
 func TestClientTrustListChangesUnderFaults(t *testing.T) {
 	verifyLeaks := chaoskit.LeakCheck(t)
 	seed := chaoskit.Seed(t)
-	e := newTrustEnv(t, seed, nil)
+	// The server trusts the CA that issues the clients (OPC 10000-4 §6.1.3);
+	// what changes here is the trust list of the clients.
+	e := newTrustEnv(t, seed, func(e *trustEnv) []server.Option {
+		return []server.Option{server.WithClientTrustList(e.list(t))}
+	})
 	good, revoked := e.list(t), e.list(t, e.serverID)
 	clientID := e.issue(t, "client", testpki.ClientAppURI)
 	wd := chaoskit.NewWatchdog(t)

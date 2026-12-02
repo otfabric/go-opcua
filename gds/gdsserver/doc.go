@@ -80,6 +80,21 @@
 // otherwise a CertificateAuthorityAdmin requests the first certificate for
 // it.
 //
+// # Client applications of the server
+//
+// The server that hosts the GDS validates the application certificates of
+// its clients as any server does: without a trust list it trusts none (OPC
+// 10000-4 §6.1.3), and its SecureChannels with them fail. Give it the CAs
+// of the GDS with their revocation lists (GDS.TrustList), so that the
+// applications it issued certificates to are trusted, and the certificates
+// of the applications an administrator approved, such as the self-signed
+// certificate of an application that asks for its first one, with
+// server.Server.SetClientTrustList after Attach. An application whose
+// certificate is not approved enrolls through an administrator instead,
+// who connects with an application the server trusts. Give the server the
+// list again after a revocation and before the revocation lists reach their
+// NextUpdate.
+//
 // # Certificate requests
 //
 // A request waits for approval (GDS.Requests, GDS.ApproveRequest);

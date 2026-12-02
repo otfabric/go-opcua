@@ -3,12 +3,14 @@
 package gdspull
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -104,6 +106,24 @@ func (e *gdsEnv) start() error {
 		return err
 	}
 	g.Store(gd)
+	// The server trusts what an administrator configures for client
+	// applications: the CAs of the GDS with their revocation lists and the
+	// self-signed client certificates of the test PKI, the administrator's
+	// application among them (OPC 10000-4 §6.1.3).
+	tl := gd.TrustList()
+	certs, crls := e.p.ClientTrust()
+	add := func(dst *[][]byte, src [][]byte) {
+		for _, x := range src {
+			if !slices.ContainsFunc(*dst, func(y []byte) bool { return bytes.Equal(x, y) }) {
+				*dst = append(*dst, x)
+			}
+		}
+	}
+	add(&tl.TrustedCertificates, certs)
+	add(&tl.TrustedCrls, crls)
+	if err := srv.SetClientTrustList(tl); err != nil {
+		return err
+	}
 	if err := srv.Start(context.Background()); err != nil {
 		return err
 	}

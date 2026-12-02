@@ -488,9 +488,21 @@ func WithIssuedTokenPolicy(issuedTokenType, issuerEndpointURL string) Option {
 // Bad_SecurityChecksFailed instead of those for which OPC 10000-4 §6.1.3 Table
 // 100 demands it, Bad_CertificateUntrusted among them.
 //
-// When no validator is registered, the server accepts any application certificate
-// (the secure channel still enforces message security; this validator controls
-// trust-store based application-level access control).
+// A validator is a delegated decision: it replaces the validation against the
+// trust list of the server, so it has to make the checks of Table 100 itself
+// (the chain to a trusted certificate, validity, key usage, revocation). The
+// server makes the checks that do not depend on trust whatever it answers:
+// the signature of OpenSecureChannel that proves the possession of the key,
+// the certificate of the SecureChannel and of CreateSession being the same,
+// and the ApplicationUri of the certificate (Part 4 §5.7.2). A certificate it
+// accepts is that of a trusted application (the Role TrustedApplication, OPC
+// 10000-3 §4.9.2).
+//
+// When no validator, trust list or push management is configured, the server
+// validates against an empty trust list: it trusts no application certificate
+// until one is given with [Server.SetClientTrustList]. Before v1.50.0 it
+// accepted every application certificate then; see
+// [WithInsecureAcceptUntrustedClientCertificates].
 type ClientCertificateValidator func(certDER []byte) error
 
 // WithClientCertificateTrustList is [WithClientTrustList] with trusted
@@ -536,6 +548,58 @@ func WithClientCertificateValidator(v ClientCertificateValidator) Option {
 	return func(s *serverConfig) error {
 		s.clientCertificateValidator, s.clientCheck, s.clientTrust = v, nil, nil
 		return nil
+	}
+}
+
+// WithInsecureAcceptUntrustedClientCertificates makes the server accept the
+// application certificate of every client, as servers without a trust list or
+// validator did before v1.50.0. It is not secure: "applications shall never
+// communicate with another application that they do not trust" (OPC 10000-4
+// §6.1.3). Use it only where the users are authenticated and the network
+// restricts who connects, until the trust list is configured
+// ([WithClientTrustList], [WithClientCertificateTrustList], [WithPushManagement]).
+//
+// It restores only the decision of trust. The server still verifies the
+// signature that proves the possession of the key of the certificate, that the
+// SecureChannel and CreateSession have the same certificate and that it is for
+// the ApplicationUri of the client (Part 4 §5.7.2), and SecurityPolicy None
+// stays as it is. A certificate accepted this way is not trusted: its sessions
+// do not get the Role TrustedApplication (OPC 10000-3 §4.9.2), whatever the
+// [RoleMapper] returns. [Server.SetClientTrustList] has no trust list to
+// replace.
+//
+// [Server.Start] logs a warning. New fails when the option is combined with a
+// trust list, a [ClientCertificateValidator] or [WithPushManagement].
+func WithInsecureAcceptUntrustedClientCertificates() Option {
+	return func(s *serverConfig) error {
+		s.acceptUntrustedClients = true
+		return nil
+	}
+}
+
+// applyClientTrustDefault gives a server without a validation of client
+// certificates of its own an empty trust list, which trusts nothing (OPC
+// 10000-4 §6.1.3), unless [WithInsecureAcceptUntrustedClientCertificates]
+// asked for the earlier behaviour.
+func (s *serverConfig) applyClientTrustDefault() error {
+	if s.acceptUntrustedClients {
+		if s.clientCertificateValidator != nil || s.push != nil {
+			return fmt.Errorf("server: WithInsecureAcceptUntrustedClientCertificates cannot be combined with a trust list, WithClientCertificateValidator or WithPushManagement")
+		}
+		return nil
+	}
+	if s.clientCertificateValidator == nil && s.push == nil {
+		_ = s.setClientTrust(&ua.TrustListDataType{}) // an empty list always parses
+	}
+	return nil
+}
+
+// warnUntrustedClients logs that the server accepts the application
+// certificates of all clients.
+func (s *serverConfig) warnUntrustedClients() {
+	if s.acceptUntrustedClients {
+		s.logger.Warn("server: the application certificates of all clients are accepted without a trust list; configure WithClientTrustList, WithClientCertificateTrustList or WithPushManagement",
+			"option", "WithInsecureAcceptUntrustedClientCertificates")
 	}
 }
 

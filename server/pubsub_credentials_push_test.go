@@ -15,6 +15,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/mqttbroker"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
@@ -109,6 +110,7 @@ func testManagedKeyCredentials(t *testing.T, ctrl server.AccessController) {
 	srv, err := server.New(
 		server.EndPoint("localhost", 0), server.Certificate(p.ServerCert), server.PrivateKey(p.ServerKey),
 		server.InsecureNoSecurity(), server.EnableSecurity(basic256Sha256, ua.MessageSecurityModeSign), server.EnableSecurity(basic256Sha256, signAndEncrypt),
+		testutil.TrustTestClients(),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(func(user, pass string) error {
 			if testUsers[user] != pass {

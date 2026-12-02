@@ -54,6 +54,7 @@ func startSKSServer(t *testing.T, ks *security.KeyService, opts ...server.SKSOpt
 		server.EndPoint("localhost", 0),
 		server.Certificate(p.ServerCert), server.PrivateKey(p.ServerKey),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		testutil.TrustTestClients(),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(func(user, pass string) error {
 			if (user == "cm" || user == "ac") && pass == "pw" {

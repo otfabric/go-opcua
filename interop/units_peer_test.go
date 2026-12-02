@@ -433,6 +433,7 @@ func (p unitPeer) assertRolePermissions(t *testing.T) {
 		server.Certificate(loadGoServerCert(t)),
 		server.PrivateKey(loadGoServerKey(t)),
 		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		trustPeerClients(t),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.AllowUsernameOnNone(),
 		server.WithUsernameValidator(func(user, password string) error {
