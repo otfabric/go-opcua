@@ -28,6 +28,38 @@ ExtensionObject exactly when the UA XML encoder writes it. Check
   written back unchanged. UA Binary and UA JSON carry an XmlElement as text and do not
   parse it, as before. No option restores the earlier behaviour: it accepted values that
   the library cannot write in the encoding they were read from.
+- server: CloseAndUpdate and AddCertificate of a TrustList whose certificate group has the
+  Purpose ApplicationCertificateType (push management, and the TrustList objects of
+  `ServeTrustList`), and UpdateCertificate, check the uses of each certificate: the step
+  Certificate Usage of Part 4 §6.1.3 Table 100, which these Methods run with the rest of
+  the validation (Part 12 §7.8.2.5, §7.8.2.6, §7.10.5). An application instance
+  certificate needs the keyUsage of Part 6 §6.2.2 Table 50 (RSA digitalSignature,
+  nonRepudiation, keyEncipherment and dataEncipherment; ECC digitalSignature; self-signed
+  also keyCertSign) and, RSA, the extendedKeyUsage serverAuth or clientAuth (serverAuth
+  for the certificate of the server itself; anyExtendedKeyUsage too). A CA certificate
+  needs keyCertSign and cRLSign (Part 6 §6.2.4 Table 52 with RFC 5280 §4.2.1.3). "This
+  error may be suppressed unless the Certificate indicates that the usage is mandatory":
+  a critical extension that lacks a use refuses the certificate with
+  `Bad_CertificateUseNotAllowed`, or `Bad_CertificateIssuerUseNotAllowed` for an issuer
+  in its chain, and so does a CA keyUsage without keyCertSign, critical or not (RFC 5280
+  §6.1.4 (n)). The TrustList, a transaction and the staged changes stay as they were.
+  A non-critical extension that lacks a use, or a missing extension, is ignored as
+  Part 12 demands ("All suppressible errors shall be ignored; however, they may be
+  logged as warnings"), logged at Warn and audited as an AuditCertificateMismatchEventType
+  with Status TRUE. The certificates of the user and HTTPS groups, whose rules Part 12
+  does not define, are not checked; nor is the SecureChannel. Who is affected: servers
+  with `WithPushManagement` or `ServeTrustList` whose managers push certificates with a
+  critical keyUsage or extendedKeyUsage that lacks what the tables ask, among them
+  self-signed certificates without keyCertSign made with Go, which marks keyUsage
+  critical. Trust lists that the application sets (`PushManagement.TrustList`,
+  `SetGroupTrustList`, `SetClientTrustList`) and the certificates the library makes are
+  not affected. See [docs/upgrading.md](docs/upgrading.md#to-v1520).
+
+### Changed
+
+- server: the errors that certificate management ignores when it validates a certificate
+  (CloseAndUpdate, AddCertificate, UpdateCertificate) are logged at Warn also with
+  auditing off; they were logged with the audit events only.
 
 ### Tests
 

@@ -199,8 +199,8 @@ func (t *TrustListObject) audited(name string, h MethodHandler) MethodHandler {
 	return func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		report := &pushReport{}
 		out, sc := h(context.WithValue(ctx, pushReportKey{}, report), object, method, args)
+		certEvent := t.s.auditCerts(report)
 		if t.s.auditing.Load() {
-			certEvent := t.s.auditCerts(report)
 			t.s.emitMethodAudit(ctx, id.TrustListUpdateRequestedAuditEventType, name, object, method, "", args, out, sc, certEvent, nil)
 			if sc == ua.StatusOK {
 				t.s.emitMethodAudit(ctx, id.TrustListUpdatedAuditEventType, name, object, method, "the TrustList", args, out, sc, nil,

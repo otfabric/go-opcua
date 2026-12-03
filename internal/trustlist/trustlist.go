@@ -130,6 +130,15 @@ type Options struct {
 	// SuppressValidityPeriod ignores the validity periods of the
 	// certificates.
 	SuppressValidityPeriod bool
+	// Usage, unless UsageNone, checks the uses of the certificates of the
+	// chain (step Certificate Usage). A use that a critical extension makes
+	// mandatory, or a CA certificate whose key may not sign certificates,
+	// fails the chain with Bad_CertificateUseNotAllowed, or for an issuer
+	// Bad_CertificateIssuerUseNotAllowed.
+	Usage Usage
+	// SuppressUsage ignores the errors of the step Certificate Usage that
+	// may be suppressed.
+	SuppressUsage bool
 	// Now is the time the validity periods and the revocation lists are
 	// checked against, the current one by default.
 	Now time.Time
@@ -231,6 +240,7 @@ func ParsePeer(der []byte) ([]*x509.Certificate, error) {
 //     self-signed certificate.
 //   - Trust List Check: a certificate of the chain is trusted.
 //   - Validity Period of every certificate of the chain.
+//   - Certificate Usage, with Options.Usage.
 //   - Find Revocation List and Revocation Check, for every certificate that
 //     is not self-signed.
 //
@@ -289,7 +299,7 @@ func (l *List) VerifyPeer(certs []*x509.Certificate, o Options) (bool, error) {
 	var excused []error
 	accepted := false
 	for _, ch := range chains {
-		suppressed, err := l.checkRevocation(ch, o)
+		suppressed, err := l.checkChain(ch, o)
 		switch {
 		case err != nil:
 			if first == nil {
@@ -343,6 +353,25 @@ func chainStatus(leaf *x509.Certificate, err error, now time.Time) ua.StatusCode
 		return ua.StatusBadCertificateChainIncomplete
 	}
 	return ua.StatusBadCertificateInvalid
+}
+
+// checkChain checks the uses of the certificates of a verified chain and then
+// their revocation, in the order of OPC 10000-4 §6.1.3 Table 100: Certificate
+// Usage, Find Revocation List, Revocation Check. It returns the errors that the
+// options suppress.
+func (l *List) checkChain(chain []*x509.Certificate, o Options) ([]error, error) {
+	usage, err := checkUsage(chain, o.Usage)
+	if err != nil {
+		return nil, err
+	}
+	if len(usage) > 0 && !o.SuppressUsage {
+		return nil, usage[0]
+	}
+	suppressed, err := l.checkRevocation(chain, o)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(usage, suppressed), nil
 }
 
 // checkRevocation checks the certificates of a verified chain, which ends at

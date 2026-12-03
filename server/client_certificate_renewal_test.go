@@ -38,6 +38,10 @@ func renewalIssue(t *testing.T, tmpl *x509.Certificate, valid time.Duration, iss
 	parent, signer := tmpl, key
 	if issuer != nil {
 		parent, signer = issuer.X509, issuer.Key
+	} else {
+		// "Self-signed Certificates shall also include keyCertSign" (Part 6
+		// §6.2.2 Table 50).
+		tmpl.KeyUsage |= x509.KeyUsageCertSign
 	}
 	der, err := uapolicy.CreateCertificate(rand.Reader, tmpl, parent, key.Public(), signer)
 	require.NoError(t, err)

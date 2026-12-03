@@ -101,6 +101,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	tmpl := testpki.CertTemplate("rekeyed server", testpki.ServerAppURI)
+	tmpl.KeyUsage |= x509.KeyUsageCertSign // self-signed (Part 6 §6.2.2 Table 50)
 	rekeyed, err := x509.CreateCertificate(nil, tmpl, tmpl, &p.StrangerKey.PublicKey, p.StrangerKey)
 	if err != nil {
 		t.Fatal(err)

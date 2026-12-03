@@ -405,8 +405,14 @@ func failureDetail(st ua.StatusCode, err error, certEvent []byte) string {
 // the validation of a certificate: of the error it is refused for, or of those
 // that were suppressed. It returns the EventId of the last, nil without one.
 func (s *Server) auditCheck(cert []byte, check certCheck) (eventID []byte) {
+	return s.auditChecked(cert, check, "suppressed an error of a peer certificate, see WithTrustListValidation")
+}
+
+// auditChecked is auditCheck, which logs each suppressed error at Warn with
+// the message msg, auditing on or off.
+func (s *Server) auditChecked(cert []byte, check certCheck, msg string) (eventID []byte) {
 	for _, err := range check.suppressed {
-		s.cfg.logger.Warn("suppressed an error of a peer certificate, see WithTrustListValidation", "error", err)
+		s.cfg.logger.Warn(msg, "error", err)
 		if ev := s.certificateEvent(cert, "certificate accepted, the error is suppressed: "+err.Error(), statusCodeOf(err), ""); ev != nil {
 			// The certificate is accepted: the action "could be performed"
 			// (Part 5 §6.4.3).

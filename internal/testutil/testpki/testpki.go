@@ -228,13 +228,16 @@ func CertTemplate(cn, appURI string) *x509.Certificate {
 	return tmpl
 }
 
-// SelfSigned creates a self-signed RSA-2048 certificate.
+// SelfSigned creates a self-signed RSA-2048 certificate. Its keyUsage has
+// keyCertSign too: "Self-signed Certificates shall also include keyCertSign"
+// (OPC 10000-6 §6.2.2 Table 50).
 func SelfSigned(cn, appURI string) ([]byte, *rsa.PrivateKey, error) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return nil, nil, err
 	}
 	tmpl := CertTemplate(cn, appURI)
+	tmpl.KeyUsage |= x509.KeyUsageCertSign
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
 		return nil, nil, err
@@ -299,7 +302,7 @@ func Issue(key crypto.Signer, cn, appURI string, ca bool, issuer *Identity) (*Id
 	tmpl := CertTemplate(cn, appURI)
 	if ca {
 		tmpl.IsCA = true
-		tmpl.KeyUsage = x509.KeyUsageCertSign | x509.KeyUsageCRLSign
+		tmpl.KeyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign | x509.KeyUsageCRLSign
 	}
 	if issuer == nil {
 		return issue(tmpl, key, nil, nil)
@@ -325,6 +328,10 @@ func issue(tmpl *x509.Certificate, key crypto.Signer, issuer *x509.Certificate, 
 	parent, signer := tmpl, key
 	if issuer != nil {
 		parent, signer = issuer, issuerKey
+	} else {
+		// "Self-signed Certificates shall also include keyCertSign" (OPC
+		// 10000-6 §6.2.2 Table 50).
+		tmpl.KeyUsage |= x509.KeyUsageCertSign
 	}
 	// uapolicy.CreateCertificate is x509.CreateCertificate with Brainpool and
 	// Ed448 keys in addition.
@@ -423,3 +430,41 @@ func buildECC() (*ECC, error) {
 	}
 	return p, nil
 }
+
+// SetUsage gives tmpl a keyUsage and an extendedKeyUsage extension with the
+// criticality of each; crypto/x509 marks the first critical and the second
+// not. A zero ku leaves out the keyUsage extension and a nil eku the
+// extendedKeyUsage extension.
+func SetUsage(tmpl *x509.Certificate, ku x509.KeyUsage, kuCritical bool, eku []x509.ExtKeyUsage, ekuCritical bool) error {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return err
+	}
+	probe := &x509.Certificate{SerialNumber: big.NewInt(1), KeyUsage: ku, ExtKeyUsage: eku}
+	der, err := x509.CreateCertificate(rand.Reader, probe, probe, &key.PublicKey, key)
+	if err != nil {
+		return err
+	}
+	c, err := x509.ParseCertificate(der)
+	if err != nil {
+		return err
+	}
+	tmpl.KeyUsage, tmpl.ExtKeyUsage = 0, nil
+	for _, x := range c.Extensions {
+		switch {
+		case x.Id.Equal(oidKeyUsage):
+			x.Critical = kuCritical
+		case x.Id.Equal(oidExtKeyUsage):
+			x.Critical = ekuCritical
+		default:
+			continue
+		}
+		tmpl.ExtraExtensions = append(tmpl.ExtraExtensions, x)
+	}
+	return nil
+}
+
+var (
+	oidKeyUsage    = []int{2, 5, 29, 15}
+	oidExtKeyUsage = []int{2, 5, 29, 37}
+)
