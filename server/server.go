@@ -726,6 +726,15 @@ func (s *Server) session(hdr *ua.RequestHeader) *session {
 	return s.sb.Session(hdr.AuthenticationToken)
 }
 
+// sessionOn is session for the request with the RequestId reqID on sc: a
+// token that names no session is logged with them, not with the token.
+func (s *Server) sessionOn(hdr *ua.RequestHeader, sc *uasc.SecureChannel, reqID uint32) *session {
+	if hdr == nil {
+		return nil
+	}
+	return s.sb.lookup(hdr.AuthenticationToken, sc, reqID)
+}
+
 func (s *Server) Namespace(id int) (NameSpace, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

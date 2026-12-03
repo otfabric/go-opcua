@@ -594,15 +594,21 @@ func (sb *sessionBroker) activate(s *session) (reactivated, ok bool) {
 }
 
 func (sb *sessionBroker) Close(authToken *ua.NodeID) error {
+	return sb.closeToken(authToken, nil, 0)
+}
+
+// closeToken forgets the session with the given authentication token, the one
+// a CloseSession request with the RequestId reqID on sc names (sc nil: no
+// request). A token that names no session is logged with sc and reqID as its
+// correlation identifiers.
+func (sb *sessionBroker) closeToken(authToken *ua.NodeID, sc *uasc.SecureChannel, reqID uint32) error {
 	sb.mu.Lock()
 	s := sb.s[authToken.String()]
 	delete(sb.s, authToken.String())
 	sb.mu.Unlock()
 	if s == nil {
 		// The logger is application code: it is not called with sb.mu held.
-		// The authentication token is a secret (Part 4 §7.35) and is never
-		// logged, also when it names no session.
-		sb.logger.Warn("sessionBroker.Close: error looking up session")
+		sb.logger.Warn("sessionBroker.Close: error looking up session", requestAttrs(sc, reqID)...)
 	}
 
 	if s != nil && sb.removed != nil {
@@ -691,6 +697,13 @@ func (sb *sessionBroker) reopen() {
 }
 
 func (sb *sessionBroker) Session(authToken *ua.NodeID) *session {
+	return sb.lookup(authToken, nil, 0)
+}
+
+// lookup is Session for the request with the RequestId reqID on sc (sc nil: no
+// request). A token that names no session is logged with sc and reqID as its
+// correlation identifiers.
+func (sb *sessionBroker) lookup(authToken *ua.NodeID, sc *uasc.SecureChannel, reqID uint32) *session {
 	sb.mu.Lock()
 	s := sb.s[authToken.String()]
 	// Every service request looks its session up, so this is where the
@@ -701,15 +714,25 @@ func (sb *sessionBroker) Session(authToken *ua.NodeID) *session {
 	sb.mu.Unlock()
 	if s == nil {
 		// The logger is application code: it is not called with sb.mu held.
-		// The authentication token is a secret (Part 4 §7.35) and is never
-		// logged, also when it names no session.
-		sb.logger.Warn("sessionBroker.Session: error looking up session")
+		sb.logger.Warn("sessionBroker.Session: error looking up session", requestAttrs(sc, reqID)...)
 		return nil
 	}
 	if !alive {
 		return nil
 	}
 	return s
+}
+
+// requestAttrs are the log attributes that correlate a request whose
+// AuthenticationToken names no session: the SecureChannelId and the RequestId,
+// none without a channel. The token itself is a secret (Part 4 §7.35) and is
+// never logged, also when it names no session: the server cannot tell that a
+// token it does not know is harmless.
+func requestAttrs(sc *uasc.SecureChannel, reqID uint32) []any {
+	if sc == nil {
+		return nil
+	}
+	return []any{"secure_channel_id", sc.SecureChannelID(), "request_id", reqID}
 }
 
 // touchToken restarts the timeout of the session with the given
