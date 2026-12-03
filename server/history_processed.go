@@ -236,14 +236,14 @@ func (s *Server) bindAggregateFunctions() {
 	}
 }
 
-// syncAggregateFunctions makes the AggregateFunctions folder organize the
-// Aggregates processed reads of h support. Callers hold histMu.
-func (s *Server) syncAggregateFunctions(h HistoryProvider) {
+// syncAggregateFunctions makes the AggregateFunctions folder organize want,
+// the Aggregates processed reads of the history provider support
+// (historyAggregates). Callers hold histSetMu.
+func (s *Server) syncAggregateFunctions(want []*ua.NodeID) {
 	folder := s.Node(ua.NewNumericNodeID(0, aggregateFunctionsFolder))
 	if folder == nil {
 		return
 	}
-	want := historyAggregates(h)
 	listed := func(n *ua.NodeID) bool {
 		for _, w := range want {
 			if sameNodeID(w, n) {

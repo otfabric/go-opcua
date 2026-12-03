@@ -253,14 +253,12 @@ func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error {
 		return err
 	}
 	g.instance = ks.newInstance()
-	ks.mu.Lock()
-	if _, ok := ks.groups[cfg.SecurityGroupID]; ok {
-		ks.mu.Unlock()
-		return fmt.Errorf("pubsub/security: SecurityGroup %q exists: %w", cfg.SecurityGroupID, ua.StatusBadNodeIDExists)
-	}
-	err = ks.putLocked(cfg.SecurityGroupID, g)
-	ks.mu.Unlock()
-	if err != nil {
+	if err := ks.locked(func() error {
+		if _, ok := ks.groups[cfg.SecurityGroupID]; ok {
+			return fmt.Errorf("pubsub/security: SecurityGroup %q exists: %w", cfg.SecurityGroupID, ua.StatusBadNodeIDExists)
+		}
+		return ks.putLocked(cfg.SecurityGroupID, g)
+	}); err != nil {
 		return err
 	}
 	ks.notify(GroupEvent{Added: true, Config: cloneConfig(cfg)})
@@ -315,15 +313,14 @@ func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.T
 // (Bad_NotFound if there is none, Bad_InternalError when the store of
 // OpenKeyService refuses it).
 func (ks *KeyService) RemoveSecurityGroup(securityGroupID string) error {
-	ks.mu.Lock()
-	g, ok := ks.groups[securityGroupID]
-	if !ok {
-		ks.mu.Unlock()
-		return fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
-	}
-	err := ks.putLocked(securityGroupID, nil)
-	ks.mu.Unlock()
-	if err != nil {
+	var g *sksGroup
+	if err := ks.locked(func() error {
+		var ok bool
+		if g, ok = ks.groups[securityGroupID]; !ok {
+			return fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
+		}
+		return ks.putLocked(securityGroupID, nil)
+	}); err != nil {
 		return err
 	}
 	ks.notify(GroupEvent{Added: false, Config: cloneConfig(g.cfg)})
@@ -463,28 +460,37 @@ func (ks *KeyService) ForceKeyRotation(securityGroupID string) error {
 // rekey changes the keys of a group with change, starts the KeyLifetime of
 // its new current key, and tells the listeners of onRekey.
 func (ks *KeyService) rekey(securityGroupID string, change func(g *sksGroup) error) error {
-	ks.mu.Lock()
-	now := ks.now()
-	g, ok := ks.groups[securityGroupID]
-	err := fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
-	if ok {
+	if err := ks.locked(func() error {
+		now := ks.now()
+		g, ok := ks.groups[securityGroupID]
+		if !ok {
+			return fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
+		}
 		// The keys the group has by now: the last one is the last that was
 		// handed out.
-		if err = ks.advanceLocked(g, now); err == nil {
-			n := *g
-			if err = change(&n); err == nil {
-				n.curStart = now
-				err = ks.putLocked(securityGroupID, &n)
-			}
+		if err := ks.advanceLocked(g, now); err != nil {
+			return err
 		}
-	}
-	if err != nil {
-		ks.mu.Unlock()
+		n := *g
+		if err := change(&n); err != nil {
+			return err
+		}
+		n.curStart = now
+		return ks.putLocked(securityGroupID, &n)
+	}); err != nil {
 		return err
 	}
-	ks.mu.Unlock()
 	ks.tellRekeyed(securityGroupID)
 	return nil
+}
+
+// locked runs f with ks.mu held. The lock is released with defer: f may call
+// the store of OpenKeyService, application code that may panic or end the
+// goroutine (runtime.Goexit).
+func (ks *KeyService) locked(f func() error) error {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	return f()
 }
 
 // CurrentTokenID returns the token id of the current key of a group.

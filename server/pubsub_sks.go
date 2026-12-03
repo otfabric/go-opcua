@@ -971,14 +971,26 @@ func (h *SecurityKeyService) removeObject(n *Node) {
 // modification and notifies its Properties, whose values are those of the
 // KeyService.
 func (h *SecurityKeyService) modifyGroupNode(securityGroupID string) {
+	for _, p := range h.moveGroupNode(securityGroupID) {
+		h.srv.ChangeNotification(p)
+	}
+}
+
+// moveGroupNode brings the node of a SecurityGroup to its folder and returns
+// its Properties. h.mu is released with defer: the references that change
+// report model changes, whose events reach application code. The node is in
+// its folder also when one of them did not return: the next change completes
+// the move (linkChild adds no reference twice).
+func (h *SecurityKeyService) moveGroupNode(securityGroupID string) []*ua.NodeID {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	g, ok := h.groups[securityGroupID]
 	cfg, exists := h.ks.SecurityGroup(securityGroupID)
 	if !ok || !exists { // removed meanwhile
-		h.mu.Unlock()
-		return
+		return nil
 	}
 	parent := h.folderLocked(cfg.SecurityGroupFolder)
+	linkChild(parent, g, id.HasComponent)
 	var props []*ua.NodeID
 	for _, ref := range g.refsSnapshot() {
 		switch t := standardID(ref.ReferenceTypeID); {
@@ -989,13 +1001,9 @@ func (h *SecurityKeyService) modifyGroupNode(securityGroupID string) {
 				old.RemoveRef(ua.NewExpandedNodeID(g.ID(), "", 0), ua.NewNumericNodeID(0, t), true)
 			}
 			g.RemoveRef(ref.NodeID, ua.NewNumericNodeID(0, t), false)
-			linkChild(parent, g, id.HasComponent)
 		}
 	}
-	h.mu.Unlock()
-	for _, p := range props {
-		h.srv.ChangeNotification(p)
-	}
+	return props
 }
 
 func (h *SecurityKeyService) removeGroupNode(securityGroupID string) {

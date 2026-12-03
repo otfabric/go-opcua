@@ -179,15 +179,23 @@ func (ks *KeyService) putLocked(id string, g *sksGroup) error {
 	if ks.store == nil {
 		return nil
 	}
-	err := ks.store.StoreSecurityGroups(context.Background(), ks.storedLocked())
-	if err == nil {
-		return nil
+	// A store that refuses the change, panics or ends the goroutine
+	// (runtime.Goexit) leaves the groups as they were.
+	stored := false
+	defer func() {
+		if stored {
+			return
+		}
+		delete(ks.groups, id)
+		if had {
+			ks.groups[id] = before
+		}
+	}()
+	if err := ks.store.StoreSecurityGroups(context.Background(), ks.storedLocked()); err != nil {
+		return storeFailure(err)
 	}
-	delete(ks.groups, id)
-	if had {
-		ks.groups[id] = before
-	}
-	return storeFailure(err)
+	stored = true
+	return nil
 }
 
 // restore adds the push targets of the store.
