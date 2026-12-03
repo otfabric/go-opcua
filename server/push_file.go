@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -200,13 +201,10 @@ func trustedCertificate(in *uamethod.TrustListTypeAddCertificateInput) (*x509.Ce
 	return cert, ua.StatusOK
 }
 
-// isCACertificate reports whether a certificate is one of a CA, whose "cA flag
-// shall be TRUE" (Part 6 §6.2.4 Table 52). It also is in self-signed
-// application instance certificates, for which "TRUE shall be accepted to
-// ensure backward interoperability": they have their ApplicationUri in the
-// subjectAltName (§6.2.2 Table 50).
+// isCACertificate reports whether a certificate is one of a CA (see
+// trustlist.IsCA).
 func isCACertificate(cert *x509.Certificate) bool {
-	return cert.BasicConstraintsValid && cert.IsCA && (len(cert.URIs) == 0 || !uapolicy.IsSelfSigned(cert))
+	return trustlist.IsCA(cert)
 }
 
 // addCertificate is AddCertificate (Part 12 §7.8.2.6): adds one certificate

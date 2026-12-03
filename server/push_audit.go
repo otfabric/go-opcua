@@ -110,10 +110,10 @@ func (m *pushManager) reportCerts(r *pushReport, before map[certKey]string) {
 //     state of the server, or were refused, without one of these (changesState).
 func (s *Server) auditPush(ctx context.Context, r *pushReport, name string, object, method *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) {
 	s.securityMethod(ctx, "push", name, method, sc, nil)
+	certEvent := s.auditCerts(r)
 	if !s.auditing.Load() {
 		return
 	}
-	certEvent := s.auditCerts(r)
 	event := func(auditType uint32, subject string, fields map[string]*ua.NodeID) {
 		s.emitMethodAudit(ctx, auditType, name, object, method, subject, args, out, sc, certEvent, fields)
 	}
@@ -148,10 +148,13 @@ func (s *Server) auditPush(ctx context.Context, r *pushReport, name string, obje
 }
 
 // auditCerts reports the audit events of the certificates that a call
-// validated. It returns the EventId of that of the one it was refused for.
+// validated, and logs at Warn the errors that were ignored, auditing on or
+// off: "All suppressible errors shall be ignored; however, they may be logged
+// as warnings" (Part 12 §7.8.2.5, §7.8.2.6, §7.10.5). It returns the EventId
+// of that of the one it was refused for.
 func (s *Server) auditCerts(r *pushReport) (certEvent []byte) {
 	for _, x := range r.certs {
-		s.auditCheck(x.cert, certCheck{suppressed: x.check.suppressed})
+		s.auditChecked(x.cert, certCheck{suppressed: x.check.suppressed}, "certificate management ignored a suppressible error of a certificate")
 		if err := x.check.err; err != nil {
 			certEvent = s.auditCertificate(x.cert, err, x.check.status(), r.invalidURI)
 		}

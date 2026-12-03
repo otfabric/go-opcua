@@ -414,7 +414,8 @@ func TestPushAudit_Certificates(t *testing.T) {
 	oldCA := issueCert(t, old, old, &p.CAKey.PublicKey, p.CAKey)
 	ofOld := issueCert(t, &x509.Certificate{
 		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "s"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, URIs: []*url.URL{srv.URIs[0]},
+		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment | x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment,
+		URIs:     []*url.URL{srv.URIs[0]},
 	}, old, &p.ServerKey.PublicKey, p.CAKey)
 
 	for _, tc := range []struct {

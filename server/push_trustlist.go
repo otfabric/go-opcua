@@ -151,8 +151,9 @@ func newTrustList(d *ua.TrustListDataType, maxSize uint32) (*trustList, ua.Statu
 // contains the IssuerCertificates"). What may not be suppressed of Part 4
 // §6.1.3 Table 100 is the chain, its signatures, the trust list check and the
 // revocation; the errors that are ignored are the suppressed ones of the check.
+// The use of the certificate is that of a Server (Part 6 §6.2.2 Table 50).
 func (tl *trustList) verifyOwn(cert *x509.Certificate) certCheck {
-	return tl.verify(cert, false)
+	return tl.verify(cert, false, trustlist.UsageServer)
 }
 
 // verifyEntries validates certificates of a TrustList for application instance
@@ -162,9 +163,17 @@ func (tl *trustList) verifyOwn(cert *x509.Certificate) certCheck {
 // certificates and CRLs of the list. An issuer certificate is not asked to be
 // trusted, which is what being in the other list would mean. The result "may be
 // returned after the first failed validation check".
+//
+// The step Certificate Usage (Part 4 §6.1.3 Table 100) checks a CA certificate
+// as one, and another as the application instance certificate of a Client or
+// a Server (Part 6 §6.2.2 Table 50): "This error may be suppressed unless the
+// Certificate indicates that the usage is mandatory", with a critical
+// extension. A CA certificate whose keyUsage lacks keyCertSign is refused (RFC
+// 5280 §6.1.4). A refusal is Bad_CertificateUseNotAllowed, or
+// Bad_CertificateIssuerUseNotAllowed for an issuer in the chain.
 func (tl *trustList) verifyEntries(report *pushReport, trusted, issuers []*x509.Certificate) ua.StatusCode {
 	for i, cert := range slices.Concat(trusted, issuers) {
-		check := tl.verify(cert, i >= len(trusted))
+		check := tl.verify(cert, i >= len(trusted), trustlist.UsageApplication)
 		if check.err != nil || len(check.suppressed) > 0 {
 			report.checked(cert.Raw, check)
 		}
@@ -213,14 +222,16 @@ func issuedBy(c, ca *x509.Certificate) bool {
 	return err == nil || errors.Is(err, x509.ErrUnsupportedAlgorithm)
 }
 
-// verify validates cert with the trust list, in which it need not be trusted
-// with untrusted. The errors that may be suppressed are.
-func (tl *trustList) verify(cert *x509.Certificate, untrusted bool) certCheck {
+// verify validates cert for the use u with the trust list, in which it need
+// not be trusted with untrusted. The errors that may be suppressed are.
+func (tl *trustList) verify(cert *x509.Certificate, untrusted bool, u trustlist.Usage) certCheck {
 	var c certCheck
 	o := trustlist.Options{
 		AcceptUntrusted:                 untrusted,
 		SuppressRevocationUnknown:       true,
 		SuppressIssuerRevocationUnknown: true,
+		Usage:                           u,
+		SuppressUsage:                   true,
 		Now:                             time.Now(),
 		OnSuppressed:                    func(err error) { c.suppressed = append(c.suppressed, err) },
 	}

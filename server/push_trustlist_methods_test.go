@@ -44,6 +44,9 @@ func newChainPKI(t *testing.T) chainPKI {
 		}
 		if parent == nil {
 			parent, parentKey = tmpl, key
+			// "Self-signed Certificates shall also include keyCertSign"
+			// (Part 6 §6.2.2 Table 50).
+			tmpl.KeyUsage |= x509.KeyUsageCertSign
 		}
 		return mustParse(t, issueCert(t, tmpl, parent, pub, parentKey)), key
 	}

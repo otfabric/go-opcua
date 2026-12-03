@@ -629,6 +629,27 @@ listed by GetRejectedList.
   certificates only certificates that are valid with the new list but for the
   suppressible errors (Part 12 §7.8.2.5, so does AddCertificate), at most 1024 entries and
   `MaxTrustListSize` bytes.
+- **Certificate usage.** From v1.52.0 CloseAndUpdate, AddCertificate (also of
+  `ServeTrustList` objects with the Purpose ApplicationCertificateType) and
+  UpdateCertificate check the uses of each certificate, the step Certificate
+  Usage of Part 4 §6.1.3 Table 100. An application instance certificate needs
+  the keyUsage of Part 6 §6.2.2 Table 50: RSA digitalSignature,
+  nonRepudiation, keyEncipherment and dataEncipherment; ECC digitalSignature;
+  self-signed also keyCertSign; and an RSA one the extendedKeyUsage serverAuth
+  or clientAuth (serverAuth for the server's own certificate;
+  anyExtendedKeyUsage too). A CA certificate needs keyCertSign and cRLSign
+  (Table 52 with RFC 5280 §4.2.1.3). "This error may be suppressed unless the
+  Certificate indicates that the usage is mandatory": a critical extension that
+  lacks a use refuses the certificate with `Bad_CertificateUseNotAllowed`
+  (`Bad_CertificateIssuerUseNotAllowed` for an issuer in its chain), as does a
+  CA keyUsage without keyCertSign (RFC 5280 §6.1.4 (n)); a non-critical
+  extension that lacks one, or a missing extension, is ignored as Part 12
+  demands, logged at Warn and audited as an AuditCertificateMismatchEventType
+  with Status TRUE. `crypto/x509` marks keyUsage critical: a certificate made
+  with Go that lacks a bit is refused. User and HTTPS groups are not checked
+  (Part 12: "the validation rules are not defined"; Table 51 has no keyUsage).
+  The SecureChannel of the server does not check the uses of client
+  certificates.
 - **Persistence** is opt in (`PushManagement.Store`): without a store the
   server writes no files, and keys pushed with UpdateCertificate stay in
   memory. `pushstore.OpenDir` (package `server/pushstore`) keeps the trust
