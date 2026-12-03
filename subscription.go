@@ -31,7 +31,9 @@ const (
 // Subscription represents an active OPC-UA subscription on the server.
 //
 // A subscription receives periodic notifications about data changes and events
-// from monitored items. Notifications are delivered to the Notifs channel.
+// from monitored items. Notifications are delivered to the Notifs channel as
+// [SubscriptionParameters].Delivery selects: by default the client waits for
+// the channel, see [DeliveryPolicy].
 //
 // Create a subscription with [Client.Subscribe] or [SubscriptionBuilder.Start].
 // Add monitored items with [Subscription.Monitor]. Call [Subscription.Cancel]
@@ -102,6 +104,11 @@ type Subscription struct {
 	// block on it forever.
 	cancelled  chan struct{}
 	cancelOnce sync.Once
+
+	// delivery is the queue of a subscription created with a delivery
+	// policy that drops; nil with DeliveryBlock. Set before the
+	// subscription is registered, and not changed after that.
+	delivery *deliveryQueue
 }
 
 // SubscriptionParameters configures a subscription's behavior.
@@ -112,12 +119,25 @@ type Subscription struct {
 //   - MaxKeepAliveCount: 3000
 //   - MaxNotificationsPerPublish: 10000
 //   - Priority: 0
+//   - Delivery: DeliveryBlock, without a queue
 type SubscriptionParameters struct {
 	Interval                   time.Duration
 	LifetimeCount              uint32
 	MaxKeepAliveCount          uint32
 	MaxNotificationsPerPublish uint32
 	Priority                   uint8
+
+	// Delivery is how notifications are handed to the channel of the
+	// subscription, see [DeliveryPolicy]. With DeliveryDropNewest or
+	// DeliveryDropOldest, DeliveryQueueSize is the number of notifications
+	// the queue of the subscription holds, and must be positive; with
+	// DeliveryBlock it must be 0. [Client.Subscribe] returns an error for
+	// any other combination: no size means an unbounded queue.
+	//
+	// Both are read by Subscribe only: the delivery of a subscription is
+	// not changed by [Subscription.ModifySubscription] or a recreation.
+	Delivery          DeliveryPolicy
+	DeliveryQueueSize int
 }
 
 type monitoredItem struct {
@@ -260,10 +280,16 @@ func (s *Subscription) setID(id uint32) {
 
 // Cancel stops the subscription and removes it
 // from the client and the server.
+//
+// With a delivery queue, Cancel ends its goroutine and waits for it (or for
+// ctx); the notifications still queued are discarded.
 func (s *Subscription) Cancel(ctx context.Context) error {
 	stats.Subscription().Add("Cancel", 1)
 	if s.cancelled != nil {
 		s.cancelOnce.Do(func() { close(s.cancelled) })
+	}
+	if s.delivery != nil {
+		s.c.endDelivery(ctx, s.delivery)
 	}
 	// The subscription is looked up by identity, and its id is read under
 	// the client's subscription lock: a reconnect may be recreating it right
@@ -687,7 +713,14 @@ func (s *Subscription) publishTimeout() time.Duration {
 	return timeout
 }
 
+// notify hands data to the consumer: to the delivery queue if the
+// subscription has one, which never blocks, and else to Notifs, waiting
+// until the channel takes it, the subscription is cancelled or ctx is done.
 func (s *Subscription) notify(ctx context.Context, data *PublishNotificationData) {
+	if s.delivery != nil {
+		s.delivery.push(data)
+		return
+	}
 	select {
 	case <-ctx.Done():
 		return

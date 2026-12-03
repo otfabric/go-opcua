@@ -56,7 +56,7 @@ their own, and the programs they name replace them.
 | Write | [`write`](write/write.go); `ExampleClient_WriteNodeValue` |
 | Browse, paths, the Attributes of a node | [`browse`](browse/browse.go), [`translate`](translate/translate.go), [`node-summary`](node-summary/node-summary.go), [`accesslevel`](accesslevel/accesslevel.go); `ExampleNode_Walk`, `ExampleClient_NodeFromPath` |
 | Methods | [`method`](method/method.go); `ExampleClient_CallMethod` |
-| Subscriptions, deadband, triggering | [`subscribe`](subscribe/subscribe.go), [`monitor`](monitor/monitor.go), [`trigger`](trigger/trigger.go); `ExampleClient_NewSubscription`, `ExampleClient_WatchValues`, `monitor.ExampleNodeMonitor_ChanSubscribe` |
+| Subscriptions, deadband, triggering | [`subscribe`](subscribe/subscribe.go), [`monitor`](monitor/monitor.go), [`trigger`](trigger/trigger.go); `ExampleClient_NewSubscription`, `ExampleSubscriptionBuilder_DeliveryQueue`, `ExampleClient_WatchValues`, `monitor.ExampleNodeMonitor_ChanSubscribe` |
 | Events, alarms, acknowledgement | [`subscribe -event`](subscribe/subscribe.go); `ExampleSubscriptionBuilder_MonitorEvents`, `ExampleClient_Acknowledge` |
 | History: raw, processed, annotations, events | [`history-read`](history-read/history-read.go), [`history-read-simple`](history-read-simple/history-read-simple.go); `ExampleClient_ReadHistoryAll`, `ExampleClient_HistoryReadProcessed`, `ExampleClient_UpdateAnnotations` |
 | Structures: registered types, types read from the server | [`udt`](udt/udt.go); `ExampleDynamicTypeDecoding` |
