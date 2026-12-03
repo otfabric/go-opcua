@@ -7,7 +7,7 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
-## To v1.51.1
+## To v1.52.0
 
 | Change | What to do |
 |---|---|

@@ -1,13 +1,13 @@
 # go-opcua Releases
 
-## v1.51.1
+## v1.52.0
 
 **Date:** 2026-12-03
 **Previous release:** v1.51.0
 
 The UA XML decoder accepts the content of an XmlElement and the XML body of an
-ExtensionObject exactly when the UA XML encoder writes it. No API changes. Check
-[docs/upgrading.md](docs/upgrading.md#to-v1511) before the upgrade.
+ExtensionObject exactly when the UA XML encoder writes it. Check
+[docs/upgrading.md](docs/upgrading.md#to-v1520) before the upgrade.
 
 ### Breaking
 
