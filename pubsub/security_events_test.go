@@ -3,6 +3,7 @@
 package pubsub
 
 import (
+	"fmt"
 	"runtime"
 	"sync"
 	"testing"
@@ -284,6 +285,72 @@ func TestSecurityObserverActionReplay(t *testing.T) {
 
 	bus.inject(url, "", rawRequest(t, 1, 1, 2, ua.ActionStateExecuting, "c2", 2, 3))
 	rec.wait(t, SecurityMessagesDropped, DropSecurityMode)
+}
+
+// TestSecurityObserverActionWriterSecurity: an ActionRequest NetworkMessage
+// for two writers of the Responder, signed, which the writer of a Sign group
+// accepts, is refused for the writer of a SignAndEncrypt group with
+// DropSecurityMode and counted as a rejected ActionRequest, while the other
+// writer admits its request.
+func TestSecurityObserverActionWriterSecurity(t *testing.T) {
+	t.Parallel()
+	url := memURL(t)
+	ks := regressKeys(t, "sg")
+	strict := WriterGroup("Actions", 10, 0, DataSetWriter("CalcWriter", 100, "Calc"))
+	Secure(strict, ua.MessageSecurityModeSignAndEncrypt, "sg")
+	signed := WriterGroup("Signed", 11, 0, DataSetWriter("SignedWriter", 200, "Calc"))
+	Secure(signed, ua.MessageSecurityModeSign, "sg")
+	cfg := NewConfiguration([]*ua.PublishedDataSetDataType{actionPDS()},
+		AttachWriterGroups(memConnection("Responder", url, uint16(1)), strict, signed))
+	rec := &secRecorder{}
+	resp := startReal(t, cfg, WithActionHandler("Calc", 1, addHandler),
+		WithKeySource("sg", regressSource(t, ks, "sg")), fastObserver(rec))
+	waitRunning(t, resp, "Responder")
+	waitResponder(t, resp)
+	cid := mustID(t, resp, KindConnection, Root, "Responder")
+
+	nm, err := uadp.Decode(rawRequest(t, 1, 1, 1, ua.ActionStateExecuting, "c1", 2, 3), nil)
+	require.NoError(t, err)
+	other := *nm.Messages[0]
+	other.DataSetWriterID, other.RequestID = 200, 2
+	nm.Messages = append(nm.Messages, &other)
+	b, err := uadp.Encode(nm, &uadp.EncodeOptions{SecurityMode: ua.MessageSecurityModeSign, Keys: regressSource(t, ks, "sg"), NonceSequence: 1})
+	require.NoError(t, err)
+	bus.inject(url, "", b)
+	e := rec.wait(t, SecurityActionRefused, DropSecurityMode)
+	require.Equal(t, cid, e.Keys.Connection)
+	require.NotZero(t, e.Keys.Writer)
+	require.Equal(t, uint16(100), e.Keys.DataSetWriterID)
+	require.Equal(t, uint16(1), e.Keys.RequestID)
+	require.Equal(t, "sg", e.Keys.SecurityGroupID)
+	require.Eventually(t, func() bool { return len(rec.find(SecurityActionAdmitted, nil)) == 1 }, 5*time.Second, time.Millisecond)
+	require.Equal(t, uint16(200), rec.find(SecurityActionAdmitted, nil)[0].Keys.DataSetWriterID)
+	require.Equal(t, uint64(1), actCounters(resp, cid).ActionRequestsRejected)
+}
+
+// TestSecurityObserverMetaDataTooLarge: a DataSetMetaData announced in a
+// discovery response with more fields than a subscriber accepts is dropped
+// as undecodable, counted as a decode error and reported with the ids the
+// message claims.
+func TestSecurityObserverMetaDataTooLarge(t *testing.T) {
+	t.Parallel()
+	rec := &secRecorder{}
+	f := subscriberOnly(t, nil, fastObserver(rec))
+	before := counters(t, f.p).DecodeErrors
+	md := &ua.DataSetMetaDataType{Name: "big", Fields: make([]*ua.FieldMetaData, maxNetworkMetaDataFields+1)}
+	for i := range md.Fields {
+		md.Fields[i] = &ua.FieldMetaData{Name: fmt.Sprintf("f%d", i), BuiltInType: uint8(ua.TypeIDInt32), ValueRank: -1}
+	}
+	f.send(&message.NetworkMessage{
+		Type: message.NetworkMessageDiscoveryResponse, UADPMask: ua.UADPNetworkMessageContentMaskPublisherID,
+		PublisherID: pub16(7),
+		Discovery:   &message.Discovery{Type: message.DiscoveryDataSetMetaData, DataSetWriterID: 20, MetaData: md, StatusCode: ua.StatusGood},
+	})
+	e := rec.wait(t, SecurityMessagesDropped, DropDecode)
+	require.Equal(t, pub16(7), e.Keys.PublisherID)
+	require.True(t, e.Keys.HasPublisherID)
+	require.NotZero(t, e.Keys.Connection)
+	require.Equal(t, before+1, counters(t, f.p).DecodeErrors)
 }
 
 // failingObserver panics on the first event and ends its goroutine on the

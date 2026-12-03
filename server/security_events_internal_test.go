@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
@@ -290,4 +292,80 @@ func TestSecurityDecisionNodeManagementAndAuthorizers(t *testing.T) {
 	require.Equal(t, ua.StatusBadUserAccessDenied, a.Status)
 	require.Equal(t, uint32(7), a.Keys.RequestID)
 	require.Equal(t, 1, rec.count(func(e SecurityEvent) bool { return e.Check == DecisionAuthorizer }))
+}
+
+// TestSecurityEventsRenewedAndSessionRefused: the renewal of a SecureChannel
+// is reported under the SecureChannelId of the channel with the TokenId of
+// the new token (Part 4 §5.5.2), and an ActivateSession the server refuses
+// for a reason other than the user identity, here a session it does not know
+// (Bad_SessionIdInvalid), as a refused session.
+func TestSecurityEventsRenewedAndSessionRefused(t *testing.T) {
+	rec := &secEvents{}
+	_, url := cycleServer(t, WithSecurityObserver(rec, SecurityObserverOptions{}))
+	_, sc, err := openChannel(t, url)
+	require.NoError(t, err)
+	opened := rec.wait(t, func(e SecurityEvent) bool { return e.Kind == SecurityChannelOpened })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	require.NoError(t, sc.Renew(ctx))
+	renewed := rec.wait(t, func(e SecurityEvent) bool { return e.Kind == SecurityChannelRenewed })
+	require.Equal(t, ua.StatusOK, renewed.Status)
+	require.Equal(t, "OpenSecureChannel", renewed.Service)
+	require.Equal(t, opened.Keys.SecureChannelID, renewed.Keys.SecureChannelID)
+	require.Equal(t, opened.Keys.Connection, renewed.Keys.Connection)
+	require.NotEqual(t, opened.Keys.TokenID, renewed.Keys.TokenID)
+	require.Equal(t, sc.SecurityTokenID(), renewed.Keys.TokenID)
+
+	_, err = send(sc, &ua.ActivateSessionRequest{
+		RequestHeader:     &ua.RequestHeader{AuthenticationToken: ua.NewByteStringNodeID(0, []byte("unknown")), Timestamp: time.Now()},
+		UserIdentityToken: ua.NewExtensionObject(&ua.AnonymousIdentityToken{PolicyID: "anonymous"}),
+	})
+	require.ErrorIs(t, err, ua.StatusBadSessionIDInvalid)
+	refused := rec.wait(t, func(e SecurityEvent) bool { return e.Kind == SecuritySessionRefused })
+	require.Equal(t, ua.StatusBadSessionIDInvalid, refused.Status)
+	require.Equal(t, "ActivateSession", refused.Service)
+	require.NotZero(t, refused.Keys.RequestHandle, "the one the channel gave the request")
+	require.Equal(t, opened.Keys.SecureChannelID, refused.Keys.SecureChannelID)
+	require.Zero(t, refused.Keys.Session, "no session is known")
+	rec.mu.Lock()
+	for _, e := range rec.events {
+		require.NotEqual(t, SecurityIdentityRejected, e.Kind)
+	}
+	rec.mu.Unlock()
+}
+
+// TestSecurityEventsReportedInRequest: an audit event that application code
+// reports with ReportAuditEvent while it handles a request, here in a
+// Method, is reported with the keys of that request: its SecureChannel,
+// session, RequestId and RequestHandle, and where it came from.
+func TestSecurityEventsReportedInRequest(t *testing.T) {
+	rec := &secEvents{}
+	s, url := cycleServer(t, WithSecurityObserver(rec, SecurityObserverOptions{}))
+	object, method := ua.NewNumericNodeID(0, id.Server), ua.NewNumericNodeID(0, id.ServerGetMonitoredItems)
+	s.RegisterMethod(object, method, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		s.ReportAuditEvent(ctx, &BaseEvent{SourceName: "app", Message: ua.NewLocalizedText("reported in a Call")})
+		return []*ua.Variant{ua.MustVariant([]uint32{}), ua.MustVariant([]uint32{})}, ua.StatusOK
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, err := opcua.NewClient(url, opcua.InsecureNoSecurity(), opcua.AutoReconnect(false))
+	require.NoError(t, err)
+	require.NoError(t, c.Connect(ctx))
+	cleanup.Register(t, func() { _ = c.Close(context.Background()) })
+	res, err := c.Call(ctx, &ua.CallMethodRequest{ObjectID: object, MethodID: method, InputArguments: []*ua.Variant{ua.MustVariant(uint32(1))}})
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+
+	activated := rec.wait(t, func(e SecurityEvent) bool { return e.Kind == SecuritySessionActivated })
+	got := rec.wait(t, func(e SecurityEvent) bool { return e.Kind == SecurityApplication && e.Service == "app" })
+	require.Equal(t, "reported in a Call", got.Reason)
+	require.Equal(t, ua.StatusOK, got.Status)
+	require.Equal(t, activated.Keys.Session, got.Keys.Session)
+	require.NotZero(t, got.Keys.Session)
+	require.Equal(t, c.SecureChannel().SecureChannelID(), got.Keys.SecureChannelID)
+	require.NotZero(t, got.Keys.RequestID)
+	require.NotZero(t, got.Keys.RequestHandle)
+	require.NotNil(t, got.RemoteAddr)
 }

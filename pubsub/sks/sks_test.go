@@ -36,7 +36,9 @@ type sksServer struct {
 // startSKS starts a go-opcua server that is an SKS for ks and a
 // SetSecurityKeys target, with a Basic256Sha256 SignAndEncrypt endpoint and
 // the user "pub" (password "pw").
-func startSKS(t *testing.T, ks *security.KeyService) *sksServer {
+// startSKS starts an SKS for ks; prepare, if given, changes the server
+// before it starts.
+func startSKS(t *testing.T, ks *security.KeyService, prepare ...func(*server.Server)) *sksServer {
 	t.Helper()
 	p, err := testpki.Get()
 	require.NoError(t, err)
@@ -61,6 +63,9 @@ func startSKS(t *testing.T, ks *security.KeyService) *sksServer {
 	require.NoError(t, err)
 	rings := &security.KeyRings{}
 	require.NoError(t, srv.EnableSecurityKeyPush(rings))
+	for _, f := range prepare {
+		f(srv)
+	}
 	require.NoError(t, srv.Start(context.Background()))
 	cleanup.Register(t, func() { _ = srv.Close() })
 	return &sksServer{url: fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()), ks: ks, rings: rings}

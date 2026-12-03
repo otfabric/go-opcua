@@ -13,6 +13,8 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/pubsub"
+	"github.com/otfabric/go-opcua/pubsub/security"
+	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -75,6 +77,35 @@ func TestKeySourceReportsTo(t *testing.T) {
 	require.Equal(t, want.FirstTokenID, got[2].FirstTokenID)
 	require.Equal(t, uint64(len(want.Keys)), got[2].Count)
 	require.Equal(t, want.SecurityPolicyURI, got[2].SecurityPolicyURI)
+}
+
+// TestKeySourceReportsMalformedResponse: a GetSecurityKeys response that
+// does not match the declaration of the Method (Part 14 §8.3.2), here one
+// without keys, is reported as refused with DropDecode.
+func TestKeySourceReportsMalformedResponse(t *testing.T) {
+	rec := &keyEvents{}
+	rt, err := pubsub.New(nil, pubsub.WithSecurityObserver(rec, pubsub.SecurityObserverOptions{FlushInterval: time.Hour}))
+	require.NoError(t, err)
+	// An SKS whose GetSecurityKeys answers without keys.
+	s := startSKS(t, newKeyService(t, time.Hour, 2), func(srv *server.Server) {
+		srv.RegisterMethod(publishSubscribe, getSecurityKeys, func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			return []*ua.Variant{ua.MustVariant(security.PolicyURIAes128CTR), ua.MustVariant(uint32(1)), ua.MustVariant([][]byte{}),
+				ua.MustVariant(1000.0), ua.MustVariant(1000.0)}, ua.StatusOK
+		})
+	})
+	c := connect(t, s.url, false)
+	ctx := context.Background()
+
+	_, err = NewKeySource(ctx, Config{SecurityGroupID: "sg", Client: c, ReportTo: rt})
+	require.ErrorIs(t, err, ErrBadResponse)
+	require.NoError(t, rt.Close())
+	got := rec.all()
+	require.Len(t, got, 1)
+	require.Equal(t, pubsub.SecurityKeysRefused, got[0].Kind)
+	require.Equal(t, pubsub.DropDecode, got[0].Reason)
+	require.Equal(t, ua.StatusBad, got[0].Status)
+	require.Equal(t, "sg", got[0].Keys.SecurityGroupID)
+	require.Zero(t, got[0].Count)
 }
 
 // TestReportNothing: without a runtime nothing is reported.
