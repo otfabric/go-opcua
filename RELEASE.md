@@ -36,6 +36,11 @@ ExtensionObject exactly when the UA XML encoder writes it. Check
   (`interop/testdata/ledger-o6-python.json`). o6 is a Python layer over open62541 and not
   independent of it: its rows show that go-opcua works with that layer, not with a second
   independent implementation ([INTEROP.md](INTEROP.md#go-opcua--o6-python)).
+- `TestSecurityEventsGuarded` (internal/secobs) checks from the source of the server, the
+  client, PubSub and pubsub/sks that every security event is built or prepared only behind
+  an observer guard, with fixtures of each accepted guard and of its absence; it found that
+  the Puller of pubsub/sks prepared the GetSecurityKeys events for a runtime without a
+  `SecurityObserver`, which it no longer does (`sks.Config.ReportTo` nil reports nothing).
 
 ---
 

@@ -59,7 +59,9 @@ type Config struct {
 	// ReportTo, if set, is the runtime whose SecurityObserver is told about
 	// every GetSecurityKeys call of the KeySource
 	// (pubsub.SecurityKeysReceived, pubsub.SecurityKeysRefused), without
-	// the keys. The Puller sets its runtime.
+	// the keys. Nil reports nothing and builds no event: set it only to have
+	// the calls reported. The Puller sets its runtime when that runtime has a
+	// SecurityObserver.
 	ReportTo *pubsub.PubSub
 
 	// retry, if positive, is the time between a failed fetch and the next
@@ -248,7 +250,7 @@ func (s *KeySource) fetch(ctx context.Context) (*Result, time.Time, error) {
 			c, err = nil, errDialPanicked
 		}
 		if err != nil {
-			report(s.cfg.ReportTo, s.cfg.SecurityGroupID, nil, pubsub.DropUnreachable, err)
+			s.report(nil, pubsub.DropUnreachable, err)
 			return nil, time.Time{}, fmt.Errorf("pubsub/sks: dial SKS: %w", err)
 		}
 		defer func() { _ = c.Close(context.WithoutCancel(ctx)) }()
@@ -265,17 +267,17 @@ func (s *KeySource) fetch(ctx context.Context) (*Result, time.Time, error) {
 	if errors.Is(err, ErrBadResponse) {
 		reason = pubsub.DropDecode
 	}
-	report(s.cfg.ReportTo, s.cfg.SecurityGroupID, r, reason, err)
+	s.report(r, reason, err)
 	return r, time.Now(), err
 }
 
-// report tells the SecurityObserver of rt, if any, about a GetSecurityKeys
-// call for group that gave r or failed with err for reason.
-func report(rt *pubsub.PubSub, group string, r *Result, reason pubsub.DropReason, err error) {
-	if rt == nil {
+// report tells the SecurityObserver of ReportTo, if set, about a
+// GetSecurityKeys call that gave r or failed with err for reason.
+func (s *KeySource) report(r *Result, reason pubsub.DropReason, err error) {
+	if s.cfg.ReportTo == nil {
 		return
 	}
-	e := pubsub.SecurityEvent{Keys: pubsub.SecurityKeys{SecurityGroupID: group}}
+	e := pubsub.SecurityEvent{Keys: pubsub.SecurityKeys{SecurityGroupID: s.cfg.SecurityGroupID}}
 	if err != nil {
 		e.Kind, e.Reason, e.Status = pubsub.SecurityKeysRefused, reason, ua.StatusBad
 		var st ua.StatusCode
@@ -286,7 +288,7 @@ func report(rt *pubsub.PubSub, group string, r *Result, reason pubsub.DropReason
 		e.Kind, e.Status = pubsub.SecurityKeysReceived, ua.StatusOK
 		e.Count, e.FirstTokenID, e.SecurityPolicyURI = uint64(len(r.Keys)), r.FirstTokenID, r.SecurityPolicyURI
 	}
-	rt.ReportSecurityEvent(e)
+	s.cfg.ReportTo.ReportSecurityEvent(e)
 }
 
 // install sets the keys of r, received at received. TimeToNextKey counts

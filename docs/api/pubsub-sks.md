@@ -104,7 +104,9 @@ type Config struct {
 	// ReportTo, if set, is the runtime whose SecurityObserver is told about
 	// every GetSecurityKeys call of the KeySource
 	// (pubsub.SecurityKeysReceived, pubsub.SecurityKeysRefused), without
-	// the keys. The Puller sets its runtime.
+	// the keys. Nil reports nothing and builds no event: set it only to have
+	// the calls reported. The Puller sets its runtime when that runtime has a
+	// SecurityObserver.
 	ReportTo *pubsub.PubSub
 
 	// retry, if positive, is the time between a failed fetch and the next
