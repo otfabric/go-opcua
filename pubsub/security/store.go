@@ -225,8 +225,8 @@ func (ks *KeyService) putLocked(id string, g *sksGroup) error {
 //
 // The store is called with ks.mu held, so that two writes never overlap and
 // one cannot overwrite a later one; a store that does not return holds up the
-// KeyService. The callback isolation of v1.53.0 replaces this with a staged
-// write outside the lock.
+// KeyService. The staged persistence of the callback-isolation work, in a
+// later release, replaces this with a write outside the lock.
 func (ks *KeyService) storeLocked(groups map[string]*sksGroup) error {
 	ks.behind = true
 	if err := ks.store.StoreSecurityGroups(context.Background(), storedGroups(groups)); err != nil {
@@ -300,7 +300,8 @@ func (p *KeyPusher) restore() error {
 // runs and cleared when it returns nil: a store that refuses the write,
 // panics or ends the goroutine (runtime.Goexit) may hold it or what it held
 // before, and the next write of all push targets settles it. As
-// KeyService.storeLocked, the store is called with p.mu held until v1.53.0.
+// KeyService.storeLocked, the store is called with p.mu held until the
+// staged persistence of a later release.
 func (p *KeyPusher) storeLocked(folders [][]string, change func(targets map[string]*StoredTarget)) error {
 	if p.cfg.Store == nil {
 		return nil

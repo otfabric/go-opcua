@@ -89,6 +89,13 @@ refused: check [docs/upgrading.md](docs/upgrading.md#to-v1530) before the upgrad
   `NewKeyPusher` restores it leaves no function registered with the `KeyService`.
 - interop: the self-signed certificate of the discovery peer has keyCertSign (Table 50).
 
+### Known limitations
+
+- pubsub/security: the `SecurityGroupStore` and the `PushTargetStore` are still called
+  with the lock of the KeyService or the KeyPusher held; a store that does not return
+  holds them up. Staged writes outside the lock come with the callback-isolation work
+  (engineering policy 1.8, ADR-0020) in a later release ([docs/pubsub.md](docs/pubsub.md)).
+
 ---
 
 ## v1.52.3

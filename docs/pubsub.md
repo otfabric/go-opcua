@@ -1331,7 +1331,11 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   store of version 2 (`fxstore.ErrSchema`).
 
 Other backends implement `security.SecurityGroupStore` and
-`security.PushTargetStore`.
+`security.PushTargetStore`. The KeyService and the KeyPusher call them with
+their lock held, so that two writes never overlap: a store that does not
+return holds up the KeyService or the KeyPusher, and a store must not call
+either of them. Staged writes outside the lock are planned with the
+callback-isolation work (engineering ADR-0020).
 
 ## TransportSettings
 
