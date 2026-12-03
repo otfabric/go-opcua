@@ -205,6 +205,9 @@ func (s *scenario) worker(c *opcua.Client, rng *rand.Rand, stop <-chan struct{})
 				if err != nil {
 					return err
 				}
+				if err := operationEnded(dv.Status); err != nil {
+					return err
+				}
 				if s.strict {
 					if dv.Status != ua.StatusOK {
 						return fmt.Errorf("INVARIANT: read: status %v", dv.Status)
@@ -228,6 +231,9 @@ func (s *scenario) worker(c *opcua.Client, rng *rand.Rand, stop <-chan struct{})
 				if err != nil {
 					return err
 				}
+				if err := operationEnded(sc); err != nil {
+					return err
+				}
 				if s.strict && sc != ua.StatusOK {
 					return fmt.Errorf("INVARIANT: write: status %v", sc)
 				}
@@ -245,8 +251,11 @@ func (s *scenario) worker(c *opcua.Client, rng *rand.Rand, stop <-chan struct{})
 				if err != nil {
 					return err
 				}
-				if s.strict && (res.StatusCode != ua.StatusOK || len(res.OutputArguments) != 1 || res.OutputArguments[0].Value() != n*n) {
-					return fmt.Errorf("INVARIANT: call(%d) returned %v %v (response of another request?)", n, res.StatusCode, res.OutputArguments)
+				if err := operationEnded(res.StatusCode); err != nil {
+					return err
+				}
+				if s.strict {
+					return checkSquare(n, res)
 				}
 			case 5:
 				nss, err := c.NamespaceArray(ctx)
@@ -278,6 +287,28 @@ func (s *scenario) worker(c *opcua.Client, rng *rand.Rand, stop <-chan struct{})
 			time.Sleep(time.Duration(n) * time.Millisecond)
 		}
 	}
+}
+
+// operationEnded returns st as the error of the operation when the server
+// did not carry the operation out because it is shutting down (Bad_Shutdown,
+// as when a fault restarts it) or the session of the request was closed while
+// the request ran (Bad_SessionClosed). Such a result belongs to the request; it
+// is a disturbance of the connection, not the response of another request.
+// nil for any other result.
+func operationEnded(st ua.StatusCode) error {
+	if st == ua.StatusBadShutdown || st == ua.StatusBadSessionClosed {
+		return st
+	}
+	return nil
+}
+
+// checkSquare is the invariant of a Call of Square(n) that the server carried
+// out: Good and n*n.
+func checkSquare(n int32, res *ua.CallMethodResult) error {
+	if res.StatusCode != ua.StatusOK || len(res.OutputArguments) != 1 || res.OutputArguments[0].Value() != n*n {
+		return fmt.Errorf("INVARIANT: call(%d) returned %v %v (response of another request?)", n, res.StatusCode, res.OutputArguments)
+	}
+	return nil
 }
 
 // churnStep advances the worker's short-lived subscription by one step:
@@ -685,6 +716,40 @@ func (s *scenario) verifyRecoveryNonStrict() {
 			s.t.Errorf("STUCK: client %s did not return to Connected within %v after the faults stopped; state=%v transitions=%v\n%s",
 				mc.name, settleLimit, mc.c.State(), mc.rec.snapshot(), allStacks())
 			return
+		}
+	}
+}
+
+// TestMonkeyInvariantOperationEnded: a Call, Read or Write whose operation the
+// server did not carry out because it was shutting down (Bad_Shutdown, as
+// during a server restart) or because the session closed (Bad_SessionClosed)
+// is a disturbance of the connection that the strict scenario accepts. A
+// result that is Good but wrong, or any other Bad status, still breaks the
+// invariant.
+func TestMonkeyInvariantOperationEnded(t *testing.T) {
+	for _, st := range []ua.StatusCode{ua.StatusBadShutdown, ua.StatusBadSessionClosed} {
+		err := operationEnded(st)
+		if err == nil || !isConnectionError(err) {
+			t.Errorf("operationEnded(%v) = %v, want an accepted connection-class error", st, err)
+		}
+	}
+	for _, st := range []ua.StatusCode{ua.StatusOK, ua.StatusBadInternalError, ua.StatusBadUserAccessDenied, ua.StatusBadNodeIDUnknown} {
+		if err := operationEnded(st); err != nil {
+			t.Errorf("operationEnded(%v) = %v, want nil", st, err)
+		}
+	}
+
+	if err := checkSquare(7, &ua.CallMethodResult{StatusCode: ua.StatusOK, OutputArguments: []*ua.Variant{ua.MustVariant(int32(49))}}); err != nil {
+		t.Errorf("checkSquare(7, Good 49) = %v, want nil", err)
+	}
+	for name, res := range map[string]*ua.CallMethodResult{
+		"wrong value":   {StatusCode: ua.StatusOK, OutputArguments: []*ua.Variant{ua.MustVariant(int32(48))}},
+		"no output":     {StatusCode: ua.StatusOK},
+		"other status":  {StatusCode: ua.StatusBadInternalError},
+		"shutdown here": {StatusCode: ua.StatusBadShutdown}, // operationEnded comes first in the worker
+	} {
+		if err := checkSquare(7, res); err == nil {
+			t.Errorf("checkSquare(7, %s) = nil, want an INVARIANT error", name)
 		}
 	}
 }
