@@ -1,5 +1,20 @@
 # go-opcua Releases
 
+## v1.52.0
+
+**Date:** 2026-12-03
+**Previous release:** v1.51.0
+
+### Tests
+
+- `TestSecurityEventsGuarded` (internal/secobs) checks from the source of the server, the
+  client, PubSub and pubsub/sks that every security event is built or prepared only behind
+  an observer guard, with fixtures of each accepted guard and of its absence; it found that
+  the Puller of pubsub/sks prepared the GetSecurityKeys events for a runtime without a
+  `SecurityObserver`, which it no longer does (`sks.Config.ReportTo` nil reports nothing).
+
+---
+
 ## v1.51.0
 
 **Date:** 2026-12-03
