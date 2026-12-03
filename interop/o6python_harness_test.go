@@ -42,7 +42,16 @@
 package interop
 
 import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 )
 
 // defaultO6PythonImage is the o6-python adapter of the opcua-interop release
@@ -102,4 +111,78 @@ func runO6PythonClientResult(t *testing.T, endpoint, subcmd string, args ...stri
 	t.Helper()
 	requireO6PythonImage(t)
 	return runAdapterClientResult(t, o6PythonEnv, defaultO6PythonImage, endpoint, subcmd, args...)
+}
+
+// startO6PythonSecureReverseServer starts the o6-python adapter with its
+// certificate, the secure endpoints and a reverse connect target; no port is
+// published, the server is only reachable through the connections it opens.
+// host.docker.internal is mapped to the host gateway: on a Linux Docker host
+// the name does not resolve otherwise, and o6 does not dial a name that does
+// not resolve (opcua-interop adapters/o6-python/README.md finding 9).
+func startO6PythonSecureReverseServer(t *testing.T, clientPort int) {
+	t.Helper()
+	requireO6PythonImage(t)
+	pki := pkiDir(t)
+	certFile := filepath.Join(pki, o6PythonServerPKI, "cert.crt")
+	keyFile := filepath.Join(pki, o6PythonServerPKI, "cert.key")
+	adapterPKI := filepath.Join(pki, o6PythonServerPKI, "pki")
+	for _, f := range []string{certFile, keyFile, adapterPKI} {
+		if _, err := os.Stat(f); err != nil {
+			capabilityUnavailable(t, "test PKI file missing (%s): %v — run certs/generate.sh first", f, err)
+		}
+	}
+	runtimePKI := filepath.Join(containerScratchDir(t), "pki")
+	if err := copyDir(adapterPKI, runtimePKI); err != nil {
+		t.Fatalf("copy PKI to temp dir: %v", err)
+	}
+	if err := shareWithContainers(runtimePKI); err != nil {
+		t.Fatalf("share PKI with the container: %v", err)
+	}
+	fixtureDir := getEnvOr("OPCUA_INTEROP_FIXTURE_DIR", defaultFixtureDir)
+	if !strings.HasPrefix(fixtureDir, "/") {
+		cwd, err := os.Getwd()
+		if err != nil {
+			t.Fatalf("getwd: %v", err)
+		}
+		fixtureDir = cwd + "/" + fixtureDir
+	}
+	image := getEnvOr(o6PythonEnv, defaultO6PythonImage)
+	containerName := dockerContainerName(t)
+	cmdCtx, cmdCancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(cmdCtx, "docker", "run", "--rm",
+		"--name", containerName,
+		"--add-host=host.docker.internal:host-gateway",
+		"-v", fixtureDir+":/fixtures:ro",
+		"-v", certFile+":/certs/cert.crt:ro",
+		"-v", keyFile+":/certs/cert.key:ro",
+		"-v", runtimePKI+":/certs/pki",
+		image,
+		"server",
+		"--fixture", "/fixtures/baseline.json",
+		"--certificate", "/certs/cert.crt",
+		"--private-key", "/certs/cert.key",
+		"--pki-dir", "/certs/pki",
+		"--reverse-connect", fmt.Sprintf("opc.tcp://host.docker.internal:%d", clientPort),
+	)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		cmdCancel()
+		t.Fatalf("start adapter reverse server (%s): %v", image, err)
+	}
+	cleanup.Register(t, func() {
+		dockerReleaseMount(containerName, "/certs/pki")
+		dockerStop(containerName)
+		cmdCancel()
+		_ = cmd.Wait()
+	})
+	startCtx, startCancel := context.WithTimeout(context.Background(), serverReadyTimeout)
+	defer startCancel()
+	for exec.CommandContext(startCtx, "docker", "exec",
+		containerName, "test", "-f", "/run/opcua-interop/ready").Run() != nil {
+		select {
+		case <-startCtx.Done():
+			t.Fatalf("timed out waiting for adapter server (container: %s)", containerName)
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }

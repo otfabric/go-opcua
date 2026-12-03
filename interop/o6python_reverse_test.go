@@ -180,8 +180,7 @@ func TestO6PythonServer_ReverseConnect_Secure(t *testing.T) {
 			t.Fatalf("ListenReverse: %v", err)
 		}
 		cleanup.Register(t, func() { _ = l.Close() })
-		startSecureAdapterServerIn(t, o6PythonEnv, defaultO6PythonImage, o6PythonServerPKI, absFixtureDir(t),
-			"--reverse-connect", fmt.Sprintf("opc.tcp://host.docker.internal:%d", l.Addr().(*net.TCPAddr).Port))
+		startO6PythonSecureReverseServer(t, l.Addr().(*net.TCPAddr).Port)
 
 		ctx, cancel := context.WithTimeout(context.Background(), 2*reverseDialTimeout)
 		defer cancel()
