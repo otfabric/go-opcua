@@ -540,6 +540,8 @@ if _, err := c.Read(ctx, req); err != nil {
 | `TrustedCertificates(certs...)` | Add CA/self-signed certs to trust pool |
 | `TrustList(tl)` | Validate server certificates against a whole trust list with its revocation lists ([security guide](security.md#trust-list-with-revocation-client)), for new connections and at every renewal of the SecurityToken; `Client.SetTrustList` replaces it |
 | `TrustListValidation(o)` | Suppress a missing revocation list of the `TrustList` |
+| `ServerCertificateCAFlag(p)` | Accept a server certificate with the cA flag TRUE also without a revocation check (`opcua.CAFlagAccept`), or never (`opcua.CAFlagRefuse`) ([security guide](security.md#certificate-usage)) |
+| `StrictServerCertificateUsage()` | Refuse a server certificate also for the usage errors that may be suppressed ([security guide](security.md#certificate-usage)) |
 | `OnUntrustedCertificate(h)` | Decide about a valid server certificate that is not trusted ([security guide](security.md#unknown-server-certificates)) |
 | `InsecureAcceptAnyValidCertificate()` | Accept every valid server certificate, trusted or not (INSECURE) |
 | `ReverseConnect(listenAddr, opts...)` | Wait for the server to connect instead of dialling it ([reverse connect](#reverse-connect)) |

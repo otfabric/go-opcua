@@ -14,6 +14,7 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -38,8 +39,12 @@ type serverCertValidator struct {
 	// provenURI is the ApplicationUri of the server of the first session,
 	// when the configuration has none (Client.recordApplication).
 	provenURI atomic.Pointer[string]
-	https     bool // the endpoint is one of opc.https
 	hostName  bool // see VerifyServerHostName
+
+	// strictUsage is set by StrictServerCertificateUsage, caFlag by
+	// ServerCertificateCAFlag.
+	strictUsage bool
+	caFlag      CAFlagPolicy
 
 	// trustList is the list of TrustList and Client.SetTrustList, nil
 	// without one; trustListOptions are those of TrustListValidation.
@@ -1267,31 +1272,45 @@ func TrustedCertificates(certs ...*x509.Certificate) Option {
 }
 
 // validateServerCertificate validates a DER-encoded server certificate
-// against the configured trust settings. It checks:
-//   - Trust chain (the certificates given to TrustedCertificates and the
-//     trust list, with its revocation lists)
-//   - Expiration / not-yet-valid
-//   - Key usage (DigitalSignature; KeyEncipherment also for SignAndEncrypt and
-//     opc.https)
-//   - ApplicationURI binding: the certificate's URI SAN must match the
-//     ApplicationURI advertised by the server (when known via SecurityFromEndpoint)
+// against the configured trust settings (see checkServerCertificate).
+func (cfg *Config) validateServerCertificate(der []byte, securityMode ua.MessageSecurityMode) error {
+	_, err := cfg.checkServerCertificate(der, securityMode)
+	return err
+}
+
+// checkServerCertificate validates a DER-encoded server certificate against
+// the configured trust settings, in the order of OPC 10000-4 §6.1.3 Table 100:
+//   - Certificate Structure, Build Certificate Chain and Signature: the
+//     chain of the certificate and the issuers the server presented to the
+//     certificates given to TrustedCertificates or the trust list;
+//   - Trust List Check and Validity Period;
+//   - URI: the certificate's URI SAN must match the ApplicationURI
+//     advertised by the server (when known via SecurityFromEndpoint), and
+//     the client knows it by;
+//   - Certificate Usage (trustlist, Options.Peer): the application instance
+//     certificate of a Server (OPC 10000-6 §6.2.2 Table 50), its cA flag
+//     (ServerCertificateCAFlag) and the issuers of the chain;
+//   - Find Revocation List and Revocation Check, with a trust list.
 //
-// For a certificate that fails only the trust check it returns an
+// It returns the errors that were suppressed, and a warning for a
+// certificate with the cA flag TRUE, for a certificate it accepts. For a
+// certificate that fails only the trust check it returns an
 // *untrustedCertificateError when there is a handler for it.
 //
 // If insecureSkipVerify is set the function returns nil immediately.
 // If securityMode is None, no validation is performed.
-func (cfg *Config) validateServerCertificate(der []byte, securityMode ua.MessageSecurityMode) error {
+func (cfg *Config) checkServerCertificate(der []byte, securityMode ua.MessageSecurityMode) (warnings []error, _ error) {
 	if securityMode == ua.MessageSecurityModeNone {
-		return nil
+		return nil, nil
 	}
 
-	if cfg.certValidator.insecureSkipVerify {
-		return nil
+	v := &cfg.certValidator
+	if v.insecureSkipVerify {
+		return nil, nil
 	}
 
 	if len(der) == 0 {
-		return fmt.Errorf("%w: the server presented no certificate", errors.ErrNoCertificate)
+		return nil, fmt.Errorf("%w: the server presented no certificate", errors.ErrNoCertificate)
 	}
 
 	// The server may present its certificate as a chain of leaf plus
@@ -1300,65 +1319,47 @@ func (cfg *Config) validateServerCertificate(der []byte, securityMode ua.Message
 	// parsed with ParseCertificates.
 	certs, err := trustlist.ParsePeer(der)
 	if err != nil {
-		return fmt.Errorf("opcua: server certificate validation failed: %w: %w", errors.ErrInvalidCertificate, err)
+		return nil, fmt.Errorf("opcua: server certificate validation failed: %w: %w", errors.ErrInvalidCertificate, err)
 	}
-	cert := certs[0]
+
+	// The step URI. The certificate's URI SAN must match the ApplicationURI
+	// the server advertised in its ApplicationDescription (OPC 10000-6
+	// §6.2.2). Trusting the CA alone does not prove the certificate belongs
+	// to the specific OPC UA application we connected to; the URI SAN is the
+	// OPC UA identity binding.
+	var identityErr error
+	o := v.trustListOptions
+	o.Peer, o.Usage, o.SuppressUsage, o.CAFlag = true, trustlist.UsageServer, !v.strictUsage, trustlist.CAFlag(v.caFlag)
+	o.OnSuppressed = func(err error) { warnings = append(warnings, err) }
+	o.Identity = func(leaf *x509.Certificate) error {
+		if want := v.applicationURI(); want != "" && !hasURI(leaf, want) {
+			identityErr = fmt.Errorf("opcua: server certificate URI SAN %v does not contain the server ApplicationURI %q: %w",
+				leaf.URIs, want, ua.StatusBadCertificateURIInvalid)
+			return identityErr
+		}
+		return nil
+	}
 
 	// A certificate that is valid but not trusted, which the handler of
-	// OnUntrustedCertificate decides about, has to pass the checks below too.
-	chainErr := cfg.certValidator.verifyChain(certs, func(err error) {
-		cfg.logger.Warn("suppressed an error of the server certificate, see TrustListValidation", "subject", cert.Subject.String(), "error", err)
-	})
+	// OnUntrustedCertificate decides about, has to pass the other checks too.
+	chainErr := v.verifyChain(certs, o)
+	if identityErr != nil {
+		return nil, identityErr
+	}
 	var untrusted *untrustedCertificateError
 	if chainErr != nil && !errors.As(chainErr, &untrusted) {
-		return chainErr
+		return nil, chainErr
 	}
-
-	// Verify key usage bits (OPC UA Part 6 §6.2.4). Only checked when the
-	// certificate explicitly declares a KeyUsage extension; omitting the
-	// extension is tolerated for interoperability with legacy servers that
-	// issue certificates without it.
-	if cert.KeyUsage != 0 {
-		required := x509.KeyUsageDigitalSignature
-		// keyEncipherment is what an RSA key needs to encrypt the
-		// OpenSecureChannel messages and user token secrets. An ECC key
-		// cannot encipher anything: the ECC policies agree on keys with
-		// ephemeral keys and use the certificate for signatures only.
-		// Over opc.https, whose mode is Sign, it encrypts the latter.
-		if _, isRSA := cert.PublicKey.(*rsa.PublicKey); isRSA && (securityMode == ua.MessageSecurityModeSignAndEncrypt || cfg.certValidator.https) {
-			required |= x509.KeyUsageKeyEncipherment
-		}
-		if cert.KeyUsage&required != required {
-			return fmt.Errorf("opcua: server certificate key usage 0x%x does not include required bits 0x%x: %w",
-				uint(cert.KeyUsage), uint(required), ua.StatusBadCertificateUseNotAllowed)
-		}
+	if trustlist.HasCAFlag(certs[0]) {
+		warnings = append(warnings, fmt.Errorf("accepting a server certificate with the cA flag TRUE for backward interoperability (OPC 10000-6 Table 50), see ServerCertificateCAFlag"))
 	}
-
-	// Verify the OPC UA ApplicationURI binding (OPC UA Part 6 §6.2.2).
-	// The certificate's URI SAN must match the ApplicationURI the server
-	// advertised in its ApplicationDescription. Trusting the CA alone does
-	// not prove the certificate belongs to the specific OPC UA application we
-	// connected to; the URI SAN is the OPC UA identity binding.
-	if want := cfg.certValidator.applicationURI(); want != "" {
-		found := false
-		for _, u := range cert.URIs {
-			if u.String() == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return fmt.Errorf("opcua: server certificate URI SAN %v does not contain the server ApplicationURI %q: %w",
-				cert.URIs, want, ua.StatusBadCertificateURIInvalid)
-		}
-	}
-
-	return chainErr
+	return warnings, chainErr
 }
 
 // verifyTrusted verifies certs against the certificates of
-// TrustedCertificates.
-func (v *serverCertValidator) verifyTrusted(certs []*x509.Certificate) error {
+// TrustedCertificates, without revocation lists, and makes the steps URI and
+// Certificate Usage of o with the chains.
+func (v *serverCertValidator) verifyTrusted(certs []*x509.Certificate, o trustlist.Options) error {
 	// The roots are the trust list only: the system CA pool serves web PKI
 	// names, not OPC UA application instance certificates.
 	if len(v.trustedCertsList) == 0 {
@@ -1373,8 +1374,20 @@ func (v *serverCertValidator) verifyTrusted(certs []*x509.Certificate) error {
 	// the trust chain up to a trusted root. A chain with Ed448 signatures,
 	// which crypto/x509 cannot verify, is verified against the trusted
 	// certificates.
-	if err := uapolicy.VerifyCertificate(certs, roots, v.trustedCertsList); err != nil {
+	chains, err := uapolicy.VerifyCertificateChains(certs, roots, v.trustedCertsList)
+	if err != nil {
 		return fmt.Errorf("opcua: server certificate validation failed: %w", err)
 	}
+	if err := o.Identity(certs[0]); err != nil {
+		return err
+	}
+	if err := trustlist.CheckChains(chains, o); err != nil {
+		return fmt.Errorf("opcua: server certificate validation failed: %w: %w", errors.ErrInvalidCertificate, err)
+	}
 	return nil
+}
+
+// hasURI reports whether uri is a URI of the subjectAltName of c.
+func hasURI(c *x509.Certificate, uri string) bool {
+	return slices.ContainsFunc(c.URIs, func(u *url.URL) bool { return u.String() == uri })
 }

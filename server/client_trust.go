@@ -24,6 +24,9 @@ type certCheck struct {
 	// suppressed are the errors that the validation options suppressed for
 	// a certificate that is accepted.
 	suppressed []error
+	// caFlag tells that the application instance certificate of a client
+	// that is accepted has the cA flag TRUE.
+	caFlag bool
 }
 
 // status is the detailed StatusCode of the check, what the audit event has.
@@ -55,6 +58,7 @@ func checkTrustList(list *trustlist.List, o trustlist.Options, der []byte, now t
 	if _, err := list.VerifyPeer(certs, o); err != nil {
 		return certCheck{err: err}
 	}
+	c.caFlag = o.Peer && trustlist.HasCAFlag(certs[0])
 	return c
 }
 
@@ -77,7 +81,7 @@ func (s *serverConfig) setClientTrust(tl *ua.TrustListDataType) ua.StatusCode {
 		if len(der) == 0 {
 			return certCheck{} // no certificate presented; non-certificate channel
 		}
-		return checkTrustList(ct.list.Load(), s.trustListOptions, der, time.Now())
+		return checkTrustList(ct.list.Load(), s.clientOptions(), der, time.Now())
 	}
 	s.clientCertificateValidator = func(der []byte) error {
 		if c := s.clientCheck(der); c.err != nil {

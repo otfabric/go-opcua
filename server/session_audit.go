@@ -265,10 +265,11 @@ func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSession
 			},
 		})
 	}
+	// The warnings of the validation are logged, auditing on or off.
+	certEvent := s.auditCheck(req.ClientCertificate, check)
 	if !s.auditing.Load() {
 		return
 	}
-	certEvent := s.auditCheck(req.ClientCertificate, check)
 	if bad && check.err == nil {
 		certEvent = s.auditCertificate(req.ClientCertificate, st, st, clientApplicationURI(req))
 	}
@@ -405,14 +406,19 @@ func failureDetail(st ua.StatusCode, err error, certEvent []byte) string {
 // the validation of a certificate: of the error it is refused for, or of those
 // that were suppressed. It returns the EventId of the last, nil without one.
 func (s *Server) auditCheck(cert []byte, check certCheck) (eventID []byte) {
-	return s.auditChecked(cert, check, "suppressed an error of a peer certificate, see WithTrustListValidation")
+	return s.auditChecked(cert, check, "suppressed an error of a peer certificate (OPC 10000-4 §6.1.3), see WithTrustListValidation and WithStrictClientCertificateUsage")
 }
 
 // auditChecked is auditCheck, which logs each suppressed error at Warn with
-// the message msg, auditing on or off.
+// the message msg, auditing on or off, and reports it as a
+// SecurityCertificateWarning; so is a client certificate accepted with the cA
+// flag TRUE: "If an application accepts an ApplicationInstance Certificate with
+// cA flag set to TRUE, it shall write a warning to the log" (OPC 10000-6
+// §6.2.2 Table 50).
 func (s *Server) auditChecked(cert []byte, check certCheck, msg string) (eventID []byte) {
 	for _, err := range check.suppressed {
 		s.cfg.logger.Warn(msg, "error", err)
+		s.certificateWarning(cert, statusCodeOf(err), err.Error())
 		if ev := s.certificateEvent(cert, "certificate accepted, the error is suppressed: "+err.Error(), statusCodeOf(err), ""); ev != nil {
 			// The certificate is accepted: the action "could be performed"
 			// (Part 5 §6.4.3).
@@ -421,10 +427,25 @@ func (s *Server) auditChecked(cert []byte, check certCheck, msg string) (eventID
 			eventID = ev.EventID
 		}
 	}
+	if check.caFlag {
+		const warning = "accepting a client application instance certificate with the cA flag TRUE for backward interoperability (OPC 10000-6 Table 50), see WithClientCertificateCAFlag"
+		s.cfg.logger.Warn(warning, "certificate_thumbprint", thumbprint(cert))
+		s.certificateWarning(cert, ua.StatusOK, warning)
+	}
 	if check.err != nil {
 		eventID = s.auditCertificate(cert, check.err, check.status(), "")
 	}
 	return eventID
+}
+
+// certificateWarning reports a SecurityCertificateWarning about the
+// certificate cert, which was accepted.
+func (s *Server) certificateWarning(cert []byte, st ua.StatusCode, reason string) {
+	if s.secq == nil {
+		return
+	}
+	s.security(SecurityEvent{Kind: SecurityCertificateWarning, Status: st, Reason: reason,
+		Detail: map[string]string{"certificate_thumbprint": thumbprint(cert)}})
 }
 
 // auditCertificate reports the AuditCertificateEventType subtype of a

@@ -154,7 +154,8 @@ func TestValidateServerCertificate_ECCKeyUsage(t *testing.T) {
 		return c
 	}
 
-	_, signOnly := eccTestCert(t, elliptic.P256(), x509.KeyUsageDigitalSignature|x509.KeyUsageContentCommitment)
+	// Self-signed: keyCertSign too (OPC 10000-6 §6.2.2 Table 50).
+	_, signOnly := eccTestCert(t, elliptic.P256(), x509.KeyUsageDigitalSignature|x509.KeyUsageContentCommitment|x509.KeyUsageCertSign)
 	for _, mode := range []ua.MessageSecurityMode{ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt} {
 		require.NoError(t, trust(signOnly).validateServerCertificate(signOnly, mode), mode.String())
 	}
@@ -162,8 +163,8 @@ func TestValidateServerCertificate_ECCKeyUsage(t *testing.T) {
 	// digitalSignature is still required.
 	_, agreementOnly := eccTestCert(t, elliptic.P256(), x509.KeyUsageKeyAgreement)
 	err := trust(agreementOnly).validateServerCertificate(agreementOnly, ua.MessageSecurityModeSign)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "key usage 0x10 does not include required bits 0x1")
+	require.ErrorIs(t, err, ua.StatusBadCertificateUseNotAllowed)
+	require.Contains(t, err.Error(), "lacks digitalSignature")
 }
 
 func TestECDHPolicyFor(t *testing.T) {

@@ -29,7 +29,8 @@ func TestVerifyServerHostName(t *testing.T) {
 	p, err := testpki.Get()
 	require.NoError(t, err)
 	tmpl := testpki.CertTemplate("by name", testpki.ServerAppURI)
-	tmpl.IPAddresses = nil // localhost alone
+	tmpl.IPAddresses = nil                 // localhost alone
+	tmpl.KeyUsage |= x509.KeyUsageCertSign // self-signed (OPC 10000-6 §6.2.2 Table 50)
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, p.ServerKey.Public(), p.ServerKey)
 	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(der)

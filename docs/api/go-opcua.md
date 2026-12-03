@@ -374,6 +374,33 @@ type BrowseWithDepthResult struct {
 
 BrowseWithDepthResult is one reference returned by [Node.BrowseWithDepth](#func-node-browsewithdepth), with the depth at which it was found (0 = direct children of the start node).
 
+### type CAFlagPolicy
+
+```go
+type CAFlagPolicy uint8
+```
+
+CAFlagPolicy is what the client does with a server certificate whose cA flag is TRUE, see [ServerCertificateCAFlag](#func-servercertificatecaflag).
+
+```go
+const (
+	// CAFlagAcceptWithRevocation accepts a server certificate with the cA
+	// flag TRUE, subject to the other checks, when its revocation is checked:
+	// the client has a [TrustList] and [TrustListValidation] does not
+	// suppress SuppressRevocationStatusUnknown. Otherwise it is refused. The
+	// default.
+	CAFlagAcceptWithRevocation CAFlagPolicy = iota
+	// CAFlagAccept accepts it also when its revocation is not checked
+	// ([TrustedCertificates] alone, or with SuppressRevocationStatusUnknown),
+	// as before v1.53.0. OPC 10000-6 §6.2.2 Table 50 recommends against it.
+	CAFlagAccept
+	// CAFlagRefuse refuses it: backward interoperability is disabled.
+	CAFlagRefuse
+)
+```
+
+The values of [CAFlagPolicy](#type-caflagpolicy).
+
 ### type Client
 
 ```go
@@ -1853,6 +1880,14 @@ const (
 	// UntrustedCertificateHandler accepted it, or InsecureSkipVerify skipped
 	// the verification.
 	SecurityEventCertificateAccepted ClientSecurityEventKind = "certificate_accepted"
+	// SecurityEventCertificateWarning: the client accepted the certificate of
+	// the server with a warning, Reason says which: an error of the
+	// validation that was suppressed (OPC 10000-4 §6.1.3: "Suppressed
+	// validation errors are always reported"), whose StatusCode Status is, or
+	// a cA flag TRUE accepted for backward interoperability (OPC 10000-6
+	// §6.2.2 Table 50, see ServerCertificateCAFlag), with Status Good. It
+	// comes before the SecurityEventCertificateAccepted of the certificate.
+	SecurityEventCertificateWarning ClientSecurityEventKind = "certificate_warning"
 	// SecurityEventCertificateRefused: the client refused the certificate of
 	// the server; Status says why.
 	SecurityEventCertificateRefused ClientSecurityEventKind = "certificate_refused"
@@ -3113,6 +3148,16 @@ func SendBufferSize(n uint32) Option
 
 SendBufferSize sets the send buffer size for the UACP handshake.
 
+#### func ServerCertificateCAFlag
+
+```go
+func ServerCertificateCAFlag(p CAFlagPolicy) Option
+```
+
+ServerCertificateCAFlag sets what the client does with a server application instance certificate whose basicConstraints have the cA flag TRUE: "The cA flag shall be FALSE for any ApplicationInstance Certificate, however, TRUE shall be accepted to ensure backward interoperability when validating ApplicationInstance Certificates, if revocation checks are enabled. If revocation checks are disabled then a Certificate with the cA flag set to TRUE should not be accepted. It should be possible to disable backward interoperability in configuration" (OPC 10000-6 §6.2.2 Table 50). The default is CAFlagAcceptWithRevocation.
+
+A certificate it refuses is Bad\_CertificateUseNotAllowed. One it accepts is logged at Warn ("If an application accepts an ApplicationInstance Certificate with cA flag set to TRUE, it shall write a warning to the log") and reported as SecurityEventCertificateWarning. It is never an issuer: a certificate that it, or another application instance certificate, signed is refused (Bad\_CertificateIssuerUseNotAllowed), whether it is trusted or not.
+
 #### func SessionKeepAlive
 
 ```go
@@ -3148,6 +3193,22 @@ func SkipNamespaceUpdate() Option
 ```
 
 SkipNamespaceUpdate disables automatic namespace table update on connect and reconnect. Use this when the server does not support namespace queries. The monitored items of a subscription that is recreated in a new session then keep their namespace indexes. See [https://github.com/otfabric/go-opcua/pull/512](https://github.com/otfabric/go-opcua/pull/512) for discussion.
+
+#### func StrictServerCertificateUsage
+
+```go
+func StrictServerCertificateUsage() Option
+```
+
+StrictServerCertificateUsage makes the client refuse a server certificate for every error of the step Certificate Usage (OPC 10000-4 §6.1.3 Table 100), also those that may be suppressed.
+
+The client validates the uses of the application instance certificate of the server against OPC 10000-6 §6.2.2 Table 50: RSA keyUsage digitalSignature, nonRepudiation, keyEncipherment and dataEncipherment and extendedKeyUsage serverAuth (or anyExtendedKeyUsage); ECC keyUsage digitalSignature; self-signed also keyCertSign. Each certificate that issued it in its chain is a CA certificate with keyCertSign and cRLSign (RFC 5280). "This error may be suppressed unless the Certificate indicates that the usage is mandatory": these are always refused, with Bad\_CertificateUseNotAllowed or, for an issuer, Bad\_CertificateIssuerUseNotAllowed:
+
+  - a critical keyUsage or extendedKeyUsage that lacks a use the table asks for;
+  - a keyUsage, critical or not, without digitalSignature or, RSA, keyEncipherment: the SecureChannel signs with the key and encrypts the OpenSecureChannel messages with an RSA key, "even if the SecurityMode is Sign" (OPC 10000-6 §6.7.4);
+  - an issuer that is an application instance certificate (one with a URI in its subjectAltName) or a CA certificate without keyCertSign.
+
+The others, a non-critical extension that lacks a use or a missing extension, are suppressed by default: the certificate is accepted, and each error is logged at Warn and reported as SecurityEventCertificateWarning. With this option they refuse the certificate too.
 
 #### func TLSConfig
 

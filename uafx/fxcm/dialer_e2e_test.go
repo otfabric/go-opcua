@@ -39,7 +39,8 @@ func TestClientDialerHost(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	tmpl := testpki.CertTemplate("dialer-host", uri)
-	tmpl.IPAddresses = nil // localhost alone
+	tmpl.IPAddresses = nil                 // localhost alone
+	tmpl.KeyUsage |= x509.KeyUsageCertSign // self-signed (OPC 10000-6 §6.2.2 Table 50)
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(der)

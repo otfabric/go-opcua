@@ -88,6 +88,86 @@ func TrustListValidation(o ua.TrustListValidationOptions) Option {
 	}
 }
 
+// CAFlagPolicy is what the client does with a server certificate whose cA
+// flag is TRUE, see [ServerCertificateCAFlag].
+type CAFlagPolicy uint8
+
+// The values of [CAFlagPolicy].
+const (
+	// CAFlagAcceptWithRevocation accepts a server certificate with the cA
+	// flag TRUE, subject to the other checks, when its revocation is checked:
+	// the client has a [TrustList] and [TrustListValidation] does not
+	// suppress SuppressRevocationStatusUnknown. Otherwise it is refused. The
+	// default.
+	CAFlagAcceptWithRevocation CAFlagPolicy = iota
+	// CAFlagAccept accepts it also when its revocation is not checked
+	// ([TrustedCertificates] alone, or with SuppressRevocationStatusUnknown),
+	// as before v1.53.0. OPC 10000-6 §6.2.2 Table 50 recommends against it.
+	CAFlagAccept
+	// CAFlagRefuse refuses it: backward interoperability is disabled.
+	CAFlagRefuse
+)
+
+// ServerCertificateCAFlag sets what the client does with a server application
+// instance certificate whose basicConstraints have the cA flag TRUE: "The cA
+// flag shall be FALSE for any ApplicationInstance Certificate, however, TRUE
+// shall be accepted to ensure backward interoperability when validating
+// ApplicationInstance Certificates, if revocation checks are enabled. If
+// revocation checks are disabled then a Certificate with the cA flag set to
+// TRUE should not be accepted. It should be possible to disable backward
+// interoperability in configuration" (OPC 10000-6 §6.2.2 Table 50). The default
+// is [CAFlagAcceptWithRevocation].
+//
+// A certificate it refuses is Bad_CertificateUseNotAllowed. One it accepts is
+// logged at Warn ("If an application accepts an ApplicationInstance Certificate
+// with cA flag set to TRUE, it shall write a warning to the log") and reported
+// as SecurityEventCertificateWarning. It is never an issuer: a certificate
+// that it, or another application instance certificate, signed is refused
+// (Bad_CertificateIssuerUseNotAllowed), whether it is trusted or not.
+func ServerCertificateCAFlag(p CAFlagPolicy) Option {
+	return func(cfg *Config) error {
+		if p > CAFlagRefuse {
+			return fmt.Errorf("%w: CAFlagPolicy %d", errors.ErrInvalidSecurityConfig, p)
+		}
+		cfg.certValidator.caFlag = p
+		return nil
+	}
+}
+
+// StrictServerCertificateUsage makes the client refuse a server certificate
+// for every error of the step Certificate Usage (OPC 10000-4 §6.1.3 Table
+// 100), also those that may be suppressed.
+//
+// The client validates the uses of the application instance certificate of
+// the server against OPC 10000-6 §6.2.2 Table 50: RSA keyUsage
+// digitalSignature, nonRepudiation, keyEncipherment and dataEncipherment and
+// extendedKeyUsage serverAuth (or anyExtendedKeyUsage); ECC keyUsage
+// digitalSignature; self-signed also keyCertSign. Each certificate that issued
+// it in its chain is a CA certificate with keyCertSign and cRLSign (RFC 5280).
+// "This error may be suppressed unless the Certificate indicates that the usage
+// is mandatory": these are always refused, with Bad_CertificateUseNotAllowed
+// or, for an issuer, Bad_CertificateIssuerUseNotAllowed:
+//
+//   - a critical keyUsage or extendedKeyUsage that lacks a use the table asks
+//     for;
+//   - a keyUsage, critical or not, without digitalSignature or, RSA,
+//     keyEncipherment: the SecureChannel signs with the key and encrypts the
+//     OpenSecureChannel messages with an RSA key, "even if the SecurityMode is
+//     Sign" (OPC 10000-6 §6.7.4);
+//   - an issuer that is an application instance certificate (one with a URI in
+//     its subjectAltName) or a CA certificate without keyCertSign.
+//
+// The others, a non-critical extension that lacks a use or a missing
+// extension, are suppressed by default: the certificate is accepted, and each
+// error is logged at Warn and reported as SecurityEventCertificateWarning.
+// With this option they refuse the certificate too.
+func StrictServerCertificateUsage() Option {
+	return func(cfg *Config) error {
+		cfg.certValidator.strictUsage = true
+		return nil
+	}
+}
+
 // UntrustedCertificateHandler decides about a server certificate that is
 // valid but not trusted: nil accepts it. chain is the certificate, followed
 // by the issuers the server presented. See [OnUntrustedCertificate].
@@ -356,23 +436,27 @@ func (e *untrustedCertificateError) Error() string {
 
 func (e *untrustedCertificateError) Unwrap() error { return ua.StatusBadCertificateUntrusted }
 
-// verifyChain checks the chain and the trust of certs. It returns an
-// *untrustedCertificateError for a certificate that is valid but not
-// trusted, when there is a handler for it. suppressed is called with the
-// errors that TrustListValidation suppresses.
-func (v *serverCertValidator) verifyChain(certs []*x509.Certificate, suppressed func(error)) error {
+// verifyChain checks the chain and the trust of certs, and makes the other
+// steps of o. It returns an *untrustedCertificateError for a certificate that
+// is valid but not trusted, when there is a handler for it.
+func (v *serverCertValidator) verifyChain(certs []*x509.Certificate, o trustlist.Options) error {
 	list := v.trustList.Load()
-	o := v.trustListOptions
-	o.OnSuppressed = suppressed
 	o.Now, o.Trusted, o.AcceptUntrusted = v.time(), v.trustedCertsList, v.onUntrusted != nil
 	if list == nil {
-		err := v.verifyTrusted(certs)
+		err := v.verifyTrusted(certs, o)
 		if err == nil || v.onUntrusted == nil {
 			return err
 		}
-		// Without a trust list there are no revocation lists to check.
+		// Without a trust list there are no revocation lists to check: a
+		// missing one is not reported.
 		list, _ = trustlist.New(&ua.TrustListDataType{})
-		o.SuppressRevocationUnknown, o.SuppressIssuerRevocationUnknown, o.OnSuppressed = true, true, nil
+		o.SuppressRevocationUnknown, o.SuppressIssuerRevocationUnknown = true, true
+		report := o.OnSuppressed
+		o.OnSuppressed = func(err error) {
+			if report != nil && !errors.Is(err, ua.StatusBadCertificateRevocationUnknown) && !errors.Is(err, ua.StatusBadCertificateIssuerRevocationUnknown) {
+				report(err)
+			}
+		}
 	}
 	trusted, err := list.VerifyPeer(certs, o)
 	if err != nil {
@@ -572,12 +656,15 @@ func (c *Client) checkServerCertificate(der []byte) (bool, error) {
 // validateServer is checkServerCertificate without the security event.
 func (c *Client) validateServer(der []byte) (bool, error) {
 	mode := c.cfg.sechan.SecurityMode
-	err := c.cfg.validateServerCertificate(der, mode)
+	warnings, err := c.cfg.checkServerCertificate(der, mode)
 	var untrusted *untrustedCertificateError
 	if v := &c.cfg.certValidator; err == nil && v.hostName && !v.insecureSkipVerify && mode != ua.MessageSecurityModeNone {
 		err = checkHostName(der, c.endpoint())
 	}
 	if !errors.As(err, &untrusted) {
+		if err == nil {
+			c.warnCertificate(der, warnings)
+		}
 		return err == nil && !c.cfg.certValidator.insecureSkipVerify, err
 	}
 	leaf := untrusted.chain[0]
@@ -591,7 +678,24 @@ func (c *Client) validateServer(der []byte) (bool, error) {
 		return false, fmt.Errorf("%w: %w", err, herr)
 	}
 	c.cfg.logger.Warn("accepting a server certificate that is not trusted", "subject", leaf.Subject.String())
+	c.warnCertificate(der, warnings)
 	return false, nil
+}
+
+// warnCertificate logs each warning about the server certificate der, which
+// the client accepted: the errors that were suppressed ("Suppressed
+// validation errors are always reported", OPC 10000-4 §6.1.3) and its cA
+// flag TRUE (OPC 10000-6 §6.2.2 Table 50), and reports it as a
+// SecurityEventCertificateWarning.
+func (c *Client) warnCertificate(der []byte, warnings []error) {
+	for _, w := range warnings {
+		c.cfg.logger.Warn("server certificate accepted with a warning", "error", w)
+		if c.secq != nil {
+			var st ua.StatusCode
+			_ = errors.As(w, &st)
+			c.security(ClientSecurityEvent{Kind: SecurityEventCertificateWarning, Status: st, Reason: w.Error(), CertificateThumbprint: certificateThumbprint(der)})
+		}
+	}
 }
 
 // askUntrusted asks the UntrustedCertificateHandler about chain. A handler
