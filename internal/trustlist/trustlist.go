@@ -348,6 +348,9 @@ func chainStatus(leaf *x509.Certificate, err error, now time.Time) ua.StatusCode
 	if errors.As(err, &invalid) && invalid.Reason == x509.Expired {
 		return ua.StatusBadCertificateIssuerTimeInvalid
 	}
+	if errors.Is(err, ua.StatusBadCertificateIssuerUseNotAllowed) {
+		return ua.StatusBadCertificateIssuerUseNotAllowed
+	}
 	var unknown x509.UnknownAuthorityError
 	if errors.As(err, &unknown) {
 		return ua.StatusBadCertificateChainIncomplete
