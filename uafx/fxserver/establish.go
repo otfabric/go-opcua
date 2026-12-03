@@ -37,7 +37,17 @@ const bundleCommands = uafx.CreateConnectionEndpointCmd | uafx.EstablishControlC
 
 func (c *Connections) establishHandler(ac *automationComponent) server.MethodHandler {
 	return func(ctx context.Context, obj, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		returned := false
+		defer func() {
+			if !returned {
+				// A callback of the application panicked or ended the
+				// goroutine: establish rolled the call back.
+				c.auditCall(ctx, ac, method, args, nil, ua.StatusBadInternalError)
+				c.logCall(ctx, ac, "EstablishConnections", ua.StatusBadInternalError)
+			}
+		}()
 		out, sc := c.establish(ctx, ac, args)
+		returned = true
 		c.auditCall(ctx, ac, method, args, out, sc)
 		c.logCall(ctx, ac, "EstablishConnections", sc)
 		return out, sc
@@ -84,7 +94,14 @@ func (c *Connections) establish(ctx context.Context, ac *automationComponent, ar
 	defer c.setMoves(nil)
 	x := newCall(ctx, c, ac, req)
 	defer x.letGo() // a panic in a callback of the application
+	ran := false
+	defer func() {
+		if !ran {
+			x.abandon()
+		}
+	}()
 	status := x.run()
+	ran = true
 	c.persistServerPubSub(ctx)
 	out, err := uafx.EncodeEstablishConnectionsResult(x.res, c.ns.Data)
 	if err != nil {
@@ -327,6 +344,18 @@ func (x *call) run() ua.StatusCode {
 	x.reenableMoved()
 	x.touchModified()
 	return ua.StatusOK
+}
+
+// abandon rolls back a call whose run did not return because a callback of
+// the application panicked or ended the goroutine: what the call did is
+// undone as when one of its commands fails (Part 81 §6.2.4.3.11), also after
+// the commit point, and the PubSub configuration of the server is stored
+// again. The call is then failed with Bad_InternalError.
+func (x *call) abandon() {
+	x.c.log.Error("uafx: EstablishConnections did not complete: a callback of the application failed; the call is rolled back", "ac", x.ac.id)
+	x.rollback()
+	x.c.persistServerPubSub(x.ctx)
+	x.c.refreshAll()
 }
 
 // hold holds the WriterGroups the call changes until letGo.

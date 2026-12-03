@@ -4,6 +4,8 @@ package fxcm
 
 import (
 	"context"
+	"fmt"
+	"runtime/debug"
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -202,7 +204,9 @@ type ConnectionStateChange struct {
 // Observer receives the Events of a Manager: transitions, calls, endpoints,
 // settles, retries and monitor findings (design §4.3; the facts a
 // ConnectionManagerLog of fxserver records, CM-8). It must not block, and
-// it is called from several goroutines at once.
+// it is called from several goroutines at once. A panic of Observe is
+// recovered and logged at Error level: it changes nothing the Manager does,
+// and the other Observers get the Event.
 type Observer interface {
 	Observe(Event)
 }
@@ -235,15 +239,29 @@ func (m *Manager) AddObserver(o Observer) (remove func()) {
 func (m *Manager) observe(e Event) {
 	e.StateChanges = m.stateChanges(e)
 	if m.opts.Observer != nil {
-		m.opts.Observer.Observe(e)
+		m.callObserver(m.opts.Observer, e)
 	}
-	// The added Observers are called under a read lock, so that remove
-	// waits for a call in progress.
-	m.obs.mu.RLock()
-	for _, o := range m.obs.list {
-		o.Observe(e)
-	}
-	m.obs.mu.RUnlock()
+	m.observeAdded(e)
 	m.log.Debug("fxcm", "kind", e.Kind, "set", e.Set.String(), "run", e.Run, "transition", e.Transition,
 		"method", e.Method, "address", e.Address, "status", e.Status, "error", e.Err)
+}
+
+// observeAdded calls the Observers of AddObserver, under a read lock, so that
+// remove waits for a call in progress. The lock is released with defer.
+func (m *Manager) observeAdded(e Event) {
+	m.obs.mu.RLock()
+	defer m.obs.mu.RUnlock()
+	for _, o := range m.obs.list {
+		m.callObserver(o, e)
+	}
+}
+
+// callObserver calls o with e and recovers a panic of it.
+func (m *Manager) callObserver(o Observer, e Event) {
+	defer func() {
+		if r := recover(); r != nil {
+			m.log.Error("fxcm: an Observer panicked", "kind", e.Kind, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+		}
+	}()
+	o.Observe(e)
 }

@@ -18,7 +18,19 @@ import (
 
 func (c *Connections) closeHandler(ac *automationComponent) server.MethodHandler {
 	return func(ctx context.Context, obj, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		returned := false
+		defer func() {
+			if !returned {
+				// A callback of the application panicked or ended the
+				// goroutine. The checks of all elements come before the
+				// first change; an element closed before the failure stays
+				// closed (Part 81 Table 24 has a result per element).
+				c.auditCall(ctx, ac, method, args, nil, ua.StatusBadInternalError)
+				c.logCall(ctx, ac, "CloseConnections", ua.StatusBadInternalError)
+			}
+		}()
 		out, sc := c.closeCall(ctx, ac, args)
+		returned = true
 		c.auditCall(ctx, ac, method, args, out, sc)
 		c.logCall(ctx, ac, "CloseConnections", sc)
 		return out, sc

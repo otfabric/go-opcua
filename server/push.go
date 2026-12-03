@@ -801,12 +801,20 @@ func (m *pushManager) addCertLocked(ctx context.Context, session *ua.NodeID, g *
 // storeLocked persists the trust lists and certificates: in one write with
 // a CertificateBatchStore, otherwise group by group and certificate by
 // certificate. reset marks ResetToServerDefaults, now the LastUpdateTime of
-// the trust lists.
-func (m *pushManager) storeLocked(ctx context.Context, trust map[groupKind]*trustList, certs []*pendingCert, reset bool, now time.Time) ua.StatusCode {
+// the trust lists. A Store that panics fails the store as an error of it
+// does, with Bad_InternalError.
+func (m *pushManager) storeLocked(ctx context.Context, trust map[groupKind]*trustList, certs []*pendingCert, reset bool, now time.Time) (sc ua.StatusCode) {
 	st := m.cfg.Store
 	if st == nil {
 		return ua.StatusOK
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(m.logger(), "storing certificates and trust lists", r)
+			m.storeFailedLocked(trust, certs)
+			sc = ua.StatusBadInternalError
+		}
+	}()
 	if bs, ok := st.(CertificateBatchStore); ok {
 		return m.storeBatchLocked(ctx, bs, trust, certs, reset, now)
 	}

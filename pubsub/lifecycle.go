@@ -33,6 +33,9 @@ func (p *PubSub) reconcileConnection(c *connection, parentOp bool) {
 	case !parentOp:
 		p.stopConnection(c)
 		p.setState(&c.base, ua.PubSubStatePaused, nil)
+	case c.exited:
+		p.stopConnection(c)
+		p.setState(&c.base, ua.PubSubStateError, ErrCallbackExited)
 	default:
 		if c.cancel != nil && c.idle != c.unused() {
 			p.stopConnection(c)
@@ -241,18 +244,27 @@ func (p *PubSub) closeWith(ctx context.Context, tc transport.Connection) func() 
 // until ctx ends.
 func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, kick chan struct{}) {
 	defer p.wg.Done()
+	returned := false
+	defer p.guardConnection(&returned, c, gen)
+	p.runConnectionLoop(ctx, c, gen, kick)
+	returned = true
+}
+
+func (p *PubSub) runConnectionLoop(ctx context.Context, c *connection, gen uint64, kick chan struct{}) {
 	var tc transport.Connection
 	var tcfg openConfig
 	for configured := false; ; {
 		var err error
 		if !configured {
-			p.lock()
-			if c.idle && c.gen == gen {
-				tc = idleConn{}
-			} else {
-				tcfg, err = p.transportConfig(c, c.url, c.iface)
-			}
-			p.unlock()
+			// The hooks of the configuration are application code: a
+			// deferred unlock.
+			p.withLock(func() {
+				if c.idle && c.gen == gen {
+					tc = idleConn{}
+				} else {
+					tcfg, err = p.transportConfig(c, c.url, c.iface)
+				}
+			})
 			configured = err == nil
 		}
 		if configured && tc == nil {
@@ -299,7 +311,7 @@ func (p *PubSub) runConnection(ctx context.Context, c *connection, gen uint64, k
 	p.reconcileLocked()
 	p.unlock()
 
-	subs := p.newTopicSubs(c, tc, kick, func(m *transport.Message) { p.receive(c, gen, m) })
+	subs := p.newTopicSubs(c, tc, kick, p.connectionHandler(c, gen, func(m *transport.Message) { p.receive(c, gen, m) }))
 	defer subs.close()
 	sync := func() {
 		p.lock()
@@ -462,6 +474,9 @@ func (p *PubSub) reconcileWriterGroup(g *writerGroup, parentOp bool) {
 	case !parentOp:
 		p.stopWriterGroup(g)
 		p.setState(&g.base, ua.PubSubStatePaused, nil)
+	case g.exited:
+		p.stopWriterGroup(g)
+		p.setState(&g.base, ua.PubSubStateError, ErrCallbackExited)
 	case groupAddressError(g) != nil:
 		p.stopWriterGroup(g)
 		p.setState(&g.base, ua.PubSubStateError, groupAddressError(g))
@@ -571,13 +586,15 @@ func groupTC(g *writerGroup) transport.Connection {
 // returns nil if ctx ends.
 func (p *PubSub) openGroup(ctx context.Context, g *writerGroup, gen uint64) transport.Connection {
 	for {
-		p.lock()
-		// "The NetworkInterface field in the Address is not required and
-		// should be null or empty and shall be ignored" (Part 14
-		// §7.3.2.3).
-		cfg, err := p.transportConfig(g.conn, g.url, g.conn.iface)
-		cfg.URL = g.url
-		p.unlock()
+		var cfg openConfig
+		var err error
+		p.withLock(func() {
+			// "The NetworkInterface field in the Address is not required and
+			// should be null or empty and shall be ignored" (Part 14
+			// §7.3.2.3).
+			cfg, err = p.transportConfig(g.conn, g.url, g.conn.iface)
+			cfg.URL = g.url
+		})
 		var tc transport.Connection
 		if err == nil {
 			tc, err = p.open(ctx, cfg)
@@ -864,6 +881,13 @@ func (p *PubSub) failReader(r *dataSetReader, err error) {
 // until ctx ends.
 func (p *PubSub) watchReaderKeys(ctx context.Context, c *connection, gen uint64) {
 	defer p.wg.Done()
+	returned := false
+	defer p.guardConnection(&returned, c, gen)
+	p.watchReaderKeysLoop(ctx, c, gen)
+	returned = true
+}
+
+func (p *PubSub) watchReaderKeysLoop(ctx context.Context, c *connection, gen uint64) {
 	t := time.NewTicker(keyCheckInterval)
 	defer t.Stop()
 	for {

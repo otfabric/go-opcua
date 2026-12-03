@@ -61,6 +61,9 @@ type connection struct {
 	cancel context.CancelFunc
 	tc     transport.Connection
 	kick   chan struct{}
+	// exited holds the connection in Error after application code ended
+	// one of its goroutines, until the RetryInterval passed (exit.go).
+	exited bool
 	// topics are the subscriptions the connection should have.
 	topics map[string]byte
 
@@ -140,7 +143,10 @@ func (c *connection) config() *ua.PubSubConnectionDataType {
 
 type writerGroup struct {
 	base
-	conn     *connection
+	conn *connection
+	// exited holds the group in Error after application code ended its
+	// goroutine, until the RetryInterval passed (exit.go).
+	exited   bool
 	cfg      *ua.WriterGroupDataType // without writers
 	enc      encoding
 	uadpMsg  *ua.UADPWriterGroupMessageDataType

@@ -680,6 +680,25 @@ func (x *call) persist() bool {
 		}
 	}
 	p.mu.Lock()
+	// Released with defer as well: the Store may end the goroutine in
+	// Apply, whose outcome is then unknown, as for an error of it: the call
+	// is rolled back, and the store is made to follow.
+	locked, applying := true, false
+	var undo fxstore.Batch
+	unlock := func() {
+		locked = false
+		p.mu.Unlock()
+	}
+	defer func() {
+		if applying {
+			ctx, cancel := p.ctx()
+			p.requireLocked(ctx, undo, "uafx: the store did not return from writing the records of a call; the store is fenced until it is settled")
+			cancel()
+		}
+		if locked {
+			p.mu.Unlock()
+		}
+	}()
 	s := p.begin()
 	var first *element
 	now := time.Now()
@@ -696,7 +715,7 @@ func (x *call) persist() bool {
 		x.c.mu.Unlock()
 		if pending {
 			// Never written back as Active (endpointOf refuses it).
-			p.mu.Unlock()
+			unlock()
 			x.failPersist(el, ua.StatusBadInvalidState)
 			return false
 		}
@@ -729,24 +748,26 @@ func (x *call) persist() bool {
 	s.refresh()
 	b, err := s.batch()
 	if err == nil && b.Empty() {
-		p.mu.Unlock()
+		unlock()
 		return true
 	}
 	if err != nil {
-		p.mu.Unlock()
+		unlock()
 		x.c.log.Error("uafx: the records of a call do not encode", "error", err)
 		x.failPersist(first, ua.StatusBadInternalError)
 		return false
 	}
-	undo := p.undo(b)
+	undo = p.undo(b)
 	x.c.crashPoint("establish.before-commit")
 	ctx, cancel := p.ctx()
+	applying = true
 	o, err := p.d.Apply(ctx, b)
+	applying = false
 	cancel()
 	switch o {
 	case fxstore.Committed:
 		p.reload()
-		p.mu.Unlock()
+		unlock()
 		for _, e := range touched {
 			x.c.mu.Lock()
 			old := e.modifiedAt
@@ -763,7 +784,7 @@ func (x *call) persist() bool {
 		x.c.crashPoint("establish.after-commit")
 		return true
 	case fxstore.NotCommitted:
-		p.mu.Unlock()
+		unlock()
 		x.c.log.Warn("uafx: the records of a call were not committed", "error", err)
 		x.failPersist(first, ua.StatusBadResourceUnavailable)
 		return false
@@ -773,7 +794,7 @@ func (x *call) persist() bool {
 		ctx, cancel := p.ctx()
 		p.requireLocked(ctx, undo, "uafx: the outcome of the records of a call is unknown; the store is fenced until it is settled", "error", err)
 		cancel()
-		p.mu.Unlock()
+		unlock()
 		x.failPersist(first, ua.StatusBadInternalError)
 		return false
 	}

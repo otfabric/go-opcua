@@ -205,6 +205,13 @@ func (p *PubSub) linkConfig(c *connection, auth brokerAuth) (openConfig, error) 
 // its subscriptions in line with the running readers until ctx ends.
 func (p *PubSub) runLink(ctx context.Context, c *connection, gen uint64, l *queueLink) {
 	defer p.wg.Done()
+	returned := false
+	defer p.guardConnection(&returned, c, gen)
+	p.runLinkLoop(ctx, c, gen, l)
+	returned = true
+}
+
+func (p *PubSub) runLinkLoop(ctx context.Context, c *connection, gen uint64, l *queueLink) {
 	defer func() {
 		select {
 		case <-l.ready:
@@ -217,9 +224,9 @@ func (p *PubSub) runLink(ctx context.Context, c *connection, gen uint64, l *queu
 	var tc transport.Connection
 	for tc == nil {
 		// The credentials may be others at the next attempt.
-		p.lock()
-		cfg, err := p.linkConfig(c, l.auth)
-		p.unlock()
+		var cfg openConfig
+		var err error
+		p.withLock(func() { cfg, err = p.linkConfig(c, l.auth) })
 		if err == nil {
 			tc, err = p.open(ctx, cfg)
 		}
@@ -239,7 +246,7 @@ func (p *PubSub) runLink(ctx context.Context, c *connection, gen uint64, l *queu
 		}
 	}
 	defer p.closeWith(ctx, tc)()
-	subs := p.newTopicSubs(c, tc, l.kick, func(m *transport.Message) { p.receiveOn(c, gen, m, atAddress, &l.addressReceiver) })
+	subs := p.newTopicSubs(c, tc, l.kick, p.connectionHandler(c, gen, func(m *transport.Message) { p.receiveOn(c, gen, m, atAddress, &l.addressReceiver) }))
 	defer subs.close()
 	expire := time.NewTicker(p.reassemblyTimeout())
 	defer expire.Stop()

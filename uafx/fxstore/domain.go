@@ -344,7 +344,20 @@ func (d *Domain) applyLocked(ctx context.Context, b Batch, req *Batch) (Outcome,
 	if err := d.o.Limits.check(next); err != nil {
 		return NotCommitted, AsNotCommitted(err)
 	}
-	err = d.s.Apply(ctx, full)
+	unknown := func(err error) {
+		d.unresolved = &unresolved{id: id, rev: m.rev, base: d.id, before: d.state, after: next, required: req,
+			confirms: map[batchID]bool{}, maxRev: m.rev, since: time.Now(), lastErr: err}
+	}
+	// A Store that ends the goroutine in Apply leaves the outcome unknown:
+	// the domain is fenced until Settle knows it.
+	returned := false
+	defer func() {
+		if !returned {
+			unknown(errStoreExited)
+		}
+	}()
+	err = d.apply(ctx, full)
+	returned = true
 	switch o := OutcomeOf(err); o {
 	case Committed:
 		d.state, d.rev, d.id, d.schema = next, m.rev, id, m.schema
@@ -352,10 +365,34 @@ func (d *Domain) applyLocked(ctx context.Context, b Batch, req *Batch) (Outcome,
 	case NotCommitted:
 		return o, err
 	default:
-		d.unresolved = &unresolved{id: id, rev: m.rev, base: d.id, before: d.state, after: next, required: req,
-			confirms: map[batchID]bool{}, maxRev: m.rev, since: time.Now(), lastErr: err}
+		unknown(err)
 		return Unknown, err
 	}
+}
+
+// errStoreExited is the outcome of an Apply of the Store that did not
+// return: it ended the goroutine.
+var errStoreExited = errors.New("fxstore: the Apply of the store did not return")
+
+// apply is the Apply of the Store. A panic of it is an error with an
+// unknown outcome: the Store may have written b.
+func (d *Domain) apply(ctx context.Context, b Batch) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("fxstore: the Apply of the store panicked: %v", r)
+		}
+	}()
+	return d.s.Apply(ctx, b)
+}
+
+// load is the Load of the Store, with a panic of it as an error.
+func (d *Domain) load(ctx context.Context) (state map[string][]byte, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			state, err = nil, fmt.Errorf("fxstore: the Load of the store panicked: %v", r)
+		}
+	}()
+	return d.s.Load(ctx)
 }
 
 // full returns b with full keys; it refuses the meta key and empty keys.
@@ -430,7 +467,7 @@ func (d *Domain) confirmLocked(ctx context.Context, u *unresolved) error {
 	if len(u.confirms) >= maxConfirms {
 		return fmt.Errorf("fxstore: settle: %d confirmations with an unknown outcome; the domain stays fenced until it is opened again", len(u.confirms))
 	}
-	loaded, err := d.s.Load(ctx)
+	loaded, err := d.load(ctx)
 	if err != nil {
 		return fmt.Errorf("fxstore: settle: load: %w", err)
 	}
@@ -466,7 +503,7 @@ func (d *Domain) confirmLocked(ctx context.Context, u *unresolved) error {
 	}
 	rev := max(u.maxRev, m.rev, d.rev) + 1
 	cm := meta{schema: d.o.Schema, owner: d.o.Owner, rev: rev, id: id}
-	err = d.s.Apply(ctx, Batch{Puts: map[string][]byte{d.metaKey(): cm.encode()}})
+	err = d.apply(ctx, Batch{Puts: map[string][]byte{d.metaKey(): cm.encode()}})
 	switch OutcomeOf(err) {
 	case Committed:
 	case NotCommitted:

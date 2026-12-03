@@ -326,7 +326,7 @@ func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, t
 	}
 	stop := func() { _ = dtc.Close() }
 	if listen {
-		unsub, err := dtc.Subscribe(ctx, "", 0, func(m *transport.Message) {
+		unsub, err := dtc.Subscribe(ctx, "", 0, p.connectionHandler(c, gen, func(m *transport.Message) {
 			if !std {
 				p.receiveOn(c, gen, m, atDiscovery, nil)
 			} else if t, _, err := uadp.PeekType(m.Payload); err == nil && t != message.NetworkMessageDataSet {
@@ -334,7 +334,7 @@ func (p *PubSub) openDiscovery(ctx context.Context, c *connection, gen uint64, t
 				// purposes" (Part 14 §7.3.2.1).
 				p.receiveOn(c, gen, m, atDefault, nil)
 			}
-		})
+		}))
 		if err != nil {
 			level := slog.LevelWarn
 			if std {

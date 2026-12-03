@@ -4,6 +4,7 @@ package pubsub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -87,8 +88,9 @@ type PubSub struct {
 	// MessageSequenceNumber).
 	actSeq atomic.Uint32
 	// panics is Counters.Panics of the runtime: protect counts without mu,
-	// which the caller may hold.
+	// which the caller may hold. exits is Counters.CallbackExits.
 	panics atomic.Uint64
+	exits  atomic.Uint64
 }
 
 // component is implemented by all components.
@@ -185,25 +187,68 @@ func (p *PubSub) unlock() {
 	fns := p.pending
 	p.pending = nil
 	p.mu.Unlock()
-	for _, f := range fns {
-		p.protect("callback", f)
+	if len(fns) > 0 {
+		p.runCallbacks(fns)
+	}
+}
+
+// runCallbacks runs the callbacks collected under p.mu, in order. When one
+// ends the goroutine (runtime.Goexit), the others still run before it ends.
+func (p *PubSub) runCallbacks(fns []func()) {
+	i := 0
+	defer func() {
+		if i < len(fns) {
+			p.runCallbacks(fns[i+1:])
+		}
+	}()
+	for ; i < len(fns); i++ {
+		p.protect("callback", fns[i])
 	}
 }
 
 // protect runs f, which may call application code, and turns a panic into a
 // logged and counted error instead of a crash of the program (a server with
 // WithPubSub in particular). It reports whether f panicked. p.mu may be held,
-// unless f takes it.
+// unless f takes it; a caller that holds it releases it with a deferred
+// unlock, so that it is released when f ends its goroutine.
+//
+// recover does not see runtime.Goexit: application code that ends its
+// goroutine ends the goroutine of the runtime that called it. protect counts
+// it (Counters.CallbackExits) and logs it; the goroutines of the runtime
+// recover their state when it happens (exit.go).
 func (p *PubSub) protect(what string, f func()) (panicked bool) {
+	returned := false
 	defer func() {
 		if r := recover(); r != nil {
 			panicked = true
 			p.panics.Add(1)
 			p.log.Error("pubsub: recovered from a panic", "in", what, "panic", r, "stack", string(debug.Stack()))
+		} else if !returned {
+			p.exits.Add(1)
+			p.log.Error("pubsub: application code ended its goroutine (runtime.Goexit)", "in", what)
 		}
 	}()
 	f()
+	returned = true
 	return false
+}
+
+// ErrCallbackExited is the error ([Status.LastError], [Event.Err]) of a
+// connection or a writer group whose goroutine application code ended with
+// runtime.Goexit, which recover does not see: a DataSetHandler, a
+// TargetWriter, an event handler, a DataSource, a KeySource, a transport or
+// a hook of the options. The component is in Error for the RetryInterval
+// ([WithRetryInterval]) and then starts again, with a new transport; what it
+// held (pending Action responses, chunks being reassembled) is dropped.
+// Counters.CallbackExits counts these ends.
+var ErrCallbackExited = errors.New("pubsub: application code ended a goroutine of the runtime (runtime.Goexit)")
+
+// withLock runs f with p.mu held, released by a deferred unlock: f may call
+// application code that ends its goroutine.
+func (p *PubSub) withLock(f func()) {
+	p.lock()
+	defer p.unlock()
+	f()
 }
 
 // safeHandler is the log handler of the application. The runtime logs under
@@ -591,6 +636,7 @@ func (p *PubSub) Status(id ComponentID) (Status, error) {
 		st := Status{ComponentInfo: p.root.info(), LastError: p.root.err}
 		st.Counters = p.root.ctr
 		st.Counters.Panics = p.panics.Load()
+		st.Counters.CallbackExits = p.exits.Load()
 		for _, c := range p.conns {
 			ctr := p.aggregate(c)
 			st.Counters.add(&ctr)

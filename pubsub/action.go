@@ -73,7 +73,9 @@ import (
 // handler must return then, since [PubSub.Close] waits for it (and so a
 // handler must not call Close itself). [ActionInvocationFrom]
 // tells which request it serves. A panic is recovered and answered with
-// Bad_InternalError.
+// Bad_InternalError, and so is a handler that ends its goroutine
+// (runtime.Goexit, Counters.CallbackExits): its exchange ends as that of a
+// handler that returned.
 type ActionHandler func(ctx context.Context, inputs []*ua.Variant) ([]*ua.Variant, ua.StatusCode)
 
 // ActionMethodCaller calls the Method of a PublishedActionMethod target
@@ -905,24 +907,33 @@ func (p *PubSub) queueResponse(c *connection, gen uint64, s *actionSend) {
 	p.wg.Add(1)
 	go func() {
 		defer p.wg.Done()
-		for {
-			p.lock()
-			if c.gen != gen {
-				p.unlock()
-				return
-			}
-			if len(c.act.responses) == 0 {
-				c.act.sending = false
-				p.unlock()
-				return
-			}
-			s := c.act.responses[0]
-			c.act.responses[0] = nil
-			c.act.responses = c.act.responses[1:]
-			p.unlock()
-			_ = p.sendAction(s)
-		}
+		returned := false
+		defer p.guardConnection(&returned, c, gen)
+		p.sendResponses(c, gen)
+		returned = true
 	}()
+}
+
+// sendResponses sends the queued Action responses of a connection (run gen)
+// until there are none.
+func (p *PubSub) sendResponses(c *connection, gen uint64) {
+	for {
+		p.lock()
+		if c.gen != gen {
+			p.unlock()
+			return
+		}
+		if len(c.act.responses) == 0 {
+			c.act.sending = false
+			p.unlock()
+			return
+		}
+		s := c.act.responses[0]
+		c.act.responses[0] = nil
+		c.act.responses = c.act.responses[1:]
+		p.unlock()
+		_ = p.sendAction(s)
+	}
 }
 
 // errActionResponses is the error of a response that is not sent.
@@ -1224,31 +1235,47 @@ func (p *PubSub) startAction(c *connection, gen uint64, ex *exchange, h ActionHa
 		defer cancel()
 		var outputs []*ua.Variant
 		st := ua.StatusBadInternalError
+		returned := false
+		defer func() {
+			if !returned {
+				// The handler ended its goroutine (runtime.Goexit):
+				// answered like a panic, and the exchange ends.
+				p.actionDone(c, gen, ex, md, nil, ua.StatusBadInternalError)
+			}
+		}()
 		if p.protect("ActionHandler", func() { outputs, st = h(ctx, inputs) }) {
 			outputs, st = nil, ua.StatusBadInternalError
 		}
-		p.lock()
-		if c.gen != gen || c.act.exchanges[ex.key] != ex {
-			p.unlock()
-			return
-		}
-		ex.running = false
-		if ex.state == ua.ActionStateDone {
-			// Expired while the handler ran: answered with
-			// Bad_Timeout, it ends now.
-			p.buryExchange(c, gen, ex)
-			p.unlock()
-			return
-		}
-		ex.finish(st, outputs, md)
-		if ex.status != st {
-			p.log.Warn("pubsub: Action handler returned outputs that do not match the response DataSetMetaData",
-				"data_set", w.pds.name, "target", ex.target, "outputs", len(outputs))
-		}
-		s := p.responseLocked(c, gen, ex, time.Now())
-		p.unlock()
-		_ = p.sendAction(s)
+		returned = true
+		p.actionDone(c, gen, ex, md, outputs, st)
 	}()
+}
+
+// actionDone ends the execution of an exchange with the result of its
+// handler and sends the response.
+func (p *PubSub) actionDone(c *connection, gen uint64, ex *exchange, md *ua.DataSetMetaDataType, outputs []*ua.Variant, st ua.StatusCode) {
+	w := ex.w
+	p.lock()
+	if c.gen != gen || c.act.exchanges[ex.key] != ex {
+		p.unlock()
+		return
+	}
+	ex.running = false
+	if ex.state == ua.ActionStateDone {
+		// Expired while the handler ran: answered with
+		// Bad_Timeout, it ends now.
+		p.buryExchange(c, gen, ex)
+		p.unlock()
+		return
+	}
+	ex.finish(st, outputs, md)
+	if ex.status != st {
+		p.log.Warn("pubsub: Action handler returned outputs that do not match the response DataSetMetaData",
+			"data_set", w.pds.name, "target", ex.target, "outputs", len(outputs))
+	}
+	s := p.responseLocked(c, gen, ex, time.Now())
+	p.unlock()
+	_ = p.sendAction(s)
 }
 
 // armExchange schedules the next event of an exchange: its expiry at the
@@ -1408,25 +1435,30 @@ func namedFields(values []*ua.Variant, md *ua.DataSetMetaDataType) []*message.Fi
 // the queues with the credentials auth, the connection's without, or one to
 // another datagram address. p.mu is not held.
 func (p *PubSub) actionTransport(ctx context.Context, c *connection, gen uint64, auth brokerAuth, dest string) (transport.Connection, error) {
-	p.lock()
-	tc := c.linkTC(auth)
-	if c.gen != gen || tc == nil {
-		p.unlock()
-		return nil, fmt.Errorf("pubsub: connection %q is not open: %w", c.name, ua.StatusBadNotConnected)
-	}
-	if dest == "" {
-		p.unlock()
-		return tc, nil
-	}
-	c.act.init()
-	if tc := c.act.senders[dest]; tc != nil {
-		p.unlock()
-		return tc, nil
-	}
-	cfg, err := p.transportConfig(c, dest, c.iface)
-	p.unlock()
-	if err != nil {
-		return nil, err
+	var tc transport.Connection
+	var cfg openConfig
+	var err error
+	// The hooks of the configuration are application code: a deferred
+	// unlock.
+	p.withLock(func() {
+		tc = c.linkTC(auth)
+		if c.gen != gen || tc == nil {
+			tc, err = nil, fmt.Errorf("pubsub: connection %q is not open: %w", c.name, ua.StatusBadNotConnected)
+			return
+		}
+		if dest == "" {
+			return
+		}
+		c.act.init()
+		if x := c.act.senders[dest]; x != nil {
+			tc = x
+			return
+		}
+		tc = nil
+		cfg, err = p.transportConfig(c, dest, c.iface)
+	})
+	if tc != nil || err != nil {
+		return tc, err
 	}
 	cfg.URL, cfg.ListenAddress = dest, ""
 	tc, err = p.open(ctx, cfg)

@@ -243,6 +243,13 @@ func WithDataSetHandler(h DataSetHandler) Option {
 // changes of a connection and its readers: they must not block for long,
 // call [PubSub.Close] or wait for [PubSub.CallAction] (start those in a
 // goroutine of their own).
+//
+// A handler, like the other callbacks of the runtime (DataSetHandler,
+// TargetWriter, DataSource, KeySource, transport), that panics is recovered
+// (Counters.Panics). One that ends its goroutine (runtime.Goexit) is counted
+// (Counters.CallbackExits); the callbacks after it still run, and a
+// connection or writer group whose goroutine it was starts again after the
+// RetryInterval ([ErrCallbackExited]).
 func WithEventHandler(h func(Event)) Option {
 	return func(o *options) {
 		if h != nil {

@@ -562,8 +562,19 @@ func (rs *RoleSet) mutableLocked(id *ua.NodeID) (*managedRole, error) {
 // WithRoleSetStore and then becomes the role under mu, so that a change the
 // store refused changes nothing.
 func (rs *RoleSet) update(by *roleCaller, id *ua.NodeID, f func(r *managedRole) error) error {
+	restored, props, err := rs.updateLocked(by, id, f)
+	if restored != nil || err == nil {
+		rs.changed(append(restored, props...))
+	}
+	return err
+}
+
+// updateLocked is update under opMu, which it releases with defer: the store
+// of WithRoleSetStore may panic or end the goroutine.
+func (rs *RoleSet) updateLocked(by *roleCaller, id *ua.NodeID, f func(r *managedRole) error) (restored, props []*ua.NodeID, err error) {
 	rs.opMu.Lock()
-	restored, err := rs.restoreLocked()
+	defer rs.opMu.Unlock()
+	restored, err = rs.restoreLocked()
 	var r *managedRole
 	if err == nil {
 		err = rs.mayChangeLocked(by)
@@ -571,7 +582,6 @@ func (rs *RoleSet) update(by *roleCaller, id *ua.NodeID, f func(r *managedRole) 
 	if err == nil {
 		r, err = rs.mutableLocked(id)
 	}
-	var props []*ua.NodeID
 	if err == nil {
 		c := *r
 		err = f(&c)
@@ -587,11 +597,7 @@ func (rs *RoleSet) update(by *roleCaller, id *ua.NodeID, f func(r *managedRole) 
 			props = slices.Clone(r.props)
 		}
 	}
-	rs.opMu.Unlock()
-	if restored != nil || err == nil {
-		rs.changed(append(restored, props...))
-	}
-	return err
+	return restored, props, err
 }
 
 // AddIdentity adds the identity mapping rule to the role (OPC 10000-18
@@ -753,16 +759,22 @@ func (rs *RoleSet) addRole(by *roleCaller, name, namespaceURI string) (*ua.NodeI
 	if !validRoleName(name) {
 		return nil, ua.StatusBadInvalidArgument
 	}
-	rs.opMu.Lock()
-	restored, err := rs.restoreLocked()
+	var restored []*ua.NodeID
 	var nid *ua.NodeID
-	if err == nil {
-		err = rs.mayChangeLocked(by)
-	}
-	if err == nil {
-		nid, err = rs.addRoleLocked(name, namespaceURI)
-	}
-	rs.opMu.Unlock()
+	var err error
+	func() {
+		// Released with defer: the store of WithRoleSetStore may panic or
+		// end the goroutine.
+		rs.opMu.Lock()
+		defer rs.opMu.Unlock()
+		restored, err = rs.restoreLocked()
+		if err == nil {
+			err = rs.mayChangeLocked(by)
+		}
+		if err == nil {
+			nid, err = rs.addRoleLocked(name, namespaceURI)
+		}
+	}()
 	if restored != nil {
 		rs.changed(restored)
 	}
@@ -1057,15 +1069,21 @@ func (rs *RoleSet) RemoveRole(role *ua.NodeID) error {
 }
 
 func (rs *RoleSet) removeRole(by *roleCaller, role *ua.NodeID) error {
-	rs.opMu.Lock()
-	restored, err := rs.restoreLocked()
-	if err == nil {
-		err = rs.mayChangeLocked(by)
-	}
-	if err == nil {
-		err = rs.removeRoleLocked(role)
-	}
-	rs.opMu.Unlock()
+	var restored []*ua.NodeID
+	var err error
+	func() {
+		// Released with defer: the store of WithRoleSetStore may panic or
+		// end the goroutine.
+		rs.opMu.Lock()
+		defer rs.opMu.Unlock()
+		restored, err = rs.restoreLocked()
+		if err == nil {
+			err = rs.mayChangeLocked(by)
+		}
+		if err == nil {
+			err = rs.removeRoleLocked(role)
+		}
+	}()
 	if restored != nil || err == nil {
 		rs.changed(restored)
 	}

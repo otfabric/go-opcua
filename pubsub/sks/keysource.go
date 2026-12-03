@@ -96,6 +96,9 @@ type KeySource struct {
 	lastRequest time.Time // last Refresh of RequestKeys
 
 	fetched time.Time // the last successful fetch; of the background loop
+	// backoff is the delay of the next fetch after a failed one, 0 after a
+	// success; of the background loop.
+	backoff time.Duration
 }
 
 // missWindow is how far after the last token held an unknown token may be
@@ -234,7 +237,9 @@ func (s *KeySource) fetch(ctx context.Context) (*Result, time.Time, error) {
 	c := s.cfg.Client
 	if c == nil {
 		var err error
-		c, err = s.cfg.Dial(ctx)
+		if protect(func() { c, err = s.cfg.Dial(ctx) }) {
+			c, err = nil, errDialPanicked
+		}
 		if err != nil {
 			return nil, time.Time{}, fmt.Errorf("pubsub/sks: dial SKS: %w", err)
 		}
@@ -266,7 +271,7 @@ func (s *KeySource) install(r *Result, received time.Time) error {
 	}
 	s.fetched = received
 	if s.cfg.OnUpdate != nil {
-		s.cfg.OnUpdate(r)
+		protect(func() { s.cfg.OnUpdate(r) })
 	}
 	return nil
 }
@@ -301,58 +306,96 @@ func (s *KeySource) nextRetry(retry time.Duration) time.Duration {
 	return min(max(retry*2, s.cfg.MinRetry), s.cfg.MaxRetry)
 }
 
+// run refreshes the keys until Close. The application code it calls does
+// not end the refresh: a panic of Dial fails the fetch, one of OnUpdate or
+// OnError is ignored, and when one of them ends the goroutine
+// (runtime.Goexit) the refresh goes on in a new one, after the backoff of a
+// failed fetch.
 func (s *KeySource) run() {
-	defer close(s.done)
-	retry := time.Duration(0)
-	for {
-		var (
-			wait  <-chan time.Time
-			timer *time.Timer
-		)
-		delay := s.nextFetch()
-		if retry > 0 {
-			delay = retry
+	returned := false
+	defer func() {
+		if returned {
+			close(s.done)
+		} else {
+			go s.run()
 		}
-		if delay > 0 {
-			timer = time.NewTimer(delay)
-			wait = timer.C
-		}
-		select {
-		case <-s.stop:
-		case <-s.refresh:
-		case <-wait:
-		}
-		if timer != nil {
-			timer.Stop()
-		}
-		select {
-		case <-s.stop:
-			return
-		default:
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		go func() {
-			select {
-			case <-s.stop:
-				cancel()
-			case <-ctx.Done():
-			}
-		}()
-		r, received, err := s.fetch(ctx)
-		if err == nil {
-			err = s.install(r, received)
-		}
-		cancel()
-		s.mu.Lock()
-		s.lastErr = err
-		s.mu.Unlock()
-		if err != nil {
-			if s.cfg.OnError != nil {
-				s.cfg.OnError(err)
-			}
-			retry = s.nextRetry(retry)
-			continue
-		}
-		retry = 0
+	}()
+	for closed := false; !closed; {
+		closed = s.refreshOnce()
 	}
+	returned = true
 }
+
+// refreshOnce waits for the next fetch and makes it. It reports whether the
+// source was closed.
+func (s *KeySource) refreshOnce() (closed bool) {
+	var (
+		wait  <-chan time.Time
+		timer *time.Timer
+	)
+	delay := s.nextFetch()
+	if s.backoff > 0 {
+		delay = s.backoff
+	}
+	if delay > 0 {
+		timer = time.NewTimer(delay)
+		wait = timer.C
+	}
+	select {
+	case <-s.stop:
+	case <-s.refresh:
+	case <-wait:
+	}
+	if timer != nil {
+		timer.Stop()
+	}
+	select {
+	case <-s.stop:
+		return true
+	default:
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-s.stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	// The backoff of a failure, unless the fetch succeeds: also when the
+	// application code it calls ends the goroutine.
+	last := s.backoff
+	s.backoff = s.nextRetry(last)
+	r, received, err := s.fetch(ctx)
+	if err == nil {
+		err = s.install(r, received)
+	}
+	cancel()
+	s.mu.Lock()
+	s.lastErr = err
+	s.mu.Unlock()
+	if err != nil {
+		if s.cfg.OnError != nil {
+			protect(func() { s.cfg.OnError(err) })
+		}
+		return false
+	}
+	s.backoff = 0
+	return false
+}
+
+// protect calls f, application code, and ignores a panic of it. It reports
+// whether f panicked.
+func protect(f func()) (panicked bool) {
+	defer func() {
+		if recover() != nil {
+			panicked = true
+		}
+	}()
+	f()
+	return false
+}
+
+// errDialPanicked is the error of a fetch whose Dial panicked.
+var errDialPanicked = errors.New("pubsub/sks: Dial panicked")

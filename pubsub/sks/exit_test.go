@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT
+
+package sks
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/pubsub"
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// TestKeySourceDialPanics: a Dial that panics fails the fetch.
+func TestKeySourceDialPanics(t *testing.T) {
+	_, err := NewKeySource(context.Background(), Config{SecurityGroupID: "sg", Dial: func(context.Context) (*opcua.Client, error) {
+		panic("dial bug")
+	}})
+	require.ErrorIs(t, err, errDialPanicked)
+}
+
+// TestKeySourceCallbacksFail: the application code of the refresh (Dial,
+// OnUpdate, OnError) that panics or ends the goroutine (runtime.Goexit) does
+// not end the refresh.
+func TestKeySourceCallbacksFail(t *testing.T) {
+	ks := newKeyService(t, time.Hour, 1)
+	s := startSKS(t, ks)
+	var dials, updates, errs atomic.Int32
+	var fail atomic.Bool
+	src, err := NewKeySource(context.Background(), Config{
+		SecurityGroupID: "sg",
+		NoFutureKeys:    true,
+		MinRetry:        10 * time.Millisecond,
+		MaxRetry:        20 * time.Millisecond,
+		Dial: func(ctx context.Context) (*opcua.Client, error) {
+			switch dials.Add(1) {
+			case 2:
+				runtime.Goexit()
+			case 3:
+				panic("dial bug")
+			}
+			if fail.Load() {
+				return nil, errors.New("SKS down")
+			}
+			return dial(ctx, s.url, false)
+		},
+		OnUpdate: func(*Result) {
+			switch updates.Add(1) {
+			case 2:
+				runtime.Goexit()
+			case 3:
+				panic("update bug")
+			}
+		},
+		OnError: func(error) {
+			switch errs.Add(1) {
+			case 2:
+				runtime.Goexit()
+			case 3:
+				panic("error bug")
+			}
+		},
+	})
+	require.NoError(t, err)
+	// Dial: the 2nd ends the goroutine, the 3rd panics, the 4th fetches.
+	src.Refresh()
+	require.Eventually(t, func() bool { return updates.Load() >= 2 }, 10*time.Second, time.Millisecond)
+	// OnUpdate: the 2nd ended the goroutine, the 3rd panics.
+	for want := int32(3); want <= 4; want++ {
+		src.Refresh()
+		require.Eventually(t, func() bool { return updates.Load() >= want }, 10*time.Second, time.Millisecond)
+	}
+	// OnError.
+	fail.Store(true)
+	src.Refresh()
+	require.Eventually(t, func() bool { return errs.Load() >= 4 }, 10*time.Second, time.Millisecond)
+	fail.Store(false)
+	require.Eventually(t, func() bool { return src.Err() == nil }, 10*time.Second, time.Millisecond)
+	require.NoError(t, src.Close())
+}
+
+// TestPullerCallbacksFail: a DefaultSecurityKeyServices of the background
+// sync, and a Dial of a first fetch, that panic or end the goroutine do not
+// end the Puller.
+func TestPullerCallbacksFail(t *testing.T) {
+	ks := newKeyService(t, time.Hour, 1)
+	s := startSKS(t, ks)
+	rt, err := pubsub.New(securedConfig(pullEndpoint(s.url)))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = rt.Close() })
+	d := testDialer(t)
+	var dials, defaults atomic.Int32
+	p, err := NewPuller(rt, PullerOptions{
+		Interval: 10 * time.Millisecond,
+		Dial: func(ctx context.Context, ep *ua.EndpointDescription) (*opcua.Client, error) {
+			if dials.Add(1) == 1 {
+				runtime.Goexit()
+			}
+			return d.Dial(ctx, ep)
+		},
+		DefaultSecurityKeyServices: func() []*ua.EndpointDescription {
+			switch defaults.Add(1) {
+			case 2:
+				runtime.Goexit()
+			case 3:
+				panic("defaults bug")
+			}
+			return nil
+		},
+		Source: Config{MinRetry: time.Hour},
+	})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(p.SecurityGroups()) == 1 }, 20*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return defaults.Load() > 4 }, 10*time.Second, time.Millisecond)
+	require.GreaterOrEqual(t, dials.Load(), int32(2))
+	require.NoError(t, p.Close())
+}

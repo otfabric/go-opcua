@@ -30,6 +30,17 @@ const keyCheckInterval = time.Second
 // connection are in place (ready), until ctx ends.
 func (p *PubSub) runWriterGroup(ctx context.Context, g *writerGroup, gen uint64, ready <-chan struct{}) {
 	defer p.wg.Done()
+	returned := false
+	defer func() {
+		if !returned {
+			p.writerGroupExited(g, gen)
+		}
+	}()
+	p.runWriterGroupLoop(ctx, g, gen, ready)
+	returned = true
+}
+
+func (p *PubSub) runWriterGroupLoop(ctx context.Context, g *writerGroup, gen uint64, ready <-chan struct{}) {
 	select {
 	case <-ctx.Done():
 		return
