@@ -315,7 +315,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 		recv = time.Now()
 	}
 	if encErr != nil {
-		p.decodeFailed(c, gen, snap, nil, encErr)
+		p.decodeFailed(c, gen, snap, nil, encErr, nil, "", 0)
 		return
 	}
 	if enc == encJSON {
@@ -329,7 +329,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 			}
 		}
 		if n == 0 {
-			p.decodeFailed(c, gen, snap, nil, fmt.Errorf("%w: unsecured JSON message, the readers require message security", uadp.ErrSecurityMode))
+			p.decodeFailed(c, gen, snap, nil, fmt.Errorf("%w: unsecured JSON message, the readers require message security", uadp.ErrSecurityMode), nil, "", 0)
 			return
 		}
 		snap = snap[:n]
@@ -350,8 +350,13 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 	var positions []*readerSnap
 	// failed are the readers of DataSetMessages that could not be decoded
 	// beside others, with the first error.
+	// failure has the DataSetWriterId of its DataSetMessage, for the
+	// SecurityObserver.
 	var failed []*readerSnap
-	var failure error
+	var failure struct {
+		err   error
+		dswid uint16
+	}
 	opts := &decodeOptions{Indexes: c.indexes}
 	opts.DecodeOptions = uadp.DecodeOptions{
 		RawDataTypes: c.rawTypes,
@@ -413,8 +418,8 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 				case positions == nil && s.dswid != 0 && s.dswid != dswid:
 				default:
 					failed = append(failed, s)
-					if failure == nil {
-						failure = err
+					if failure.err == nil {
+						failure.err, failure.dswid = err, dswid
 					}
 				}
 			}
@@ -435,7 +440,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 			err = checkNetworkMetaData(md.MetaData)
 		}
 		if err != nil {
-			p.decodeFailed(c, gen, snap, hdr, err)
+			p.decodeFailed(c, gen, snap, hdr, err, nil, "", 0)
 			return
 		}
 		p.applyMetaData(c, gen, enc, md.PublisherID, md.DataSetWriterID, md.MetaData, ua.MessageSecurityModeNone, "")
@@ -488,7 +493,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 		// security checks is of another layout, not malformed.
 		old := head != nil && len(hdr) > len(cur) && !isSecurityError(err)
 		if !old || len(cur) > 0 {
-			p.decodeFailed(c, gen, snap, hdr, err)
+			p.decodeFailed(c, gen, snap, hdr, err, head, keyGroup, 0)
 		}
 		if old {
 			p.groupVersionMismatch(c, gen, hdr, head, enc, keyGroup)
@@ -523,7 +528,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 	if nm.Chunk != nil {
 		if nm, err = p.reassemble(c, gen, reasm, cd, nm, keyGroup, opts, recv); nm == nil {
 			if err != nil {
-				p.decodeFailed(c, gen, snap, hdr, err)
+				p.decodeFailed(c, gen, snap, hdr, err, head, keyGroup, 0)
 			}
 			return
 		}
@@ -534,8 +539,8 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 			}
 		}
 	}
-	if failure != nil {
-		p.decodeFailed(c, gen, nil, failed, failure)
+	if failure.err != nil {
+		p.decodeFailed(c, gen, nil, failed, failure.err, nm, keyGroup, failure.dswid)
 	}
 	got := securityOf(nm)
 	if nm.Type == message.NetworkMessageDiscoveryResponse {
@@ -547,7 +552,7 @@ func (p *PubSub) receiveOn(c *connection, gen uint64, m *transport.Message, at r
 		p.unlock()
 		if d := nm.Discovery; d != nil && d.Type == message.DiscoveryDataSetMetaData && d.MetaData != nil && isGood(d.StatusCode) {
 			if err := checkNetworkMetaData(d.MetaData); err != nil {
-				p.decodeFailed(c, gen, snap, hdr, err)
+				p.decodeFailed(c, gen, snap, hdr, err, nm, keyGroup, 0)
 				return
 			}
 			p.applyMetaData(c, gen, enc, nm.PublisherID, d.DataSetWriterID, d.MetaData, securityOf(nm), keyGroup)
@@ -653,6 +658,7 @@ func (p *PubSub) refuseVersion(hdr []*readerSnap, nm *message.NetworkMessage, en
 		case s.version(nm, enc):
 			s.r.layout.needed = false
 		default:
+			p.dropped(DropVersion, nil, s.r, nm, 0, keyGroup)
 			p.versionMismatch(s.r, ua.ConfigurationVersionDataType{})
 			p.layoutMismatch(s.r, groupVersionOf(nm))
 		}
@@ -697,6 +703,9 @@ func (p *PubSub) addChunk(c *connection, gen uint64, reasm *uadp.Reassembler, ch
 		discarded++
 		payload = nil
 		p.log.Debug("pubsub: chunk discarded", "connection", c.name, "error", err)
+	}
+	for range discarded {
+		p.dropped(DropChunk, c, nil, chunk, 0, keyGroup)
 	}
 	p.lock()
 	if c.gen == gen {
@@ -750,13 +759,17 @@ func (p *PubSub) countReceived(hdr []*readerSnap, got ua.MessageSecurityMode, ke
 // decoded: then all readers of the connection are concerned). A failure of
 // the message security counts as a DecryptionError of the secured readers
 // and of their groups, any other as a ReceivedInvalidNetworkMessage of the
-// groups (Part 14 §9.1.11.10, §9.1.11.12).
-func (p *PubSub) decodeFailed(c *connection, gen uint64, snap []readerSnap, hdr []*readerSnap, err error) {
+// groups (Part 14 §9.1.11.10, §9.1.11.12). nm is what the message claims
+// (nil: unknown), keyGroup the SecurityGroup whose keys verified it and dswid
+// the DataSetWriterId of a DataSetMessage that failed, for the
+// SecurityObserver.
+func (p *PubSub) decodeFailed(c *connection, gen uint64, snap []readerSnap, hdr []*readerSnap, err error, nm *message.NetworkMessage, keyGroup string, dswid uint16) {
 	if len(hdr) == 0 {
 		for i := range snap {
 			hdr = append(hdr, &snap[i])
 		}
 	}
+	p.dropped(dropReason(err), c, nil, nm, dswid, expectedGroup(keyGroup, hdr))
 	sec := isSecurityError(err)
 	p.lock()
 	c.ctr.DecodeErrors++
@@ -1141,6 +1154,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 			behind := uint16(st.seq - seq)
 			if (behind == 0 && !keepAlive) || (behind > 0 && behind < staleWindow) {
 				r.ctr.SequenceDiscards++
+				p.dropped(DropSequence, nil, r, nm, dsm.DataSetWriterID, "")
 				return
 			}
 			if !keepAlive {
@@ -1153,11 +1167,13 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 			case seqDuplicate:
 				if !keepAlive {
 					r.ctr.SequenceDiscards++
+					p.dropped(DropSequence, nil, r, nm, dsm.DataSetWriterID, "")
 					return
 				}
 			case seqOlder, seqInvalid:
 				// Older, or invalid: ignored.
 				r.ctr.SequenceDiscards++
+				p.dropped(DropSequence, nil, r, nm, dsm.DataSetWriterID, "")
 				return
 			case seqNewer:
 			}
@@ -1168,6 +1184,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 	}
 	if !keepAlive && r.md != nil && r.md.ConfigurationVersion != nil && r.md.ConfigurationVersion.MajorVersion != 0 &&
 		hasMajorVersion(dsm, enc) && dsm.MetaDataVersion.MajorVersion != r.md.ConfigurationVersion.MajorVersion {
+		p.dropped(DropVersion, nil, r, nm, dsm.DataSetWriterID, "")
 		p.versionMismatch(r, dsm.MetaDataVersion)
 		return
 	}
@@ -1177,6 +1194,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 		// DataSetMessages" (Part 14 §6.2.9.4), is yet to come from the
 		// metadata queue: without it a 64-bit integer is a String. The
 		// message is of a version the reader does not know.
+		p.dropped(DropVersion, nil, r, nm, dsm.DataSetWriterID, "")
 		p.versionMismatch(r, dsm.MetaDataVersion)
 		return
 	}
@@ -1185,6 +1203,7 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 			// The MinorVersion changes with the MajorVersion too (Part 14
 			// §6.2.3.2.6): alone it does not say that the DataSetMetaData
 			// of the reader still describes the fields.
+			p.dropped(DropVersion, nil, r, nm, dsm.DataSetWriterID, "")
 			p.versionMismatch(r, dsm.MetaDataVersion)
 			return
 		}

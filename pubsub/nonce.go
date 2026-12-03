@@ -476,6 +476,11 @@ func (p *PubSub) freshNonce(c *connection, gen uint64, nm *message.NetworkMessag
 	if tracker.accept(key, used.ungated(), seq, expiry, now) {
 		return true
 	}
+	if request {
+		p.refusedAction(DropReplay, c, nil, nm, nil, used.group)
+	} else {
+		p.dropped(DropReplay, c, nil, nm, 0, used.group)
+	}
 	p.lock()
 	if c.gen == gen {
 		c.ctr.NonceSequenceDiscards++

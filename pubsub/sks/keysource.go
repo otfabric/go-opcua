@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/security"
+	"github.com/otfabric/go-opcua/ua"
 )
 
 // Defaults of Config.
@@ -54,6 +56,11 @@ type Config struct {
 	OnError func(error)
 	// OnUpdate, if set, is called after every successful fetch.
 	OnUpdate func(*Result)
+	// ReportTo, if set, is the runtime whose SecurityObserver is told about
+	// every GetSecurityKeys call of the KeySource
+	// (pubsub.SecurityKeysReceived, pubsub.SecurityKeysRefused), without
+	// the keys. The Puller sets its runtime.
+	ReportTo *pubsub.PubSub
 
 	// retry, if positive, is the time between a failed fetch and the next
 	// one in place of the backoff (the SksPullRetryInterval of the Puller).
@@ -241,6 +248,7 @@ func (s *KeySource) fetch(ctx context.Context) (*Result, time.Time, error) {
 			c, err = nil, errDialPanicked
 		}
 		if err != nil {
+			report(s.cfg.ReportTo, s.cfg.SecurityGroupID, nil, pubsub.DropUnreachable, err)
 			return nil, time.Time{}, fmt.Errorf("pubsub/sks: dial SKS: %w", err)
 		}
 		defer func() { _ = c.Close(context.WithoutCancel(ctx)) }()
@@ -253,7 +261,32 @@ func (s *KeySource) fetch(ctx context.Context) (*Result, time.Time, error) {
 		count = math.MaxUint32
 	}
 	r, err := GetSecurityKeys(ctx, c, s.cfg.SecurityGroupID, 0, count)
+	reason := pubsub.DropRefused
+	if errors.Is(err, ErrBadResponse) {
+		reason = pubsub.DropDecode
+	}
+	report(s.cfg.ReportTo, s.cfg.SecurityGroupID, r, reason, err)
 	return r, time.Now(), err
+}
+
+// report tells the SecurityObserver of rt, if any, about a GetSecurityKeys
+// call for group that gave r or failed with err for reason.
+func report(rt *pubsub.PubSub, group string, r *Result, reason pubsub.DropReason, err error) {
+	if rt == nil {
+		return
+	}
+	e := pubsub.SecurityEvent{Keys: pubsub.SecurityKeys{SecurityGroupID: group}}
+	if err != nil {
+		e.Kind, e.Reason, e.Status = pubsub.SecurityKeysRefused, reason, ua.StatusBad
+		var st ua.StatusCode
+		if errors.As(err, &st) {
+			e.Status = st
+		}
+	} else {
+		e.Kind, e.Status = pubsub.SecurityKeysReceived, ua.StatusOK
+		e.Count, e.FirstTokenID, e.SecurityPolicyURI = uint64(len(r.Keys)), r.FirstTokenID, r.SecurityPolicyURI
+	}
+	rt.ReportSecurityEvent(e)
 }
 
 // install sets the keys of r, received at received. TimeToNextKey counts

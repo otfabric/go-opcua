@@ -245,6 +245,9 @@ func (p *Puller) fetchLoop(ctx context.Context, g string, pg *pullGroup) {
 			cfg := p.opts.Source
 			cfg.retry = pg.retry
 			cfg.SecurityGroupID, cfg.Client = g, nil
+			if cfg.ReportTo == nil {
+				cfg.ReportTo = p.rt
+			}
 			cfg.Dial = func(ctx context.Context) (*opcua.Client, error) { return p.opts.Dial(ctx, ep) }
 			if cfg.OnError == nil && p.opts.OnError != nil {
 				cfg.OnError = func(err error) { p.opts.OnError(g, err) }

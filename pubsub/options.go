@@ -137,6 +137,8 @@ type options struct {
 	nonceForToken      bool
 	namespaces         func() []string
 	encodings          ua.DataTypeEncodings
+	securityObserver   SecurityObserver
+	securityOptions    SecurityObserverOptions
 }
 
 // WithNonceSequencePerToken makes the receivers keep the last MessageNonce

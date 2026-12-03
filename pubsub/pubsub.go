@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/secobs"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
@@ -91,6 +92,13 @@ type PubSub struct {
 	// which the caller may hold. exits is Counters.CallbackExits.
 	panics atomic.Uint64
 	exits  atomic.Uint64
+
+	// sec delivers the events of the SecurityObserver and tally counts
+	// what the receive path drops for it; both nil without one. secStop
+	// ends the goroutine that reports the counts, which closes secDone.
+	sec              *secobs.Queue[SecurityEvent]
+	tally            *secobs.Tally[tallied]
+	secStop, secDone chan struct{}
 }
 
 // component is implemented by all components.
@@ -176,6 +184,7 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 		}
 	}
 	p.reconcileLocked()
+	p.startSecurityObserver()
 	return p, nil
 }
 
@@ -459,6 +468,7 @@ func (p *PubSub) Close() error {
 	}
 	p.unlock()
 	p.wg.Wait()
+	p.stopSecurityObserver()
 	return nil
 }
 

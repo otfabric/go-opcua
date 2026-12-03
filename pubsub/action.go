@@ -675,10 +675,13 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 	// unknown is set for a request to this PublisherId for none of its
 	// running Action writers: it is rejected (counted, not answered).
 	unknown := false
+	// head is the header of the message, for the SecurityObserver.
+	var head *message.NetworkMessage
 	opts := &decodeOptions{Indexes: c.indexes}
 	opts.DecodeOptions = uadp.DecodeOptions{
 		RawDataTypes: c.rawTypes,
 		Accept: func(h *message.NetworkMessage) bool {
+			head = h
 			found := false
 			forUs(h, func(ua.MessageSecurityMode, string) { found = true })
 			unknown = !found && kind != message.ActionResponse && hasPub && samePublisher(h.PublisherID, ownPub, enc)
@@ -748,6 +751,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 	if err != nil {
 		if errors.Is(err, uadp.ErrFiltered) {
 			if unknown {
+				p.refusedAction(DropUnknownTarget, c, nil, head, nil, "")
 				p.lock()
 				if c.gen == gen {
 					c.ctr.ActionRequestsRejected++
@@ -756,6 +760,7 @@ func (p *PubSub) receiveAction(c *connection, gen uint64, enc encoding, m *trans
 			}
 			return
 		}
+		p.dropped(dropReason(err), c, nil, head, 0, keyGroup)
 		p.lock()
 		if c.gen == gen {
 			c.ctr.DecodeErrors++
@@ -873,8 +878,14 @@ func (p *PubSub) actionRequests(c *connection, gen uint64, enc encoding, nm *mes
 		w := actionWriter(c, auth, dsm.DataSetWriterID)
 		if w == nil || !securedFor(w.group.mode, w.group.cfg.SecurityGroupID, got, keyGroup) || !hasActionTarget(w.pds.action, dsm.ActionTargetID) {
 			c.ctr.ActionRequestsRejected++
-			if w != nil && !securedFor(w.group.mode, w.group.cfg.SecurityGroupID, got, keyGroup) {
+			switch {
+			case w == nil:
+				p.refusedAction(DropUnknownTarget, c, nil, nm, dsm, keyGroup)
+			case !securedFor(w.group.mode, w.group.cfg.SecurityGroupID, got, keyGroup):
+				p.refusedAction(DropSecurityMode, c, w, nm, dsm, keyGroup)
 				p.count(&w.group.base, CounterDecryptionErrors, 1)
+			default:
+				p.refusedAction(DropUnknownTarget, c, w, nm, dsm, keyGroup)
 			}
 			continue
 		}
@@ -980,11 +991,13 @@ func (p *PubSub) actionRequestLocked(c *connection, gen uint64, enc encoding, w 
 		}
 		if !c.act.bucket.allow(now, o.Rate, o.Burst) {
 			c.ctr.ActionRequestsRejected++
+			p.refusedAction(DropRate, c, w, nm, dsm, "")
 			return nil
 		}
 		reply, ok := p.replyAddress(c, enc, nm, m)
 		if !ok {
 			c.ctr.ActionRequestsRejected++
+			p.refusedAction(DropNoReply, c, w, nm, dsm, "")
 			return nil
 		}
 		timeout := duration(nm.Action.TimeoutHint)
@@ -995,6 +1008,7 @@ func (p *PubSub) actionRequestLocked(c *connection, gen uint64, enc encoding, w 
 		if len(c.act.exchanges) >= o.MaxConcurrent {
 			// Answered at once and not kept.
 			c.ctr.ActionRequestsRejected++
+			p.refusedAction(DropConcurrency, c, w, nm, dsm, "")
 			ex.finish(ua.StatusBadTooManyOperations, nil, nil)
 			return p.responseLocked(c, gen, ex, now)
 		}
@@ -1003,10 +1017,13 @@ func (p *PubSub) actionRequestLocked(c *connection, gen uint64, enc encoding, w 
 		h := p.actionHandler(w.pds, dsm.ActionTargetID)
 		switch {
 		case !isGood(st):
+			p.admittedAction(c, w, nm, dsm, "", st)
 			ex.finish(st, nil, nil)
 		case h == nil:
+			p.admittedAction(c, w, nm, dsm, "", ua.StatusBadNotImplemented)
 			ex.finish(ua.StatusBadNotImplemented, nil, nil)
 		default:
+			p.admittedAction(c, w, nm, dsm, "", ua.StatusOK)
 			p.startAction(c, gen, ex, h, inputs, nm.Action.RequestorID)
 		}
 		p.armExchange(c, gen, ex, now)

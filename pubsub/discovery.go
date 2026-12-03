@@ -398,7 +398,7 @@ func (p *PubSub) handleProbe(c *connection, gen uint64, payload []byte, at recei
 		err = uadp.ErrMalformed
 	}
 	if err != nil {
-		p.decodeFailed(c, gen, nil, nil, err)
+		p.decodeFailed(c, gen, nil, nil, err, nil, "", 0)
 		return
 	}
 	req := nm.Request
