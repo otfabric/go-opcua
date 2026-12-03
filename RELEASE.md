@@ -1,9 +1,9 @@
 # go-opcua Releases
 
-## v1.52.3
+## v1.52.4
 
-**Date:** 2026-12-03
-**Previous release:** v1.52.2
+**Date:** 2026-12-04
+**Previous release:** v1.52.3
 
 The PubSub key service now treats a store write that does not return nil as uncertain: the
 store may hold the change or the state before it. No API changes.
