@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.51.1
+
+| Change | What to do |
+|---|---|
+| `ua.DecodeXML` refuses an XmlElement, or the XML body of an ExtensionObject of a type that is not registered, that holds a declaration (`<!DOCTYPE …>`, `<!ENTITY …>`, another `<!…>`) or an XML declaration (`<?xml …?>`), with `Bad_DecodingError`. `ImportNodeSetXML` leaves such a Value out with a warning | Give the XmlElement the content of an element: text, comments, CDATA sections, processing instructions and whole elements, as `ua.EncodeXML` writes it |
+
 ## To v1.51.0
 
 | Change | What to do |

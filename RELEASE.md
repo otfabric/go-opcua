@@ -1,5 +1,34 @@
 # go-opcua Releases
 
+## v1.51.1
+
+**Date:** 2026-12-03
+**Previous release:** v1.51.0
+
+The UA XML decoder accepts the content of an XmlElement and the XML body of an
+ExtensionObject exactly when the UA XML encoder writes it. No API changes. Check
+[docs/upgrading.md](docs/upgrading.md#to-v1511) before the upgrade.
+
+### Breaking
+
+- ua: `DecodeXML` refuses the content of an XmlElement, and the body of an ExtensionObject
+  whose type is not registered, that `EncodeXML` refuses: one with a declaration
+  (`<!DOCTYPE …>`, `<!ENTITY …>` or any other `<!…>` that is not a comment or a CDATA
+  section) or an XML declaration (`<?xml …?>`). The document is `Bad_DecodingError`. The
+  content of an XmlElement is an element (OPC 10000-6 §5.3.1.9) and the Body of an
+  ExtensionObject holds a single element (§5.3.1.16); a declaration is part of neither.
+  Such a value was decoded and could not be encoded in UA XML again. This holds in every
+  place that holds one: a Variant, an array or matrix, a DataValue, an ExtensionObject in
+  an ExtensionObject and the fields of a structure. A NodeSet2 Value that holds one is not
+  imported, as other Values that cannot be decoded: `ImportNodeSetXML` logs a warning and
+  the Variable has no value. Text, comments, CDATA sections, processing instructions and
+  whole elements are accepted as before, and the body of an unknown type is kept and
+  written back unchanged. UA Binary and UA JSON carry an XmlElement as text and do not
+  parse it, as before. No option restores the earlier behaviour: it accepted values that
+  the library cannot write in the encoding they were read from.
+
+---
+
 ## v1.51.0
 
 **Date:** 2026-12-03

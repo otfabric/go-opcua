@@ -263,7 +263,7 @@ The name of the outermost element is not checked, and elements are matched by th
 
 Both the bare form above and the form [EncodeXML](#func-encodexml) writes (\<Variant>\<Value>\<Int32>..) are accepted for a Variant.
 
-Unknown child elements of a structure are ignored and missing ones keep their default value. An ExtensionObject whose type is not registered is kept with its body as an [XMLElement](#type-xmlelement). Documents nested deeper than the configured limit (see [WithMaxDepth](#func-withmaxdepth)) are rejected. DTDs are not processed and entities other than the five predefined ones are errors.
+Unknown child elements of a structure are ignored and missing ones keep their default value. An ExtensionObject whose type is not registered is kept with its body as an [XMLElement](#type-xmlelement). The content of an XmlElement and such a body must be what [EncodeXML](#func-encodexml) writes: text, comments, CDATA sections, processing instructions and whole elements, without a DOCTYPE or another declaration and without an XML declaration; otherwise the document is refused with \[StatusBadDecodingError]. Documents nested deeper than the configured limit (see [WithMaxDepth](#func-withmaxdepth)) are rejected. DTDs are not processed and entities other than the five predefined ones are errors.
 
 ### func Encode
 

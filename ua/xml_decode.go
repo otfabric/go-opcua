@@ -28,7 +28,11 @@ import (
 //
 // Unknown child elements of a structure are ignored and missing ones keep
 // their default value. An ExtensionObject whose type is not registered is
-// kept with its body as an [XMLElement]. Documents nested deeper than the
+// kept with its body as an [XMLElement]. The content of an XmlElement and such
+// a body must be what [EncodeXML] writes: text, comments, CDATA sections,
+// processing instructions and whole elements, without a DOCTYPE or another
+// declaration and without an XML declaration; otherwise the document is
+// refused with [StatusBadDecodingError]. Documents nested deeper than the
 // configured limit (see [WithMaxDepth]) are rejected. DTDs are not processed
 // and entities other than the five predefined ones are errors.
 func DecodeXML(data []byte, v interface{}, opts ...CodecOption) error {
@@ -150,6 +154,18 @@ type xmlDecoder struct {
 
 func (d *xmlDecoder) errorf(n *xmlNode, format string, args ...interface{}) error {
 	return codecError(StatusBadDecodingError, "xml", "<"+n.name+">", format, args...)
+}
+
+// notXMLFragment is the error of the content of an XmlElement, or of the body
+// of an ExtensionObject whose type is not registered, that EncodeXML would
+// refuse (errXMLFragment): the content of an XmlElement is an element
+// (OPC 10000-6 §5.3.1.9, xs:any), and the Body of an ExtensionObject holds a
+// single XML element (§5.3.1.16). The tokenizer of encoding/xml passes a
+// declaration (<!...>) and an XML declaration (<?xml ...?>) wherever they
+// are, but neither is part of the content of an element. Invalid data is
+// Bad_DecodingError, as §5.3.1.17 says for a Variant.
+func (d *xmlDecoder) notXMLFragment(n *xmlNode) error {
+	return d.errorf(n, "an XmlElement or an XML body that is not well-formed")
 }
 
 func (d *xmlDecoder) value(n *xmlNode, dst reflect.Value) error {
@@ -280,6 +296,9 @@ func (d *xmlDecoder) builtin(typ TypeID, n *xmlNode, dst reflect.Value) error {
 		dst.SetBytes(b)
 	case TypeIDXMLElement:
 		inner := xmlFragmentWithoutNamespaceReset(n.inner)
+		if !xmlFragment(inner) {
+			return d.notXMLFragment(n)
+		}
 		if dst.Kind() == reflect.Pointer {
 			x := XMLElement(inner)
 			dst.Set(reflect.ValueOf(&x))
@@ -444,6 +463,9 @@ func (d *xmlDecoder) extensionObject(n *xmlNode) (*ExtensionObject, error) {
 	v := codecTypes.newByTypeID(typeID.NodeID)
 	if v == nil {
 		// Unknown type: keep the body as it is.
+		if !xmlFragment(body.inner) {
+			return nil, d.notXMLFragment(body)
+		}
 		x := XMLElement(body.inner)
 		return &ExtensionObject{EncodingMask: ExtensionObjectXML, TypeID: typeID, Value: &x}, nil
 	}
