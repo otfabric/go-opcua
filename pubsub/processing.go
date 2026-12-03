@@ -140,12 +140,29 @@ func (p *PubSub) processingTimer(r *dataSetReader, ref *timerRef) {
 		s.fields -= s.queue[0].fields
 		s.queue = s.queue[1:]
 		p.unlock()
-		p.protect("callback", f)
+		p.processDataSet(r, f)
 		p.lock()
 	}
 	s.running = false
 	p.armProcessing(r)
 	p.unlock()
+}
+
+// processDataSet runs f, the processing of a DataSet of r, without p.mu. If
+// the application code it calls ends the goroutine (runtime.Goexit), the
+// processing of r goes on with a timer for the DataSets that wait.
+func (p *PubSub) processDataSet(r *dataSetReader, f func()) {
+	returned := false
+	defer func() {
+		if !returned {
+			p.lock()
+			r.proc.running = false
+			p.armProcessing(r)
+			p.unlock()
+		}
+	}()
+	p.protect("callback", f)
+	returned = true
 }
 
 // isDue tells whether a DataSet is processed now. One that is further away

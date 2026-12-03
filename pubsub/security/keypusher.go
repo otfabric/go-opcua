@@ -571,13 +571,29 @@ func (p *KeyPusher) groupRekeyed(securityGroupID string) {
 	}
 }
 
-// run pushes to t until ctx ends.
+// run pushes to t until ctx ends. Application code of a round (Dial, the
+// PushSession, OnError, the OnChange functions) that panics or ends the
+// goroutine (runtime.Goexit) does not end the pushes to t: the goroutine is
+// started again, and the pushes of the round are tried again after the
+// RetryInterval of t.
 func (p *KeyPusher) run(ctx context.Context, t *pushTarget) {
 	defer p.wg.Done()
+	returned := false
+	defer func() {
+		if !returned && ctx.Err() == nil {
+			p.wg.Add(1)
+			go p.run(ctx, t)
+		}
+	}()
+	p.loop(ctx, t)
+	returned = true
+}
+
+func (p *KeyPusher) loop(ctx context.Context, t *pushTarget) {
 	for ctx.Err() == nil {
 		due, wait := p.schedule(t)
 		if len(due) > 0 {
-			p.round(ctx, t, due)
+			p.safeRound(ctx, t, due)
 			continue
 		}
 		stop := func() bool { return false }
@@ -616,6 +632,33 @@ type duePush struct {
 	id    string
 	gen   uint64
 	group *pushGroup
+}
+
+// safeRound is round. If the application code it calls panics or ends the
+// goroutine, the pushes of due that did not end are tried again after the
+// RetryInterval of t.
+func (p *KeyPusher) safeRound(ctx context.Context, t *pushTarget, due []duePush) {
+	finished := false
+	defer func() {
+		if r := recover(); r != nil || !finished {
+			p.retryLater(t, due)
+		}
+	}()
+	p.round(ctx, t, due)
+	finished = true
+}
+
+// retryLater schedules the pushes of due that are still due after the
+// RetryInterval of t.
+func (p *KeyPusher) retryLater(t *pushTarget, due []duePush) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.ks.now()
+	for _, d := range due {
+		if g, ok := t.groups[d.id]; ok && g.gen == d.gen && !g.due.After(now) {
+			g.due = now.Add(max(t.cfg.RetryInterval, minPushInterval))
+		}
+	}
 }
 
 // round opens a session with t and pushes the groups that are due.

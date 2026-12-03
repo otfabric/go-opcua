@@ -111,8 +111,23 @@ func NewPuller(rt *pubsub.PubSub, opts PullerOptions) (*Puller, error) {
 	return p, nil
 }
 
+// run syncs at every Interval until Close. When application code it calls
+// (DefaultSecurityKeyServices, OnError) ends the goroutine (runtime.Goexit),
+// it goes on in a new one.
 func (p *Puller) run() {
-	defer close(p.done)
+	returned := false
+	defer func() {
+		if returned {
+			close(p.done)
+		} else {
+			go p.run()
+		}
+	}()
+	p.loop()
+	returned = true
+}
+
+func (p *Puller) loop() {
 	t := time.NewTicker(p.opts.Interval)
 	defer t.Stop()
 	for {
@@ -135,7 +150,7 @@ type pullFetch struct {
 func (p *Puller) wanted() map[string]*pullGroup {
 	var defaults []*ua.EndpointDescription
 	if f := p.opts.DefaultSecurityKeyServices; f != nil {
-		defaults = f()
+		protect(func() { defaults = f() })
 	}
 	return pullGroups(p.rt.Configuration(), defaults)
 }
@@ -152,7 +167,7 @@ func (p *Puller) Sync() {
 		p.mu.Unlock()
 		if p.opts.OnError != nil {
 			for _, g := range refused {
-				p.opts.OnError(g, want[g].conflict)
+				protect(func() { p.opts.OnError(g, want[g].conflict) })
 			}
 		}
 		for _, ks := range drop {
@@ -201,8 +216,28 @@ func (p *Puller) Sync() {
 // fetch starts the KeySource of the SecurityGroup g on the first endpoint of
 // pg that answers, and tries again, at the SksPullRetryInterval or with
 // backoff, until one does or ctx ends.
+//
+// When the application code it calls (Dial, OnUpdate, OnError) ends the
+// goroutine (runtime.Goexit), the fetch is dropped: the next Sync starts it
+// again.
 func (p *Puller) fetch(ctx context.Context, g string, pg *pullGroup) {
 	defer p.wg.Done()
+	returned := false
+	defer func() {
+		if !returned {
+			p.mu.Lock()
+			if f := p.pending[g]; f != nil && f.group == pg {
+				delete(p.pending, g)
+				f.cancel()
+			}
+			p.mu.Unlock()
+		}
+	}()
+	p.fetchLoop(ctx, g, pg)
+	returned = true
+}
+
+func (p *Puller) fetchLoop(ctx context.Context, g string, pg *pullGroup) {
 	wait := p.opts.Source.MinRetry
 	for {
 		var errs []error
@@ -225,7 +260,7 @@ func (p *Puller) fetch(ctx context.Context, g string, pg *pullGroup) {
 			return
 		}
 		if p.opts.OnError != nil {
-			p.opts.OnError(g, errors.Join(errs...))
+			protect(func() { p.opts.OnError(g, errors.Join(errs...)) })
 		}
 		if pg.retry > 0 {
 			wait = pg.retry

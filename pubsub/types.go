@@ -210,6 +210,15 @@ type Counters struct {
 	ActionResponsesSent     uint64
 	ActionResponsesReceived uint64
 	ActionTimeouts          uint64
+
+	// CallbackExits counts the application code that ended a goroutine of
+	// the runtime with runtime.Goexit, which recover does not see: the
+	// callbacks counted by Panics. The runtime recovers the goroutine: a
+	// connection or writer group whose goroutine ended goes to Error
+	// ([ErrCallbackExited]) and starts again after the RetryInterval, an
+	// ActionHandler is answered Bad_InternalError. Like Panics, only the
+	// runtime has it.
+	CallbackExits uint64
 }
 
 func (c *Counters) add(o *Counters) {
@@ -233,6 +242,7 @@ func (c *Counters) add(o *Counters) {
 	c.TargetWriteErrors += o.TargetWriteErrors
 	c.StateChanges += o.StateChanges
 	c.Panics += o.Panics
+	c.CallbackExits += o.CallbackExits
 	c.ChunksSent += o.ChunksSent
 	c.ChunksReceived += o.ChunksReceived
 	c.ChunkedMessagesReceived += o.ChunkedMessagesReceived

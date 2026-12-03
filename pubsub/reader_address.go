@@ -172,6 +172,13 @@ func (c *connection) stopReceivers() {
 // ctx ends.
 func (p *PubSub) runReceiver(ctx context.Context, c *connection, gen uint64, rc *addressReceiver) {
 	defer p.wg.Done()
+	returned := false
+	defer p.guardConnection(&returned, c, gen)
+	p.runReceiverLoop(ctx, c, gen, rc)
+	returned = true
+}
+
+func (p *PubSub) runReceiverLoop(ctx context.Context, c *connection, gen uint64, rc *addressReceiver) {
 	retry := time.NewTicker(p.opts.retryInterval)
 	defer retry.Stop()
 	for {
@@ -210,9 +217,8 @@ func (p *PubSub) runReceiver(ctx context.Context, c *connection, gen uint64, rc 
 // openReceiver opens and subscribes to the address of a receiver. The returned
 // function closes it.
 func (p *PubSub) openReceiver(ctx context.Context, c *connection, gen uint64, rc *addressReceiver) (stop func(), err error) {
-	p.lock()
-	cfg, err := p.transportConfig(c, rc.at.url, rc.at.iface)
-	p.unlock()
+	var cfg openConfig
+	p.withLock(func() { cfg, err = p.transportConfig(c, rc.at.url, rc.at.iface) })
 	cfg.URL, cfg.ListenAddress = rc.at.url, ""
 	var tc transport.Connection
 	if err == nil {
@@ -221,7 +227,7 @@ func (p *PubSub) openReceiver(ctx context.Context, c *connection, gen uint64, rc
 	if err != nil {
 		return nil, err
 	}
-	unsub, err := tc.Subscribe(ctx, "", 0, func(m *transport.Message) { p.receiveOn(c, gen, m, atAddress, rc) })
+	unsub, err := tc.Subscribe(ctx, "", 0, p.connectionHandler(c, gen, func(m *transport.Message) { p.receiveOn(c, gen, m, atAddress, rc) }))
 	if err != nil {
 		_ = tc.Close()
 		return nil, err
