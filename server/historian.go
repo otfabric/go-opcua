@@ -189,16 +189,32 @@ func generateContinuationPoint() []byte {
 // the provider supports; their AggregateFunctions folder organizes the
 // Aggregates of its processed reads (see [AggregateFunctionLister]).
 func (s *Server) SetHistorian(h HistoryProvider) {
+	// The Aggregates of h are asked for before anything changes: the
+	// application's AggregateFunctions may panic or end the goroutine
+	// (runtime.Goexit), which leaves the historian as it was.
+	aggregates := historyAggregates(h)
+	// histSetMu orders the calls of SetHistorian, and is released with
+	// defer: the AggregateFunctions folder changes, and the events and
+	// notifications of the change run application code. histMu, which every
+	// HistoryRead takes, is held only while the provider is replaced.
+	s.histSetMu.Lock()
+	defer s.histSetMu.Unlock()
+	s.replaceHistorian(h)
+	s.syncAggregateFunctions(aggregates)
+	s.notifyHistoryCapabilities()
+}
+
+// replaceHistorian makes h the history provider, with a new continuation
+// point registry.
+func (s *Server) replaceHistorian(h HistoryProvider) {
 	s.histMu.Lock()
+	defer s.histMu.Unlock()
 	s.historian = h
 	if h == nil {
 		s.setHistoryCPs(nil)
 	} else {
 		s.setHistoryCPs(h.ReleaseContinuation)
 	}
-	s.syncAggregateFunctions(h)
-	s.histMu.Unlock()
-	s.notifyHistoryCapabilities()
 }
 
 // setHistoryCPs gives the server a new continuation point registry of

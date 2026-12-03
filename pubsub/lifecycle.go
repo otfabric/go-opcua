@@ -278,12 +278,12 @@ func (p *PubSub) runConnectionLoop(ctx context.Context, c *connection, gen uint6
 		}
 		// The credentials may be others at the next attempt.
 		configured = configured && len(p.opts.keyCredentials) == 0
-		p.lock()
-		if c.gen == gen {
-			p.setState(&c.base, ua.PubSubStateError, err)
-			p.reconcileLocked()
-		}
-		p.unlock()
+		p.withLock(func() {
+			if c.gen == gen {
+				p.setState(&c.base, ua.PubSubStateError, err)
+				p.reconcileLocked()
+			}
+		})
 		t := time.NewTimer(p.opts.retryInterval)
 		select {
 		case <-ctx.Done():
@@ -296,20 +296,24 @@ func (p *PubSub) runConnectionLoop(ctx context.Context, c *connection, gen uint6
 	dtc, stopDiscovery := p.openDiscovery(ctx, c, gen, tcfg.Config)
 	defer stopDiscovery()
 
-	p.lock()
-	if c.gen != gen {
-		p.unlock()
+	current := false
+	p.withLock(func() {
+		if c.gen != gen {
+			return
+		}
+		current = true
+		c.tc = tc
+		c.dtc = dtc
+		c.setDomains(tcfg.Interface, tcfg.URL)
+		p.armCyclic(c, time.Now())
+		p.wg.Add(1)
+		go p.watchReaderKeys(ctx, c, gen)
+		p.setState(&c.base, ua.PubSubStateOperational, nil)
+		p.reconcileLocked()
+	})
+	if !current {
 		return
 	}
-	c.tc = tc
-	c.dtc = dtc
-	c.setDomains(tcfg.Interface, tcfg.URL)
-	p.armCyclic(c, time.Now())
-	p.wg.Add(1)
-	go p.watchReaderKeys(ctx, c, gen)
-	p.setState(&c.base, ua.PubSubStateOperational, nil)
-	p.reconcileLocked()
-	p.unlock()
 
 	subs := p.newTopicSubs(c, tc, kick, p.connectionHandler(c, gen, func(m *transport.Message) { p.receive(c, gen, m) }))
 	defer subs.close()
@@ -324,8 +328,10 @@ func (p *PubSub) runConnectionLoop(ctx context.Context, c *connection, gen uint6
 		p.unlock()
 		synced := subs.sync(ctx, want)
 		// Tell the waiters (CallAction) which subscriptions are in place.
-		p.lock()
-		if synced && c.gen == gen {
+		p.withLock(func() {
+			if !synced || c.gen != gen {
+				return
+			}
 			c.syncedSeq = seq
 			c.subscribed = make(map[string]bool, len(subs.subs))
 			for topic := range subs.subs {
@@ -340,8 +346,7 @@ func (p *PubSub) runConnectionLoop(ctx context.Context, c *connection, gen uint6
 			}
 			// Responder groups wait for their request queue.
 			p.reconcileLocked()
-		}
-		p.unlock()
+		})
 	}
 	sync()
 	// Incomplete chunked messages expire as chunks arrive; without
@@ -585,6 +590,15 @@ func groupTC(g *writerGroup) transport.Connection {
 // openGroup opens the Address of a writer group, retrying while it fails. It
 // returns nil if ctx ends.
 func (p *PubSub) openGroup(ctx context.Context, g *writerGroup, gen uint64) transport.Connection {
+	// opened is the transport of an attempt until the group has it: it is
+	// closed if the group does not, also when application code that
+	// reconciling calls ends the goroutine.
+	var opened transport.Connection
+	defer func() {
+		if opened != nil {
+			_ = opened.Close()
+		}
+	}()
 	for {
 		var cfg openConfig
 		var err error
@@ -599,21 +613,26 @@ func (p *PubSub) openGroup(ctx context.Context, g *writerGroup, gen uint64) tran
 		if err == nil {
 			tc, err = p.open(ctx, cfg)
 		}
-		p.lock()
-		if g.gen != gen {
-			p.unlock()
-			if err == nil {
-				_ = tc.Close()
+		if err == nil {
+			opened = tc
+		}
+		current := false
+		p.withLock(func() {
+			if g.gen != gen {
+				return
 			}
+			current = true
+			g.openErr = err
+			if err == nil {
+				g.tc = tc
+			}
+			p.reconcileLocked()
+		})
+		if !current {
 			return nil
 		}
-		g.openErr = err
 		if err == nil {
-			g.tc = tc
-		}
-		p.reconcileLocked()
-		p.unlock()
-		if err == nil {
+			opened = nil
 			return tc
 		}
 		t := time.NewTimer(p.opts.retryInterval)

@@ -762,7 +762,12 @@ func (s *Server) AddCondition(cfg ConditionConfig) (*Condition, error) {
 	s.joinSuppressionGroups(c)
 	c.joinFirstInGroup()
 
+	// The first event is delivered to the application (event history,
+	// access checks, PubSub), which may panic or end the goroutine
+	// (runtime.Goexit): emitMu is released with defer, and the condition,
+	// which is complete by now, stays.
 	c.emitMu.Lock()
+	defer c.emitMu.Unlock()
 	c.mu.Lock()
 	ev := c.newEventLocked()
 	enabled := c.st.enabled
@@ -770,7 +775,6 @@ func (s *Server) AddCondition(cfg ConditionConfig) (*Condition, error) {
 	if enabled {
 		c.deliver(ev)
 	}
-	c.emitMu.Unlock()
 	return c, nil
 }
 

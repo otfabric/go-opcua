@@ -352,9 +352,12 @@ func (m *pubsubModel) object(c *psComp, parent *Node, refType uint32, name strin
 		ua.AttributeIDEventNotifier: DataValueFromValue(byte(0)),
 	}, nil, nil)
 	m.ns.AddNode(n)
+	// Recorded before the references, whose model changes are reported to
+	// application code: the node goes with c also when a report does not
+	// return.
+	c.nodes = append(c.nodes, n.ID())
 	m.typeDef(n, typeDef)
 	linkChild(parent, n, refType)
-	c.nodes = append(c.nodes, n.ID())
 	return n
 }
 
@@ -385,10 +388,25 @@ func (m *pubsubModel) variableT(c *psComp, parent *Node, refType uint32, nsIndex
 		ua.AttributeIDUserAccessLevel: DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 	}, nil, val).serverValue()
 	m.ns.AddNode(n)
+	c.nodes = append(c.nodes, n.ID()) // as in object
 	m.typeDef(n, typeDef)
 	linkChild(parent, n, refType)
-	c.nodes = append(c.nodes, n.ID())
 	return n
+}
+
+// madeChild returns the child of parent with the BrowseName name that c
+// made, nil if there is none. A node whose making reported a model change
+// that did not return is not known to c otherwise.
+func (m *pubsubModel) madeChild(c *psComp, parent *Node, name string) *Node {
+	for _, r := range parent.refsSnapshot() {
+		if r == nil || !r.IsForward || r.BrowseName == nil || r.BrowseName.Name != name || r.NodeID == nil || r.NodeID.NodeID == nil {
+			continue
+		}
+		if slices.ContainsFunc(c.nodes, r.NodeID.NodeID.Equal) {
+			return m.s.Node(r.NodeID.NodeID)
+		}
+	}
+	return nil
 }
 
 func static(v any) ValueFunc {
@@ -793,48 +811,10 @@ func (m *pubsubModel) drop(c *psComp) {
 // writeMirror mirrors a received DataSet below the SubscribedDataSet object
 // of its reader.
 func (s *Server) writeMirror(mw *pubsub.MirrorWrite) error {
-	s.ps.mu.Lock()
-	m := s.ps.model
-	if m == nil {
-		s.ps.mu.Unlock()
-		return errors.New("server: pubsub: no information model")
+	writes, err := s.mirrorNodes(mw)
+	if err != nil {
+		return err
 	}
-	c := m.comps[mw.Reader]
-	if c == nil || c.sds == nil {
-		s.ps.mu.Unlock()
-		return fmt.Errorf("server: pubsub: reader %d has no SubscribedDataSet node", mw.Reader)
-	}
-	if c.mirror == nil {
-		c.mirror = m.object(c, c.sds, id.HasComponent, mw.Mirror.ParentNodeName, m.ns.ID(), id.BaseObjectType)
-		c.mvars = map[string]*Node{}
-	}
-	if c.mirrored != mw.MetaData || len(c.mvars) > maxMirrorVariables {
-		m.pruneMirror(c, mw)
-		c.mirrored = mw.MetaData
-	}
-	type write struct {
-		n  *Node
-		dv *ua.DataValue
-	}
-	var writes []write
-	for _, i := range mw.Changed {
-		if i < 0 || i >= len(mw.Fields) || mw.Fields[i].Value == nil {
-			continue
-		}
-		f := mw.Fields[i]
-		name := mirrorName(f.Name, i)
-		n := c.mvars[name]
-		if n == nil {
-			dt, vr := uint32(id.BaseDataType), int32(-1)
-			if mw.MetaData != nil && i < len(mw.MetaData.Fields) && mw.MetaData.Fields[i].DataType != nil {
-				dt, vr = mw.MetaData.Fields[i].DataType.IntID(), mw.MetaData.Fields[i].ValueRank
-			}
-			n = m.variableNS(c, c.mirror, id.HasComponent, m.ns.ID(), name, dt, vr, nil)
-			c.mvars[name] = n
-		}
-		writes = append(writes, write{n, f.Value})
-	}
-	s.ps.mu.Unlock()
 	for _, w := range writes {
 		dv := *w.dv
 		w.n.mu.Lock()
@@ -843,6 +823,60 @@ func (s *Server) writeMirror(mw *pubsub.MirrorWrite) error {
 		s.ChangeNotification(w.n.ID())
 	}
 	return nil
+}
+
+// mirrorWrite is the new value of a Variable of a mirror.
+type mirrorWrite struct {
+	n  *Node
+	dv *ua.DataValue
+}
+
+// mirrorNodes makes the nodes of the mirror of mw and returns the values to
+// write to them. s.ps.mu is released with defer: the nodes that are added
+// report model changes, whose events reach application code.
+func (s *Server) mirrorNodes(mw *pubsub.MirrorWrite) ([]mirrorWrite, error) {
+	s.ps.mu.Lock()
+	defer s.ps.mu.Unlock()
+	m := s.ps.model
+	if m == nil {
+		return nil, errors.New("server: pubsub: no information model")
+	}
+	c := m.comps[mw.Reader]
+	if c == nil || c.sds == nil {
+		return nil, fmt.Errorf("server: pubsub: reader %d has no SubscribedDataSet node", mw.Reader)
+	}
+	if c.mirror == nil {
+		if c.mirror = m.madeChild(c, c.sds, mw.Mirror.ParentNodeName); c.mirror == nil {
+			c.mirror = m.object(c, c.sds, id.HasComponent, mw.Mirror.ParentNodeName, m.ns.ID(), id.BaseObjectType)
+		}
+		c.mvars = map[string]*Node{}
+	}
+	if c.mirrored != mw.MetaData || len(c.mvars) > maxMirrorVariables {
+		m.pruneMirror(c, mw)
+		c.mirrored = mw.MetaData
+	}
+	var writes []mirrorWrite
+	for _, i := range mw.Changed {
+		if i < 0 || i >= len(mw.Fields) || mw.Fields[i].Value == nil {
+			continue
+		}
+		f := mw.Fields[i]
+		name := mirrorName(f.Name, i)
+		n := c.mvars[name]
+		if n == nil {
+			n = m.madeChild(c, c.mirror, name)
+		}
+		if n == nil {
+			dt, vr := uint32(id.BaseDataType), int32(-1)
+			if mw.MetaData != nil && i < len(mw.MetaData.Fields) && mw.MetaData.Fields[i].DataType != nil {
+				dt, vr = mw.MetaData.Fields[i].DataType.IntID(), mw.MetaData.Fields[i].ValueRank
+			}
+			n = m.variableNS(c, c.mirror, id.HasComponent, m.ns.ID(), name, dt, vr, nil)
+			c.mvars[name] = n
+		}
+		writes = append(writes, mirrorWrite{n, f.Value})
+	}
+	return writes, nil
 }
 
 // mirrorName is the name of the Variable of the i-th field of a mirrored DataSet.

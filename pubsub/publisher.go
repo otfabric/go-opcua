@@ -179,12 +179,19 @@ func (p *PubSub) publishLayout(ctx context.Context, g *writerGroup, gen uint64, 
 	}
 
 	p.lock()
+	// Released with defer: building the Action announcements can reach
+	// application code (WithNamespaceArray, WithDataTypeEncodings), which
+	// may end the goroutine.
+	locked := true
+	defer func() {
+		if locked {
+			p.unlock()
+		}
+	}()
 	if g.gen != gen || g.state != ua.PubSubStateOperational || g.conn.tc == nil {
-		p.unlock()
 		return true
 	}
 	if g.held {
-		p.unlock()
 		return false
 	}
 	version := g.version()
@@ -216,6 +223,7 @@ func (p *PubSub) publishLayout(ctx context.Context, g *writerGroup, gen uint64, 
 	changed := g.changed
 	config := p.configAnnouncement(g, at)
 	c, cgen := g.conn, g.conn.gen
+	locked = false
 	p.unlock()
 	if len(anns) > 0 {
 		p.sendActionAnnouncements(ctx, c, cgen, anns)

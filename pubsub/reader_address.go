@@ -183,14 +183,18 @@ func (p *PubSub) runReceiverLoop(ctx context.Context, c *connection, gen uint64,
 	defer retry.Stop()
 	for {
 		stop, err := p.openReceiver(ctx, c, gen, rc)
-		p.lock()
-		if ctx.Err() == nil {
-			rc.err = err
-			p.reconcileLocked()
-		}
-		p.unlock()
 		if err == nil {
+			// Also when application code that reconciling calls ends
+			// the goroutine.
 			defer stop()
+		}
+		p.withLock(func() {
+			if ctx.Err() == nil {
+				rc.err = err
+				p.reconcileLocked()
+			}
+		})
+		if err == nil {
 			break
 		}
 		select {

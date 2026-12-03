@@ -157,8 +157,11 @@ type Server struct {
 	secq *secobs.Queue[SecurityEvent]
 
 	// histMu guards historian and historyCPs, which SetHistorian replaces
-	// while services and event reports use them.
-	histMu sync.RWMutex
+	// while services and event reports use them. histSetMu orders the calls
+	// of SetHistorian, which run application code; it is taken before
+	// histMu.
+	histMu    sync.RWMutex
+	histSetMu sync.Mutex
 	// historian provides optional HistoryRead support (nil = unsupported).
 	historian HistoryProvider
 

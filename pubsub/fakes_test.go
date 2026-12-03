@@ -87,25 +87,28 @@ var bus = &memBus{
 }
 
 func init() {
-	transport.Register("mem", func(ctx context.Context, cfg transport.Config) (transport.Connection, error) {
-		bus.mu.Lock()
-		hold := bus.holdOpen[cfg.URL]
-		if hold != nil {
-			bus.held[cfg.URL]++
-		}
-		bus.mu.Unlock()
-		if hold != nil {
-			<-hold
-		}
-		bus.mu.Lock()
-		defer bus.mu.Unlock()
-		if bus.failOpen[cfg.URL] > 0 {
-			bus.failOpen[cfg.URL]--
-			return nil, errors.New("mem: open refused")
-		}
-		bus.opened[cfg.URL]++
-		return &memConn{url: cfg.URL, cfg: cfg}, nil
-	})
+	transport.Register("mem", memOpen)
+}
+
+// memOpen opens a transport of the bus.
+func memOpen(ctx context.Context, cfg transport.Config) (transport.Connection, error) {
+	bus.mu.Lock()
+	hold := bus.holdOpen[cfg.URL]
+	if hold != nil {
+		bus.held[cfg.URL]++
+	}
+	bus.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	bus.mu.Lock()
+	defer bus.mu.Unlock()
+	if bus.failOpen[cfg.URL] > 0 {
+		bus.failOpen[cfg.URL]--
+		return nil, errors.New("mem: open refused")
+	}
+	bus.opened[cfg.URL]++
+	return &memConn{url: cfg.URL, cfg: cfg}, nil
 }
 
 func (b *memBus) sentTo(url string) []memSent {

@@ -3,7 +3,7 @@
 ## v1.53.0
 
 **Date:** 2026-12-03
-**Previous release:** v1.52.2
+**Previous release:** v1.52.3
 
 The client and the server validate the uses of the application instance certificate of
 their peer, the step Certificate Usage of OPC 10000-4 §6.1.3 Table 100, against OPC
@@ -79,6 +79,48 @@ refused: check [docs/upgrading.md](docs/upgrading.md#to-v1530) before the upgrad
 ### Fixed
 
 - interop: the self-signed certificate of the discovery peer has keyCertSign (Table 50).
+
+---
+
+## v1.52.2
+
+**Date:** 2026-12-03
+**Previous release:** v1.52.1
+
+Application code that panics or ends its goroutine (`runtime.Goexit`) while the server,
+the PubSub runtime or the PubSub key service calls it leaves none of their locks held:
+each is released with `defer`, and what it guards is either unchanged or completed by the
+next call. Where it was practical, the application code now runs after the lock is
+released. No API changes.
+
+### Fixed
+
+- server: `SetHistorian` asks the new provider for its Aggregates before it changes
+  anything, and holds the lock of HistoryRead only while it replaces the provider. An
+  `AggregateFunctionLister`, an `EventHistoryProvider` or another observer of the
+  AggregateFunctions folder that panics or ends its goroutine leaves the historian as it
+  was, or replaced with its folder completed by the next call; HistoryRead and the next
+  `SetHistorian` go on.
+- server: `AddCondition` releases the lock of the condition's events with `defer`, so an
+  observer of its first event that panics or ends its goroutine leaves the condition
+  usable, and its next transitions are reported.
+- server: the NodeVersion of a node and the ConfigurationVersion of the server are
+  updated, and their lock released, before the application is told of the change. The
+  PubSub information model (the mirror of a configuration, the SecurityGroups and push
+  targets of the SKS) changes its nodes under its lock and reports the model change after
+  it; a change that is interrupted is completed, not duplicated, by the next one.
+- pubsub: the runtime releases its lock with `defer` wherever it can call application code
+  with it held (`WithNamespaceArray`, `WithDataTypeEncodings`, a transport's QoSLimiter
+  or address): when a connection, a writer group, a reader or the queues with their own
+  credentials open their transport or fail to, when a connection's subscriptions are in
+  place, in `Close`, and when a cycle of a writer group is planned. The goroutine that
+  was ended is started again as for other application code (`ErrCallbackExited`), and the
+  transport it opened is closed.
+- pubsub/security: a `SecurityGroupStore` or `PushTargetStore` that panics or ends its goroutine
+  while `KeyService` or `KeyPusher` stores a change leaves no lock held and the change
+  not made; the SecurityGroups, keys, push targets and folders stay as they were, and the
+  next change or `SettleUpdate` stores them again. `UpdateConfiguration` and its undo do
+  the same.
 
 ---
 

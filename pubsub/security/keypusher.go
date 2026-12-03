@@ -223,29 +223,39 @@ func (p *KeyPusher) AddPushTarget(t PushTarget) error {
 	if err := t.check(p.cfg.UserTokenTypes); err != nil {
 		return err
 	}
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return ErrPusherClosed
-	}
-	if _, ok := p.targets[t.ApplicationURI]; ok {
-		p.mu.Unlock()
-		return fmt.Errorf("pubsub/security: push target %q exists: %w", t.ApplicationURI, ua.StatusBadNodeIDExists)
-	}
-	folders := withFolders(p.folders, t.Folder)
-	pt := newPushTarget(&t)
-	if err := p.storeLocked(folders, func(m map[string]*StoredTarget) {
-		m[t.ApplicationURI] = &StoredTarget{PushTarget: pt.cfg.clone()}
+	if err := p.locked(func() error {
+		if p.closed {
+			return ErrPusherClosed
+		}
+		if _, ok := p.targets[t.ApplicationURI]; ok {
+			return fmt.Errorf("pubsub/security: push target %q exists: %w", t.ApplicationURI, ua.StatusBadNodeIDExists)
+		}
+		folders := withFolders(p.folders, t.Folder)
+		pt := newPushTarget(&t)
+		if err := p.storeLocked(folders, func(m map[string]*StoredTarget) {
+			m[t.ApplicationURI] = &StoredTarget{PushTarget: pt.cfg.clone()}
+		}); err != nil {
+			return err
+		}
+		p.folders = folders
+		p.targets[t.ApplicationURI] = pt
+		p.startLocked(pt)
+		return nil
 	}); err != nil {
-		p.mu.Unlock()
 		return err
 	}
-	p.folders = folders
-	p.targets[t.ApplicationURI] = pt
-	p.startLocked(pt)
-	p.mu.Unlock()
 	p.notify(t.ApplicationURI)
 	return nil
+}
+
+// locked runs f with p.mu held. The lock is released with defer: f calls
+// the store (KeyPusherConfig.Store), application code that may panic or end
+// the goroutine (runtime.Goexit). The changes of f follow a store that
+// returned, so that one that does not return changes nothing.
+func (p *KeyPusher) locked(f func() error) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return f()
 }
 
 // newPushTarget returns a target without SecurityGroups.
@@ -269,17 +279,17 @@ func (p *KeyPusher) startLocked(t *pushTarget) {
 // A push to it in progress is cancelled, and it does not wait for its end:
 // a SetSecurityKeys request that was already sent may still be executed.
 func (p *KeyPusher) RemovePushTarget(applicationURI string) error {
-	p.mu.Lock()
-	t, err := p.targetLocked(applicationURI)
-	if err == nil {
-		err = p.storeLocked(p.folders, func(m map[string]*StoredTarget) { delete(m, applicationURI) })
-	}
-	if err == nil {
-		t.cancel()
-		delete(p.targets, applicationURI)
-	}
-	p.mu.Unlock()
-	if err != nil {
+	if err := p.locked(func() error {
+		t, err := p.targetLocked(applicationURI)
+		if err == nil {
+			err = p.storeLocked(p.folders, func(m map[string]*StoredTarget) { delete(m, applicationURI) })
+		}
+		if err == nil {
+			t.cancel()
+			delete(p.targets, applicationURI)
+		}
+		return err
+	}); err != nil {
 		return err
 	}
 	p.notify(applicationURI)
@@ -309,22 +319,20 @@ func (p *KeyPusher) AddFolder(path ...string) error {
 	if err := checkFolder(path); err != nil {
 		return err
 	}
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return ErrPusherClosed
-	}
-	if p.hasFolderLocked(path) {
-		p.mu.Unlock()
-		return fmt.Errorf("pubsub/security: push target folder %q exists: %w", path, ua.StatusBadBrowseNameDuplicated)
-	}
-	folders := withFolders(p.folders, path)
-	err := p.storeLocked(folders, nil)
-	if err == nil {
-		p.folders = folders
-	}
-	p.mu.Unlock()
-	if err != nil {
+	if err := p.locked(func() error {
+		if p.closed {
+			return ErrPusherClosed
+		}
+		if p.hasFolderLocked(path) {
+			return fmt.Errorf("pubsub/security: push target folder %q exists: %w", path, ua.StatusBadBrowseNameDuplicated)
+		}
+		folders := withFolders(p.folders, path)
+		err := p.storeLocked(folders, nil)
+		if err == nil {
+			p.folders = folders
+		}
+		return err
+	}); err != nil {
 		return err
 	}
 	p.notify("")
@@ -339,31 +347,31 @@ func (p *KeyPusher) hasFolderLocked(path []string) bool {
 // folders and push targets in it (Part 14 §8.7.5), as RemovePushTarget
 // does. Bad_NotFound if there is none.
 func (p *KeyPusher) RemoveFolder(path ...string) error {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return ErrPusherClosed
-	}
-	if !p.hasFolderLocked(path) {
-		p.mu.Unlock()
-		return fmt.Errorf("pubsub/security: push target folder %q: %w", path, ua.StatusBadNotFound)
-	}
-	within := func(f []string) bool { return len(f) >= len(path) && slices.Equal(f[:len(path)], path) }
-	folders := slices.DeleteFunc(slices.Clone(p.folders), within)
-	if err := p.storeLocked(folders, func(m map[string]*StoredTarget) {
-		maps.DeleteFunc(m, func(_ string, t *StoredTarget) bool { return within(t.Folder) })
+	if err := p.locked(func() error {
+		if p.closed {
+			return ErrPusherClosed
+		}
+		if !p.hasFolderLocked(path) {
+			return fmt.Errorf("pubsub/security: push target folder %q: %w", path, ua.StatusBadNotFound)
+		}
+		within := func(f []string) bool { return len(f) >= len(path) && slices.Equal(f[:len(path)], path) }
+		folders := slices.DeleteFunc(slices.Clone(p.folders), within)
+		if err := p.storeLocked(folders, func(m map[string]*StoredTarget) {
+			maps.DeleteFunc(m, func(_ string, t *StoredTarget) bool { return within(t.Folder) })
+		}); err != nil {
+			return err
+		}
+		p.folders = folders
+		for uri, t := range p.targets {
+			if within(t.cfg.Folder) {
+				t.cancel()
+				delete(p.targets, uri)
+			}
+		}
+		return nil
 	}); err != nil {
-		p.mu.Unlock()
 		return err
 	}
-	p.folders = folders
-	for uri, t := range p.targets {
-		if within(t.cfg.Folder) {
-			t.cancel()
-			delete(p.targets, uri)
-		}
-	}
-	p.mu.Unlock()
 	p.notify("")
 	return nil
 }
@@ -427,35 +435,37 @@ func (t *pushTarget) state() PushTargetState {
 // true if it was connected, which pushes the keys again
 // (Good_EntryReplaced). Bad_NotFound for an unknown target or SecurityGroup.
 func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string) (replaced bool, err error) {
-	p.mu.Lock()
-	t, err := p.targetLocked(applicationURI)
-	var instance string
-	if err == nil {
-		// Under p.mu: the removal of a group takes it after this, and
-		// disconnects the group.
-		var ok bool
-		if instance, ok = p.ks.instanceOf(securityGroupID); !ok {
-			err = fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
+	if err := p.locked(func() error {
+		t, err := p.targetLocked(applicationURI)
+		var instance string
+		if err == nil {
+			// Under p.mu: the removal of a group takes it after this, and
+			// disconnects the group.
+			var ok bool
+			if instance, ok = p.ks.instanceOf(securityGroupID); !ok {
+				err = fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
+			}
 		}
-	}
-	if err != nil {
-		p.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		var g *pushGroup
+		g, replaced = t.groups[securityGroupID]
+		if !replaced {
+			if err := p.storeLocked(p.folders, func(m map[string]*StoredTarget) {
+				m[applicationURI].SecurityGroups = append(m[applicationURI].SecurityGroups, securityGroupID)
+				m[applicationURI].Instances[securityGroupID] = instance
+			}); err != nil {
+				return err
+			}
+			g = &pushGroup{instance: instance}
+			t.groups[securityGroupID] = g
+		}
+		p.askLocked(t, g)
+		return nil
+	}); err != nil {
 		return false, err
 	}
-	g, replaced := t.groups[securityGroupID]
-	if !replaced {
-		if err := p.storeLocked(p.folders, func(m map[string]*StoredTarget) {
-			m[applicationURI].SecurityGroups = append(m[applicationURI].SecurityGroups, securityGroupID)
-			m[applicationURI].Instances[securityGroupID] = instance
-		}); err != nil {
-			p.mu.Unlock()
-			return false, err
-		}
-		g = &pushGroup{instance: instance}
-		t.groups[securityGroupID] = g
-	}
-	p.askLocked(t, g)
-	p.mu.Unlock()
 	p.notify(applicationURI)
 	return replaced, nil
 }
@@ -480,17 +490,17 @@ func (t *pushTarget) poke() {
 // A SecurityGroup that is not connected is no error; an unknown target is
 // Bad_NotFound.
 func (p *KeyPusher) DisconnectSecurityGroup(applicationURI, securityGroupID string) error {
-	p.mu.Lock()
-	t, err := p.targetLocked(applicationURI)
-	if err == nil && t.groups[securityGroupID] != nil {
-		if err = p.storeLocked(p.folders, func(m map[string]*StoredTarget) {
-			m[applicationURI].disconnect(func(id string) bool { return id == securityGroupID })
-		}); err == nil {
-			delete(t.groups, securityGroupID)
+	if err := p.locked(func() error {
+		t, err := p.targetLocked(applicationURI)
+		if err == nil && t.groups[securityGroupID] != nil {
+			if err = p.storeLocked(p.folders, func(m map[string]*StoredTarget) {
+				m[applicationURI].disconnect(func(id string) bool { return id == securityGroupID })
+			}); err == nil {
+				delete(t.groups, securityGroupID)
+			}
 		}
-	}
-	p.mu.Unlock()
-	if err != nil {
+		return err
+	}); err != nil {
 		return err
 	}
 	p.notify(applicationURI)
@@ -517,20 +527,23 @@ func (p *KeyPusher) TriggerKeyUpdate(applicationURI string) error {
 // KeyService.
 func (p *KeyPusher) groupRemoved(securityGroupID string) {
 	var changed []string
-	p.mu.Lock()
-	for uri, t := range p.targets {
-		if _, ok := t.groups[securityGroupID]; ok {
-			delete(t.groups, securityGroupID)
-			changed = append(changed, uri)
+	err := p.locked(func() error {
+		for uri, t := range p.targets {
+			if _, ok := t.groups[securityGroupID]; ok {
+				delete(t.groups, securityGroupID)
+				changed = append(changed, uri)
+			}
 		}
-	}
-	var err error
-	if len(changed) > 0 {
-		// A store that fails keeps the connection until the next change.
-		err = p.storeLocked(p.folders, nil)
+		if len(changed) == 0 {
+			return nil
+		}
+		// A store that fails, or does not return, keeps the connection
+		// until the next change.
+		p.behind = true
+		err := p.storeLocked(p.folders, nil)
 		p.behind = err != nil
-	}
-	p.mu.Unlock()
+		return err
+	})
 	p.storeRefused(securityGroupID, err)
 	for _, uri := range changed {
 		p.notify(uri)
@@ -541,13 +554,14 @@ func (p *KeyPusher) groupRemoved(securityGroupID string) {
 // has a connection of a SecurityGroup with the same id, which was removed,
 // would connect the new one at the next start.
 func (p *KeyPusher) groupAdded(securityGroupID string) {
-	var err error
-	p.mu.Lock()
-	if p.behind {
-		err = p.storeLocked(p.folders, nil)
+	err := p.locked(func() error {
+		if !p.behind {
+			return nil
+		}
+		err := p.storeLocked(p.folders, nil)
 		p.behind = err != nil
-	}
-	p.mu.Unlock()
+		return err
+	})
 	p.storeRefused(securityGroupID, err)
 }
 
