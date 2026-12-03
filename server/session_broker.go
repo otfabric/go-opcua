@@ -600,7 +600,9 @@ func (sb *sessionBroker) Close(authToken *ua.NodeID) error {
 	sb.mu.Unlock()
 	if s == nil {
 		// The logger is application code: it is not called with sb.mu held.
-		sb.logger.Warn("sessionBroker.Close: error looking up session", "auth_token", authToken)
+		// The authentication token is a secret (Part 4 §7.35) and is never
+		// logged, also when it names no session.
+		sb.logger.Warn("sessionBroker.Close: error looking up session")
 	}
 
 	if s != nil && sb.removed != nil {
@@ -699,7 +701,9 @@ func (sb *sessionBroker) Session(authToken *ua.NodeID) *session {
 	sb.mu.Unlock()
 	if s == nil {
 		// The logger is application code: it is not called with sb.mu held.
-		sb.logger.Warn("sessionBroker.Session: error looking up session", "auth_token", authToken)
+		// The authentication token is a secret (Part 4 §7.35) and is never
+		// logged, also when it names no session.
+		sb.logger.Warn("sessionBroker.Session: error looking up session")
 		return nil
 	}
 	if !alive {

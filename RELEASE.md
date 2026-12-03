@@ -1,5 +1,19 @@
 # go-opcua Releases
 
+## v1.52.1
+
+**Date:** 2026-12-03
+**Previous release:** v1.52.0
+
+### Fixed
+
+- server: the warning logged when a request or CloseSession names no session no longer
+  carries the AuthenticationToken the client sent. The token is a secret (Part 4 §7.35),
+  and observability output names a session by its observation identifier instead
+  ([OBSERVABILITY.md](OBSERVABILITY.md#security-events)).
+
+---
+
 ## v1.52.0
 
 **Date:** 2026-12-03
