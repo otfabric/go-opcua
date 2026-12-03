@@ -16,9 +16,9 @@ import (
 )
 
 // Usage is the use a certificate is validated for in the step Certificate
-// Usage of OPC 10000-4 §6.1.3 Table 100: "Each Certificate has a set of uses
-// for the Certificate (see OPC 10000-6). These uses shall match use requested
-// for the Certificate (i.e. Application, Software or CA)."
+// Usage, where "Each Certificate has a set of uses for the Certificate (see OPC
+// 10000-6). These uses shall match use requested for the Certificate (i.e.
+// Application, Software or CA)" (OPC 10000-4 §6.1.3 Table 100).
 type Usage uint8
 
 const (
