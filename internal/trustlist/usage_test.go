@@ -59,6 +59,7 @@ const (
 	caEntry             // a CA certificate, trusted
 	viaIssuer           // an application instance certificate of an issuer CA of a trusted CA
 	selfSignedCA        // a self-signed application instance certificate with cA TRUE, trusted
+	issuedCA            // an application instance certificate with cA TRUE of a trusted CA
 )
 
 // TestCertificateUsage checks the step Certificate Usage of OPC 10000-4 §6.1.3
@@ -231,7 +232,7 @@ func usageChain(t *testing.T, curve string, shape int, u usage) (*List, *x509.Ce
 		tmpl.IsCA, tmpl.KeyUsage = true, kuCA
 		return tmpl
 	}
-	var trusted, issuers [][]byte
+	var trusted, issuers, crls [][]byte
 	var leaf *testpki.Identity
 	switch shape {
 	case selfSigned, selfSignedCA:
@@ -240,10 +241,15 @@ func usageChain(t *testing.T, curve string, shape int, u usage) (*List, *x509.Ce
 			u.apply(t)(c)
 		})
 		trusted = [][]byte{leaf.Cert}
-	case issued:
+	case issued, issuedCA:
 		ca := newCert(caTmpl, nil, nil)
-		leaf = newCert(appTmpl, ca, u.apply(t))
-		trusted = [][]byte{ca.Cert}
+		leaf = newCert(appTmpl, ca, func(c *x509.Certificate) {
+			c.IsCA = shape == issuedCA
+			u.apply(t)(c)
+		})
+		crl, err := testpki.NewCRL(ca.X509, ca.Key, nil)
+		require.NoError(t, err)
+		trusted, crls = [][]byte{ca.Cert}, [][]byte{crl}
 	case caEntry:
 		leaf = newCert(caTmpl, nil, u.apply(t))
 		trusted = [][]byte{leaf.Cert}
@@ -257,7 +263,7 @@ func usageChain(t *testing.T, curve string, shape int, u usage) (*List, *x509.Ce
 		leaf = newCert(appTmpl, inter, nil)
 		trusted, issuers = [][]byte{root.Cert}, [][]byte{inter.Cert}
 	}
-	l, sc := New(&ua.TrustListDataType{TrustedCertificates: trusted, IssuerCertificates: issuers})
+	l, sc := New(&ua.TrustListDataType{TrustedCertificates: trusted, IssuerCertificates: issuers, TrustedCrls: crls})
 	require.Equal(t, ua.StatusOK, sc)
 	return l, leaf.X509
 }
@@ -267,7 +273,7 @@ func usageChain(t *testing.T, curve string, shape int, u usage) (*List, *x509.Ce
 func TestCheckUsageSelfIssuer(t *testing.T) {
 	list, leaf := usageChain(t, testpki.CurveP256, selfSigned, usage{kuDS | kuCert, critical, nil, false})
 	require.NotNil(t, list)
-	suppressed, err := checkUsage([]*x509.Certificate{leaf, leaf}, UsageApplication)
+	suppressed, err := checkUsage([]*x509.Certificate{leaf, leaf}, Options{Usage: UsageApplication}, true)
 	require.NoError(t, err)
 	require.Empty(t, suppressed)
 }

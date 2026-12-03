@@ -139,6 +139,20 @@ type Options struct {
 	// SuppressUsage ignores the errors of the step Certificate Usage that
 	// may be suppressed.
 	SuppressUsage bool
+	// Peer tells that certs[0] is the application instance certificate a
+	// peer presents for a SecureChannel or a Session, with Usage
+	// UsageClient or UsageServer: the step Certificate Usage checks it as one
+	// whatever its cA flag, refuses a keyUsage that does not allow what the
+	// SecureChannel does with the key, and applies CAFlag to a cA flag
+	// TRUE. Revocation counts as checked unless SuppressRevocationUnknown.
+	Peer bool
+	// CAFlag is what a Peer certificate with the cA flag TRUE gets.
+	CAFlag CAFlag
+	// Identity, if set, makes the steps Host Name and URI (Part 4 §6.1.3
+	// Table 100) of certs[0], which the caller knows the values of, in their
+	// place: after the Trust List Check and the Validity Period, before
+	// Certificate Usage.
+	Identity func(leaf *x509.Certificate) error
 	// Now is the time the validity periods and the revocation lists are
 	// checked against, the current one by default.
 	Now time.Time
@@ -293,33 +307,69 @@ func (l *List) VerifyPeer(certs []*x509.Certificate, o Options) (bool, error) {
 	} else if !o.AcceptUntrusted {
 		return false, ua.StatusBadCertificateUntrusted
 	}
+	if o.Identity != nil {
+		if err := o.Identity(leaf); err != nil {
+			return false, err
+		}
+	}
+	if err := pickChain(chains, o, l.checkChain); err != nil {
+		return false, err
+	}
+	return verified, nil
+}
 
-	// A chain without an error is preferred to one with suppressed errors.
+// pickChain checks chains with check and accepts the first that passes
+// without an error, else the first that passes with suppressed errors, which
+// it reports to o.OnSuppressed. It returns the error of the first chain when
+// none passes.
+func pickChain(chains [][]*x509.Certificate, o Options, check func([]*x509.Certificate, Options) ([]error, error)) error {
 	var first error
 	var excused []error
 	accepted := false
 	for _, ch := range chains {
-		suppressed, err := l.checkChain(ch, o)
+		suppressed, err := check(ch, o)
 		switch {
 		case err != nil:
 			if first == nil {
 				first = err
 			}
 		case len(suppressed) == 0:
-			return verified, nil
+			return nil
 		case !accepted:
 			accepted, excused = true, suppressed
 		}
 	}
 	if !accepted {
-		return false, first
+		return first
 	}
 	if o.OnSuppressed != nil {
 		for _, err := range excused {
 			o.OnSuppressed(err)
 		}
 	}
-	return verified, nil
+	return nil
+}
+
+// CheckChains makes the step Certificate Usage (Part 4 §6.1.3 Table 100) of
+// chains that were verified without a trust list, and without revocation
+// lists: each runs from the certificate of a peer to a trusted certificate.
+// One that passes suffices, one without suppressed errors first; o.OnSuppressed
+// is told the errors suppressed for it. It returns the error of the first chain
+// when none passes, and Bad_CertificateChainIncomplete without chains.
+func CheckChains(chains [][]*x509.Certificate, o Options) error {
+	if len(chains) == 0 {
+		return ua.StatusBadCertificateChainIncomplete
+	}
+	return pickChain(chains, o, func(ch []*x509.Certificate, o Options) ([]error, error) {
+		usage, err := checkUsage(ch, o, false)
+		if err != nil {
+			return nil, err
+		}
+		if len(usage) > 0 && !o.SuppressUsage {
+			return nil, usage[0]
+		}
+		return usage, nil
+	})
 }
 
 // undated returns copies of certs that are valid at now.
@@ -360,7 +410,7 @@ func chainStatus(leaf *x509.Certificate, err error, now time.Time) ua.StatusCode
 // Usage, Find Revocation List, Revocation Check. It returns the errors that the
 // options suppress.
 func (l *List) checkChain(chain []*x509.Certificate, o Options) ([]error, error) {
-	usage, err := checkUsage(chain, o.Usage)
+	usage, err := checkUsage(chain, o, !o.SuppressRevocationUnknown)
 	if err != nil {
 		return nil, err
 	}

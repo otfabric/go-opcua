@@ -25,6 +25,7 @@ import (
 	"time"
 
 	goerrors "github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uapolicy"
@@ -979,7 +980,7 @@ func TestValidateServerCertificate(t *testing.T) {
 		Subject:      pkix.Name{CommonName: "Test Server"},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(24 * time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment | x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	serverDER, err := x509.CreateCertificate(rand.Reader, serverTemplate, caTemplate, &serverKey.PublicKey, caKey)
@@ -991,7 +992,7 @@ func TestValidateServerCertificate(t *testing.T) {
 		Subject:      pkix.Name{CommonName: "Expired Server"},
 		NotBefore:    time.Now().Add(-48 * time.Hour),
 		NotAfter:     time.Now().Add(-24 * time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment | x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment,
 	}
 	expiredDER, err := x509.CreateCertificate(rand.Reader, expiredTemplate, caTemplate, &serverKey.PublicKey, caKey)
 	require.NoError(t, err)
@@ -1132,7 +1133,7 @@ func TestValidateServerCertificate_ApplicationURI(t *testing.T) {
 		Subject:      pkix.Name{CommonName: "Test Server"},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(24 * time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment | x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment,
 		URIs:         []*url.URL{appURIParsed},
 	}
 	serverDER, err := x509.CreateCertificate(rand.Reader, serverTemplate, caTemplate, &serverKey.PublicKey, caKey)
@@ -1187,6 +1188,12 @@ func TestValidateServerCertificate_ApplicationURI(t *testing.T) {
 	}
 }
 
+// TestValidateServerCertificate_KeyUsage: the keyUsage of an RSA server
+// certificate that a CA issued, in the step Certificate Usage (OPC 10000-4
+// §6.1.3 Table 100, OPC 10000-6 §6.2.2 Table 50). digitalSignature and
+// keyEncipherment are needed in every SecurityMode: the OpenSecureChannel
+// messages "are signed and encrypted if the SecurityMode is not None (even if
+// the SecurityMode is Sign)" (OPC 10000-6 §6.7.4).
 func TestValidateServerCertificate_KeyUsage(t *testing.T) {
 	t.Parallel()
 	caKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -1209,95 +1216,67 @@ func TestValidateServerCertificate_KeyUsage(t *testing.T) {
 	serverKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	makeCert := func(usage x509.KeyUsage) []byte {
+	const full = x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment | x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment
+	makeCert := func(usage x509.KeyUsage, critical bool) []byte {
 		tmpl := &x509.Certificate{
 			SerialNumber: big.NewInt(2),
 			Subject:      pkix.Name{CommonName: "Test Server"},
 			NotBefore:    time.Now().Add(-time.Hour),
 			NotAfter:     time.Now().Add(24 * time.Hour),
-			KeyUsage:     usage,
+		}
+		if usage != 0 {
+			require.NoError(t, testpki.SetUsage(tmpl, usage, critical, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, false))
+		} else {
+			tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
 		}
 		der, e := x509.CreateCertificate(rand.Reader, tmpl, caTemplate, &serverKey.PublicKey, caKey)
 		require.NoError(t, e)
 		return der
 	}
 
-	trustedConfig := func() *Config {
+	trustedConfig := func(strict bool) *Config {
 		c := newConfig()
 		c.certValidator.trustedCerts = x509.NewCertPool()
 		c.certValidator.trustedCerts.AddCert(caCert)
 		c.certValidator.trustedCertsList = []*x509.Certificate{caCert}
+		c.certValidator.strictUsage = strict
 		return c
 	}
 
 	tests := []struct {
-		name         string
-		der          []byte
-		securityMode ua.MessageSecurityMode
-		https        bool
-		wantErr      string
+		name     string
+		der      []byte
+		warnings int  // suppressed errors when accepted
+		refused  bool // whether suppressed or not
+		strict   bool // refused only with StrictServerCertificateUsage
 	}{
-		{
-			name:         "no KeyUsage extension is tolerated",
-			der:          makeCert(0),
-			securityMode: ua.MessageSecurityModeSignAndEncrypt,
-		},
-		{
-			name:         "full usage passes SignAndEncrypt",
-			der:          makeCert(x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment),
-			securityMode: ua.MessageSecurityModeSignAndEncrypt,
-		},
-		{
-			name:         "DigitalSignature only passes Sign",
-			der:          makeCert(x509.KeyUsageDigitalSignature),
-			securityMode: ua.MessageSecurityModeSign,
-		},
-		{
-			name:         "missing KeyEncipherment fails SignAndEncrypt",
-			der:          makeCert(x509.KeyUsageDigitalSignature),
-			securityMode: ua.MessageSecurityModeSignAndEncrypt,
-			wantErr:      "key usage",
-		},
-		{
-			name:         "full usage passes opc.https",
-			der:          makeCert(x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment),
-			securityMode: ua.MessageSecurityModeSign,
-			https:        true,
-		},
-		{
-			// It encrypts the secrets of the user tokens (Part 6 §7.4.1).
-			name:         "missing KeyEncipherment fails opc.https",
-			der:          makeCert(x509.KeyUsageDigitalSignature),
-			securityMode: ua.MessageSecurityModeSign,
-			https:        true,
-			wantErr:      "key usage",
-		},
-		{
-			name:         "missing DigitalSignature fails Sign",
-			der:          makeCert(x509.KeyUsageKeyEncipherment),
-			securityMode: ua.MessageSecurityModeSign,
-			wantErr:      "key usage",
-		},
+		{name: "no keyUsage extension is suppressed", der: makeCert(0, false), warnings: 1, strict: true},
+		{name: "the uses of Table 50, critical", der: makeCert(full, true)},
+		{name: "the uses of Table 50, not critical", der: makeCert(full, false)},
+		{name: "digitalSignature and keyEncipherment, not critical", der: makeCert(x509.KeyUsageDigitalSignature|x509.KeyUsageKeyEncipherment, false), warnings: 1, strict: true},
+		{name: "digitalSignature and keyEncipherment, critical", der: makeCert(x509.KeyUsageDigitalSignature|x509.KeyUsageKeyEncipherment, true), refused: true},
+		{name: "no keyEncipherment, not critical", der: makeCert(full&^x509.KeyUsageKeyEncipherment, false), refused: true},
+		{name: "no digitalSignature, not critical", der: makeCert(full&^x509.KeyUsageDigitalSignature, false), refused: true},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := trustedConfig()
-			cfg.certValidator.https = tt.https
-			err := cfg.validateServerCertificate(tt.der, tt.securityMode)
-			if tt.wantErr != "" {
-				require.Error(t, err)
-				require.Contains(t, err.Error(), tt.wantErr)
-			} else {
-				require.NoError(t, err)
+		for _, mode := range []ua.MessageSecurityMode{ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt} {
+			for _, strict := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/strict=%v", tt.name, mode, strict), func(t *testing.T) {
+					warnings, err := trustedConfig(strict).checkServerCertificate(tt.der, mode)
+					if tt.refused || strict && tt.strict {
+						require.ErrorIs(t, err, ua.StatusBadCertificateUseNotAllowed)
+						require.Empty(t, warnings)
+						return
+					}
+					require.NoError(t, err)
+					require.Len(t, warnings, tt.warnings)
+					for _, w := range warnings {
+						require.ErrorIs(t, w, ua.StatusBadCertificateUseNotAllowed)
+					}
+				})
 			}
-		})
-	}
-	for url, https := range map[string]bool{"opc.https://localhost": true, "opc.tcp://localhost:4840": false, "opc.wss://localhost": false} {
-		c, err := NewClient(url, InsecureNoSecurity())
-		require.NoError(t, err)
-		require.Equal(t, https, c.cfg.certValidator.https, url)
-		require.NoError(t, c.Close(context.Background()))
+		}
 	}
 }
 
