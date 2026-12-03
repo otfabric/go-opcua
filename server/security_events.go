@@ -241,9 +241,6 @@ func (s *Server) ReportSecurityEvent(e SecurityEvent) {
 	s.secq.Push(e)
 }
 
-// observing reports whether the server has a SecurityObserver.
-func (s *Server) observing() bool { return s.secq != nil }
-
 // security pushes e, stamped now.
 func (s *Server) security(e SecurityEvent) {
 	e.Time = time.Now()
