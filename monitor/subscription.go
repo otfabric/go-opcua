@@ -26,6 +26,11 @@ var (
 type ErrHandler func(*opcua.Client, *Subscription, error)
 
 // MsgHandler is a function that is called for each new DataValue.
+//
+// It is called on a goroutine of the Subscription, one message after the
+// other. A panic of the handler is recovered and handed to the [ErrHandler];
+// a handler that ends the goroutine (runtime.Goexit) does not stop the
+// delivery of later messages (see [NodeMonitor.SetErrorHandler]).
 type MsgHandler func(*Subscription, *DataChangeMessage)
 
 // DataChangeMessage represents the changed DataValue from the server. It also includes a reference
@@ -201,8 +206,44 @@ func (s *Subscription) sendError(err error) {
 	}()
 }
 
-// internal func to read from internal channel and write to client provided channel.
+// pump reads from the internal channel and writes to the channel of the
+// application or calls its MsgHandler. A MsgHandler that ends the goroutine
+// of the pump (runtime.Goexit) does not end the delivery: the pump goes on
+// on a new goroutine, and the ErrHandler gets an error wrapping
+// errors.ErrCallbackExited. Without that, the internal channel would fill
+// and hold up the subscriptions of the client.
 func (s *Subscription) pump(ctx context.Context, notifyCh chan<- *DataChangeMessage, cb MsgHandler) {
+	returned := false
+	defer s.pumpExited(ctx, notifyCh, cb, &returned)
+	s.pumpLoop(ctx, notifyCh, cb)
+	returned = true
+}
+
+// pumpExited starts the pump again when it did not return.
+func (s *Subscription) pumpExited(ctx context.Context, notifyCh chan<- *DataChangeMessage, cb MsgHandler, returned *bool) {
+	if *returned {
+		return
+	}
+	// deliver recovers the panics of the MsgHandler.
+	s.sendError(fmt.Errorf("monitor: subscription %d: %w", s.sub.ID(), errors.ErrCallbackExited))
+	go s.pump(ctx, notifyCh, cb)
+}
+
+// deliver calls the MsgHandler with msg. A panic of the handler is recovered
+// and handed to the ErrHandler, wrapping errors.ErrCallbackPanicked; msg
+// does not count as delivered.
+func (s *Subscription) deliver(cb MsgHandler, msg *DataChangeMessage) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.sendError(fmt.Errorf("monitor: subscription %d: %w: %v", s.sub.ID(), errors.ErrCallbackPanicked, r))
+		}
+	}()
+	cb(s, msg)
+	atomic.AddUint64(&s.delivered, 1)
+}
+
+// pumpLoop is the loop of pump.
+func (s *Subscription) pumpLoop(ctx context.Context, notifyCh chan<- *DataChangeMessage, cb MsgHandler) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -258,8 +299,7 @@ func (s *Subscription) pump(ctx context.Context, notifyCh chan<- *DataChangeMess
 							s.sendError(ErrSlowConsumer)
 						}
 					} else if cb != nil {
-						cb(s, out)
-						atomic.AddUint64(&s.delivered, 1)
+						s.deliver(cb, out)
 					} else {
 						s.sendError(fmt.Errorf("monitor: internal error: neither channel nor callback is set"))
 					}

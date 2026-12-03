@@ -12,6 +12,13 @@ import (
 // All methods are called synchronously; implementations must be non-blocking
 // (e.g. increment an atomic counter, send on a buffered channel).
 //
+// They are called on the goroutine that sends the request: the caller's, or
+// one of the client (the connection monitor, the publish loop, the session
+// keep-alive). A panic is recovered and logged and does not change the
+// result of the request. A method that ends its goroutine (runtime.Goexit)
+// ends the request; a goroutine of the client is started again, the
+// connection monitor closes the connection (see [WithConnStateHandler]).
+//
 // Attach an implementation via [WithMetrics].
 type ClientMetrics interface {
 	// OnRequest is called before the request is sent to the server.

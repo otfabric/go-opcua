@@ -137,8 +137,7 @@ func (c *Client) startServerStateReads(ctx context.Context) (stop func()) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	c.goWorker(ctx, "server state reads", done, func(ctx context.Context) {
 		t := time.NewTicker(c.cfg.serverStateInterval)
 		defer t.Stop()
 		for {
@@ -149,7 +148,7 @@ func (c *Client) startServerStateReads(ctx context.Context) (stop func()) {
 			case <-t.C:
 			}
 		}
-	}()
+	})
 	return func() {
 		cancel()
 		<-done

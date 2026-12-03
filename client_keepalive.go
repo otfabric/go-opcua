@@ -54,10 +54,7 @@ func (c *Client) startKeepAlive(ctx context.Context) (stop func()) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		c.keepSessionAlive(ctx)
-	}()
+	c.goWorker(ctx, "session keep-alive", done, c.keepSessionAlive)
 	return func() {
 		cancel()
 		<-done

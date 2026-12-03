@@ -812,11 +812,13 @@ func (c *Client) monitorSubscriptions(ctx context.Context) {
 
 		inflight++
 		go func() {
+			// Deferred: a callback that ends the goroutine
+			// (runtime.Goexit, ClientMetrics) gives the place back too.
+			defer func() { done <- struct{}{} }()
 			if err := c.publish(ctx); err != nil {
 				c.cfg.logger.Debug("monitorSubscriptions: error", "error", err)
 				c.pausePublishIfGen(gen)
 			}
-			done <- struct{}{}
 		}()
 	}
 }

@@ -235,12 +235,15 @@ func (c *Client) startTokenRenewal(ctx context.Context) (stop func()) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		select {
-		case <-ctx.Done():
-			return
-		case <-c.renewTokens:
+	started := false // set once, by the goroutines of goWorker in turn
+	c.goWorker(ctx, "issued token renewal", done, func(ctx context.Context) {
+		if !started {
+			select {
+			case <-ctx.Done():
+				return
+			case <-c.renewTokens:
+			}
+			started = true
 		}
 		t := time.NewTimer(c.tokenRenewalStep(ctx))
 		defer t.Stop()
@@ -252,7 +255,7 @@ func (c *Client) startTokenRenewal(ctx context.Context) (stop func()) {
 				t.Reset(c.tokenRenewalStep(ctx))
 			}
 		}
-	}()
+	})
 	return func() {
 		cancel()
 		<-done

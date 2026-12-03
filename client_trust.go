@@ -116,6 +116,12 @@ type UntrustedCertificateHandler func(chain []*x509.Certificate) error
 // Bad_CertificateUntrusted. h must be safe for concurrent use and must not
 // call the Client. While it decides about a renewal the connection goes on
 // with the SecurityToken in use, which has a quarter of its lifetime left.
+//
+// A handler that panics refuses the certificate; the panic is recovered and
+// logged, and the error wraps errors.ErrCallbackPanicked. A handler that ends
+// its goroutine (runtime.Goexit) refuses it too: the connection being opened
+// or validated again is closed, and so is the client when it happens in
+// [Client.Connect] or on the connection monitor.
 func OnUntrustedCertificate(h UntrustedCertificateHandler) Option {
 	return func(cfg *Config) error {
 		cfg.certValidator.onUntrusted = h
@@ -184,10 +190,27 @@ func (c *Client) SetTrustList(tl *ua.TrustListDataType) error {
 	if p == nil || p.sc != c.SecureChannel() {
 		return nil // not connected
 	}
-	if err := c.recheckPeer(p.pc.Certificate); err != nil {
-		c.closeRefused(p.sc, err)
-	}
+	c.recheckOrClose(p.sc, p.pc.Certificate)
 	return nil
+}
+
+// recheckOrClose validates der, the server certificate of sc, again, and
+// closes sc when it is refused. An UntrustedCertificateHandler that ends the
+// goroutine (runtime.Goexit) refuses it too. It reports whether sc stays.
+func (c *Client) recheckOrClose(sc *uasc.SecureChannel, der []byte) bool {
+	returned := false
+	defer func() {
+		if !returned {
+			c.closeRefused(sc, errors.ErrCallbackExited)
+		}
+	}()
+	err := c.recheckPeer(der)
+	returned = true
+	if err != nil {
+		c.closeRefused(sc, err)
+		return false
+	}
+	return true
 }
 
 // closeRefused closes sc, the channel of the client, whose server certificate
@@ -234,8 +257,7 @@ func (c *Client) watchPeer(sc *uasc.SecureChannel) {
 			case <-t.C:
 			}
 			if p := c.peer.Load(); p != nil && p.sc == sc && c.SecureChannel() == sc {
-				if err := c.recheckPeer(p.pc.Certificate); err != nil {
-					c.closeRefused(sc, err)
+				if !c.recheckOrClose(sc, p.pc.Certificate) {
 					return
 				}
 			}
@@ -558,11 +580,23 @@ func (c *Client) checkServerCertificate(der []byte) (bool, error) {
 	if endpoint := c.endpoint(); !hasHostName(leaf, endpoint) {
 		return false, fmt.Errorf("%w; it cannot be accepted: it is not for the host of %s: %w", err, endpoint, ua.StatusBadCertificateHostNameInvalid)
 	}
-	if herr := c.cfg.certValidator.onUntrusted(slices.Clone(untrusted.chain)); herr != nil {
+	if herr := c.askUntrusted(slices.Clone(untrusted.chain)); herr != nil {
 		return false, fmt.Errorf("%w: %w", err, herr)
 	}
 	c.cfg.logger.Warn("accepting a server certificate that is not trusted", "subject", leaf.Subject.String())
 	return false, nil
+}
+
+// askUntrusted asks the UntrustedCertificateHandler about chain. A handler
+// that panics refuses the certificate.
+func (c *Client) askUntrusted(chain []*x509.Certificate) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			c.logCallbackPanic("UntrustedCertificateHandler", r)
+			err = fmt.Errorf("%w: %v", errors.ErrCallbackPanicked, r)
+		}
+	}()
+	return c.cfg.certValidator.onUntrusted(chain)
 }
 
 // checkHostName checks that the certificate der is for the host of the endpoint

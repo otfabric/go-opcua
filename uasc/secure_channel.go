@@ -1521,14 +1521,33 @@ func (s *SecureChannel) scheduleRenewal(instance *channelInstance) {
 
 // checkServerCertificate has the RenewalCertificateValidator check the
 // server certificate before a renewal. If it is refused the channel closes.
-func (s *SecureChannel) checkServerCertificate() error {
+// A validator that panics or ends the goroutine (runtime.Goexit) refuses it.
+func (s *SecureChannel) checkServerCertificate() (err error) {
 	if s.cfg.RenewalCertificateValidator == nil || s.cfg.SecurityMode == ua.MessageSecurityModeNone {
 		return nil
 	}
-	err := s.cfg.RenewalCertificateValidator(s.serverCert)
-	if err == nil {
+	returned := false
+	defer func() {
+		if returned {
+			return
+		}
+		cause := errors.ErrCallbackExited
+		if r := recover(); r != nil {
+			cause = fmt.Errorf("%w: %v", errors.ErrCallbackPanicked, r)
+		}
+		err = s.refuseRenewal(cause)
+	}()
+	verr := s.cfg.RenewalCertificateValidator(s.serverCert)
+	returned = true
+	if verr == nil {
 		return nil
 	}
+	return s.refuseRenewal(verr)
+}
+
+// refuseRenewal closes the channel whose server certificate the
+// RenewalCertificateValidator refused for err, and reports it.
+func (s *SecureChannel) refuseRenewal(err error) error {
 	err = fmt.Errorf("opcua: security token renewal refused: %w", err)
 	select {
 	case <-s.closing:

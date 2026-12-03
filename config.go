@@ -1126,6 +1126,13 @@ func SendBufferSize(n uint32) Option {
 }
 
 // WithConnStateHandler sets a callback for receiving client connection state changes.
+//
+// The handler is called on the goroutine that changes the state: the caller
+// of Connect or Close, or the connection monitor. A panic of the handler is
+// recovered and logged and changes nothing. A handler that ends the goroutine
+// of the connection monitor (runtime.Goexit) ends the monitoring of the
+// connection: the client closes its session and its secure channel, no longer
+// reconnects, and reports Closed.
 func WithConnStateHandler(h func(ConnState)) Option {
 	return func(cfg *Config) error {
 		cfg.stateFunc = h
@@ -1148,7 +1155,9 @@ func WithConnStateChan(ch chan<- ConnState) Option {
 // subscription after each automatic reconnect recovery attempt.
 //
 // The handler is called synchronously from the reconnect goroutine and must
-// not block. It receives a [SubscriptionRecoveryEvent] describing the outcome
+// not block. A panic of the handler is recovered and logged; a handler that
+// ends the goroutine (runtime.Goexit) ends the connection, as for
+// [WithConnStateHandler]. It receives a [SubscriptionRecoveryEvent] describing the outcome
 // for each subscription: whether it was transferred, republished, recreated,
 // partially recovered, or lost due to an unrecoverable gap.
 //

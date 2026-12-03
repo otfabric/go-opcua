@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+
+package opcua_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/x509"
+	"io"
+	"runtime"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/testutil"
+	"github.com/otfabric/go-opcua/ua"
+)
+
+// runToEnd runs f on a goroutine of its own and reports whether f returned
+// (false: the goroutine was ended by runtime.Goexit).
+func runToEnd(f func()) (returned bool) {
+	done := make(chan bool, 1)
+	go func() {
+		ok := false
+		defer func() { done <- ok }()
+		f()
+		ok = true
+	}()
+	return <-done
+}
+
+// goroutinesIn counts the goroutines whose stack has fn.
+func goroutinesIn(fn string) int {
+	buf := make([]byte, 1<<22)
+	buf = buf[:runtime.Stack(buf, true)]
+	n := 0
+	for _, g := range bytes.Split(buf, []byte("\n\n")) {
+		if bytes.Contains(g, []byte(fn)) {
+			n++
+		}
+	}
+	return n
+}
+
+// untrustedServer starts a server whose certificate the trust list of the
+// client does not contain, and returns the options of a client of it with
+// the handler h.
+func untrustedServer(t *testing.T) (string, func(h opcua.UntrustedCertificateHandler, extra ...opcua.Option) []opcua.Option) {
+	url, _, opts := untrustedServerList(t)
+	return url, opts
+}
+
+// untrustedServerList is untrustedServer that also returns the trust list of
+// the client.
+func untrustedServerList(t *testing.T) (string, *ua.TrustListDataType, func(h opcua.UntrustedCertificateHandler, extra ...opcua.Option) []opcua.Option) {
+	t.Helper()
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	_, ep, url := renewalServer(t, p.server)
+	none := p.list(t)
+	none.TrustedCertificates, none.IssuerCertificates = nil, [][]byte{p.root.Cert, p.inter.Cert}
+	return url, none, func(h opcua.UntrustedCertificateHandler, extra ...opcua.Option) []opcua.Option {
+		return renewalClientOpts(t, ep, append([]opcua.Option{opcua.TrustList(none), opcua.OnUntrustedCertificate(h)}, extra...)...)
+	}
+}
+
+// An UntrustedCertificateHandler that panics refuses the certificate. One
+// that ends the goroutine of Connect (runtime.Goexit) leaves nothing open:
+// the client is closed, the secure channel too, and its renewal does not
+// run.
+func TestUntrustedHandlerFailsAtConnect(t *testing.T) {
+	url, opts := untrustedServer(t)
+	t.Run("panic", func(t *testing.T) {
+		c, err := opcua.NewClient(url, opts(func([]*x509.Certificate) error { panic("handler") })...)
+		require.NoError(t, err)
+		err = c.Connect(context.Background())
+		require.ErrorIs(t, err, errors.ErrCallbackPanicked)
+		require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+		require.Equal(t, opcua.Closed, c.State())
+		require.Nil(t, c.SecureChannel())
+	})
+	t.Run("Goexit", func(t *testing.T) {
+		var states []opcua.ConnState
+		c, err := opcua.NewClient(url, opts(func([]*x509.Certificate) error { runtime.Goexit(); return nil },
+			opcua.WithConnStateHandler(func(s opcua.ConnState) { states = append(states, s) }))...)
+		require.NoError(t, err)
+		require.False(t, runToEnd(func() { _ = c.Connect(context.Background()) }))
+		require.Equal(t, opcua.Closed, c.State())
+		require.Equal(t, []opcua.ConnState{opcua.Connecting, opcua.Closed}, states)
+		require.Nil(t, c.SecureChannel())
+		require.Eventually(t, func() bool { return goroutinesIn("uasc.(*SecureChannel).scheduleRenewal") == 0 }, recoveryTimeout, 10*time.Millisecond,
+			"the renewal of the channel the handler did not accept")
+	})
+}
+
+// A handler that ends the goroutine of a scheduled renewal refuses the
+// renewal: the channel closes and the client reconnects, asking the handler
+// again. One that ends the goroutine of the connection monitor when it
+// reconnects ends the connection: the client is Closed and has no channel.
+func TestUntrustedHandlerExitsAtRenewal(t *testing.T) {
+	url, opts := untrustedServer(t)
+	for _, tt := range []struct {
+		name   string
+		always bool
+	}{{"once", false}, {"always", true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			var connected atomic.Bool
+			var exits atomic.Int32
+			c, err := opcua.NewClient(url, opts(func([]*x509.Certificate) error {
+				if connected.Load() && (tt.always || exits.Load() == 0) {
+					exits.Add(1)
+					runtime.Goexit()
+				}
+				return nil
+			}, opcua.AutoReconnect(true), opcua.Lifetime(time.Second))...)
+			require.NoError(t, err)
+			defer func() { _ = c.Close(context.Background()) }()
+			require.NoError(t, c.Connect(context.Background()))
+			connected.Store(true)
+			if !tt.always {
+				require.Eventually(t, func() bool { return exits.Load() == 1 && c.State() == opcua.Connected && readCurrentTime(c) == nil },
+					recoveryTimeout, 20*time.Millisecond, "reconnected after the renewal was refused")
+				return
+			}
+			waitState(t, c, opcua.Closed)
+			require.Nil(t, c.SecureChannel())
+			require.Error(t, readCurrentTime(c))
+			require.GreaterOrEqual(t, exits.Load(), int32(2), "the renewal and the reconnect")
+		})
+	}
+}
+
+// A handler that ends the goroutine of SetTrustList refuses the certificate
+// of the connection, which is closed.
+func TestUntrustedHandlerExitsInSetTrustList(t *testing.T) {
+	url, none, opts := untrustedServerList(t)
+	var exit atomic.Bool
+	c := connectCovClient(t, url, opts(func([]*x509.Certificate) error {
+		if exit.Load() {
+			runtime.Goexit()
+		}
+		return nil
+	})...)
+	sc := c.SecureChannel()
+	require.NotNil(t, sc)
+	exit.Store(true)
+	require.False(t, runToEnd(func() { _ = c.SetTrustList(none) }))
+	select {
+	case <-sc.Disconnected():
+	case <-time.After(recoveryTimeout):
+		t.Fatal("the connection is still open")
+	}
+	waitState(t, c, opcua.Closed) // without AutoReconnect
+}
+
+// Over opc.https a handler that ends the goroutine of Connect leaves nothing
+// open, and one that ends the goroutine of the periodic check of the server
+// certificate refuses it: the client reconnects.
+func TestUntrustedHandlerExitsHTTPS(t *testing.T) {
+	p := newRenewalPKI(t, 12*time.Hour, 12*time.Hour, 12*time.Hour, 12*time.Hour)
+	ep, url := renewalHTTPS(t, p.server)
+	none := p.list(t)
+	none.TrustedCertificates, none.IssuerCertificates = nil, [][]byte{p.root.Cert, p.inter.Cert}
+	opts := func(h opcua.UntrustedCertificateHandler, extra ...opcua.Option) []opcua.Option {
+		return renewalClientOpts(t, ep, append([]opcua.Option{opcua.TLSConfig(testutil.TLS(t).ClientConfig()), opcua.TrustList(none), opcua.OnUntrustedCertificate(h)}, extra...)...)
+	}
+	t.Run("Connect", func(t *testing.T) {
+		c, err := opcua.NewClient(url, opts(func([]*x509.Certificate) error { runtime.Goexit(); return nil })...)
+		require.NoError(t, err)
+		require.False(t, runToEnd(func() { _ = c.Connect(context.Background()) }))
+		require.Equal(t, opcua.Closed, c.State())
+		require.Nil(t, c.SecureChannel())
+	})
+	t.Run("check", func(t *testing.T) {
+		var connected atomic.Bool
+		var exits atomic.Int32
+		c := connectCovClient(t, url, opts(func([]*x509.Certificate) error {
+			if connected.Load() && exits.CompareAndSwap(0, 1) {
+				runtime.Goexit()
+			}
+			return nil
+		}, opcua.AutoReconnect(true), opcua.Lifetime(400*time.Millisecond))...)
+		connected.Store(true)
+		require.Eventually(t, func() bool { return exits.Load() == 1 && c.State() == opcua.Connected && readCurrentTime(c) == nil },
+			recoveryTimeout, 20*time.Millisecond, "reconnected after the check")
+	})
+}
+
+// A ConnStateHandler that ends the goroutine of the connection monitor ends
+// the connection: the session and the secure channel are closed before the
+// client reports Closed, and requests fail.
+func TestConnStateHandlerExitsOnMonitor(t *testing.T) {
+	_, url := newScriptedServer(t, nil)
+	var armed atomic.Bool
+	states := make(chan opcua.ConnState, 16)
+	c := newCovClient(t, url, opcua.AutoReconnect(true), opcua.ReconnectInterval(20*time.Millisecond),
+		opcua.WithConnStateHandler(func(s opcua.ConnState) {
+			states <- s
+			if armed.Load() && s == opcua.Disconnected {
+				runtime.Goexit()
+			}
+		}))
+	require.NoError(t, c.Connect(context.Background()))
+	armed.Store(true)
+	c.TestingInjectChannelError(io.EOF)
+	waitState(t, c, opcua.Closed)
+	require.Nil(t, c.SecureChannel())
+	require.Nil(t, c.Session())
+	require.Error(t, readCurrentTime(c))
+	var seen []opcua.ConnState
+	for len(states) > 0 {
+		seen = append(seen, <-states)
+	}
+	require.Equal(t, []opcua.ConnState{opcua.Connecting, opcua.Connected, opcua.Disconnected, opcua.Closed}, seen)
+}
+
+// failMetrics panics in every method, and ends the goroutine (runtime.Goexit)
+// of the first Read in OnRequest.
+type failMetrics struct {
+	armed atomic.Bool
+	reads atomic.Int32
+}
+
+func (m *failMetrics) OnRequest(svc string) {
+	if svc == "Read" && m.armed.Load() && m.reads.Add(1) == 1 {
+		runtime.Goexit()
+	}
+	panic("OnRequest")
+}
+func (*failMetrics) OnResponse(string, time.Duration)     { panic("OnResponse") }
+func (*failMetrics) OnError(string, time.Duration, error) { panic("OnError") }
+func (*failMetrics) OnTimeout(string, time.Duration)      { panic("OnTimeout") }
+
+// ClientMetrics that panic change no result. One that ends the goroutine of
+// a request ends that request only.
+func TestClientMetricsFail(t *testing.T) {
+	_, url := newScriptedServer(t, nil)
+	m := &failMetrics{}
+	c := connectCovClient(t, url, opcua.WithMetrics(m))
+	m.armed.Store(true)
+	require.False(t, runToEnd(func() { _ = readCurrentTime(c) }))
+	require.NoError(t, readCurrentTime(c))
+	_, err := c.WriteValue(context.Background(), ua.NewNumericNodeID(0, 2258), &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(1))})
+	require.NoError(t, err, "a Bad result, not an error")
+}

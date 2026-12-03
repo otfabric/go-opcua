@@ -245,7 +245,8 @@ type ReverseListenerConfig struct {
 	// that are expected to connect. If nil, every server is admitted.
 	//
 	// Filter is called from the goroutines of the listener and must not
-	// block.
+	// block. A Filter that panics or ends its goroutine (runtime.Goexit)
+	// refuses the connection, which Rejected counts.
 	Filter func(*ReverseHello) error
 
 	// HelloTimeout is how long an accepted connection may take to deliver
@@ -433,6 +434,12 @@ func (l *ReverseListener) logWarn(msg string, args ...any) {
 	}
 }
 
+func (l *ReverseListener) logError(msg string, args ...any) {
+	if l.cfg.Logger != nil {
+		l.cfg.Logger.Error(msg, args...)
+	}
+}
+
 func (l *ReverseListener) acceptLoop() {
 	defer l.wg.Done()
 	for {
@@ -475,6 +482,14 @@ func (l *ReverseListener) acceptLoop() {
 // hands the connection to a waiting client or keeps it as pending.
 func (l *ReverseListener) handshake(c *net.TCPConn) {
 	defer l.wg.Done()
+	// A Filter that ends the goroutine (runtime.Goexit) refuses the
+	// connection: its place is given back and it is closed.
+	returned := false
+	defer func() {
+		if !returned {
+			l.filterExited(c)
+		}
+	}()
 
 	_ = c.SetDeadline(time.Now().Add(l.cfg.HelloTimeout))
 	rhe, err := func() (rhe *ReverseHello, err error) {
@@ -488,7 +503,7 @@ func (l *ReverseListener) handshake(c *net.TCPConn) {
 		return readReverseHello(c)
 	}()
 	if err == nil && l.cfg.Filter != nil {
-		if ferr := l.cfg.Filter(rhe); ferr != nil {
+		if ferr := l.filter(rhe); ferr != nil {
 			code := ua.StatusBadTCPEndpointURLInvalid
 			var sc ua.StatusCode
 			if errors.As(ferr, &sc) {
@@ -502,6 +517,7 @@ func (l *ReverseListener) handshake(c *net.TCPConn) {
 		}
 	}
 
+	returned = true
 	l.mu.Lock()
 	delete(l.handshakes, c)
 	l.mu.Unlock()
@@ -520,6 +536,30 @@ func (l *ReverseListener) handshake(c *net.TCPConn) {
 	_ = c.SetDeadline(time.Time{})
 	l.logDebug("reverse listener: received RHE", "remote_addr", c.RemoteAddr(), "server_uri", rhe.ServerURI, "endpoint", rhe.EndpointURL)
 	l.offer(&reverseConn{c: c, rhe: rhe})
+}
+
+// filter asks the Filter about rhe. A Filter that panics refuses it.
+func (l *ReverseListener) filter(rhe *ReverseHello) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			l.logError("reverse listener: Filter panicked", "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			err = fmt.Errorf("%w: %v", errors.ErrCallbackPanicked, r)
+		}
+	}()
+	return l.cfg.Filter(rhe)
+}
+
+// filterExited refuses c, whose Filter ended the goroutine of its handshake
+// (runtime.Goexit).
+func (l *ReverseListener) filterExited(c *net.TCPConn) {
+	l.mu.Lock()
+	delete(l.handshakes, c)
+	l.rejected++
+	l.lastReject = errors.ErrCallbackExited
+	l.mu.Unlock()
+	l.logError("reverse listener: Filter did not return, connection refused", "remote_addr", c.RemoteAddr(), "error", errors.ErrCallbackExited)
+	sendError(c, ua.StatusBadTCPEndpointURLInvalid)
+	_ = c.Close()
 }
 
 // sendError writes an Error message with the given code to c.

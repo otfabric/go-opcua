@@ -414,7 +414,28 @@ const (
 // that monitors the connection and attempts recovery on failure.
 //
 // Connect must be called exactly once. Call [Client.Close] to disconnect.
+//
+// A function of the application that Connect calls and that ends the
+// goroutine of the caller (runtime.Goexit) leaves nothing open: the client
+// is closed as with [Client.Close].
 func (c *Client) Connect(ctx context.Context) error {
+	returned := false
+	defer c.connectExited(&returned)
+	err := c.connect(ctx)
+	returned = true
+	return err
+}
+
+// connectExited closes the client when Connect did not return.
+func (c *Client) connectExited(returned *bool) {
+	if *returned {
+		return
+	}
+	c.cfg.logger.Error("connect did not return, closing the client", "error", errors.ErrCallbackExited)
+	_ = c.Close(context.Background())
+}
+
+func (c *Client) connect(ctx context.Context) error {
 	// During reconnection the secure channel is temporarily nil. This check
 	// is safe because Connect is only called by the user (never by the
 	// reconnect loop), so SecureChannel being nil here means first connect.
@@ -495,6 +516,10 @@ func (c *Client) monitor(ctx context.Context) {
 	defer close(c.monitorDone)
 	defer c.mcancel()
 	defer c.setStateFromMonitor(ctx, Closed)
+	// Before Closed is reported: a monitor that did not return closes the
+	// connection.
+	returned := false
+	defer c.monitorExited(&returned)
 	defer func() {
 		// Close normally waits for the monitor to stop before it closes the
 		// session and the secure channel. It cannot wait when it is called
@@ -515,6 +540,13 @@ func (c *Client) monitor(ctx context.Context) {
 	defer c.startServerStateReads(ctx)()
 	defer c.startTokenRenewal(ctx)()
 
+	c.monitorConnection(ctx)
+	returned = true
+}
+
+// monitorConnection watches the connection and recovers it, until ctx is
+// done or the client gives up.
+func (c *Client) monitorConnection(ctx context.Context) {
 	// retryBroken fires when subscriptions that could not be recreated are
 	// to be tried again. A recreation can fail although the connection is
 	// fine (a request that timed out on a busy server, for example); without
@@ -1068,13 +1100,29 @@ func (c *Client) Dial(ctx context.Context) error {
 		_ = conn.Close()
 		return err
 	}
-	if err := c.installChannel(sc, errCh); err != nil {
+	if err := c.installOpenedChannel(sc, conn, errCh); err != nil {
 		_ = sc.Close()
 		_ = conn.Close()
 		c.setSecureChannel(nil)
 		return err
 	}
 	return nil
+}
+
+// installOpenedChannel is installChannel for sc, opened on conn. When the
+// UntrustedCertificateHandler ends the goroutine (runtime.Goexit), sc and conn
+// are closed: the certificate was not accepted.
+func (c *Client) installOpenedChannel(sc *uasc.SecureChannel, conn *uacp.Conn, errCh chan error) error {
+	returned := false
+	defer func() {
+		if !returned {
+			_ = sc.Close()
+			_ = conn.Close()
+		}
+	}()
+	err := c.installChannel(sc, errCh)
+	returned = true
+	return err
 }
 
 // installChannel validates the server certificate configured with
@@ -1155,7 +1203,17 @@ func (c *Client) dialJSON() error {
 // useDirectChannel makes sc, a channel without UACP connection and secure
 // conversation, the channel of the client.
 func (c *Client) useDirectChannel(sc *uasc.SecureChannel, errCh chan error) error {
-	if err := c.installDirectChannel(sc, errCh); err != nil {
+	// A handler that ends the goroutine (runtime.Goexit) did not accept the
+	// certificate.
+	returned := false
+	defer func() {
+		if !returned {
+			_ = sc.Close()
+		}
+	}()
+	err := c.installDirectChannel(sc, errCh)
+	returned = true
+	if err != nil {
 		_ = sc.Close()
 		return err
 	}
@@ -1283,7 +1341,8 @@ func (c *Client) Close(ctx context.Context) error {
 	// try to close the session but ignore any error
 	// so that we close the underlying channel and connection.
 	_ = c.CloseSession(ctx)
-	c.setState(ctx, Closed)
+	// Closed is reported below, once nothing is open any more.
+	c.atomicState.Store(Closed)
 
 	if sc := c.SecureChannel(); sc != nil {
 		_ = sc.Close()
@@ -1310,6 +1369,10 @@ func (c *Client) Close(ctx context.Context) error {
 	c.closeReverseListener()
 
 	c.closeDone.Store(true)
+
+	// Last: Closed means that nothing is left open, and a state handler
+	// that ends the goroutine (runtime.Goexit) skips nothing.
+	c.setState(ctx, Closed)
 
 	return nil
 }
@@ -1401,7 +1464,7 @@ func (c *Client) setState(ctx context.Context, s ConnState) {
 		}
 	}
 	if c.stateFunc != nil {
-		c.stateFunc(s)
+		c.callStateFunc(s)
 	}
 	n := new(expvar.Int)
 	n.Set(int64(s))
@@ -1412,7 +1475,7 @@ func (c *Client) setState(ctx context.Context, s ConnState) {
 // handler, if any. It is called synchronously from the reconnect goroutine.
 func (c *Client) notifyRecovery(ev SubscriptionRecoveryEvent) {
 	if c.recoveryFunc != nil {
-		c.recoveryFunc(ev)
+		c.callRecoveryFunc(ev)
 	}
 }
 
@@ -2328,19 +2391,19 @@ func (c *Client) doSend(ctx context.Context, req ua.Request, h func(ua.Response)
 	m := c.cfg.metrics
 	if m != nil {
 		svc := serviceName(req)
-		m.OnRequest(svc)
+		c.metricRequest(m, svc)
 		start := time.Now()
 		err := c.sendWithTimeout(ctx, req, c.cfg.sechan.RequestTimeout, h)
 		stats.RecordError(err)
 		d := time.Since(start)
 		if err != nil {
 			if errors.Is(err, ua.StatusBadTimeout) {
-				m.OnTimeout(svc, d)
+				c.metricTimeout(m, svc, d)
 			} else {
-				m.OnError(svc, d, err)
+				c.metricError(m, svc, d, err)
 			}
 		} else {
-			m.OnResponse(svc, d)
+			c.metricResponse(m, svc, d)
 		}
 		return err
 	}
