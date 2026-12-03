@@ -81,6 +81,62 @@ application description: what a server logs or audits about its clients. The
 callbacks are synchronous and must not block. See the
 [server guide](docs/server-guide.md#connection-and-session-events).
 
+## Security events
+
+The server, the client and the PubSub runtime report typed security events to an
+observer that is set with an explicit option. Nothing is reported, built or
+allocated without one; the native audit events of the server
+([Audit events](#audit-events)) are unchanged by it.
+
+| Component | Option | Events |
+|---|---|---|
+| Server | `server.WithSecurityObserver(o, server.SecurityObserverOptions{...})` | connection accepted, closed; channel opened, renewed, refused, closed; session created, activated, refused, closed; identity token rejected; each authorization decision of a request with the check that decided it; limits reached; response prepared, response sent; GetSecurityKeys of the SKS of the server; push management calls; the audit events of gdsserver and fxserver (`ReportAuditEvent`) and what the application reports with `Server.ReportSecurityEvent` |
+| Client | `opcua.WithSecurityObserver(o, queueSize)` | server certificate accepted, refused; OpenSecureChannel, CreateSession, ActivateSession refused; other requests refused for security reasons; notification messages lost (`Bad_MessageNotAvailable`, reconnect gaps); reverse connections refused |
+| PubSub | `pubsub.WithSecurityObserver(o, pubsub.SecurityObserverOptions{...})` | received messages dropped by reason (security, unknown key, security mode, replay, sequence, version, decode, chunk), keyed by the claimed PublisherId, WriterGroupId and DataSetWriterId and the SecurityGroup; ActionRequests refused and admitted; GetSecurityKeys calls of pubsub/sks (`sks.Config.ReportTo`) |
+
+**Delivery.** Each component delivers its events through a bounded queue
+(1024 events unless set) to one goroutine of its own, in the order they happened.
+The component never waits for the observer: an event that finds the queue full is
+dropped and counted (`Server.SecurityEventsDropped`,
+`Client.SecurityEventsDropped`, `PubSub.SecurityEventsDropped`). Close delivers what
+is queued. The cost on the path that reports is building one event and a
+non-blocking channel send.
+
+**Cyclic paths.** The PubSub receive path only counts: a drop or a refused Action
+adds one to a counter of its (kind, reason, keys) and one event per key, with
+`Count` and `Since`, is reported every `FlushInterval` (10 s) and at Close; keys
+beyond `MaxKeys` in an interval are counted under `DropUnkeyed`. The sampling and
+the event delivery of the server report no decisions: they are not requests of a
+client.
+
+**Decisions.** The server reports each refusal of an operation of a request with
+the check that decided it (`DecisionDiagnostics`, `DecisionRolePermissions`,
+`DecisionMandated`, `DecisionAccessController`, `DecisionGuard`) and, with
+`SecurityObserverOptions.Decisions`, each operation of Read, Write,
+HistoryRead, HistoryUpdate, Browse and Call that every check allowed
+(`DecisionAllowed`). `SecurityObserverOptions.Responses` adds
+`SecurityResponsePrepared` (the stage of `ServerMetrics.OnResponse`) and
+`SecurityResponseSent` (the response was written to the connection, or handed to
+the HTTP request of opc.https) for every request.
+
+**Correlation keys** (`server.SecurityKeys`, `opcua.ClientSecurityKeys`,
+`pubsub.SecurityKeys`):
+
+| Key | Scope and uniqueness |
+|---|---|
+| `Connection` | the transport connection of opc.tcp and opc.wss: unique among the connections of the process while it runs; set on connection and channel events; 0 for opcua+uajson and opc.https |
+| `SecureChannelID` | the SecureChannelId: unique among the open channels of the server; may be used again after the channel ended |
+| `TokenID` | the SecurityToken of the channel; a renewal gives a new one, so with `SecureChannelID` it names a generation of the keys |
+| `Session` | an observation identifier: unique among the sessions of the process, never reused, unrelated to the SessionId and the AuthenticationToken, and no credential. Server and client number their sessions apart |
+| `RequestID` | the RequestId of the request on its channel: unique among the requests in flight on the channel |
+| `RequestHandle` | chosen by the client: unique only as far as the client makes it so, at best among the requests of its session |
+| `SubscriptionID` | the subscription, unique in its server while it exists |
+| PubSub `PublisherID`, `WriterGroupID`, `DataSetWriterID` | what the message claims, verified only as far as its security was; the two ids are unique per PublisherId. `SecurityGroupID` is the group whose keys verified the message, or the one the reader requires |
+
+No event carries a key, a password, an identity token, the AuthenticationToken or a
+certificate; a certificate is named by its thumbprint. The observer cannot change an
+outcome ([SECURITY.md](SECURITY.md#security-observations)).
+
 ## Server diagnostics
 
 The server keeps the OPC UA diagnostics of Part 5 §6.3.3 live under

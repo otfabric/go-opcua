@@ -241,6 +241,9 @@ func (w *wssJSONServer) serve(c uacp.MessageConn) {
 		_ = c.Close() // unblocks the writes
 		requests.Wait()
 		w.remove(c)
+		if w.srv.secq != nil {
+			w.srv.securityConnection(SecurityConnectionClosed, 0, remote, transportUAJSON)
+		}
 		w.srv.observeConnectionClosed(remote, opened)
 	}()
 	defer func() {
@@ -248,6 +251,9 @@ func (w *wssJSONServer) serve(c uacp.MessageConn) {
 			logPanic(w.srv.cfg.logger, "serving an opcua+uajson connection", p)
 		}
 	}()
+	if w.srv.secq != nil {
+		w.srv.securityConnection(SecurityConnectionAccepted, 0, remote, transportUAJSON)
+	}
 	w.srv.observeConnectionOpened(remote)
 
 	_ = c.SetReadDeadline(time.Now().Add(wssJSONIdleTimeout))

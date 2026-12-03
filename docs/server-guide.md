@@ -209,6 +209,17 @@ With `server.WithAuditing(true)` the same events are also OPC UA audit
 events, for the clients that monitor the Server object ([audit
 events](#security-audit-events)).
 
+### Security events
+
+`WithSecurityObserver` reports what the server decides and does that matters for
+security as typed `SecurityEvent`s with keys that correlate them: connections,
+channels, sessions, identity tokens, the decisions on the operations of a request
+with the check that decided, limits, and the responses prepared and sent. They go
+through a bounded queue to a goroutine of their own; the server never waits for the
+observer, and what does not fit is dropped and counted (`SecurityEventsDropped`).
+The audit events are not changed by it. See
+[OBSERVABILITY.md](../OBSERVABILITY.md#security-events).
+
 ### Security audit events
 
 With `server.WithAuditing(true)` the server reports the audit events of the

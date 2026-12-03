@@ -1419,6 +1419,41 @@ type ConditionUpdate struct {
 
 ConditionUpdate is a change of the state of a condition made by the application, see [Condition.Update](#func-condition-update). Nil fields are left unchanged.
 
+### type DecisionCheck
+
+```go
+type DecisionCheck string
+```
+
+DecisionCheck names the check that decided a SecurityDecision.
+
+```go
+const (
+	// DecisionAllowed: every check allowed the operation.
+	DecisionAllowed DecisionCheck = "allowed"
+	// DecisionDiagnostics: the access rules of the diagnostics and of push
+	// management (SecurityAdmin for a session's own diagnostics, and so on).
+	DecisionDiagnostics DecisionCheck = "diagnostics"
+	// DecisionRolePermissions: the RolePermissions of the node or its
+	// namespace (Part 3 §4.9, §8.55).
+	DecisionRolePermissions DecisionCheck = "role_permissions"
+	// DecisionMandated: what the specification makes the result for every
+	// user: the node does not exist, its AccessRestrictions, its AccessLevel,
+	// WriteMask or Executable.
+	DecisionMandated DecisionCheck = "mandated"
+	// DecisionAccessController: the AccessController or one of its optional
+	// interfaces.
+	DecisionAccessController DecisionCheck = "access_controller"
+	// DecisionGuard: a Guard.
+	DecisionGuard DecisionCheck = "guard"
+	// DecisionAuthorizer: the Authorizer of a Method of the server (push
+	// management, RoleManagement, files, trust lists, PubSub configuration).
+	DecisionAuthorizer DecisionCheck = "authorizer"
+)
+```
+
+The checks of a SecurityDecision, in the order the server makes them.
+
 ### type DefaultAccessController
 
 ```go
@@ -4897,6 +4932,14 @@ Every change of the RoleSet is written in one call of st after it succeeded in m
 
 It needs WithRoleManagement.
 
+#### func WithSecurityObserver
+
+```go
+func WithSecurityObserver(o SecurityObserver, opts SecurityObserverOptions) Option
+```
+
+WithSecurityObserver sets the observer of the security events of the server (nil: none, the default). Without one the server builds no events and allocates nothing for them.
+
 #### func WithServerDiagnostics
 
 ```go
@@ -6175,6 +6218,111 @@ func SKSNamespace(ns *NodeNameSpace) SKSOption
 
 SKSNamespace selects the namespace the SecurityGroup and SecurityGroupFolder nodes are created in (default: a namespace with the URI DefaultSKSNamespaceURI).
 
+### type SecurityEvent
+
+```go
+type SecurityEvent struct {
+	Kind SecurityEventKind
+	Time time.Time
+	Keys SecurityKeys
+	// Status is the outcome: StatusOK for what was accepted or allowed, the
+	// status of the refusal otherwise.
+	Status ua.StatusCode
+	// Service is the service of the request (Read, Write, Call,
+	// OpenSecureChannel, CreateSession, ActivateSession) or, for
+	// SecurityApplication, what reported it.
+	Service string
+	// Reason tells more where Status does not: why a session was closed, the
+	// name of an application event.
+	Reason string
+	// Check is the check that decided a SecurityDecision.
+	Check DecisionCheck
+	// NodeID is the node of a SecurityDecision: the node, or the Method of a
+	// Call. AttributeID is its Attribute, 0 for none.
+	NodeID      *ua.NodeID
+	AttributeID ua.AttributeID
+	// Limit is the limit of a SecurityLimit, Transport its transport.
+	Limit     LimitKind
+	Transport string
+	// RemoteAddr is the address of the client, nil where it is not known
+	// (opc.https).
+	RemoteAddr net.Addr
+	// SecurityPolicyURI and SecurityMode are those of the secure channel.
+	SecurityPolicyURI string
+	SecurityMode      ua.MessageSecurityMode
+	// IdentityType is the kind of user identity token of a session event.
+	IdentityType ua.UserTokenType
+	// Detail carries what a SecurityApplication event reports.
+	Detail map[string]string
+}
+```
+
+SecurityEvent is a typed observation of what the server decided or did that matters for security. Every event is a copy the observer may keep.
+
+### type SecurityEventKind
+
+```go
+type SecurityEventKind string
+```
+
+SecurityEventKind names what a [SecurityEvent](#type-securityevent) reports.
+
+```go
+const (
+	// SecurityConnectionAccepted: a client connection completed the transport
+	// handshake (Hello/Acknowledge, opc.tcp, reverse and opc.wss).
+	SecurityConnectionAccepted SecurityEventKind = "connection_accepted"
+	// SecurityConnectionClosed: that connection ended.
+	SecurityConnectionClosed SecurityEventKind = "connection_closed"
+	// SecurityChannelOpened: an OpenSecureChannel Issue was answered.
+	SecurityChannelOpened SecurityEventKind = "channel_opened"
+	// SecurityChannelRenewed: an OpenSecureChannel Renew was answered; TokenID
+	// is the new SecurityToken.
+	SecurityChannelRenewed SecurityEventKind = "channel_renewed"
+	// SecurityChannelRefused: an OpenSecureChannel was refused, Status says
+	// why (the client is told Bad_SecurityChecksFailed for the certificate
+	// errors of Part 4 §6.1.3 Table 100).
+	SecurityChannelRefused SecurityEventKind = "channel_refused"
+	// SecurityChannelClosed: a secure channel that was opened ended.
+	SecurityChannelClosed SecurityEventKind = "channel_closed"
+	// SecuritySessionCreated: a CreateSession succeeded.
+	SecuritySessionCreated SecurityEventKind = "session_created"
+	// SecuritySessionActivated: an ActivateSession succeeded.
+	SecuritySessionActivated SecurityEventKind = "session_activated"
+	// SecuritySessionRefused: a CreateSession or ActivateSession (Service)
+	// was refused for another reason than the user identity token.
+	SecuritySessionRefused SecurityEventKind = "session_refused"
+	// SecurityIdentityRejected: an ActivateSession was refused for its user
+	// identity token (Bad_IdentityTokenInvalid, Bad_IdentityTokenRejected,
+	// Bad_UserSignatureInvalid, Bad_UserAccessDenied).
+	SecurityIdentityRejected SecurityEventKind = "identity_rejected"
+	// SecuritySessionClosed: a session ended; Reason says why.
+	SecuritySessionClosed SecurityEventKind = "session_closed"
+	// SecurityDecision: the server decided whether an operation of a request
+	// is allowed; Check names the check that decided.
+	SecurityDecision SecurityEventKind = "decision"
+	// SecurityLimit: a limit of the server was reached (Limit).
+	SecurityLimit SecurityEventKind = "limit"
+	// SecurityResponsePrepared: the handler of a request returned and the
+	// request was audited; the response is queued for sending. Status is the
+	// ServiceResult.
+	SecurityResponsePrepared SecurityEventKind = "response_prepared"
+	// SecurityResponseSent: the response of a request was written to the
+	// connection (opc.tcp, opc.wss) or handed to the HTTP request
+	// (opc.https); Status is not Good when it could not be.
+	SecurityResponseSent SecurityEventKind = "response_sent"
+	// SecurityApplication: an event of a function of the server or of a
+	// package of this module, Service naming it: "push" for push
+	// management, "GetSecurityKeys" for the SKS of the server, the
+	// SourceName of an audit event that gdsserver, fxserver or the
+	// application reported with [Server.ReportAuditEvent] (auditing on or
+	// off); and what the application reports with [Server.ReportSecurityEvent].
+	SecurityApplication SecurityEventKind = "application"
+)
+```
+
+The kinds of [SecurityEvent](#type-securityevent).
+
 ### type SecurityKeyService
 
 ```go
@@ -6226,6 +6374,89 @@ func (h *SecurityKeyService) SecurityGroupNodeID(securityGroupID string) (*ua.No
 ```
 
 SecurityGroupNodeID returns the NodeId of the node of a SecurityGroup.
+
+### type SecurityKeys
+
+```go
+type SecurityKeys struct {
+	// Connection identifies the transport connection of opc.tcp and
+	// opc.wss: unique among the connections of the process while it runs. It
+	// is set on the connection and channel events, and 0 for opcua+uajson and
+	// opc.https, which have none of their own.
+	Connection uint32
+	// SecureChannelID is the SecureChannelId the server assigned: unique
+	// among the open channels of the server, and may be used again after
+	// its channel ended.
+	SecureChannelID uint32
+	// TokenID is the SecurityToken of the channel (its generation): a renewal
+	// gives a new one.
+	TokenID uint32
+	// Session is an identifier of the session for observation only: unique
+	// among the sessions of the process, never reused, and unrelated to the
+	// SessionId and the AuthenticationToken. It is not a credential.
+	Session uint64
+	// RequestID is the RequestId of the request on its secure channel (Part 6
+	// §6.7.2.4): unique among the requests in flight on the channel.
+	RequestID uint32
+	// RequestHandle is the RequestHandle the client gave the request (Part 4
+	// §7.32): chosen by the client, it is unique only as far as the client
+	// makes it so, at best among the requests of its session.
+	RequestHandle uint32
+	// SubscriptionID is the subscription of an event of the application
+	// (ReportSecurityEvent), if any: unique in the server while it exists.
+	SubscriptionID uint32
+}
+```
+
+SecurityKeys correlate the \[SecurityEvent]s of one connection, channel, session, request and subscription. A zero key is not known or does not apply.
+
+### type SecurityObserver
+
+```go
+type SecurityObserver interface {
+	ObserveSecurity(SecurityEvent)
+}
+```
+
+SecurityObserver receives the \[SecurityEvent]s of a server.
+
+Events are delivered on one goroutine of their own, in the order they happened, through a queue of SecurityObserverOptions.QueueSize events: the server never waits for the observer. An event that finds the queue full is dropped and counted ([Server.SecurityEventsDropped](#func-server-securityeventsdropped)). The observer cannot change an outcome: it is told after the fact, a panic is recovered and logged, and one that ends its goroutine (runtime.Goexit) is logged and another goroutine delivers the next events.
+
+### type SecurityObserverFunc
+
+```go
+type SecurityObserverFunc func(SecurityEvent)
+```
+
+SecurityObserverFunc is a function that is a [SecurityObserver](#type-securityobserver).
+
+#### func (SecurityObserverFunc) ObserveSecurity
+
+```go
+func (f SecurityObserverFunc) ObserveSecurity(e SecurityEvent)
+```
+
+ObserveSecurity calls f.
+
+### type SecurityObserverOptions
+
+```go
+type SecurityObserverOptions struct {
+	// QueueSize is the number of events that wait for the observer; 0 is
+	// 1024.
+	QueueSize int
+	// Decisions reports a SecurityDecision for every operation of a request
+	// that the server checks, the allowed ones too. Without it only refusals
+	// are reported. Decisions of sampling and of event delivery are never
+	// reported: they are not requests of a client.
+	Decisions bool
+	// Responses reports SecurityResponsePrepared and SecurityResponseSent for
+	// every request; without it neither is reported.
+	Responses bool
+}
+```
+
+SecurityObserverOptions are the options of [WithSecurityObserver](#func-withsecurityobserver).
 
 ### type Server
 
@@ -6297,6 +6528,8 @@ type Server struct {
 
 	// auditing tells whether the server reports audit events
 	// (WithAuditing, SetAuditing).
+
+	// secq delivers the events of the SecurityObserver; nil without one.
 
 	// histMu guards historian and historyCPs, which SetHistorian replaces
 	// while services and event reports use them.
@@ -6952,6 +7185,14 @@ ReportEvent reports an event at the Server Object, "the root notifier of a Serve
 
 Clients subscribe to the notifiers whose EventNotifier attribute has the SubscribeToEvents bit (Part 3 §5.5.1, §8.59), which the application sets.
 
+#### func (Server) ReportSecurityEvent
+
+```go
+func (s *Server) ReportSecurityEvent(e SecurityEvent)
+```
+
+ReportSecurityEvent hands a copy of e to the SecurityObserver of the server, as a SecurityApplication event when its Kind is empty and stamped now when its Time is zero: what the application decides or does that matters for security, correlated with the events of the server. It never waits and does nothing without an observer.
+
 #### func (Server) ReservePubSubIDs
 
 ```go
@@ -6985,6 +7226,14 @@ func (s *Server) RoleSet() *RoleSet
 ```
 
 RoleSet returns the managed RoleSet, nil without [WithRoleManagement](#func-withrolemanagement).
+
+#### func (Server) SecurityEventsDropped
+
+```go
+func (s *Server) SecurityEventsDropped() uint64
+```
+
+SecurityEventsDropped is the number of security events that were not delivered because the queue of the SecurityObserver was full or the server was closed.
 
 #### func (Server) ServeFile
 

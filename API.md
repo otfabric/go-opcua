@@ -85,6 +85,7 @@ Complete reference for all public types, functions, and interfaces in `github.co
   - [HistoryProvider](#historyprovider)
   - [ServerMetrics](#servermetrics)
   - [SessionObserver](#sessionobserver)
+  - [SecurityObserver](#securityobserver)
   - [Push certificate management (server)](#push-certificate-management-server)
   - [Files (server)](#files-server)
   - [Role management (server)](#role-management-server)
@@ -1014,6 +1015,7 @@ All option functions return `Option` and are passed to `NewClient`:
 | `WithConnStateChan(ch chan<- ConnState)` | Connection state channel |
 | `WithSubscriptionRecoveryHandler(f func(SubscriptionRecoveryEvent))` | Per-subscription reconnect recovery callback (must not block; see [Subscription recovery](#subscription-recovery)) |
 | `WithMetrics(m ClientMetrics)` | Metrics handler |
+| `WithSecurityObserver(o ClientSecurityObserver, queueSize int)` | Typed security events (`ClientSecurityEvent`) through a bounded queue of `queueSize` events (0: 1024); `Client.SecurityEventsDropped` counts what did not fit. See [OBSERVABILITY.md](OBSERVABILITY.md#security-events) |
 | `WithRetryPolicy(p RetryPolicy)` | Retry policy |
 | `WithLogger(l *slog.Logger)` | Logger (`*slog.Logger`; silent by default; `nil` restores silent) |
 | `AllowObsoleteSecurityPolicies(policies...)` | Allow Basic128Rsa15 or Basic256, each by name; refused without it |
@@ -2020,6 +2022,7 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithQuery(enabled bool)` | Serve QueryFirst / QueryNext (default off: `BadServiceUnsupported`); results honour the access controller and AccessRestrictions as Browse and Read do |
 | `WithMetrics(m ServerMetrics)` | Metrics handler |
 | `WithSessionObserver(o SessionObserver)` | Told about client connections and sessions as they begin and end; see [SessionObserver](#sessionobserver) |
+| `WithSecurityObserver(o SecurityObserver, opts SecurityObserverOptions)` | Typed security events through a bounded queue; see [SecurityObserver](#securityobserver) |
 | `WithAccessController(ac AccessController)` | Access controller |
 | `EnableNodeManagement()` | Serve AddNodes, AddReferences, DeleteNodes and DeleteReferences (off by default: `Bad_ServiceUnsupported`); every operation is authorized, see [AccessController](#accesscontroller) |
 | `WithModelChangeEvents(enabled bool)` | Maintain the NodeVersion of the nodes that have one and report their changes in GeneralModelChangeEvents, report SemanticChangeEvents and the SemanticsChanged bit (Part 3 §9.32, §9.33; default true); `false` restores v1.42 and earlier. See the [server guide](docs/server-guide.md#model-change-and-semantic-change-events) |
@@ -3197,6 +3200,51 @@ completed. Sessions that
 were never activated are not reported. See the
 [server guide](docs/server-guide.md#connection-and-session-events).
 
+### SecurityObserver
+
+```go
+type SecurityObserver interface {
+    ObserveSecurity(SecurityEvent)
+}
+type SecurityObserverFunc func(SecurityEvent)
+
+type SecurityObserverOptions struct {
+    QueueSize int  // events that wait for the observer; 0 is 1024
+    Decisions bool // report the allowed operations too, not only the refusals
+    Responses bool // report SecurityResponsePrepared and SecurityResponseSent
+}
+
+func WithSecurityObserver(o SecurityObserver, opts SecurityObserverOptions) Option
+func (s *Server) SecurityEventsDropped() uint64
+func (s *Server) ReportSecurityEvent(e SecurityEvent) // SecurityApplication when Kind is empty
+
+type SecurityEvent struct {
+    Kind              SecurityEventKind // SecurityConnectionAccepted, SecurityChannelOpened, SecurityDecision, ...
+    Time              time.Time
+    Keys              SecurityKeys      // Connection, SecureChannelID, TokenID, Session, RequestID, RequestHandle, SubscriptionID
+    Status            ua.StatusCode
+    Service           string
+    Reason            string
+    Check             DecisionCheck     // DecisionAllowed, DecisionDiagnostics, DecisionRolePermissions, DecisionMandated, DecisionAccessController, DecisionGuard, DecisionAuthorizer
+    NodeID            *ua.NodeID
+    AttributeID       ua.AttributeID
+    Limit             LimitKind
+    Transport         string
+    RemoteAddr        net.Addr
+    SecurityPolicyURI string
+    SecurityMode      ua.MessageSecurityMode
+    IdentityType      ua.UserTokenType
+    Detail            map[string]string
+}
+```
+
+Delivered in order on one goroutine of their own; the server never waits: what
+does not fit in the queue is dropped and counted. A panic of the observer is
+recovered and logged, one that ends its goroutine is logged and delivery goes on.
+`SecurityKeys.Session` is an observation identifier, not the SessionId or the
+AuthenticationToken. The events, their keys and the cost are in
+[OBSERVABILITY.md](OBSERVABILITY.md#security-events).
+
 ### Push certificate management (server)
 
 ```go
@@ -3655,8 +3703,30 @@ configuration (`*ConfigError`), `NewMemoryDataSource` holds values to publish.
 | `pubsub/jsonmsg` | `Encode`, `Decode`, `DecodeAny`, `EncodeMetaData` / `DecodeMetaData`, `EncodeStatus` / `DecodeStatus`, `MessageType`, `MaxCorrelationData` (4096: CorrelationData, String PublisherId and RequestorId, also in UADP) |
 | `pubsub/transport` | `Open(ctx, Config)`, `Connection`, `Register`; `udp` registers `opc.udp`, `eth` registers `opc.eth` (`ParseURL`, `Address`, `EtherType`, `MaxPayload`, `ErrNotSupported`, `Supported`), `mqtt` registers `mqtt` and `mqtts`, `amqp` registers `amqp` and `amqps` |
 | `pubsub/security` | `Aes128CTR()`, `Aes256CTR()`, `PolicyByURI`, `KeyRing`, `KeyRings`, `KeyService` (`AddSecurityGroup`, `GetSecurityKeys`, `InvalidateKeys`, `ForceKeyRotation`, `KeySource`) |
-| `pubsub/sks` | `GetSecurityKeys`, `SetSecurityKeys`, `Push`, `NewKeySource(ctx, Config)` |
+| `pubsub/sks` | `GetSecurityKeys`, `SetSecurityKeys`, `Push`, `NewKeySource(ctx, Config)`; `Config.ReportTo` reports the GetSecurityKeys calls of a KeySource to the SecurityObserver of a runtime (the Puller sets it) |
 | `pubsub/remote` | `New(*opcua.Client)`; `AddConnection`, `AddWriterGroup`, `AddReaderGroup`, `AddDataSetWriter`, `AddDataSetReader`, `AddPublishedDataItems`, `AddPublishedDataItemsTemplate`, `Remove*`, `Enable`, `Disable`, `State`, `Property`, `Connections`, `WriterGroups`, `ReaderGroups`, `DataSetWriters`, `DataSetReaders`, `PublishedDataSets` |
+
+### Security observations
+
+```go
+func WithSecurityObserver(o SecurityObserver, opts SecurityObserverOptions) Option
+func (p *PubSub) SecurityEventsDropped() uint64
+func (p *PubSub) ReportSecurityEvent(e SecurityEvent)
+
+type SecurityObserverOptions struct {
+    QueueSize     int           // 0: 1024
+    FlushInterval time.Duration // 0: DefaultSecurityFlushInterval (10 s)
+    MaxKeys       int           // keys counted per interval; 0: 1024, the rest under DropUnkeyed
+}
+```
+
+`SecurityEvent` has `Kind` (`SecurityMessagesDropped`, `SecurityActionRefused`,
+`SecurityActionAdmitted`, `SecurityKeysReceived`, `SecurityKeysRefused`,
+`SecurityApplication`), `Keys` (the components, the claimed PublisherId,
+WriterGroupId and DataSetWriterId, the SecurityGroupId, the RequestorId, RequestId
+and ActionTargetId), `Reason` (a `DropReason`), `Count` and `Since` for counted
+events, `Status`, `FirstTokenID` and `SecurityPolicyURI`; never key material. The
+receive path only counts; see [OBSERVABILITY.md](OBSERVABILITY.md#security-events).
 
 ### Server integration
 
@@ -4452,6 +4522,11 @@ The symmetric algorithm of `ECC_nistP256_AesGcm`, `ECC_nistP256_ChaChaPoly` and 
 ## Package `uasc`
 
 Secure conversation layer.
+
+```go
+func (s *SecureChannel) SecureChannelID() uint32 // 0 while the channel is not open
+func (s *SecureChannel) SecurityTokenID() uint32 // the TokenId of the token that secures what it sends; a renewal changes it
+```
 
 ### HTTPS (Part 6 §7.4)
 

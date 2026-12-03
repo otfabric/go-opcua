@@ -1062,6 +1062,14 @@ RemoteCertificate returns the DER encoded application instance certificate of th
 func (s *SecureChannel) Renew(ctx context.Context) error
 ```
 
+#### func (SecureChannel) SecureChannelID
+
+```go
+func (s *SecureChannel) SecureChannelID() uint32
+```
+
+SecureChannelID returns the SecureChannelId the server assigned to the channel (Part 6 §6.7.6), 0 while the channel is not open. It is unique among the open channels of that server and may be used again for another channel after this one ended. It is not a secret: it travels in the clear in every message of the channel.
+
 #### func (SecureChannel) SecurityMode
 
 ```go
@@ -1077,6 +1085,14 @@ func (s *SecureChannel) SecurityPolicyURI() string
 ```
 
 SecurityPolicyURI returns the security policy URI configured for this channel.
+
+#### func (SecureChannel) SecurityTokenID
+
+```go
+func (s *SecureChannel) SecurityTokenID() uint32
+```
+
+SecurityTokenID returns the TokenId of the SecurityToken that secures the messages the channel sends (Part 6 §6.7.6), 0 while the channel is not open. A renewal of the token changes it; with SecureChannelID it names a generation of the keys of the channel. It is not a secret.
 
 #### func (SecureChannel) SendMsgWithContext
 

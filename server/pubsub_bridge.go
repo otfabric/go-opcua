@@ -656,7 +656,7 @@ func (m *pubsubModel) mayConfigure(ctx context.Context, oid *ua.NodeID, method u
 		return noDone, sc
 	}
 	if a := m.s.cfg.pubsubAuth; a != nil {
-		if sc := decided(a(ctx, caller.clone(), name)); sc != ua.StatusOK {
+		if sc := authorizedBy(ctx, name, decided(a(ctx, caller.clone(), name))); sc != ua.StatusOK {
 			done()
 			return noDone, sc
 		}

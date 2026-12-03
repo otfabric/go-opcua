@@ -614,6 +614,24 @@ goroutine it ended goes to Error with `pubsub.ErrCallbackExited` and starts
 again after its RetryInterval, with a new transport; the callbacks queued after
 it still run.
 
+### Security observations
+
+`pubsub.WithSecurityObserver(o, pubsub.SecurityObserverOptions{...})` reports
+typed security events of the runtime through a bounded queue (`QueueSize`, 1024;
+what does not fit is counted by `PubSub.SecurityEventsDropped`). The receive path
+only counts: a message the runtime drops, or an ActionRequest it refuses, adds one
+to a counter of its kind, `DropReason` and `SecurityKeys` (the connection and
+reader, the PublisherId, WriterGroupId and DataSetWriterId the message claims, the
+SecurityGroupId); every `FlushInterval` (10 s) and at Close one
+`SecurityMessagesDropped` or `SecurityActionRefused` event per key carries `Count`
+and `Since`, and keys beyond `MaxKeys` in an interval are counted under
+`DropUnkeyed`. Admitted ActionRequests (`SecurityActionAdmitted`) and the
+GetSecurityKeys calls of pubsub/sks (`SecurityKeysReceived`, `SecurityKeysRefused`;
+a KeySource with `Config.ReportTo`, which the Puller sets) are reported as they
+happen. No event carries key material. With an observer, Close stops the goroutine
+that reports. Without one nothing is counted and the receive path allocates nothing
+more. See [OBSERVABILITY.md](../OBSERVABILITY.md#security-events).
+
 ## Configure a remote server
 
 ```go

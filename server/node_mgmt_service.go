@@ -193,7 +193,7 @@ func (s *NodeManagementService) mayChangeEnd(ctx context.Context, sess *session,
 		if nid.Namespace() == 0 {
 			return ua.StatusOK
 		}
-		return decided(ac.CheckWrite(ctx, sess.handle(), nid))
+		return s.srv.refusedBy(ctx, DecisionAccessController, nid, 0, decided(ac.CheckWrite(ctx, sess.handle(), nid)))
 	}
 }
 
@@ -219,7 +219,7 @@ func (s *NodeManagementService) allowed(ctx context.Context, sess *session, op n
 		op.created == nil && op.node != nil && op.node.Namespace() == 0
 	if nmac, ok := s.srv.cfg.accessController.(NodeManagementAccessController); ok {
 		if st := decided(op.controller(nmac, sess.handle())); st != ua.StatusOK || !standard {
-			return st
+			return s.srv.refusedBy(ctx, DecisionAccessController, op.node, 0, st)
 		}
 		return op.controller(NewRBACAccessController(s.srv), sess.handle())
 	}
@@ -233,7 +233,7 @@ func (s *NodeManagementService) allowed(ctx context.Context, sess *session, op n
 	if target == nil {
 		return ua.StatusOK // an invalid item, refused by the service
 	}
-	return decided(s.srv.cfg.accessController.CheckWrite(ctx, sess.handle(), target))
+	return s.srv.refusedBy(ctx, DecisionAccessController, target, 0, decided(s.srv.cfg.accessController.CheckWrite(ctx, sess.handle(), target)))
 }
 
 // enabled returns Bad_ServiceUnsupported unless node management is on.

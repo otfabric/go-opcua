@@ -893,7 +893,7 @@ func (m *pubsubModel) method(name string, f pubsubHandler) MethodHandler {
 	return m.sessionOnly(func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		if a := m.s.cfg.pubsubAuth; a != nil {
 			caller, _ := callerOf(ctx)
-			if sc := decided(a(ctx, caller.clone(), name)); sc != ua.StatusOK {
+			if sc := authorizedBy(ctx, name, decided(a(ctx, caller.clone(), name))); sc != ua.StatusOK {
 				return nil, sc
 			}
 		}

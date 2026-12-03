@@ -24,6 +24,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/nodeset"
 	"github.com/otfabric/go-opcua/internal/schema"
+	"github.com/otfabric/go-opcua/internal/secobs"
 	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
@@ -152,6 +153,8 @@ type Server struct {
 	// auditing tells whether the server reports audit events
 	// (WithAuditing, SetAuditing).
 	auditing atomic.Bool
+	// secq delivers the events of the SecurityObserver; nil without one.
+	secq *secobs.Queue[SecurityEvent]
 
 	// histMu guards historian and historyCPs, which SetHistorian replaces
 	// while services and event reports use them.
@@ -290,6 +293,8 @@ type serverConfig struct {
 	uajson                     bool
 	metrics                    ServerMetrics
 	sessionObserver            SessionObserver
+	securityObserver           SecurityObserver        // WithSecurityObserver
+	securityOptions            SecurityObserverOptions // WithSecurityObserver
 
 	// lds, multicast and registrations configure the discovery roles of the
 	// server (discovery_lds.go, discovery_mdns.go, discovery_register.go).
@@ -639,6 +644,7 @@ func New(opts ...Option) (*Server, error) {
 	if cfg.pubsub != nil && s.PubSub() == nil {
 		return nil, fmt.Errorf("server: WithPubSub: %w", s.ps.err)
 	}
+	s.startSecurityObserver()
 	return s, nil
 }
 
@@ -1036,6 +1042,12 @@ func (s *Server) Start(ctx context.Context) error {
 	s.cb.checkTLSPeer = func(c *uacp.Conn) error { return s.push.checkTLSPeer(c.PeerCertificates()) }
 	s.cb.channelOpened = s.channelOpened
 	s.cb.channelClosed = s.channelClosed
+	if s.secq != nil {
+		s.cb.channelSecurity, s.cb.channelEndedSecurity = s.securityChannel, s.securityChannelClosed
+		if s.cfg.securityOptions.Responses {
+			s.cb.responseSent = s.securityResponseSent
+		}
+	}
 	s.cb.admit = s.admitHandshake
 	s.cb.writeTimeout = s.cfg.responseWriteTimeout
 	s.cb.maxPending = s.cfg.maxPendingResponses
@@ -1144,6 +1156,8 @@ func (s *Server) Close() error {
 	}
 	s.sb.closeAll()
 
+	// What the server did until here reaches the SecurityObserver.
+	s.secq.Close()
 	return err
 }
 
@@ -1159,6 +1173,7 @@ func (s *Server) sessionRemoved(sess *session, reason SessionCloseReason) {
 	// only.
 	s.push.sessionEnded(sess.ID)
 	s.auditSessionEnd(sess, reason)
+	s.securitySessionClosed(sess, reason)
 	defer s.observeSessionClosed(sess, reason)
 	defer s.guardSessionEnded(sess)
 	// OPC 10000-20 §4.2.2: so is a fileHandle.
@@ -1275,6 +1290,10 @@ func (s *Server) serveConn(ctx context.Context, c *uacp.Conn) {
 		}
 	}()
 	remote, opened := c.RemoteAddr(), time.Now()
+	if s.secq != nil {
+		s.securityConnection(SecurityConnectionAccepted, c.ID(), remote, transportOf(ctx))
+		defer s.securityConnection(SecurityConnectionClosed, c.ID(), remote, transportOf(ctx))
+	}
 	s.observeConnectionOpened(remote)
 	defer s.observeConnectionClosed(remote, opened)
 

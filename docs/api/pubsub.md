@@ -90,6 +90,12 @@ const DefaultJSONDecompressionLimit = 16 << 20
 DefaultJSONDecompressionLimit is the largest JSON NetworkMessage a subscriber decompresses from a gzip compressed message by default (see [WithJSONDecompressionLimit](#func-withjsondecompressionlimit)).
 
 ```go
+const DefaultSecurityFlushInterval = 10 * time.Second
+```
+
+DefaultSecurityFlushInterval is how often the dropped messages and refused ActionRequests are reported when SecurityObserverOptions.FlushInterval is not set.
+
+```go
 const LastGroupVersion = math.MaxUint32 - 256
 ```
 
@@ -1127,6 +1133,61 @@ type DiscoveryOptions struct {
 
 DiscoveryOptions control the UADP discovery of datagram connections (Part 14 §7.2.4.6): the probes a subscriber sends for DataSetMetaData it does not have, and the announcements a publisher sends in answer to probes, of changes and, with a DiscoveryAnnounceRate in the configuration, cyclically. Zero fields select the defaults.
 
+### type DropReason
+
+```go
+type DropReason string
+```
+
+DropReason tells why messages were dropped or ActionRequests refused.
+
+```go
+const (
+	// DropSecurity: the signature or the decryption failed.
+	DropSecurity DropReason = "security"
+	// DropUnknownKey: no key of the SecurityGroup for the SecurityTokenId of
+	// the message.
+	DropUnknownKey DropReason = "unknown_key"
+	// DropSecurityMode: the message is less secured than the readers or the
+	// Action writer require, or secured with the keys of another
+	// SecurityGroup.
+	DropSecurityMode DropReason = "security_mode"
+	// DropReplay: the sequence number of the MessageNonce is not newer than
+	// the last one of the sender and token (Part 14 §7.2.4.4.3.2).
+	DropReplay DropReason = "replay"
+	// DropSequence: a DataSetMessage is a duplicate of, or older than, the
+	// last one of its writer (Part 14 §7.2.3).
+	DropSequence DropReason = "sequence"
+	// DropVersion: the MetaData version or GroupVersion is not the reader's.
+	DropVersion DropReason = "version"
+	// DropDecode: the message could not be decoded.
+	DropDecode DropReason = "decode"
+	// DropChunk: a chunk was discarded by the reassembly (Part 14
+	// §7.2.4.4.4).
+	DropChunk DropReason = "chunk"
+	// DropUnknownTarget: an ActionRequest for an Action writer or target the
+	// responder does not have.
+	DropUnknownTarget DropReason = "unknown_target"
+	// DropRate: an ActionRequest beyond ActionOptions.Rate and Burst.
+	DropRate DropReason = "rate"
+	// DropConcurrency: an ActionRequest beyond ActionOptions.MaxConcurrent;
+	// it is answered Bad_TooManyOperations.
+	DropConcurrency DropReason = "concurrency"
+	// DropNoReply: an ActionRequest whose response cannot be addressed.
+	DropNoReply DropReason = "no_reply"
+	// DropUnreachable: no session with the SKS of a GetSecurityKeys call.
+	DropUnreachable DropReason = "unreachable"
+	// DropRefused: a GetSecurityKeys call failed: the SKS refused it, with
+	// the Status of its result, or it got no answer (Bad).
+	DropRefused DropReason = "refused"
+	// DropUnkeyed: counted beyond SecurityObserverOptions.MaxKeys keys in one
+	// interval, without its reason or keys.
+	DropUnkeyed DropReason = "unkeyed"
+)
+```
+
+The reasons of SecurityMessagesDropped and SecurityActionRefused.
+
 ### type Event
 
 ```go
@@ -1554,6 +1615,14 @@ func WithRetryInterval(d time.Duration) Option
 
 WithRetryInterval sets how long a connection whose transport failed to open (state Error) waits before it tries again. The default is 5 seconds.
 
+#### func WithSecurityObserver
+
+```go
+func WithSecurityObserver(o SecurityObserver, opts SecurityObserverOptions) Option
+```
+
+WithSecurityObserver sets the observer of the security events of the runtime (nil: none, the default). Without one the runtime counts nothing for it and allocates nothing for it. With one, the runtime has a goroutine that reports the counts until [PubSub.Close](#func-pubsub-close).
+
 #### func WithTargetWriter
 
 ```go
@@ -1610,6 +1679,10 @@ type PubSub struct {
 
 	// panics is Counters.Panics of the runtime: protect counts without mu,
 	// which the caller may hold. exits is Counters.CallbackExits.
+
+	// sec delivers the events of the SecurityObserver and tally counts
+	// what the receive path drops for it; both nil without one. secStop
+	// ends the goroutine that reports the counts, which closes secDone.
 
 }
 ```
@@ -1972,6 +2045,14 @@ func (p *PubSub) ReplaceKeySource(securityGroupID string, before, ks security.Ke
 
 ReplaceKeySource is SetKeySource if the KeySource set for the SecurityGroup is before (nil: none is set), and reports whether it was: what supplies keys replaces or removes its own KeySource with it, and not one that was set meanwhile. before is compared with ==. The KeySourceLookups are not asked.
 
+#### func (PubSub) ReportSecurityEvent
+
+```go
+func (p *PubSub) ReportSecurityEvent(e SecurityEvent)
+```
+
+ReportSecurityEvent hands e to the SecurityObserver of the runtime, as a SecurityApplication event when its Kind is empty; pubsub/sks reports its GetSecurityKeys calls with it. It does nothing without an observer.
+
 #### func (PubSub) ResetDiagnostics
 
 ```go
@@ -2003,6 +2084,14 @@ func (p *PubSub) Running() bool
 ```
 
 Running reports whether the runtime was started and is not stopped.
+
+#### func (PubSub) SecurityEventsDropped
+
+```go
+func (p *PubSub) SecurityEventsDropped() uint64
+```
+
+SecurityEventsDropped is the number of security events that were not delivered because the queue of the SecurityObserver was full or the runtime was closed.
 
 #### func (PubSub) SecurityGroupGate
 
@@ -2165,6 +2254,152 @@ type ReceivedField struct {
 ```
 
 ReceivedField is one field of a received DataSet.
+
+### type SecurityEvent
+
+```go
+type SecurityEvent struct {
+	Kind SecurityEventKind
+	// Time is when the event was reported; Since, for the tallied kinds,
+	// when its interval began.
+	Time  time.Time
+	Since time.Time
+	Keys  SecurityKeys
+	// Reason is why messages were dropped, requests refused or keys not
+	// received; for SecurityApplication, what the application says.
+	Reason DropReason
+	// Count is the number of messages, requests or keys the event is of.
+	Count uint64
+	// Status is the result of an admitted Action as far as it is known when
+	// it is admitted (StatusOK while it runs) and of a GetSecurityKeys call.
+	Status ua.StatusCode
+	// FirstTokenID is the first SecurityTokenId of SecurityKeysReceived.
+	FirstTokenID uint32
+	// SecurityPolicyURI is the policy of SecurityKeysReceived.
+	SecurityPolicyURI string
+}
+```
+
+SecurityEvent is a typed observation of the runtime that matters for security. It holds no key material and shares nothing with the runtime.
+
+### type SecurityEventKind
+
+```go
+type SecurityEventKind string
+```
+
+SecurityEventKind names what a [SecurityEvent](#type-securityevent) reports.
+
+```go
+const (
+	// SecurityMessagesDropped: received messages were dropped, Count of
+	// them for the Reason and Keys since Since. The receive path only counts
+	// them; one event per key reports the counts every FlushInterval.
+	SecurityMessagesDropped SecurityEventKind = "messages_dropped"
+	// SecurityActionRefused: ActionRequests were refused, Count of them for
+	// the Reason and Keys since Since, reported like the dropped messages.
+	SecurityActionRefused SecurityEventKind = "action_refused"
+	// SecurityActionAdmitted: an ActionRequest was admitted: it is executed
+	// by its ActionHandler or the ActionMethodCaller, or answered with what
+	// its inputs or the missing handler give (Status). A repeated request
+	// that is answered with the state of the first one is not admitted
+	// again.
+	SecurityActionAdmitted SecurityEventKind = "action_admitted"
+	// SecurityKeysReceived: a GetSecurityKeys call of the runtime, for its
+	// pubsub/sks Puller or a pubsub/sks KeySource that reports to it, got the
+	// keys of SecurityGroupID: Count keys from FirstTokenID. The keys are
+	// not in the event.
+	SecurityKeysReceived SecurityEventKind = "keys_received"
+	// SecurityKeysRefused: such a call failed: Reason is DropUnreachable
+	// when no session with the SKS was opened, DropRefused when the call
+	// failed (Status says why, where the SKS said it), DropDecode for a
+	// malformed response.
+	SecurityKeysRefused SecurityEventKind = "keys_refused"
+	// SecurityApplication: an event the application reported with
+	// [PubSub.ReportSecurityEvent].
+	SecurityApplication SecurityEventKind = "application"
+)
+```
+
+The kinds of [SecurityEvent](#type-securityevent).
+
+### type SecurityKeys
+
+```go
+type SecurityKeys struct {
+	// Connection, Reader and Writer are the components of the runtime the
+	// event is of: unique in the runtime while it exists, never reused.
+	Connection ComponentID
+	Reader     ComponentID
+	Writer     ComponentID
+	// PublisherID is the PublisherId the message claims, if HasPublisherID.
+	PublisherID    message.PublisherID
+	HasPublisherID bool
+	// WriterGroupID and DataSetWriterID are the ids the message claims;
+	// unique only per PublisherId, and 0 is none.
+	WriterGroupID   uint16
+	DataSetWriterID uint16
+	// SecurityGroupID is the SecurityGroup whose keys verified the message
+	// or, for a message they did not verify, of the reader or Action writer
+	// that required them.
+	SecurityGroupID string
+	// RequestorID is the RequestorId of an ActionRequest, if HasRequestorID.
+	// RequestID is its RequestId: unique per Requestor and Action writer
+	// only while the request runs. ActionTargetID is its ActionTarget.
+	RequestorID    message.PublisherID
+	HasRequestorID bool
+	RequestID      uint16
+	ActionTargetID uint16
+}
+```
+
+SecurityKeys correlate the \[SecurityEvent]s of a runtime. What a message claims (PublisherID, WriterGroupID, DataSetWriterID, RequestorID) is what it says about itself, verified only when the message security was. A zero key is not known or does not apply.
+
+### type SecurityObserver
+
+```go
+type SecurityObserver interface {
+	ObserveSecurity(SecurityEvent)
+}
+```
+
+SecurityObserver receives the \[SecurityEvent]s of a runtime.
+
+Events are delivered on one goroutine of their own, in the order they were reported, through a queue of SecurityObserverOptions.QueueSize events: the runtime never waits for the observer. An event that finds the queue full is dropped and counted ([PubSub.SecurityEventsDropped](#func-pubsub-securityeventsdropped)). The observer cannot change an outcome: it is told after the fact, a panic is recovered and logged, and one that ends its goroutine (runtime.Goexit) is logged and another goroutine delivers the next events. [PubSub.Close](#func-pubsub-close) reports the counts of the last interval and delivers the events that are queued.
+
+### type SecurityObserverFunc
+
+```go
+type SecurityObserverFunc func(SecurityEvent)
+```
+
+SecurityObserverFunc is a function that is a [SecurityObserver](#type-securityobserver).
+
+#### func (SecurityObserverFunc) ObserveSecurity
+
+```go
+func (f SecurityObserverFunc) ObserveSecurity(e SecurityEvent)
+```
+
+ObserveSecurity calls f.
+
+### type SecurityObserverOptions
+
+```go
+type SecurityObserverOptions struct {
+	// QueueSize is the number of events that wait for the observer; 0 is
+	// 1024.
+	QueueSize int
+	// FlushInterval is how often the counts of dropped messages and refused
+	// ActionRequests are reported; 0 is DefaultSecurityFlushInterval.
+	FlushInterval time.Duration
+	// MaxKeys is the most keys counted apart in one interval; what is
+	// counted beyond them is reported as DropUnkeyed. 0 is 1024.
+	MaxKeys int
+}
+```
+
+SecurityObserverOptions are the options of [WithSecurityObserver](#func-withsecurityobserver).
 
 ### type Status
 

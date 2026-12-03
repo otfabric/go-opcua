@@ -12,8 +12,37 @@ and the goroutines of the library go on. [SECURITY.md](SECURITY.md#callbacks-of-
 has the contract; check [docs/upgrading.md](docs/upgrading.md#to-v1510) before the
 upgrade.
 
+The server, the client and the PubSub runtime report typed, keyed security events to an
+observer that is set with `WithSecurityObserver`: through a bounded queue with a drop
+counter, never waited for, and nothing at all without one
+([OBSERVABILITY.md](OBSERVABILITY.md#security-events)).
+
 ### Added
 
+- server: `WithSecurityObserver(o, SecurityObserverOptions)` reports `SecurityEvent`s:
+  connections accepted and closed; channels opened, renewed, refused and closed; sessions
+  created, activated, refused and closed; identity tokens rejected; the refusals of the
+  operations of a request with the check that decided (`DecisionCheck`), and with
+  `Decisions` the allowed ones; limits reached; with `Responses` each response prepared
+  and sent; GetSecurityKeys of the SKS of the server; push management calls; the audit
+  events that gdsserver, fxserver and the application report with `ReportAuditEvent`,
+  auditing on or off. `SecurityKeys` correlate them by connection, SecureChannelId and
+  TokenId, a session observation id that is not the AuthenticationToken, RequestId and
+  RequestHandle. `Server.ReportSecurityEvent` and `Server.SecurityEventsDropped`.
+- client: `WithSecurityObserver(o, queueSize)` reports `ClientSecurityEvent`s: server
+  certificates accepted or refused; OpenSecureChannel, CreateSession, ActivateSession
+  and other requests refused for security reasons; notification messages lost; reverse
+  connections refused. `Client.SecurityEventsDropped`.
+- pubsub: `WithSecurityObserver(o, SecurityObserverOptions)` reports the received
+  messages the runtime drops by reason (security, unknown key, security mode, replay,
+  sequence, version, decode, chunk) with the PublisherId, WriterGroupId and DataSetWriterId
+  they claim and the SecurityGroup, refused and admitted ActionRequests, and the
+  GetSecurityKeys calls of pubsub/sks; the receive path only counts, and the counts are
+  reported every `FlushInterval` and at Close. `PubSub.ReportSecurityEvent` and
+  `PubSub.SecurityEventsDropped`.
+- pubsub/sks: `Config.ReportTo` reports the GetSecurityKeys calls of a KeySource to the
+  SecurityObserver of a runtime; the Puller sets it.
+- uasc: `SecureChannel.SecureChannelID` and `SecureChannel.SecurityTokenID`.
 - errors: `ErrCallbackPanicked` and `ErrCallbackExited`, wrapped by the errors of the
   client when an `OnUntrustedCertificate` handler or a monitor `MsgHandler` panics or ends
   its goroutine.

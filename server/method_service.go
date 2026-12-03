@@ -136,7 +136,7 @@ func (s *MethodService) authorizeCall(ctx context.Context, sess *session, sc *ua
 			st = s.srv.checkCallAfter(ctx, sess, m.ObjectID, m.MethodID, pre)
 		})
 		if st == ua.StatusOK {
-			st = s.srv.callable(ch, m.ObjectID, m.MethodID)
+			st = s.srv.refusedBy(ctx, DecisionMandated, m.MethodID, 0, s.srv.callable(ch, m.ObjectID, m.MethodID))
 		}
 		if st == ua.StatusOK && mctx.Err() != nil {
 			st = ua.StatusBadShutdown
@@ -152,6 +152,7 @@ func (s *MethodService) authorizeCall(ctx context.Context, sess *session, sc *ua
 			done()
 			return mctx, noDone, ua.StatusBadSessionClosed
 		case sameRoles(sess.currentRoles(), caller.Roles):
+			s.srv.reportAllowed(ctx, m.MethodID, 0)
 			return mctx, done, ua.StatusOK
 		}
 		done()

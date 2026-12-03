@@ -120,6 +120,13 @@ type channelBroker struct {
 	// (session_audit.go).
 	channelOpened func(sc *uasc.SecureChannel, id uint32, req *ua.OpenSecureChannelRequest, status ua.StatusCode, check certCheck)
 	channelClosed func(id uint32)
+	// channelSecurity and channelEndedSecurity report the same to the
+	// SecurityObserver with the id of the connection; nil without one.
+	channelSecurity      func(conn uint32, sc *uasc.SecureChannel, id uint32, req *ua.OpenSecureChannelRequest, status ua.StatusCode)
+	channelEndedSecurity func(conn, id uint32)
+	// responseSent is the sent of the channelWriters; nil without a
+	// SecurityObserver that asked for the responses.
+	responseSent func(sc *uasc.SecureChannel, reqID uint32, resp ua.Response, err error)
 
 	// admit paces the asymmetric work of OpenSecureChannel
 	// (WithHandshakeRate, Server.admitHandshake); nil admits all.
@@ -243,6 +250,9 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 			if status == ua.StatusOK {
 				opened = true
 			}
+			if report := c.channelSecurity; report != nil {
+				report(conn.ID(), sc, secureChannelID, req, status)
+			}
 			hook(sc, secureChannelID, req, status, check)
 			check = certCheck{}
 		}
@@ -264,6 +274,7 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	}
 
 	w = newChannelWriter(sc, conn, c.logger, c.writeTimeout, c.maxPending)
+	w.sent = c.responseSent
 	w.transport = transportOf(ctx)
 	if c.inflight != nil {
 		w.inflight = &inflightRequests{lim: c.inflight}
@@ -299,6 +310,14 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	c.mu.Unlock()
 	// The channel ends here whatever ends it, also application code on this
 	// goroutine (a validator, an observer) that ends it (runtime.Goexit).
+	if report := c.channelEndedSecurity; report != nil {
+		// After channelEnded: the channel is gone.
+		defer func() {
+			if opened {
+				report(conn.ID(), secureChannelID)
+			}
+		}()
+	}
 	defer c.channelEnded(sc, w, secureChannelID, &opened)
 	if victim != nil {
 		c.limits.hit(limConnectionEvicted, victim.transport, 1)

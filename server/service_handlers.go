@@ -186,6 +186,7 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 			exit = &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), ua.StatusBadInternalError)}
 		}
 		resp = exit
+		s.securityResponse(ctx, SecurityResponsePrepared, statusOfResult(exit, nil))
 		if r == nil {
 			answerOnExit(ctx, exit)
 		}
@@ -201,6 +202,7 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 	h, ok := s.handlers[typeID]
 	var status ua.StatusCode
 	sess, status = s.checkSession(sc, req)
+	ctx = s.withRequestObs(ctx, sc, sess, reqID, req)
 	before := s.diag.beforeRequest(req)
 	if ok && status != ua.StatusOK {
 		// The service needs an activated session and the request has none.
@@ -230,6 +232,7 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 		addDiagnostics(req, resp)
 		s.diag.publishResponse(resp)
 	}
+	s.securityResponse(ctx, SecurityResponsePrepared, statusOfResult(resp, nil))
 	returned = true
 	return resp
 }

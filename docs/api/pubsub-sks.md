@@ -101,6 +101,11 @@ type Config struct {
 	OnError func(error)
 	// OnUpdate, if set, is called after every successful fetch.
 	OnUpdate func(*Result)
+	// ReportTo, if set, is the runtime whose SecurityObserver is told about
+	// every GetSecurityKeys call of the KeySource
+	// (pubsub.SecurityKeysReceived, pubsub.SecurityKeysRefused), without
+	// the keys. The Puller sets its runtime.
+	ReportTo *pubsub.PubSub
 
 	// retry, if positive, is the time between a failed fetch and the next
 	// one in place of the backoff (the SksPullRetryInterval of the Puller).

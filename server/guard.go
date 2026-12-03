@@ -102,15 +102,17 @@ func (o *operationsOver) done() {
 // Good and done, which tells the OperationGuards the write is over.
 func (s *Server) guardWrite(ctx context.Context, sess *session, nid *ua.NodeID) (ua.StatusCode, func()) {
 	h := sess.handle()
-	return s.guard(func(g Guard) ua.StatusCode { return g.CheckWrite(ctx, h, nid) },
+	st, done := s.guard(func(g Guard) ua.StatusCode { return g.CheckWrite(ctx, h, nid) },
 		func(g OperationGuard) { g.WriteDone(ctx, h, nid) })
+	return s.refusedBy(ctx, DecisionGuard, nid, 0, st), done
 }
 
 // guardCall is guardWrite for a call of methodID on objectID.
 func (s *Server) guardCall(ctx context.Context, sess *session, objectID, methodID *ua.NodeID) (ua.StatusCode, func()) {
 	h := sess.handle()
-	return s.guard(func(g Guard) ua.StatusCode { return g.CheckCall(ctx, h, objectID, methodID) },
+	st, done := s.guard(func(g Guard) ua.StatusCode { return g.CheckCall(ctx, h, objectID, methodID) },
 		func(g OperationGuard) { g.CallDone(ctx, h, objectID, methodID) })
+	return s.refusedBy(ctx, DecisionGuard, methodID, 0, st), done
 }
 
 // guard asks the Guards with check and returns the first rejection, after

@@ -25,6 +25,7 @@ import (
 // whose event queue is full is waited for a while (as for the events of
 // conditions), so do not call it with a lock held that other calls need.
 func (s *Server) ReportAuditEvent(ctx context.Context, ev *BaseEvent, notifiers ...*ua.NodeID) bool {
+	s.securityReported(ctx, ev)
 	if ev == nil || !s.auditing.Load() {
 		return false
 	}

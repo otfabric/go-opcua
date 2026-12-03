@@ -31,7 +31,9 @@ type Queue[T any] struct {
 	panics  atomic.Uint64
 	exits   atomic.Uint64
 
-	mu      sync.Mutex
+	// mu orders Push and Close: an event that Push queued before Close is
+	// delivered, one after it is dropped and counted.
+	mu      sync.RWMutex
 	stopped bool
 	done    chan struct{} // closed by Close
 	wg      sync.WaitGroup
@@ -57,11 +59,11 @@ func (q *Queue[T]) Push(e T) bool {
 	if q == nil {
 		return false
 	}
-	select {
-	case <-q.done:
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+	if q.stopped {
 		q.dropped.Add(1)
 		return false
-	default:
 	}
 	select {
 	case q.ch <- e:
@@ -81,8 +83,7 @@ func (q *Queue[T]) Dropped() uint64 {
 	return q.dropped.Load()
 }
 
-// Panics is the number of calls of the observer that panicked; Exits the
-// number that ended the goroutine (runtime.Goexit).
+// Panics is the number of calls of the observer that panicked.
 func (q *Queue[T]) Panics() uint64 {
 	if q == nil {
 		return 0
@@ -90,7 +91,8 @@ func (q *Queue[T]) Panics() uint64 {
 	return q.panics.Load()
 }
 
-// Exits: see Panics.
+// Exits is the number of calls of the observer that ended the goroutine
+// (runtime.Goexit).
 func (q *Queue[T]) Exits() uint64 {
 	if q == nil {
 		return 0

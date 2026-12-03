@@ -161,7 +161,7 @@ func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustList
 				if a := t.cfg.Authorize; a != nil {
 					// Open decides by its mode whether it writes.
 					w := write || (name == "Open" && len(args) > 0 && args[0] != nil && args[0].Value() != any(byte(fileModeRead)))
-					if sc := decided(a(ctx, c.clone(), name, w)); sc != ua.StatusOK {
+					if sc := authorizedBy(ctx, name, decided(a(ctx, c.clone(), name, w))); sc != ua.StatusOK {
 						return nil, sc
 					}
 				}

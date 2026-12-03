@@ -443,7 +443,7 @@ func (f *FileObject) Open(ctx context.Context, mode ua.OpenFileMode) (uint32, ua
 		return 0, ua.StatusBadNotWritable
 	}
 	if a := f.cfg.Authorize; a != nil {
-		if sc := decided(a(ctx, c.clone(), mode)); sc != ua.StatusOK {
+		if sc := authorizedBy(ctx, "Open", decided(a(ctx, c.clone(), mode))); sc != ua.StatusOK {
 			return 0, sc
 		}
 	}
@@ -600,7 +600,7 @@ func (f *FileObject) reauthorize(ctx context.Context, h uint32) ua.StatusCode {
 		return ua.StatusOK // the caller of reauthorize refuses an unknown one
 	}
 	c, _ := fileCaller(ctx)
-	sc := decided(a(ctx, c.clone(), x.mode))
+	sc := authorizedBy(ctx, "Open", decided(a(ctx, c.clone(), x.mode)))
 	if sc == ua.StatusOK {
 		return sc
 	}

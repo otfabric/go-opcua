@@ -43,16 +43,16 @@ func (s *Server) checkCallAfter(ctx context.Context, sess *session, objectID, me
 	for _, c := range calls {
 		if st := s.checkCallPermission(sess, c.objectID, c.methodID); st != ua.StatusOK {
 			if st = s.checkCallPrivilege(ctx, sess, c.objectID, c.methodID); st != ua.StatusOK {
-				return st
+				return s.refusedBy(ctx, DecisionRolePermissions, methodID, 0, st)
 			}
 		}
 	}
 	if st := s.beforeApplication(pre); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionMandated, methodID, 0, st)
 	}
 	for _, c := range calls {
 		if st := s.askCall(ctx, sess, c.objectID, c.methodID); st != ua.StatusOK {
-			return st
+			return s.refusedBy(ctx, DecisionAccessController, methodID, 0, st)
 		}
 	}
 	return ua.StatusOK

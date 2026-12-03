@@ -109,6 +109,9 @@ type channelWriter struct {
 	// the HTTPS transport hands each one to the HTTP request it answers.
 	// It must not block. conn is nil then.
 	deliver func(reqID uint32, resp ua.Response)
+	// sent tells the SecurityObserver that a response was written (err nil)
+	// or not; nil without one.
+	sent func(sc *uasc.SecureChannel, reqID uint32, resp ua.Response, err error)
 
 	// waiting, set with deliver, reports whether request reqID still waits
 	// for its response: the client of an HTTPS request may have gone.
@@ -278,6 +281,7 @@ func (w *channelWriter) write(o outbound) {
 
 	if w.deliver != nil {
 		w.deliver(o.reqID, o.resp)
+		w.reportSent(o, nil)
 		return
 	}
 
@@ -290,6 +294,7 @@ func (w *channelWriter) write(o outbound) {
 	})
 	err := w.sc.SendResponseWithContext(context.Background(), o.reqID, o.resp)
 	watchdog.Stop()
+	w.reportSent(o, err)
 	if err == nil {
 		return
 	}
@@ -313,6 +318,13 @@ func (w *channelWriter) write(o outbound) {
 		if isConnError(ferr) {
 			w.close()
 		}
+	}
+}
+
+// reportSent tells sent, if set, what became of the response of o.
+func (w *channelWriter) reportSent(o outbound, err error) {
+	if w.sent != nil {
+		w.sent(w.sc, o.reqID, o.resp, err)
 	}
 }
 

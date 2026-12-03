@@ -380,6 +380,9 @@ BrowseWithDepthResult is one reference returned by [Node.BrowseWithDepth](#func-
 type Client struct {
 	// endpointURL is the endpoint URL the client connects to.
 
+	// secq delivers the events of the ClientSecurityObserver, nil without
+	// one.
+
 	// cfg is the configuration for the client.
 
 	// conn is the open connection
@@ -1402,6 +1405,14 @@ func (c *Client) SecureChannel() *uasc.SecureChannel
 
 SecureChannel returns the active secure channel. During reconnect this value can change. Make sure to capture the value in a method before using it.
 
+#### func (Client) SecurityEventsDropped
+
+```go
+func (c *Client) SecurityEventsDropped() uint64
+```
+
+SecurityEventsDropped is the number of security events that were not delivered because the queue of the ClientSecurityObserver was full or the client was closed.
+
 #### func (Client) SecurityMode
 
 ```go
@@ -1781,6 +1792,146 @@ They are called on the goroutine that sends the request: the caller's, or one of
 
 Attach an implementation via [WithMetrics](#func-withmetrics).
 
+### type ClientSecurityEvent
+
+```go
+type ClientSecurityEvent struct {
+	Kind ClientSecurityEventKind
+	Time time.Time
+	Keys ClientSecurityKeys
+	// Status is the outcome: StatusOK for what was accepted, the status of
+	// the refusal otherwise.
+	Status ua.StatusCode
+	// Service is the service of the request that was refused.
+	Service string
+	// EndpointURL is the endpoint of the client.
+	EndpointURL string
+	// CertificateThumbprint is the SHA-1 thumbprint of the certificate of
+	// the server (Part 6 §6.2.2), in hex, for a certificate event.
+	CertificateThumbprint string
+	// Trusted tells, for SecurityEventCertificateAccepted, whether the
+	// certificate was verified against the trust list.
+	Trusted bool
+	// FirstSequenceNumber and LastSequenceNumber are the notification
+	// messages lost, for SecurityEventNotificationsLost.
+	FirstSequenceNumber uint32
+	LastSequenceNumber  uint32
+	// ServerURI is the ServerUri a reverse connection announced, unverified,
+	// and RemoteAddr where it came from.
+	ServerURI  string
+	RemoteAddr net.Addr
+	// Reason tells more where Status does not.
+	Reason string
+}
+```
+
+ClientSecurityEvent is a typed observation of what the client decided or was refused that matters for security. Every event is a copy the observer may keep.
+
+### type ClientSecurityEventKind
+
+```go
+type ClientSecurityEventKind string
+```
+
+ClientSecurityEventKind names what a [ClientSecurityEvent](#type-clientsecurityevent) reports.
+
+```go
+const (
+	// SecurityEventCertificateAccepted: the client accepted the certificate
+	// of the server, when a channel is opened, its SecurityToken renewed,
+	// a session created or the trust list changed. Trusted tells whether it
+	// was verified against the trust list; otherwise the
+	// UntrustedCertificateHandler accepted it, or InsecureSkipVerify skipped
+	// the verification.
+	SecurityEventCertificateAccepted ClientSecurityEventKind = "certificate_accepted"
+	// SecurityEventCertificateRefused: the client refused the certificate of
+	// the server; Status says why.
+	SecurityEventCertificateRefused ClientSecurityEventKind = "certificate_refused"
+	// SecurityEventChannelRefused: OpenSecureChannel failed; Status is what
+	// the server answered, or why the client could not open the channel.
+	SecurityEventChannelRefused ClientSecurityEventKind = "channel_refused"
+	// SecurityEventSessionRefused: the server refused CreateSession.
+	SecurityEventSessionRefused ClientSecurityEventKind = "session_refused"
+	// SecurityEventActivateSessionRefused: the server refused ActivateSession,
+	// for the user identity token or the session.
+	SecurityEventActivateSessionRefused ClientSecurityEventKind = "activate_session_refused"
+	// SecurityEventServiceRefused: the server answered another request with a
+	// ServiceResult that refuses it for security reasons: access denied, the
+	// session or secure channel not valid, a certificate or security check
+	// failed. Results of single operations are not reported.
+	SecurityEventServiceRefused ClientSecurityEventKind = "service_refused"
+	// SecurityEventNotificationsLost: notification messages of a subscription
+	// are lost: the server no longer has them for Republish
+	// (Bad_MessageNotAvailable, Part 4 §5.14.6). FirstSequenceNumber and
+	// LastSequenceNumber are the first and the last lost.
+	SecurityEventNotificationsLost ClientSecurityEventKind = "notifications_lost"
+	// SecurityEventReverseConnectRefused: the client refused a reverse
+	// connection (ReverseHello) of a server: its ServerUri or EndpointUrl is
+	// not the one expected, or its ServerUri is not that of the server
+	// certificate. Only the listener the client opened itself
+	// ([ReverseConnect]) reports the refusals of its ReverseHello messages.
+	SecurityEventReverseConnectRefused ClientSecurityEventKind = "reverse_connect_refused"
+)
+```
+
+The kinds of [ClientSecurityEvent](#type-clientsecurityevent).
+
+### type ClientSecurityKeys
+
+```go
+type ClientSecurityKeys struct {
+	// SecureChannelID is the SecureChannelId the server assigned to the
+	// channel of the event: unique among the open channels of that server,
+	// it may be used again after the channel ended.
+	SecureChannelID uint32
+	// TokenID is the SecurityToken of that channel (its generation): a
+	// renewal gives a new one.
+	TokenID uint32
+	// Session identifies the session of the event for observation only:
+	// unique among the sessions the clients of the process created since it
+	// started, never reused, and unrelated to the SessionId and the
+	// AuthenticationToken. It is not a credential.
+	Session uint64
+	// SubscriptionID is the subscription of the event: unique among the
+	// subscriptions of its session on the server.
+	SubscriptionID uint32
+	// RequestHandle is the RequestHandle of the request of the event: the
+	// client numbers its requests, so it is unique among the recent requests
+	// of the client.
+	RequestHandle uint32
+}
+```
+
+ClientSecurityKeys correlate the \[ClientSecurityEvent]s of one client. A zero key is not known or does not apply.
+
+### type ClientSecurityObserver
+
+```go
+type ClientSecurityObserver interface {
+	ObserveSecurity(ClientSecurityEvent)
+}
+```
+
+ClientSecurityObserver receives the \[ClientSecurityEvent]s of a client.
+
+Events are delivered on one goroutine of their own, in the order they happened, through a bounded queue: the client never waits for the observer. An event that finds the queue full is dropped and counted ([Client.SecurityEventsDropped](#func-client-securityeventsdropped)). The observer cannot change an outcome: it is told after the fact, a panic is recovered and logged, and one that ends its goroutine (runtime.Goexit) is logged and another goroutine delivers the next events. [Client.Close](#func-client-close) delivers what is queued and stops the goroutine.
+
+### type ClientSecurityObserverFunc
+
+```go
+type ClientSecurityObserverFunc func(ClientSecurityEvent)
+```
+
+ClientSecurityObserverFunc is a function that is a [ClientSecurityObserver](#type-clientsecurityobserver).
+
+#### func (ClientSecurityObserverFunc) ObserveSecurity
+
+```go
+func (f ClientSecurityObserverFunc) ObserveSecurity(e ClientSecurityEvent)
+```
+
+ObserveSecurity calls f.
+
 ### type ConditionEvent
 
 ```go
@@ -1871,6 +2022,9 @@ type Config struct {
 
 	// returnDiagnostics is the ReturnDiagnostics mask of every request
 	// (ReturnDiagnostics option).
+
+	// securityObserver and securityQueueSize are those of
+	// WithSecurityObserver.
 
 	// dynamicTypes is set by DynamicTypeDecoding: the client decodes
 	// structures it has no Go type for with their DataTypeDefinition.
@@ -3050,6 +3204,14 @@ Example:
 	// Retry up to 4 times with exponential back-off.
 	opcua.WithRetryPolicy(opcua.ExponentialBackoff(200*time.Millisecond, 5*time.Second, 4))
 
+#### func WithSecurityObserver
+
+```go
+func WithSecurityObserver(o ClientSecurityObserver, queueSize int) Option
+```
+
+WithSecurityObserver sets the observer of the security events of the client (nil: none, the default) and the number of events that wait for it (0: 1024). Without one the client builds no events and allocates nothing for them.
+
 #### func WithSubscriptionRecoveryHandler
 
 ```go
@@ -3262,6 +3424,9 @@ Unwrap returns the StatusCode.
 
 ```go
 type Session struct {
+
+	// obsID identifies the session in the security events
+	// (ClientSecurityKeys.Session).
 
 	// activateMu serializes the ActivateSession calls of the session: the
 	// reconnect logic and the application can activate it at the same time,

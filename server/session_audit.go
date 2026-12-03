@@ -240,6 +240,13 @@ func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSession
 	}
 	bad := isBad(st)
 	cr, _ := resp.(*ua.CreateSessionResponse)
+	if s.secq != nil {
+		var sess *session
+		if !bad && cr != nil && cr.AuthenticationToken != nil {
+			sess = s.sb.peek(cr.AuthenticationToken)
+		}
+		s.securitySession(sc, sess, req, st, nil)
+	}
 	if bad {
 		s.observeRejected(Rejection{
 			Service:           RejectedCreateSession,
@@ -292,6 +299,9 @@ func (s *Server) activateSessionDone(sc *uasc.SecureChannel, req *ua.ActivateSes
 	var sess *session
 	if hdr := req.RequestHeader; hdr != nil && hdr.AuthenticationToken != nil {
 		sess = s.sb.peek(hdr.AuthenticationToken)
+	}
+	if s.secq != nil {
+		s.securitySession(sc, sess, req, st, tok)
 	}
 	if bad {
 		info := SessionInfo{}

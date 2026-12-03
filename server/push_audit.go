@@ -109,6 +109,7 @@ func (m *pushManager) reportCerts(r *pushReport, before map[certKey]string) {
 //   - an AuditUpdateMethodEventType event for the other Methods that modify the
 //     state of the server, or were refused, without one of these (changesState).
 func (s *Server) auditPush(ctx context.Context, r *pushReport, name string, object, method *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) {
+	s.securityMethod(ctx, "push", name, method, sc, nil)
 	if !s.auditing.Load() {
 		return
 	}

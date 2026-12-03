@@ -76,7 +76,7 @@ func (rs *RoleSet) authorize(ctx context.Context, c *MethodCaller, method string
 		return ua.StatusBadSecurityModeInsufficient
 	}
 	if a := rs.authorizer; a != nil {
-		return decided(a(ctx, c.clone(), method))
+		return authorizedBy(ctx, method, decided(a(ctx, c.clone(), method)))
 	}
 	admin := ua.RoleSecurityAdmin.NodeID()
 	if !slices.ContainsFunc(c.Roles, func(r *ua.NodeID) bool { return r.Equal(admin) }) {

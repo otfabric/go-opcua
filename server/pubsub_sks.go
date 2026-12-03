@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -175,7 +176,7 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 	h.folders[""] = root
 
 	pubSub := ua.NewNumericNodeID(0, id.PublishSubscribe)
-	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityKeys), h.getSecurityKeys)
+	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityKeys), h.reportedSecurityKeys)
 	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityGroup), h.getSecurityGroup)
 	s.restrictSKSMethods(securityGroupMethods)
 	h.change(root, id.PublishSubscribeSecurityGroupsAddSecurityGroup, h.addSecurityGroup)
@@ -480,6 +481,35 @@ func requireEncryption(ctx context.Context, c *pubsubsec.Caller) ua.StatusCode {
 		return ua.StatusBadSecurityModeInsufficient
 	}
 	return ua.StatusOK
+}
+
+// reportedSecurityKeys is getSecurityKeys, reported to the SecurityObserver:
+// the SecurityGroupId, the kind of user identity of the caller and, for keys
+// handed out, the first TokenId and how many; never a key.
+func (h *SecurityKeyService) reportedSecurityKeys(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	out, st := h.getSecurityKeys(ctx, object, method, args)
+	if h.srv.secq == nil {
+		return out, st
+	}
+	detail := map[string]string{}
+	if len(args) > 0 && args[0] != nil {
+		if gid, ok := args[0].Value().(string); ok {
+			detail["SecurityGroupId"] = gid
+		}
+	}
+	if mc, ok := callerOf(ctx); ok && mc != nil {
+		detail["IdentityType"] = tokenTypeOf(mc.Identity).String()
+	}
+	if st == ua.StatusOK && len(out) > 2 {
+		if first, ok := out[1].Value().(uint32); ok {
+			detail["FirstTokenId"] = strconv.FormatUint(uint64(first), 10)
+		}
+		if keys, ok := out[2].Value().([][]byte); ok {
+			detail["KeyCount"] = strconv.Itoa(len(keys))
+		}
+	}
+	h.srv.securityMethod(ctx, "GetSecurityKeys", "GetSecurityKeys", method, st, detail)
+	return out, st
 }
 
 func (h *SecurityKeyService) getSecurityKeys(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {

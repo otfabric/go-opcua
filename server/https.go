@@ -337,6 +337,9 @@ func newVirtualChannels(s *Server, modes map[string]ua.MessageSecurityMode) *vir
 	for policy, mode := range modes {
 		sc := uasc.NewCryptoChannel(s.cfg.virtualConfig(policy, mode))
 		c := newVirtualChannel(sc, s.cfg.logger, s.cfg.responseWriteTimeout, s.cfg.maxPendingResponses)
+		if s.secq != nil && s.cfg.securityOptions.Responses {
+			c.w.sent = s.securityResponseSent
+		}
 		c.lim = s.inflight
 		v.channels[policy] = c
 		s.overTLS.Store(sc, channelsec.Security{

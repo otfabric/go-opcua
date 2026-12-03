@@ -678,7 +678,7 @@ func (m *pushManager) authorize(ctx context.Context, method string) (*MethodCall
 		return nil, ua.StatusBadSecurityModeInsufficient
 	}
 	if a := m.cfg.Authorizer; a != nil {
-		if sc := decided(a(ctx, c.clone(), method)); sc != ua.StatusOK {
+		if sc := authorizedBy(ctx, method, decided(a(ctx, c.clone(), method))); sc != ua.StatusOK {
 			return nil, sc
 		}
 		return c, ua.StatusOK

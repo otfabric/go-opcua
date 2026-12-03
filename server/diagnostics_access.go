@@ -206,27 +206,27 @@ func (s *Server) checkReadAttribute(ctx context.Context, sess *session, nid *ua.
 // after the permissions of the server and before the AccessController.
 func (s *Server) checkReadAttributeAfter(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID, pre mandated) ua.StatusCode {
 	if st := s.diag.checkRead(sess, nid); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionDiagnostics, nid, attr, st)
 	}
 	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionDiagnostics, nid, attr, st)
 	}
 	if st := s.checkRolePermission(sess, nid, readPermission(attr)); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionRolePermissions, nid, attr, st)
 	}
 	if st := s.beforeApplication(pre); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionMandated, nid, attr, st)
 	}
 	if ac := s.attributeAccess(attr); ac != nil {
-		return decided(ac.CheckReadAttribute(ctx, sess.handle(), nid, attr))
+		return s.decidedBy(ctx, DecisionAccessController, nid, attr, decided(ac.CheckReadAttribute(ctx, sess.handle(), nid, attr)))
 	}
 	if st := decided(s.cfg.accessController.CheckRead(ctx, sess.handle(), nid)); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionAccessController, nid, attr, st)
 	}
 	if rbac := s.embeddedRBAC(); rbac != nil && attr != ua.AttributeIDValue {
-		return decided(rbac.Attributes().CheckReadAttribute(ctx, sess.handle(), nid, attr))
+		return s.decidedBy(ctx, DecisionAccessController, nid, attr, decided(rbac.Attributes().CheckReadAttribute(ctx, sess.handle(), nid, attr)))
 	}
-	return ua.StatusOK
+	return s.allowedOp(ctx, nid, attr)
 }
 
 // checkWrite is checkRead for writing a node. When it allows the write,
@@ -247,7 +247,11 @@ func (s *Server) checkWriteAttributeAfter(ctx context.Context, sess *session, ni
 	if st := s.mayWriteAttributeAfter(ctx, sess, nid, attr, pre); st != ua.StatusOK {
 		return st, noDone
 	}
-	return s.guardWrite(ctx, sess, nid)
+	st, done := s.guardWrite(ctx, sess, nid)
+	if st == ua.StatusOK {
+		s.reportAllowed(ctx, nid, attr)
+	}
+	return st, done
 }
 
 // mayWriteAttribute is checkWriteAttribute without the Guards, which are asked
@@ -260,22 +264,22 @@ func (s *Server) mayWriteAttribute(ctx context.Context, sess *session, nid *ua.N
 // checkReadAttributeAfter.
 func (s *Server) mayWriteAttributeAfter(ctx context.Context, sess *session, nid *ua.NodeID, attr ua.AttributeID, pre mandated) ua.StatusCode {
 	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionDiagnostics, nid, attr, st)
 	}
 	if st := s.checkRolePermission(sess, nid, writePermission(attr)); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionRolePermissions, nid, attr, st)
 	}
 	if st := s.beforeApplication(pre); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionMandated, nid, attr, st)
 	}
 	if ac := s.attributeAccess(attr); ac != nil {
-		return decided(ac.CheckWriteAttribute(ctx, sess.handle(), nid, attr))
+		return s.refusedBy(ctx, DecisionAccessController, nid, attr, decided(ac.CheckWriteAttribute(ctx, sess.handle(), nid, attr)))
 	}
 	if st := decided(s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid)); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionAccessController, nid, attr, st)
 	}
 	if rbac := s.embeddedRBAC(); rbac != nil && attr != ua.AttributeIDValue {
-		return decided(rbac.Attributes().CheckWriteAttribute(ctx, sess.handle(), nid, attr))
+		return s.refusedBy(ctx, DecisionAccessController, nid, attr, decided(rbac.Attributes().CheckWriteAttribute(ctx, sess.handle(), nid, attr)))
 	}
 	return ua.StatusOK
 }
@@ -324,27 +328,27 @@ func (s *Server) mayReadHistory(ctx context.Context, sess *session, nid *ua.Node
 // mayReadHistoryAfter is mayReadHistory with pre; see checkReadAttributeAfter.
 func (s *Server) mayReadHistoryAfter(ctx context.Context, sess *session, nid *ua.NodeID, pre mandated) ua.StatusCode {
 	if st := s.diag.checkRead(sess, nid); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionDiagnostics, nid, 0, st)
 	}
 	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionDiagnostics, nid, 0, st)
 	}
 	if st := s.checkRolePermission(sess, nid, ua.PermissionTypeReadHistory); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionRolePermissions, nid, 0, st)
 	}
 	if st := s.beforeApplication(pre); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionMandated, nid, 0, st)
 	}
 	if ac := s.historyAccess(); ac != nil {
-		return decided(ac.CheckReadHistory(ctx, sess.handle(), nid))
+		return s.decidedBy(ctx, DecisionAccessController, nid, 0, decided(ac.CheckReadHistory(ctx, sess.handle(), nid)))
 	}
 	if st := decided(s.cfg.accessController.CheckRead(ctx, sess.handle(), nid)); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionAccessController, nid, 0, st)
 	}
 	if rbac := s.embeddedRBAC(); rbac != nil {
-		return decided(rbac.History().CheckReadHistory(ctx, sess.handle(), nid))
+		return s.decidedBy(ctx, DecisionAccessController, nid, 0, decided(rbac.History().CheckReadHistory(ctx, sess.handle(), nid)))
 	}
-	return ua.StatusOK
+	return s.allowedOp(ctx, nid, 0)
 }
 
 // mayUpdateHistory is mayWriteAttribute for an update of the history of a node
@@ -357,22 +361,22 @@ func (s *Server) mayUpdateHistory(ctx context.Context, sess *session, nid *ua.No
 // checkReadAttributeAfter.
 func (s *Server) mayUpdateHistoryAfter(ctx context.Context, sess *session, nid *ua.NodeID, required ua.PermissionType, pre mandated) ua.StatusCode {
 	if st := s.diag.checkWrite(sess, nid); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionDiagnostics, nid, 0, st)
 	}
 	for _, p := range historyUpdatePermissions {
 		if required&p != 0 {
 			if st := s.checkRolePermission(sess, nid, p); st != ua.StatusOK {
-				return st
+				return s.refusedBy(ctx, DecisionRolePermissions, nid, 0, st)
 			}
 		}
 	}
 	if st := s.beforeApplication(pre); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionMandated, nid, 0, st)
 	}
 	ac := s.historyAccess()
 	if ac == nil {
 		if st := decided(s.cfg.accessController.CheckWrite(ctx, sess.handle(), nid)); st != ua.StatusOK {
-			return st
+			return s.refusedBy(ctx, DecisionAccessController, nid, 0, st)
 		}
 		rbac := s.embeddedRBAC()
 		if rbac == nil {
@@ -383,7 +387,7 @@ func (s *Server) mayUpdateHistoryAfter(ctx context.Context, sess *session, nid *
 	for _, p := range historyUpdatePermissions {
 		if required&p != 0 {
 			if st := decided(ac.CheckUpdateHistory(ctx, sess.handle(), nid, p)); st != ua.StatusOK {
-				return st
+				return s.refusedBy(ctx, DecisionAccessController, nid, 0, st)
 			}
 		}
 	}
@@ -404,6 +408,9 @@ func (s *Server) checkHistory(ctx context.Context, sess *session, nid *ua.NodeID
 	}
 	st, done := s.guardWrite(ctx, sess, nid)
 	over.add(done)
+	if st == ua.StatusOK {
+		s.reportAllowed(ctx, nid, 0)
+	}
 	return st
 }
 
@@ -429,19 +436,19 @@ func historyUpdatePermission(perform ua.PerformUpdateType) ua.PermissionType {
 func (s *Server) checkBrowse(ctx context.Context, sess *session, nid *ua.NodeID, pre mandated) ua.StatusCode {
 	if nid != nil && int(nid.Namespace()) == s.diag.diagnosticsNamespace() {
 		if st := s.diag.checkSessionNode(sess, nid); st != ua.StatusOK {
-			return st
+			return s.refusedBy(ctx, DecisionDiagnostics, nid, 0, st)
 		}
 	}
 	// "The TransactionDiagnostics Object is only visible to Clients with
 	// access to the SecurityAdmin Role" (Part 12 §7.10.3).
 	if st := s.push.checkRead(sess, nid); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionDiagnostics, nid, 0, st)
 	}
 	if st := s.checkRolePermission(sess, nid, ua.PermissionTypeBrowse); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionRolePermissions, nid, 0, st)
 	}
 	if st := s.beforeApplication(pre); st != ua.StatusOK {
-		return st
+		return s.refusedBy(ctx, DecisionMandated, nid, 0, st)
 	}
-	return decided(s.cfg.accessController.CheckBrowse(ctx, sess.handle(), nid))
+	return s.decidedBy(ctx, DecisionAccessController, nid, 0, decided(s.cfg.accessController.CheckBrowse(ctx, sess.handle(), nid)))
 }

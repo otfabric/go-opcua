@@ -63,6 +63,21 @@ with `runtime.Goexit`, which `recover` does not see. Whichever way it fails:
 locks of the subscription held. So must an `fxstore.Store` that `uafx/fxserver`
 uses, except at the commit of EstablishConnections, which is rolled back.
 
+## Security observations
+
+The typed security events of the server, the client and the PubSub runtime
+(`WithSecurityObserver`, [OBSERVABILITY.md](OBSERVABILITY.md#security-events)) are
+told after the fact and cannot change an outcome: the observer runs on a goroutine
+of its own behind a bounded queue, a panic of it is recovered and logged, one that
+ends its goroutine (`runtime.Goexit`) is logged and another goroutine delivers the
+next events, and every event is a copy. The component never waits for it; what does
+not fit in the queue is dropped and counted.
+
+The events identify a session by an observation identifier that is not derived from
+the SessionId or the AuthenticationToken; they carry no key, password, identity
+token or certificate (a certificate by its thumbprint). `RequestHandle` and the
+PubSub ids are chosen by the peer: correlate with them, do not trust them.
+
 ## Default Roles of Methods
 
 | Methods | Default | Restore the earlier access | Kind of the Authorizer |

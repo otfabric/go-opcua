@@ -42,6 +42,9 @@ type session struct {
 	// CreateSession, which matches the client certificate unless the channel
 	// has no security.
 	applicationURI string
+	// obsID identifies the session in the security events
+	// (SecurityKeys.Session); it is no credential.
+	obsID uint64
 	// key is the key of the session in the broker, its AuthTokenID as a
 	// string, set when the broker adds it; has looks the session up without
 	// formatting the token again.
@@ -412,6 +415,7 @@ func (sb *sessionBroker) newSessionWithin(a sessionAdmission) (created, reclaime
 		ID:              ua.NewGUIDNodeID(ns, uuid.New().String()),
 		AuthTokenID:     newAuthenticationToken(),
 		PublishRequests: make(chan PubReq, max(sb.publishQueue, minPublishQueue)),
+		obsID:           sessionObsIDs.Add(1),
 	}
 	s.retransmission.publishRequests = cap(s.PublishRequests)
 	s.pub.s = s

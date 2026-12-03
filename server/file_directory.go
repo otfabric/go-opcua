@@ -348,7 +348,7 @@ func (d *FileDirectory) authorize(ctx context.Context, op, p string) ua.StatusCo
 		return ua.StatusOK
 	}
 	c, _ := callerOf(ctx)
-	return decided(d.cfg.Authorize(ctx, c.clone(), op, p))
+	return authorizedBy(ctx, op, decided(d.cfg.Authorize(ctx, c.clone(), op, p)))
 }
 
 // newEntryLocked checks a name for a new entry of dir, the argument of m:

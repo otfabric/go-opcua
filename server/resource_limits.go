@@ -177,6 +177,8 @@ type limitCounters struct {
 	n      [numLimits]atomic.Uint64
 	hook   ResourceMetrics
 	logger *slog.Logger
+	// report tells the SecurityObserver; nil without one. It does not block.
+	report func(kind LimitKind, transport string)
 }
 
 // newLimitCounters returns the counters of a server whose WithMetrics value
@@ -192,6 +194,11 @@ func (l *limitCounters) hit(id limitID, transport string, n int) {
 		return
 	}
 	l.n[id].Add(uint64(n))
+	if l.report != nil {
+		for range n {
+			l.report(limitKinds[id], transport)
+		}
+	}
 	if l.hook == nil {
 		return
 	}
