@@ -68,17 +68,6 @@ func HasCAFlag(cert *x509.Certificate) bool {
 	return cert.BasicConstraintsValid && cert.IsCA
 }
 
-// isApplicationInstance reports whether cert is an application instance
-// certificate: its subjectAltName "Shall include a uniformResourceIdentifier
-// which is equal to the applicationUri" (OPC 10000-6 §6.2.2 Table 50), which
-// the CA certificates of §6.2.4 Table 52 do not have. Whatever its cA flag, it
-// issues no certificate in a chain that is validated: accepting an
-// application instance certificate, a trusted one too, never makes it a
-// trusted issuer.
-func isApplicationInstance(cert *x509.Certificate) bool {
-	return len(cert.URIs) > 0
-}
-
 // Object identifiers of the extensions (RFC 5280 §4.2.1.3, §4.2.1.12).
 var (
 	oidKeyUsage    = asn1.ObjectIdentifier{2, 5, 29, 15}
@@ -121,9 +110,11 @@ type usageFinding struct {
 // the application instance certificate of a peer (o.Peer), which is checked
 // as one whatever its cA flag, with the uses the SecureChannel makes of its
 // key, and with o.CAFlag; revoked tells whether the revocation status of the
-// certificate is checked. With UsageNone only an issuer that is an
-// application instance certificate is refused. It returns the findings that
-// may be suppressed and the first that may not, if any.
+// certificate is checked. With UsageNone nothing is checked. Whether an
+// issuer has the authority of a CA is not checked here:
+// uapolicy.VerifyCertificateChains refuses a chain through one without it.
+// It returns the findings that may be suppressed and the first that may
+// not, if any.
 func checkUsage(chain []*x509.Certificate, o Options, revoked bool) (suppressible []error, _ error) {
 	leaf := chain[0]
 	var findings []usageFinding
@@ -141,8 +132,6 @@ func checkUsage(chain []*x509.Certificate, o Options, revoked bool) (suppressibl
 	for _, issuer := range chain[1:] {
 		switch {
 		case issuer.Equal(leaf):
-		case isApplicationInstance(issuer):
-			findings = append(findings, applicationIssuer(issuer))
 		case o.Usage != UsageNone:
 			findings = append(findings, caUsage(issuer, ua.StatusBadCertificateIssuerUseNotAllowed)...)
 		}
@@ -154,20 +143,6 @@ func checkUsage(chain []*x509.Certificate, o Options, revoked bool) (suppressibl
 		suppressible = append(suppressible, f.err)
 	}
 	return suppressible, nil
-}
-
-// applicationIssuer refuses an application instance certificate that issued
-// another certificate of the chain. "Each Certificate has a set of uses for
-// the Certificate (see OPC 10000-6). These uses shall match use requested for
-// the Certificate (i.e. Application, Software or CA)" (OPC 10000-4 §6.1.3 Table
-// 100): that of an issuer is CA, which an application instance certificate
-// does not have even with the cA flag TRUE, which Table 50 accepts only "for
-// backward interoperability". It is refused whatever the options: otherwise
-// the key of an application that is trusted, or of one whose certificate a CA
-// issued with the flag, would make the certificates it signs trusted.
-func applicationIssuer(issuer *x509.Certificate) usageFinding {
-	return usageFinding{true, fmt.Errorf("%w: %q is an application instance certificate, not a CA certificate, and issues no certificate (OPC 10000-6 Table 50)",
-		ua.StatusBadCertificateIssuerUseNotAllowed, issuer.Subject)}
 }
 
 // caFlag checks the cA flag of the application instance certificate of a peer

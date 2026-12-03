@@ -244,12 +244,13 @@ func TestPeerCAFlag(t *testing.T) {
 }
 
 // selfSignedApp makes a self-signed application instance certificate of key
-// with the cA flag ca, which may sign certificates.
+// with the cA flag ca and the uses Table 50 asks of it (keyCertSign, no
+// cRLSign): it may sign itself, but has not the authority of a CA.
 func selfSignedApp(t *testing.T, key crypto.Signer, cn, uri string, ca bool) *testpki.Identity {
 	t.Helper()
 	tmpl := testpki.CertTemplate(cn, uri)
 	tmpl.IsCA = ca
-	tmpl.KeyUsage = kuDS | kuCert | kuCRL
+	tmpl.KeyUsage = kuDS | kuCert
 	der, err := uapolicy.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
 	require.NoError(t, err)
 	c, err := uapolicy.ParseCertificate(der)
@@ -257,15 +258,15 @@ func selfSignedApp(t *testing.T, key crypto.Signer, cn, uri string, ca bool) *te
 	return &testpki.Identity{Cert: der, Key: key, X509: c}
 }
 
-// issue issues an application instance certificate of a new P-256 key with
-// issuer.
+// issueApp issues an application instance certificate of a new P-256 key
+// with issuer, with the uses of an application (no cRLSign).
 func issueApp(t *testing.T, cn, uri string, ca bool, issuer *testpki.Identity) *testpki.Identity {
 	t.Helper()
 	key, err := testpki.NewKey(testpki.CurveP256)
 	require.NoError(t, err)
 	tmpl := testpki.CertTemplate(cn, uri)
 	tmpl.IsCA = ca
-	tmpl.KeyUsage = kuDS | kuCert | kuCRL
+	tmpl.KeyUsage = kuDS | kuCert
 	der, err := uapolicy.CreateCertificate(rand.Reader, tmpl, issuer.X509, key.Public(), issuer.Key)
 	require.NoError(t, err)
 	c, err := uapolicy.ParseCertificate(der)
@@ -298,8 +299,8 @@ func TestApplicationCertificateIsNoIssuer(t *testing.T) {
 	mintedBelow := issueApp(t, "minted below", "urn:minted:below", false, issuedApp)
 	rootCRL, err := testpki.NewCRL(rootX, rootKey, nil)
 	require.NoError(t, err)
-	appCRL, err := testpki.NewCRL(issuedApp.X509, issuedApp.Key, nil)
-	require.NoError(t, err)
+	// An application instance certificate has no cRLSign and issues no
+	// revocation list: the chains below are refused before revocation.
 
 	for _, tc := range []struct {
 		name  string
@@ -309,10 +310,10 @@ func TestApplicationCertificateIsNoIssuer(t *testing.T) {
 		{"a trusted self-signed application certificate", &ua.TrustListDataType{TrustedCertificates: [][]byte{app.Cert}}, []*x509.Certificate{minted.X509}},
 		{"a self-signed application certificate presented", &ua.TrustListDataType{TrustedCertificates: [][]byte{app.Cert}}, []*x509.Certificate{minted.X509, app.X509}},
 		{"an issued application certificate, trusted", &ua.TrustListDataType{
-			TrustedCertificates: [][]byte{issuedApp.Cert}, IssuerCertificates: [][]byte{rootDER}, TrustedCrls: [][]byte{appCRL}, IssuerCrls: [][]byte{rootCRL},
+			TrustedCertificates: [][]byte{issuedApp.Cert}, IssuerCertificates: [][]byte{rootDER}, IssuerCrls: [][]byte{rootCRL},
 		}, []*x509.Certificate{mintedBelow.X509}},
 		{"an issued application certificate of a trusted CA", &ua.TrustListDataType{
-			TrustedCertificates: [][]byte{rootDER}, TrustedCrls: [][]byte{rootCRL, appCRL},
+			TrustedCertificates: [][]byte{rootDER}, TrustedCrls: [][]byte{rootCRL},
 		}, []*x509.Certificate{mintedBelow.X509, issuedApp.X509}},
 	} {
 		l, sc := New(tc.list)
@@ -326,7 +327,7 @@ func TestApplicationCertificateIsNoIssuer(t *testing.T) {
 			o.SuppressRevocationUnknown, o.SuppressIssuerRevocationUnknown = true, true
 			_, err := l.VerifyPeer(tc.certs, o)
 			require.ErrorIs(t, err, issuerNA, "%s, %+v", tc.name, o)
-			require.ErrorContains(t, err, "issues no certificate")
+			require.ErrorContains(t, err, "is not a CA certificate")
 		}
 	}
 

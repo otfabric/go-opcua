@@ -49,15 +49,6 @@ refused: check [docs/upgrading.md](docs/upgrading.md#to-v1530) before the upgrad
   without a revocation check, with the warning; `CAFlagRefuse` disables backward
   interoperability ("It should be possible to disable backward interoperability in
   configuration").
-- client, server, push management: an application instance certificate (one with a URI
-  in its subjectAltName) issues no certificate, whatever its cA flag: a chain in which it
-  is the issuer of another certificate is refused with
-  `Bad_CertificateIssuerUseNotAllowed`, whether it is trusted or not. Its use is
-  Application, not CA (Table 100: the uses "shall match use requested for the
-  Certificate (i.e. Application, Software or CA)"). This holds for every validation
-  against a trust list: of the peer of a SecureChannel, of a user certificate, of
-  `Server.VerifyGroupCertificate` and of push management. No option restores it: an
-  application certificate that is trusted is not a trusted issuer.
 
 ### Added
 

@@ -1840,9 +1840,8 @@ issuer, which the server tells the client:
   keyEncipherment: the SecureChannel signs with the key, and encrypts the
   OpenSecureChannel messages with an RSA key "even if the SecurityMode is
   Sign" (OPC 10000-6 §6.7.4);
-- an issuer of the chain that is an application instance certificate (one
-  with a URI in its subjectAltName), whatever its cA flag, or a CA
-  certificate without keyCertSign.
+- an issuer of the chain without the authority of a CA
+  ([which certificates issue certificates](#which-certificates-issue-certificates)).
 
 The others, a non-critical extension that lacks a use or a missing one, are
 suppressed: the certificate is accepted and each error is logged at Warn and
