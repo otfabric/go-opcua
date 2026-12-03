@@ -16,15 +16,16 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// value is the value of the data change n carries, as dataMsg and the
-// recovery rig set it.
+// value is the value of the last data change n carries, as dataMsg and the
+// recovery rig set it. A live server may report two samples of the item in
+// one notification.
 func value(t *testing.T, n *opcua.PublishNotificationData) int64 {
 	t.Helper()
 	require.NoError(t, n.Error)
 	dc, ok := n.Value.(*ua.DataChangeNotification)
 	require.True(t, ok, "%T", n.Value)
-	require.Len(t, dc.MonitoredItems, 1)
-	switch v := dc.MonitoredItems[0].Value.Value.Value().(type) {
+	require.NotEmpty(t, dc.MonitoredItems)
+	switch v := dc.MonitoredItems[len(dc.MonitoredItems)-1].Value.Value.Value().(type) {
 	case uint32:
 		return int64(v)
 	case int32:
