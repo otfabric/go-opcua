@@ -804,7 +804,7 @@ func (s *SessionService) CloseSession(ctx context.Context, sc *uasc.SecureChanne
 		ss.releasePublishRequests(sess, ua.StatusBadSessionClosed)
 	}
 
-	_ = s.srv.sb.Close(authToken)
+	_ = s.srv.sb.closeToken(authToken, sc, reqID)
 
 	// Per Part 4 §5.7.4, if DeleteSubscriptions is true the server should
 	// delete all subscriptions associated with the session.
@@ -840,7 +840,7 @@ func (s *SessionService) Cancel(ctx context.Context, sc *uasc.SecureChannel, r u
 	}
 
 	var cancelCount uint32
-	if session := s.srv.session(req.Header()); session != nil {
+	if session := s.srv.sessionOn(req.Header(), sc, reqID); session != nil {
 		cancelCount = s.srv.cancelPublishRequests(session, req.RequestHandle, sc)
 	}
 
