@@ -105,6 +105,7 @@ var subscriptionCoverage = map[string]string{
 	"GetMonitoredItems":    "TestServerMethods_Subscription",
 	"ResendData":           "TestServerMethods_Subscription",
 	"SetDurable":           "TestServerMethods_Subscription",
+	"DeliveryStats":        "TestSubscription_DeliveryQueue",
 }
 
 // builderCoverage does the same for *opcua.SubscriptionBuilder.
@@ -118,6 +119,7 @@ var builderCoverage = map[string]string{
 	"SamplingInterval":           "TestSubscription_BuilderOptions",
 	"DataChangeFilter":           "TestDataChange_BuilderAndHelper",
 	"NotifyChannel":              "TestSubscription_BuilderOptions",
+	"DeliveryQueue":              "TestSubscription_DeliveryQueue",
 	"Monitor":                    "TestSubscription_BuilderOptions",
 	"MonitorItems":               "TestSubscription_BuilderOptions",
 	"MonitorEvents":              "TestEvents_BuilderAndHighLevelAPI",
