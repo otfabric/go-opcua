@@ -57,7 +57,7 @@ behaviour you may notice, and the deviations of peers are in
     a UaTypeId whose encoding is not known becomes the TypeId.
   - An XML body goes into an XML document as the markup it is: one that is not
     well-formed, or that has a declaration of a document, cannot be encoded in
-    XML.
+    XML, and `DecodeXML` refuses one. UA Binary and UA JSON do not parse it.
 - OPC UA FX (UAFX, OPC 10000-81): the information model, and
   connections with PubSub (EstablishConnections and CloseConnections, served
   by `uafx/fxserver` and called by `uafx`), with ControlGroups; a

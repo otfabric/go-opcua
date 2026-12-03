@@ -185,7 +185,7 @@ err := ua.DecodeXML([]byte(`<Value><uax:ListOfInt32><uax:Int32>1</uax:Int32></ua
 
 An ExtensionObject of an unregistered type is kept with its body as a
 `*ua.XMLElement`; one without a Body keeps its TypeId. In UA Binary an XML
-body is the text of the `*ua.XMLElement`, after one length. An XmlElement goes into an XML document as the markup it is: one that is not well-formed, or that has `<?xml … ?>` or a DOCTYPE, is an encoding error. `WithXMLRootName`, `WithoutXMLNamespace` and `WithIndent`
+body is the text of the `*ua.XMLElement`, after one length. An XmlElement goes into an XML document as the markup it is: one that is not well-formed, or that has `<?xml … ?>` or a DOCTYPE, is an encoding error. `DecodeXML` refuses the same content of an XmlElement or an XML body with `StatusBadDecodingError`, so whatever it decodes `EncodeXML` writes again. `WithXMLRootName`, `WithoutXMLNamespace` and `WithIndent`
 control the shape of the output.
 
 ## Namespace and server tables
