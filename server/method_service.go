@@ -44,7 +44,7 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 
 	results := make([]*ua.CallMethodResult, len(req.MethodsToCall))
 
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 
 	// Application code that ends the goroutine (runtime.Goexit) ends the
 	// Call at the method it was called for: the methods before it keep

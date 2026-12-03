@@ -32,6 +32,15 @@ s, err := server.New(
 
 `SetLogger(nil)` / `WithSlogLogger(nil)` restore the silent default.
 
+### What is never logged
+
+The AuthenticationToken of a session is a secret (Part 4 §7.35): neither client nor
+server logs it, at any level, also not when it names no session. A server warning
+about a request whose token names no session carries the `secure_channel_id` and
+`request_id` of the request instead; a known session is named by its `session_id` or
+its observation identifier ([Security events](#security-events)). Keys, passwords
+and identity tokens are not logged either.
+
 ## Metrics
 
 Pluggable synchronous callbacks for service-level timing:

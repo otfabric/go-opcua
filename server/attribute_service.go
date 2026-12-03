@@ -49,7 +49,7 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		}, nil
 	}
 
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 
 	results := make([]*ua.DataValue, len(req.NodesToRead))
 	for i, n := range req.NodesToRead {
@@ -217,7 +217,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 		return nil, err
 	}
 
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 	defer s.srv.releaseOfEnded(sess)
 	historian, cps := s.srv.history()
 
@@ -535,7 +535,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		return nil, err
 	}
 
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 
 	status := make([]ua.StatusCode, len(req.NodesToWrite))
 	// old holds the values the writes replace, for their audit events.
@@ -968,7 +968,7 @@ func (s *AttributeService) HistoryUpdate(ctx context.Context, sc *uasc.SecureCha
 		}
 	}
 
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 	historian, _ := s.srv.history()
 	results := make([]*ua.HistoryUpdateResult, len(req.HistoryUpdateDetails))
 	diags := newDiagBuilder(nil)

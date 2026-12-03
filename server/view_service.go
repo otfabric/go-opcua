@@ -68,7 +68,7 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 
 	maxRefs := req.RequestedMaxReferencesPerNode
 
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 	defer s.srv.releaseOfEnded(sess)
 	view, st := s.srv.viewOf(ctx, sc, sess, req.View)
 	if st != ua.StatusOK {
@@ -321,7 +321,7 @@ func (s *ViewService) BrowseNext(ctx context.Context, sc *uasc.SecureChannel, r 
 
 	// A continuation point belongs to the session that created it (Part 4
 	// §7.9): for any other session it is Bad_ContinuationPointInvalid.
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 	defer s.srv.releaseOfEnded(sess)
 	cps := s.begin(sess)
 	defer cps.done()
@@ -469,7 +469,7 @@ func (s *ViewService) TranslateBrowsePathsToNodeIDs(ctx context.Context, sc *uas
 		return nil, err
 	}
 
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 	results := make([]*ua.BrowsePathResult, len(req.BrowsePaths))
 	for i, bp := range req.BrowsePaths {
 		results[i] = s.translatePath(ctx, sc, sess, bp)

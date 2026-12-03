@@ -419,7 +419,6 @@ func (c *Client) sendRepublishRequestsUpTo(ctx context.Context, limit int, sub *
 			return result, ua.StatusBadNotConnected
 		}
 
-		c.cfg.logger.Debug("republish request", "request", req)
 		var res *ua.RepublishResponse
 		err := sc.SendRequest(ctx, req, s.resp.AuthenticationToken, func(v ua.Response) error {
 			return assign(v, &res)
@@ -1358,7 +1357,9 @@ func (c *Client) sendPublishRequestOnWire(ctx context.Context, acks []*ua.Subscr
 		req.SubscriptionAcknowledgements = []*ua.SubscriptionAcknowledgement{}
 	}
 
-	c.cfg.logger.Debug("publish: publish request", "request", req)
+	// The request is logged by its fields: SendRequest writes the
+	// AuthenticationToken, a secret (Part 4 §7.35), into its header.
+	c.cfg.logger.Debug("publish: publish request", "acknowledgements", len(req.SubscriptionAcknowledgements))
 	var res *ua.PublishResponse
 	err := c.sendWithTimeout(ctx, req, c.publishTimeout(), func(v ua.Response) error {
 		return assign(v, &res)
