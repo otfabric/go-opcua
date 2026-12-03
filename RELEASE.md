@@ -31,6 +31,50 @@ store may hold the change or the state before it. No API changes.
 
 ---
 
+## v1.52.3
+
+**Date:** 2026-12-04
+**Previous release:** v1.52.2
+
+### Security
+
+- client, server, uapolicy: a certificate that issued another certificate of a chain
+  needs the authority of a CA, not only the cA flag TRUE, which OPC 10000-6 §6.2.2
+  Table 50 accepts in application instance certificates for backward interoperability.
+  It has that authority with the cA flag TRUE, keyCertSign in its keyUsage if it has
+  one, also cRLSign if its keyUsage has keyEncipherment, dataEncipherment or
+  keyAgreement, and a keyUsage with keyCertSign and cRLSign if it has a URI in its
+  subjectAltName. A chain through any other certificate is refused with
+  `Bad_CertificateIssuerUseNotAllowed`, which no option suppresses, whether that
+  certificate is trusted, comes from IssuerCertificates or was presented by the peer.
+  An application instance certificate with the cA flag TRUE is still accepted as the
+  certificate of its own application. CA certificates with the keyUsage of a CA, also
+  with a URI, and CA certificates without a keyUsage and without a URI are not
+  affected. This applies to `TrustedCertificates`, `TrustList`,
+  `WithClientCertificateTrustList`, `WithClientTrustList`, push management and
+  `uapolicy.VerifyCertificate` / `VerifyCertificateChains`
+  ([security guide](docs/security.md#which-certificates-issue-certificates)).
+  No API changes.
+
+### Fixed
+
+- client: an application that closes the channel of a subscription while the
+  subscription is in use, which `Subscribe` documents it must not do, no longer ends the
+  program. The send that finds the channel closed panicked on a goroutine of the client
+  with the default `DeliveryBlock`; with a delivery queue the subscription went on
+  without delivering. With any delivery the client now recovers that panic, and only
+  that one, where it sends, and stops that subscription: it logs an error once, discards
+  and counts the notifications in `DeliveryStats().Discarded` (with `DeliveryBlock` too),
+  and cancels the subscription as `Subscription.Cancel` does, deleting it on the server
+  (OPC 10000-4 §5.14.8); a later `Cancel` of the application gets
+  `Bad_SubscriptionIdInvalid`. The other subscriptions and the Publish requests of the
+  client are not affected. The client never closes the channel and reports nothing on
+  it. Acknowledgements, sequence numbers and Republish are unchanged: messages are
+  acknowledged as they are received, with any delivery. Nothing changes for an
+  application that keeps the channel open; that path allocates nothing more.
+
+---
+
 ## v1.52.2
 
 **Date:** 2026-12-03

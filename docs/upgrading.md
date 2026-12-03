@@ -7,7 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
-## To v1.52.0
+## To v1.52.3
+
+| Change | What to do |
+|---|---|
+| A chain whose issuer is not a CA by its uses is refused with `Bad_CertificateIssuerUseNotAllowed`: an issuer needs the cA flag TRUE, keyCertSign in its keyUsage if it has one, cRLSign as well if its keyUsage has keyEncipherment, dataEncipherment or keyAgreement, and a keyUsage with keyCertSign and cRLSign if it has a URI in its subjectAltName ([security guide](security.md#which-certificates-issue-certificates)) | Issue certificates with a CA certificate: `openssl x509 -noout -ext basicConstraints,keyUsage,subjectAltName -in ca.pem` shows `CA:TRUE` and `Certificate Sign, CRL Sign`. A CA certificate without them is replaced by one with them for the same key and name. Application instance certificates with the cA flag TRUE stay accepted as themselves; they issue nothing. There is no option |
+
 
 | Change | What to do |
 |---|---|
