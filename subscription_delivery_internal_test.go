@@ -221,28 +221,160 @@ func TestDeliveryQueueClientClose(t *testing.T) {
 }
 
 // An application that closes the channel makes the send panic: the panic is
-// recovered and logged, and the notifications are discarded from then on.
-// The other subscriptions are not affected.
+// recovered, the error logged, the subscription cancelled, and the
+// notifications are discarded and counted from then on. The other
+// subscriptions are not affected.
 func TestDeliveryQueueClosedChannel(t *testing.T) {
+	for _, policy := range []DeliveryPolicy{DeliveryDropNewest, DeliveryDropOldest} {
+		t.Run(policy.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c, logs := callbackClient(t)
+				closed := make(chan *PublishNotificationData)
+				close(closed)
+				sub := deliverySub(c, 1, policy, 4, closed)
+				other := make(chan *PublishNotificationData, 1)
+				ok := deliverySub(c, 2, policy, 4, other)
+				c.subs[1], c.subs[2] = sub, ok
+				sub.notify(context.Background(), note(1))
+				synctest.Wait()
+				<-sub.delivery.done
+				sub.notify(context.Background(), note(2))
+				require.Equal(t, uint64(2), sub.DeliveryStats().Discarded)
+				require.Zero(t, sub.DeliveryStats().Delivered)
+				requireNotifsClosedReported(t, logs.String(), 1, policy)
+				require.NotContains(t, c.subs, uint32(1))
+
+				ok.notify(context.Background(), note(3))
+				require.Equal(t, []uint32{3}, markers(t, other, 1))
+				require.Contains(t, c.subs, uint32(2))
+				closeClient(c)
+			})
+		})
+	}
+}
+
+// requireNotifsClosedReported expects the logs to report, once, that the
+// channel of the subscription id was closed, and the failed attempt to delete
+// it on the server of a client that is not connected.
+func requireNotifsClosedReported(t *testing.T, logs string, id uint32, policy DeliveryPolicy) {
+	t.Helper()
+	require.Equal(t, 1, strings.Count(logs, "the application closed the notification channel of a subscription while it was in use"), logs)
+	require.Contains(t, logs, "level=ERROR")
+	require.Contains(t, logs, fmt.Sprintf("sub_id=%d policy=%v", id, policy))
+	require.Contains(t, logs, "send on closed channel")
+	require.Contains(t, logs, "deleting the subscription whose notification channel was closed failed")
+}
+
+// With DeliveryBlock, a send on a channel the application closed, by the
+// goroutine of the Publish responses or by one that reports an error, does
+// not panic either. Senders that wait on the channel when it is closed are
+// released. The subscription is cancelled once, the others are not affected.
+func TestNotifyBlockClosedChannel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, logs := callbackClient(t)
-		closed := make(chan *PublishNotificationData)
-		close(closed)
-		sub := deliverySub(c, 1, DeliveryDropNewest, 4, closed)
-		other := make(chan *PublishNotificationData, 1)
-		ok := deliverySub(c, 2, DeliveryDropNewest, 4, other)
-		sub.notify(context.Background(), note(1))
-		synctest.Wait()
-		<-sub.delivery.done
-		sub.notify(context.Background(), note(2))
-		require.Equal(t, uint64(2), sub.DeliveryStats().Discarded)
-		require.Contains(t, logs.String(), "the notification channel of a Subscription")
-		require.Contains(t, logs.String(), "send on closed channel")
+		ch := make(chan *PublishNotificationData)
+		sub := &Subscription{SubscriptionID: 1, Notifs: ch, items: make(map[uint32]*monitoredItem), params: &SubscriptionParameters{}, c: c, cancelled: make(chan struct{})}
+		other := make(chan *PublishNotificationData, 8)
+		ok := &Subscription{SubscriptionID: 2, Notifs: other, items: make(map[uint32]*monitoredItem), params: &SubscriptionParameters{}, c: c, cancelled: make(chan struct{})}
+		c.subs[1], c.subs[2] = sub, ok
 
-		ok.notify(context.Background(), note(3))
-		require.Equal(t, []uint32{3}, markers(t, other, 1))
+		ctx := context.Background()
+		c.notifySubscriptionOfError(ctx, 1, ua.StatusBadInternalError)
+		c.notifySubscriptionOfError(ctx, 1, ua.StatusBadInternalError)
+		synctest.Wait() // both wait for the channel
+		close(ch)
+		synctest.Wait()
+		require.Equal(t, DeliveryStats{Policy: DeliveryBlock, Discarded: 2}, sub.DeliveryStats())
+
+		msg := &ua.NotificationMessage{NotificationData: []*ua.ExtensionObject{
+			ua.NewExtensionObject(&ua.DataChangeNotification{}),
+			ua.NewExtensionObject(&ua.StatusChangeNotification{Status: ua.StatusGood}),
+		}}
+		c.notifySubscription(ctx, sub, msg)
+		synctest.Wait()
+		require.Equal(t, uint64(4), sub.DeliveryStats().Discarded)
+		requireNotifsClosedReported(t, logs.String(), 1, DeliveryBlock)
+		require.NotContains(t, c.subs, uint32(1))
+		select {
+		case <-sub.cancelled:
+		default:
+			t.Fatal("the subscription is not cancelled")
+		}
+
+		c.notifySubscription(ctx, ok, msg)
+		require.Len(t, other, 2)
+		require.Equal(t, DeliveryStats{Policy: DeliveryBlock}, ok.DeliveryStats())
+		require.Contains(t, c.subs, uint32(2))
 		closeClient(c)
 	})
+}
+
+// A notification that waits for the channel when another one finds it
+// closed is counted too; one released by Cancel is not.
+func TestNotifyBlockCancelledAfterClose(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		t.Run(fmt.Sprint(closed), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				sub := &Subscription{Notifs: make(chan *PublishNotificationData), cancelled: make(chan struct{})}
+				go sub.notify(context.Background(), note(1))
+				synctest.Wait()
+				// What notifsClosedStop does for another sender.
+				sub.notifsClosed.Store(closed)
+				close(sub.cancelled)
+				synctest.Wait()
+				want := uint64(0)
+				if closed {
+					want = 1
+				}
+				require.Equal(t, want, sub.DeliveryStats().Discarded)
+			})
+		})
+	}
+}
+
+// Only the panic of a send on a closed channel is recovered; any other is
+// raised again and stops nothing.
+func TestNotifsSendOtherPanic(t *testing.T) {
+	t.Parallel()
+	sub := &Subscription{cancelled: make(chan struct{})}
+	require.PanicsWithValue(t, "boom", func() {
+		defer sub.recoverNotifsSend()
+		panic("boom")
+	})
+	err := fmt.Errorf("send on closed channel")
+	require.PanicsWithValue(t, err, func() {
+		defer sub.recoverNotifsSend()
+		panic(err)
+	})
+	require.False(t, sub.notifsClosed.Load())
+	require.Zero(t, sub.DeliveryStats().Discarded)
+	select {
+	case <-sub.cancelled:
+		t.Fatal("cancelled")
+	default:
+	}
+
+	require.True(t, sendOnClosedChannel(closedSendPanic()))
+	require.False(t, sendOnClosedChannel(closeClosedPanic()))
+	require.False(t, sendOnClosedChannel(nil))
+}
+
+// closedSendPanic returns the panic of a send on a closed channel.
+func closedSendPanic() (r any) {
+	defer func() { r = recover() }()
+	ch := make(chan int, 1)
+	close(ch)
+	ch <- 1
+	return nil
+}
+
+// closeClosedPanic returns the panic of closing a closed channel.
+func closeClosedPanic() (r any) {
+	defer func() { r = recover() }()
+	ch := make(chan int)
+	close(ch)
+	close(ch)
+	return nil
 }
 
 // The first notification dropped is logged, once.

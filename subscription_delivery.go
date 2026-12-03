@@ -5,6 +5,7 @@ package opcua
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"sync"
 	"sync/atomic"
 )
@@ -60,8 +61,9 @@ func (p DeliveryPolicy) String() string {
 
 // DeliveryStats describes the delivery of the notifications of a
 // Subscription to its channel, see [Subscription.DeliveryStats]. The counters
-// are those of the delivery queue: with [DeliveryBlock] there is none, and
-// they are 0.
+// are those of the delivery queue. With [DeliveryBlock] there is none: they
+// are 0, except Discarded, which counts the notifications that were not
+// delivered because the application closed the channel.
 type DeliveryStats struct {
 	// Policy and QueueSize are the delivery the subscription was created with.
 	Policy    DeliveryPolicy
@@ -239,11 +241,12 @@ func (q *deliveryQueue) run(ctx context.Context) {
 
 // send hands d to the channel. It returns false when the subscription was
 // cancelled or the client closed first, or when the send panicked because the
-// application closed the channel; the panic is recovered and logged.
+// application closed the channel; that panic is recovered and stops the
+// subscription (notifsSendPanicked).
 func (q *deliveryQueue) send(ctx context.Context, d *PublishNotificationData) (sent bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			q.sub.c.logCallbackPanic("the notification channel of a Subscription", r)
+			q.sub.notifsSendPanicked(r)
 			sent = false
 		}
 	}()
@@ -278,9 +281,92 @@ func (q *deliveryQueue) stats() DeliveryStats {
 // a delivery queue, its counters. See [DeliveryPolicy].
 func (s *Subscription) DeliveryStats() DeliveryStats {
 	if s.delivery == nil {
-		return DeliveryStats{Policy: DeliveryBlock}
+		return DeliveryStats{Policy: DeliveryBlock, Discarded: s.discarded.Load()}
 	}
 	return s.delivery.stats()
+}
+
+// The application owns the channel of a subscription and must not close it
+// while the client can send on it (see [Client.Subscribe]). A send on a
+// closed channel panics. The client recovers that panic, and only that one,
+// where it sends: on the goroutine that processes the Publish responses with
+// DeliveryBlock, on the goroutine of the delivery queue otherwise. Both stop
+// the subscription the same way, see notifsClosedStop; the other
+// subscriptions and the publish loop are not affected. The client never
+// closes the channel and reports nothing on it.
+
+// sendOnClosedChannel reports whether r, a recovered panic, is that of a
+// send on a closed channel.
+func sendOnClosedChannel(r any) bool {
+	err, ok := r.(runtime.Error)
+	return ok && err.Error() == "send on closed channel"
+}
+
+// recoverNotifsSend recovers the panic of a send on Notifs that the
+// application closed, with DeliveryBlock: the subscription is stopped, and
+// the notification discarded and counted. It must be deferred directly.
+func (s *Subscription) recoverNotifsSend() {
+	if r := recover(); r != nil {
+		s.notifsSendPanicked(r)
+		s.discarded.Add(1)
+	}
+}
+
+// notifsSendPanicked handles the panic r, recovered from a send on Notifs:
+// the channel was closed, and the subscription is stopped. Any other panic
+// is raised again.
+func (s *Subscription) notifsSendPanicked(r any) {
+	if !sendOnClosedChannel(r) {
+		panic(r)
+	}
+	s.notifsClosedStop(r)
+}
+
+// notifsClosedStop stops the subscription after a send on its channel
+// panicked with r because the application closed the channel. The first time
+// only, it
+//
+//   - releases the goroutines that wait to hand a notification to the
+//     channel, and ends the delivery queue, as Cancel does: what is not
+//     delivered yet, and what arrives later, is discarded and counted
+//     ([Subscription.DeliveryStats]);
+//   - logs the error;
+//   - cancels the subscription, on a goroutine of its own: it is forgotten by
+//     the client and deleted on the server (DeleteSubscriptions, OPC 10000-4
+//     §5.14.8), so that the server does not go on sending notifications
+//     nobody can receive, and a recovery does not recreate it. Cancel cannot
+//     run where the send failed: it waits for the delivery queue, and it
+//     sends a request, which the goroutine that processes the Publish
+//     responses must not wait for.
+//
+// The NotificationMessages were acknowledged as they were received, as with
+// every policy (see [DeliveryPolicy]); nothing is republished for them.
+func (s *Subscription) notifsClosedStop(r any) {
+	if !s.notifsClosed.CompareAndSwap(false, true) {
+		return
+	}
+	if s.cancelled != nil {
+		s.cancelOnce.Do(func() { close(s.cancelled) })
+	}
+	policy := DeliveryBlock
+	if s.delivery != nil {
+		policy = s.delivery.policy
+	}
+	s.c.cfg.logger.Error("the application closed the notification channel of a subscription while it was in use; the subscription is cancelled",
+		"sub_id", s.id(), "policy", policy.String(), "panic", fmt.Sprint(r))
+	go s.cancelNotifsClosed()
+}
+
+// cancelNotifsClosed cancels the subscription whose channel the application
+// closed, without waiting longer than a request, nor after the client is
+// closed.
+func (s *Subscription) cancelNotifsClosed() {
+	ctx, cancel := context.WithTimeout(s.c.mctx, s.c.cfg.sechan.RequestTimeout)
+	defer cancel()
+	if err := s.Cancel(ctx); err != nil {
+		s.c.cfg.logger.Warn("deleting the subscription whose notification channel was closed failed",
+			"sub_id", s.id(), "error", err)
+	}
 }
 
 // startDelivery starts the goroutine of the delivery queue q, if the client

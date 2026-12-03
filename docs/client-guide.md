@@ -1185,11 +1185,25 @@ st := sub.DeliveryStats() // Queued, Delivered, Dropped, Discarded
 - The queue holds up to `DeliveryQueueSize` notifications besides the one being
   handed over and those in the buffer of the channel. Its memory grows with
   what waits, up to the size.
-- Do not close the channel while the subscription is in use. If the
-  application does, the send panics on the goroutine of the queue: it is
-  recovered and logged, and the subscription's notifications are discarded
-  from then on. With `DeliveryBlock` the send panics on a goroutine of the
-  client, which ends the program.
+- Do not close the channel while the subscription is in use: the application
+  owns it, and the client never closes it. If the application closes it
+  anyway, the send that finds it closed panics, with any delivery. The client
+  recovers that panic, and no other, where it sends (on the goroutine that
+  processes the Publish responses with `DeliveryBlock`, on the goroutine of the
+  queue otherwise) and stops that subscription:
+  - it logs an error, once, with the `sub_id` and the policy;
+  - it discards the notification and those that follow, and counts them in
+    `DeliveryStats().Discarded`, with `DeliveryBlock` too;
+  - it cancels the subscription as `Subscription.Cancel` does, on a goroutine
+    of its own: the client forgets it, deletes it on the server
+    (DeleteSubscriptions, OPC 10000-4 §5.14.8) and does not recreate it after
+    a reconnect. A `Cancel` of the application after that gets
+    `Bad_SubscriptionIdInvalid` from the server.
+
+  The NotificationMessages were acknowledged as they were received, as with
+  every delivery; nothing is republished for them. The other subscriptions of
+  the client, and its Publish requests, go on as before. Nothing is reported on
+  the closed channel.
 
 ### Servers without Subscriptions
 
