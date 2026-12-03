@@ -145,7 +145,7 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 
 	// A subscription belongs to a session (Part 4 §5.14.2). Without one there
 	// is nobody to deliver notifications to.
-	sess := s.srv.session(r.Header())
+	sess := s.srv.sessionOn(r.Header(), sc, reqID)
 	if sess == nil {
 		return nil, ua.StatusBadSessionIDInvalid
 	}
@@ -230,7 +230,7 @@ func (s *SubscriptionService) ModifySubscription(ctx context.Context, sc *uasc.S
 		return nil, err
 	}
 
-	session := s.srv.session(req.Header())
+	session := s.srv.sessionOn(req.Header(), sc, reqID)
 
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -310,7 +310,7 @@ func (s *SubscriptionService) SetPublishingMode(ctx context.Context, sc *uasc.Se
 		return nil, err
 	}
 
-	session := s.srv.session(req.Header())
+	session := s.srv.sessionOn(req.Header(), sc, reqID)
 
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -356,7 +356,7 @@ func (s *SubscriptionService) Publish(ctx context.Context, sc *uasc.SecureChanne
 		return nil, err
 	}
 
-	session := s.srv.session(req.RequestHeader)
+	session := s.srv.sessionOn(req.RequestHeader, sc, reqID)
 
 	if session == nil {
 		response := &ua.PublishResponse{
@@ -600,7 +600,7 @@ func (s *SubscriptionService) Republish(ctx context.Context, sc *uasc.SecureChan
 
 	// Part 4 §5.14.6: a subscription of another session is
 	// Bad_SubscriptionIdInvalid.
-	sess := s.srv.session(req.RequestHeader)
+	sess := s.srv.sessionOn(req.RequestHeader, sc, reqID)
 	if !ok || !sub.ownedBy(sess) {
 		return &ua.RepublishResponse{
 			ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, ua.StatusBadSubscriptionIDInvalid),
@@ -636,7 +636,7 @@ func (s *SubscriptionService) TransferSubscriptions(ctx context.Context, sc *uas
 		return nil, err
 	}
 
-	requester := s.srv.session(req.Header())
+	requester := s.srv.sessionOn(req.Header(), sc, reqID)
 	if requester == nil {
 		return nil, ua.StatusBadSessionIDInvalid
 	}
@@ -801,7 +801,7 @@ func (s *SubscriptionService) DeleteSubscriptions(ctx context.Context, sc *uasc.
 	if err != nil {
 		return nil, err
 	}
-	session := s.srv.session(req.Header())
+	session := s.srv.sessionOn(req.Header(), sc, reqID)
 
 	// The subscriptions are taken out of the table under the lock, so a
 	// second request for the same id is answered with

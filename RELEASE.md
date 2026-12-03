@@ -42,6 +42,34 @@ released. No API changes.
 
 ---
 
+## v1.52.1
+
+**Date:** 2026-12-03
+**Previous release:** v1.52.0
+
+### Fixed
+
+- server: the warning logged when a request or CloseSession names no session no longer
+  carries the AuthenticationToken the client sent. The token is a secret (Part 4 §7.35),
+  also when the server knows no session by it. The warning stays at Warn and names the
+  request by its `secure_channel_id` and `request_id` instead
+  ([OBSERVABILITY.md](OBSERVABILITY.md#what-is-never-logged)).
+- client: the Debug line of a Publish request names the number of acknowledgements
+  instead of the whole request, and Republish no longer logs its request a second
+  time. The header of a request, which carries the AuthenticationToken, is written
+  when it is sent, after these lines, so no token was logged; logging by field keeps
+  it that way.
+
+### Tests
+
+- Regression tests with recognizable tokens and captured JSON loggers: the session
+  broker (unknown and closed tokens, with and without a request), a live server
+  refusing Read and CloseSession with an unknown token at Debug, and a live client
+  subscription at Debug. None finds the token in its raw, base64, hex, NodeID string
+  or JSON form in the log.
+
+---
+
 ## v1.52.0
 
 **Date:** 2026-12-03

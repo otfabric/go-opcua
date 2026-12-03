@@ -129,7 +129,7 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 	if !s.srv.cfg.query {
 		return nil, ua.StatusBadServiceUnsupported
 	}
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 	defer s.srv.releaseOfEnded(sess)
 	scope := s.srv.queryScope(ctx, sc, sess)
 
@@ -452,7 +452,7 @@ func (s *QueryService) QueryNext(ctx context.Context, sc *uasc.SecureChannel, r 
 
 	// A continuation point belongs to the session that created it (Part 4
 	// §7.9): for any other session it is Bad_ContinuationPointInvalid.
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 	defer s.srv.releaseOfEnded(sess)
 	cps := s.begin(sess)
 	defer cps.done()

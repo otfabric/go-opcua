@@ -354,7 +354,7 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 	if err := s.enabled(); err != nil {
 		return nil, err
 	}
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 
 	// The request is one update: one GeneralModelChangeEvent reports the
 	// nodes it adds (model_change.go).
@@ -555,7 +555,7 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 	if err := s.enabled(); err != nil {
 		return nil, err
 	}
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 
 	mc := s.srv.modelChanges()
 	defer mc.flush()
@@ -743,7 +743,7 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 	if err := s.enabled(); err != nil {
 		return nil, err
 	}
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 
 	mc := s.srv.modelChanges()
 	defer mc.flush()
@@ -930,7 +930,7 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 	if err := s.enabled(); err != nil {
 		return nil, err
 	}
-	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
+	sess := s.srv.sb.lookup(req.RequestHeader.AuthenticationToken, sc, reqID)
 
 	mc := s.srv.modelChanges()
 	defer mc.flush()
