@@ -36,7 +36,13 @@ import (
 // waits for it, and what does not fit in the queue is dropped by the chosen
 // policy and counted ([Subscription.DeliveryStats]). The goroutine ends with
 // [Subscription.Cancel] and [Client.Close]. Do not close notifyCh while the
-// subscription is in use.
+// subscription is in use. The client never closes it. If the application
+// closes it anyway, the send that fails does not panic: the client logs an
+// error, discards that notification and the later ones (counted in
+// [Subscription.DeliveryStats]) and cancels the subscription as
+// [Subscription.Cancel] does, deleting it on the server. A later Cancel by the
+// application then returns the error the server answers for a subscription
+// it does not know. The other subscriptions are not affected.
 //
 // Parameters that have not been set use their defaults:
 //   - Interval: 100ms

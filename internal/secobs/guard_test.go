@@ -141,7 +141,7 @@ var guardPackages = []struct {
 		},
 		selfGuarded: []string{
 			"Server.ReportSecurityEvent", "Server.Start", "Server.activateSessionDone",
-			"Server.createSessionDone", "Server.decision", "Server.securityLimit", "Server.securityMethod",
+			"Server.certificateWarning", "Server.createSessionDone", "Server.decision", "Server.securityLimit", "Server.securityMethod",
 			"Server.securityReported", "Server.securityResponse", "Server.securitySessionClosed",
 			"Server.serveConn", "Server.withRequestObs", "authorizedBy", "newVirtualChannels",
 			"wssJSONServer.serve",
@@ -160,7 +160,7 @@ var guardPackages = []struct {
 		emitters: []string{"Client.security", "Client.watchRefusals", "channelKeys"},
 		selfGuarded: []string{
 			"Client.doSend", "Client.observeCertificate", "Client.observeChannelRefused", "Client.observeLost",
-			"Client.observeRefused", "Client.observeReverseRefused",
+			"Client.observeRefused", "Client.observeReverseRefused", "Client.warnCertificate",
 		},
 	},
 	{

@@ -50,6 +50,8 @@ func issueP256(t *testing.T, tmpl *x509.Certificate, issuer *testpki.Identity) *
 	parent, signer := tmpl, key
 	if issuer != nil {
 		parent, signer = issuer.X509, issuer.Key
+	} else {
+		tmpl.KeyUsage |= x509.KeyUsageCertSign // self-signed (OPC 10000-6 §6.2.2 Table 50)
 	}
 	der, err := uapolicy.CreateCertificate(rand.Reader, tmpl, parent, key.Public(), signer)
 	require.NoError(t, err)

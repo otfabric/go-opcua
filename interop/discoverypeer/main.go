@@ -177,8 +177,9 @@ func selfSigned(cn, appURI, host string) ([]byte, *rsa.PrivateKey, error) {
 		Subject:      pkix.Name{CommonName: cn, Organization: []string{"otfabric interop"}},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(24 * time.Hour),
+		// Self-signed: keyCertSign too (OPC 10000-6 §6.2.2 Table 50).
 		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment |
-			x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment,
+			x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment | x509.KeyUsageCertSign,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 		BasicConstraintsValid: true,
 		DNSNames:              []string{host},

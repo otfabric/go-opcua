@@ -86,6 +86,16 @@ func storeFailure(err error) error {
 // change nothing when st refuses it (Bad_InternalError). Options are those
 // of NewKeyService.
 //
+// A change whose write st refuses, or does not return from (a panic or
+// runtime.Goexit), is not made in the KeyService, but st may hold it. Until
+// the KeyService has written all its SecurityGroups again, the next change
+// writes them with it and is not made when st refuses that; a push target is
+// connected to a SecurityGroup (KeyPusher.ConnectSecurityGroup,
+// UpdateConfiguration) only after they are written; SettleUpdate writes them
+// on its own. A restart from either state st may hold is consistent, and a
+// restored SecurityGroup has SecurityTokenIds after those of every key the
+// KeyService handed out.
+//
 // The store has no keys. A restored SecurityGroup gets new keys, with
 // SecurityTokenIds after those it had, as after InvalidateKeys (Part 14
 // §8.4.2: "The new current SecurityTokenId shall be incremented beyond the
@@ -124,17 +134,17 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 	}
 	ks.store = st
 	if len(groups) > 0 { // the SecurityTokenIds of the new keys
-		if err := st.StoreSecurityGroups(ctx, ks.storedLocked()); err != nil {
+		if err := st.StoreSecurityGroups(ctx, storedGroups(ks.groups)); err != nil {
 			return nil, storeFailure(err)
 		}
 	}
 	return ks, nil
 }
 
-// storedLocked returns the groups as the store keeps them, sorted by id.
-func (ks *KeyService) storedLocked() []StoredGroup {
-	out := make([]StoredGroup, 0, len(ks.groups))
-	for _, g := range ks.groups {
+// storedGroups returns groups as the store keeps them, sorted by id.
+func storedGroups(groups map[string]*sksGroup) []StoredGroup {
+	out := make([]StoredGroup, 0, len(groups))
+	for _, g := range groups {
 		out = append(out, StoredGroup{
 			Config:      cloneConfig(g.cfg),
 			LastTokenID: g.entries[len(g.entries)-1].id,
@@ -168,34 +178,72 @@ func (ks *KeyService) instanceOf(securityGroupID string) (instance string, ok bo
 	return g.instance, true
 }
 
-// putLocked makes g the group with the id (nil: none), in the store first.
+// settledInstanceOf returns the instance of a SecurityGroup that the store
+// holds: a push target is connected to it when the store holds it. It fails
+// when the store may not hold the SecurityGroups and refuses to write them
+// again.
+func (ks *KeyService) settledInstanceOf(securityGroupID string) (instance string, ok bool, err error) {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	if err := ks.settledLocked(); err != nil {
+		return "", false, err
+	}
+	g, ok := ks.groups[securityGroupID]
+	if !ok {
+		return "", false, nil
+	}
+	return g.instance, true, nil
+}
+
+// putLocked makes g the group with the id (nil: none), in the store first:
+// the groups change only when the store returned nil.
 func (ks *KeyService) putLocked(id string, g *sksGroup) error {
-	before, had := ks.groups[id]
+	if ks.store != nil {
+		groups := maps.Clone(ks.groups)
+		if g != nil {
+			groups[id] = g
+		} else {
+			delete(groups, id)
+		}
+		if err := ks.storeLocked(groups); err != nil {
+			return err
+		}
+	}
 	if g != nil {
 		ks.groups[id] = g
 	} else {
 		delete(ks.groups, id)
 	}
-	if ks.store == nil {
-		return nil
-	}
-	// A store that refuses the change, panics or ends the goroutine
-	// (runtime.Goexit) leaves the groups as they were.
-	stored := false
-	defer func() {
-		if stored {
-			return
-		}
-		delete(ks.groups, id)
-		if had {
-			ks.groups[id] = before
-		}
-	}()
-	if err := ks.store.StoreSecurityGroups(context.Background(), ks.storedLocked()); err != nil {
+	return nil
+}
+
+// storeLocked writes groups, all SecurityGroups, to the store. ks.behind is
+// set while the store runs and cleared when it returns nil: a store that
+// refuses the write, panics or ends the goroutine (runtime.Goexit) may hold
+// groups or the SecurityGroups before them, and the next write of all
+// SecurityGroups settles it.
+//
+// The store is called with ks.mu held, so that two writes never overlap and
+// one cannot overwrite a later one; a store that does not return holds up the
+// KeyService. The callback isolation of v1.53.0 replaces this with a staged
+// write outside the lock.
+func (ks *KeyService) storeLocked(groups map[string]*sksGroup) error {
+	ks.behind = true
+	if err := ks.store.StoreSecurityGroups(context.Background(), storedGroups(groups)); err != nil {
 		return storeFailure(err)
 	}
-	stored = true
+	ks.behind = false
 	return nil
+}
+
+// settledLocked writes all SecurityGroups to the store again if it may not
+// hold them: a change that depends on what the store holds is made after
+// this, and not when it fails.
+func (ks *KeyService) settledLocked() error {
+	if !ks.behind {
+		return nil
+	}
+	return ks.storeLocked(ks.groups)
 }
 
 // restore adds the push targets of the store.
@@ -248,11 +296,16 @@ func (p *KeyPusher) restore() error {
 }
 
 // storeLocked writes the folders, and the targets after change, to the
-// store. change gets them by ApplicationUri.
+// store. change gets them by ApplicationUri. p.behind is set while the store
+// runs and cleared when it returns nil: a store that refuses the write,
+// panics or ends the goroutine (runtime.Goexit) may hold it or what it held
+// before, and the next write of all push targets settles it. As
+// KeyService.storeLocked, the store is called with p.mu held until v1.53.0.
 func (p *KeyPusher) storeLocked(folders [][]string, change func(targets map[string]*StoredTarget)) error {
 	if p.cfg.Store == nil {
 		return nil
 	}
+	p.behind = true
 	m := make(map[string]*StoredTarget, len(p.targets))
 	for uri, t := range p.targets {
 		m[uri] = t.stored()
@@ -268,6 +321,7 @@ func (p *KeyPusher) storeLocked(folders [][]string, change func(targets map[stri
 	if err := p.cfg.Store.StorePushTargets(context.Background(), targets, folders); err != nil {
 		return storeFailure(err)
 	}
+	p.behind = false
 	return nil
 }
 

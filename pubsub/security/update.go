@@ -3,7 +3,6 @@
 package security
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -104,30 +103,17 @@ func (ks *KeyService) CheckUpdate(p *KeyPusher, u ConfigurationUpdate) error {
 }
 
 // SettleUpdate writes the SecurityGroups and the push targets of p, nil for
-// none, to their stores again after an UpdateConfiguration, or the undo of one,
-// that a store refused: which of both it holds then may not be known. It does
-// nothing when all were written since.
+// none, to their stores again after a change that a store refused or did not
+// return from (a panic or runtime.Goexit): an UpdateConfiguration, the undo of
+// one, or a change of a SecurityGroup or push target alone. Which state the
+// store holds then is not known. It does nothing when all were written since.
 func (ks *KeyService) SettleUpdate(p *KeyPusher) error {
 	defer ks.lockWith(p)()
-	if ks.behind {
-		if err := ks.writeLocked(); err != nil {
-			return err
-		}
+	if err := ks.settledLocked(); err != nil {
+		return err
 	}
 	if p != nil && p.behind {
-		if err := p.storeLocked(p.folders, nil); err != nil {
-			return err
-		}
-		p.behind = false
-	}
-	return nil
-}
-
-// writeLocked writes the SecurityGroups to the store.
-func (ks *KeyService) writeLocked() error {
-	err := ks.store.StoreSecurityGroups(context.Background(), ks.storedLocked())
-	if ks.behind = err != nil; ks.behind {
-		return storeFailure(err)
+		return p.storeLocked(p.folders, nil)
 	}
 	return nil
 }
@@ -365,7 +351,8 @@ func (ks *KeyService) modifiedLocked(g *sksGroup, cfg SecurityGroupConfig, now t
 // commitLocked makes a change, in the stores first. A store that panics or
 // ends the goroutine (runtime.Goexit) makes no change: the SecurityGroups
 // are those from before, and what the stores hold is not known, as after a
-// store that refused the push targets (SettleUpdate).
+// store that refused the push targets (SettleUpdate). The store of push
+// targets marks the KeyPusher behind itself (KeyPusher.storeLocked).
 func (ks *KeyService) commitLocked(p *KeyPusher, ch *change) (*madeChange, error) {
 	old := ks.groups
 	returned := false
@@ -373,12 +360,10 @@ func (ks *KeyService) commitLocked(p *KeyPusher, ch *change) (*madeChange, error
 		if returned {
 			return
 		}
+		// The SecurityGroups may have been written before the push targets.
 		ks.groups = old
 		if ks.store != nil && len(ch.groups) > 0 {
 			ks.behind = true
-		}
-		if len(ch.targets) > 0 {
-			p.behind = true
 		}
 	}()
 	done, err := ks.commitStoredLocked(p, ch)
@@ -399,18 +384,19 @@ func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange,
 			groups[id] = g
 		}
 	}
-	ks.groups = groups
-	write := ks.store != nil && len(ch.groups) > 0
-	store := func() error {
+	// The SecurityGroups are written when they change, and when the store may
+	// not hold them: the push targets name them.
+	write := ks.store != nil && (len(ch.groups) > 0 || ks.behind)
+	store := func(groups map[string]*sksGroup) error {
 		if !write {
 			return nil
 		}
-		return ks.writeLocked()
+		return ks.storeLocked(groups)
 	}
-	if err := store(); err != nil {
-		ks.groups = old
+	if err := store(groups); err != nil {
 		return nil, err
 	}
+	ks.groups = groups
 	if len(ch.targets) == 0 { // always without a KeyPusher
 		return done, nil
 	}
@@ -430,14 +416,13 @@ func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange,
 			}
 		}
 	}); err != nil {
-		p.behind = true
 		ks.groups = old
-		if rerr := store(); rerr != nil {
+		if rerr := store(old); rerr != nil {
 			err = errors.Join(err, fmt.Errorf("pubsub/security: storing the SecurityGroups again: %w", rerr))
 		}
 		return nil, err
 	}
-	p.folders, p.behind = folders, false
+	p.folders = folders
 	for uri, t := range ch.targets {
 		p.putTargetLocked(uri, t, ch.push[uri])
 	}

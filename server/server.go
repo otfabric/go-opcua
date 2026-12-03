@@ -290,6 +290,9 @@ type serverConfig struct {
 	clientTrust                *clientTrust               // WithClientTrustList
 	acceptUntrustedClients     bool                       // WithInsecureAcceptUntrustedClientCertificates
 	trustListOptions           trustlist.Options          // WithTrustListValidation
+	clientCAFlag               CAFlagPolicy               // WithClientCertificateCAFlag
+	strictClientUsage          bool                       // WithStrictClientCertificateUsage
+	clientUsageSet             bool                       // either of the two
 	allowUsernameOnNone        bool
 	invalidTokenPadding        bool
 	eccSignLegacyKeyLength     bool
@@ -491,6 +494,9 @@ func New(opts ...Option) (*Server, error) {
 		return nil, stderrors.New("server: WithRoleSetStore needs WithRoleManagement")
 	}
 	if err := cfg.applyClientTrustDefault(); err != nil {
+		return nil, err
+	}
+	if err := cfg.checkClientUsageOptions(); err != nil {
 		return nil, err
 	}
 	var push *pushManager

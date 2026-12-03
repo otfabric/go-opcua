@@ -343,6 +343,8 @@ VerifyCertificate verifies a certificate chain as an OPC UA application does (Pa
 
 roots are the trust anchors for (\*x509.Certificate).Verify, which verifies every chain without Ed448 signatures, those with Brainpool keys included. crypto/x509 cannot verify an Ed448 signature: a chain in which a certificate is signed with Ed448 is verified against anchors instead, which should hold the same certificates as roots (system roots aside, which never carry Ed448 keys), with these rules of RFC 5280 §6.1: every certificate is valid at the current time and has no unknown critical extension; every issuer is a CA (basicConstraints) whose key usage, if present, includes keyCertSign and whose path length constraint holds; names chain issuer to subject and key identifiers match where both are present. A CA with name constraints is not accepted on that path, and neither is a signature with SHA-1 or MD5, as in crypto/x509. A certificate that is itself a trust anchor is trusted.
 
+Every certificate that issued another one of a chain needs the authority of a CA, on both paths: an application instance certificate, even one with the cA flag TRUE that is a trust anchor, issues no certificate (ua.StatusBadCertificateIssuerUseNotAllowed; see VerifyCertificateChainsAt).
+
 Any extended key usage is accepted.
 
 At most 128 certificates are accepted, and no signature is verified with an RSA key of more than 16384 bits that is not the one of a trust anchor. These are limits of this library.
@@ -362,6 +364,8 @@ func VerifyCertificateChainsAt(certs []*x509.Certificate, roots *x509.CertPool, 
 ```
 
 VerifyCertificateChainsAt is VerifyCertificateChains with now as the time the validity periods are checked against.
+
+A chain is returned only when each certificate that issued another one of it has the authority of a CA, not only the cA flag TRUE: an application instance certificate, trusted or not, issues no certificate (OPC 10000-6 §6.2.2 Table 50, §6.2.4 Table 52). Without such a chain the error wraps ua.StatusBadCertificateIssuerUseNotAllowed.
 
 ## Types
 

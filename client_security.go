@@ -28,6 +28,14 @@ const (
 	// UntrustedCertificateHandler accepted it, or InsecureSkipVerify skipped
 	// the verification.
 	SecurityEventCertificateAccepted ClientSecurityEventKind = "certificate_accepted"
+	// SecurityEventCertificateWarning: the client accepted the certificate of
+	// the server with a warning, Reason says which: an error of the
+	// validation that was suppressed (OPC 10000-4 §6.1.3: "Suppressed
+	// validation errors are always reported"), whose StatusCode Status is, or
+	// a cA flag TRUE accepted for backward interoperability (OPC 10000-6
+	// §6.2.2 Table 50, see ServerCertificateCAFlag), with Status Good. It
+	// comes before the SecurityEventCertificateAccepted of the certificate.
+	SecurityEventCertificateWarning ClientSecurityEventKind = "certificate_warning"
 	// SecurityEventCertificateRefused: the client refused the certificate of
 	// the server; Status says why.
 	SecurityEventCertificateRefused ClientSecurityEventKind = "certificate_refused"
