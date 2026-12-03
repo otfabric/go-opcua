@@ -1,7 +1,8 @@
 # Design: application callback isolation
 
-Status: **proposal for maintainer review** (workstream 1 of the P0
-callback-isolation initiative). Nothing in this document is implemented:
+Status: **proposal for maintainer review, revision 2** (workstream 1 of
+the P0 callback-isolation initiative; revised after the first review of
+#174, see §13). Nothing in this document is implemented:
 it is the inventory and the plan that workstreams 2 to 8 implement, each in
 its own pull request, after the open questions of §12 are answered. Target
 release: v1.53.0, which this work gates.
@@ -23,7 +24,8 @@ This document replaces that limitation with an architecture:
 - §9 PubSub and the client;
 - §10 the exported contracts that change, and why;
 - §11 the pull requests of workstreams 2 to 8;
-- §12 the open questions for the maintainer.
+- §12 the open questions for the maintainer, with recommendations;
+- §13 the changes of revision 2.
 
 The machine-readable inventory is
 [callback-inventory.json](callback-inventory.json); its summary tables,
@@ -183,6 +185,44 @@ What the tool cannot decide, and how it is marked:
 - **Category.** Every site takes its category from the hand rules
   (`hand_classification` names the table it comes from).
 
+### 2.1 The inventory is an aid, not proof of compliance
+
+The generator finds the execution points that a whole-program call graph
+can see, and it deliberately does not follow some paths: `String`,
+`Error`, `GoString` and `Format` methods, `fmt`, `errors`, `reflect`,
+`encoding/json` and the other `any`-typed packages, generic code, and
+`slog.LogValuer` resolution. Policy 1.8 counts those paths as application
+code: an application error formatted in a log call under a lock runs
+the application's `Error` method under that lock; an attribute value
+that is a `slog.LogValuer` runs `LogValue` wherever the record is
+resolved. A clean inventory is therefore not evidence of compliance. The
+supplementary plan, owned by workstream 8 and run against every PR of
+workstreams 2 to 7:
+
+1. **Manual review** of the excluded paths, per lock region of §3.2 and per
+   essential worker: every log call, `fmt`/`errors` formatting and JSON or
+   text marshalling of a value that can carry an application type (errors
+   returned by application code, application `NodeID`/`Variant` payloads,
+   extension objects, user identity tokens of application types), with the
+   result recorded in the PR (site, value, application type possible yes
+   or no, remedy).
+2. **Targeted runtime tests**: adversarial application types whose
+   `Error`, `String`, `Format`, `LogValue` and `MarshalJSON` panic, call
+   `runtime.Goexit`, block until released, or re-enter the library, passed
+   through every extension point of the adversarial server (§11, PR 8b),
+   with the release-test expectations (unrelated operations continue, no
+   lock left held, no deadlock).
+3. **Narrower static checks** (PR 8a): with the lock analysis of the
+   generator, a check that fails when, while any internal lock is held,
+   the library calls a method of `error`, `fmt.Stringer`, `fmt.Formatter`,
+   `slog.LogValuer`, `json.Marshaler` or `encoding.TextMarshaler` on a
+   value not proven to be of a library type, or calls a logging method of
+   `*slog.Logger`. It is narrower than the inventory (no reachability
+   through the standard library is needed) and therefore precise enough to
+   gate.
+
+### 2.2 Reproducibility
+
 The analysis includes the standard library: its result depends on the Go
 release (`go_version` in the JSON). `TestInventoryInSync` skips on another
 Go release than the one that generated the files (CI runs Go 1.26 and
@@ -328,11 +368,28 @@ of each category:
 | Persistence (stores of SKS, PubSub configuration, RoleSet, push targets, GDS, UAFX) | staged transaction (§8) | none held while the store runs | per write | dependent mutations fenced until reconciled |
 | Transport (net, tls, http, PubSub transports, SKS dialers, UAFX sessions) | isolated lifecycle with cancellation; I/O deadlines | only the connection's own I/O serialisation | I/O deadline, lifecycle cancel | the connection fails and is restarted with a new transport |
 
-A clock (`server.Clock`, `pubsub/security.WithClock`) or a random source
-(an `io.Reader` the library reads key material or nonces from, including a
-replaced `crypto/rand.Reader`) is a data provider: never called under a
-lock. Documentation that it must not block is not a bound; §12 Q3 asks
-how it is bounded on essential workers.
+### 4.1 Clocks and random sources
+
+Clocks and random sources the application supplies are data providers:
+never called under an internal lock. Documentation that they must not
+block is not a bound. What the library does when one fails (panics, ends
+its goroutine, does not return within its deadline) depends on what the
+value is used for; there is no general fallback.
+
+| Application value | Used for | On failure | Why |
+|---|---|---|---|
+| `server.WithAlarmClock`: `Clock.AfterFunc` | timers of shelving expiry, OnDelay/OffDelay, ReAlarmTime | the timer is armed on the system clock with the same duration, counted; the condition uses the system clock for the rest of its life (no mixing of time bases in one condition) | the durations are relative; the safe direction is that a timer fires (an alarm is unshelved, a delay ends) rather than never |
+| `server.WithAlarmClock`: `Clock.Now` | `UnshelveTime`, timestamps of alarm metrics and condition events | system clock, counted, same per-condition switch | diagnostic and display values; the event `Time` of the server is the system clock elsewhere |
+| `pubsub/security.WithClock` | key lifetimes, rotation and the start time of keys handed out by `GetSecurityKeys` | **fail closed**: the operation that needs the time fails (rotation retried at the next attempt, `GetSecurityKeys` returns a bad status); no substitution | a key used beyond its lifetime, or a rotation on a different time base than the one the application chose for its key management, weakens the security of the group |
+| `pubsub/security.WithRandom` | key material of SecurityGroups | **fail closed**: no key is generated, the rotation fails and is reported; the existing key stays in use only within its lifetime | the application supplied the source for cryptographic reasons (an HSM, a certified generator): substituting `crypto/rand` would silently override that trust decision |
+| a replaced process-wide `crypto/rand.Reader` | nonces, session ids, keys, event and branch ids (through `crypto/rand.Read`) | no isolation and no substitution: it is process-level cryptographic configuration, like memory exhaustion and `os.Exit` out of the scope of in-process isolation, and listed as such in LIMITATIONS.md | the library cannot isolate a process-wide reader without its own entropy source, which would override the application's trust decision |
+
+These values are called through the data category of the executor with a
+short deadline; none of them is on a per-message path (alarm timers and
+key management only), so the cost is not on Read, Write or Publish.
+Library-internal clocks (`pubsub` schedule, the trust-list validation
+clock, the handshake limiter) are not application code. §12 Q3 asks for
+confirmation of this table.
 
 Loggers are observational: no log call under an internal lock; on a
 shared protocol worker the record either goes through a bounded lane or
@@ -393,21 +450,42 @@ its operation (§7, §8).
    reservation by starting its successor once, as `secobs.Queue` does): the
    count of live workers never exceeds the budget.
 3. **Admission is bounded.** When no reservation is free, `Do` waits at
-   most the admission wait of the category (default: zero for a nested
-   call, a short wait otherwise) and returns `Rejected`. A saturated
-   category rejects new dependent work promptly; it does not queue
-   without bound.
+   most the admission wait of the category and returns `Rejected`. The
+   default admission wait is zero for every category (non-waiting); a
+   configured wait is bounded and shorter than the category's deadline. A
+   saturated category rejects new dependent work promptly; it does not
+   queue without bound.
 4. **Budgets per category.** Authorization, data, persistence and
    transport have separate pools: a blocked historian occupies data
    reservations, never those of certificate validation or authorization.
-5. **Nested admission does not deadlock.** A callback that calls the
-   library (reentrancy) can need a reservation of the same category. The
-   context of a call carries its reservation; a nested `Do` of the same
-   category on that context runs inline on the caller's worker (the caller
-   is blocked on it anyway), within the caller's deadline. A nested call of
-   another category takes a reservation without waiting (admission wait
-   zero) and fails with `Rejected` rather than wait for capacity that the
-   outer call may be holding.
+5. **Nested admission does not deadlock, and there is no inline path.**
+   A callback that calls the library (reentrancy) may need a reservation,
+   of the same category or another. Every call, nested or not, goes
+   through admission and gets a reservation of its own; nothing runs
+   inline on the caller's worker. A context is never evidence of where a
+   call executes: it can be retained, or passed to another goroutine, so
+   it can only narrow what a call gets, never grant capacity or bypass
+   admission. A context that carries an executor mark (it came from a
+   callback) reduces the admission wait to zero and the deadline to the
+   one it carries; anything else gets the defaults of rule 3. Why this
+   cannot deadlock or run away:
+   - no call waits for capacity longer than the admission wait, which is
+     bounded (zero by default, and zero for a marked context): a chain of
+     calls that needs capacity held by its own outer calls, in one category
+     or across categories, ends in `Rejected`, not a wait-for cycle;
+   - recursion is bounded: each nested level holds one reservation until
+     it returns, so a callback that re-enters itself is rejected at the
+     latest when its category's budget is used up;
+   - deadlines cannot be extended by nesting: a nested call's deadline is
+     the minimum of its own category deadline and the deadline of the
+     context it was given; a retained context can only make it earlier.
+
+   The alternative of inline execution for a nested same-category call was
+   considered and rejected: the caller's context does not prove that the
+   call runs on the caller's worker, inline execution escapes the budget
+   (unbounded recursion on one reservation), and a deadline enforced by
+   the outer `Do` would have to stop waiting for a computation running on
+   its own goroutine, which it cannot.
 6. **Deadlines.** Each call gets `min(ctx deadline, category deadline)`.
    The callback receives the context; it is cooperative. When the deadline
    passes, `Do` returns `TimedOut`; the callback's later result is
@@ -434,19 +512,40 @@ its operation (§7, §8).
    component), is discarded by a generation check: it cannot mutate state,
    resurrect a resource or authorize an operation. Accounting and cleanup
    of the reservation still run.
-11. **Disabled fast path.** With no application code of a category
-   configured, the call site does not touch the executor: the library's
-   own implementations (`DefaultAccessController`, the in-memory stores) are
-   called directly, as `outsideAccess` does today. An
-   `testing.AllocsPerRun` test pins zero additional allocations on the
-   paths without application code, and benchmarks compare with v1.52.2.
+11. **Fast path without application code** (an invariant, gated; §5.3).
+   With no custom application code configured on a path, the call site
+   does not touch the executor: the library's own implementations
+   (`DefaultAccessController`, the in-memory stores, nodes with stored
+   values) are called directly, as `outsideAccess` does today.
 12. **Observational lanes** are not the executor: each observer (logger
     handler, metrics, security observer) gets one lane, a bounded queue and
     one goroutine (the `secobs.Queue` pattern), never waited for by the
     library. A full lane drops and counts; an AuditEvent never goes
     through a lane (§6.5).
 
-### 5.3 Failure semantics
+### 5.3 Performance invariant
+
+On ordinary Read, Write, Browse, Publish and the PubSub publish and receive
+paths, when no custom application code is configured for that path
+(stored values, the default access controller, no ValueFunc, no observer,
+no logger above the enabled level), the isolation adds:
+
+- no executor scheduling (no channel hand-off, no goroutine switch);
+- no timer (no deadline timer is created when nothing is called);
+- no allocation.
+
+The decision is made once, when the component is configured (a nil
+check of a field or a flag set by the option), not per call through an
+interface. Gates, part of workstream 3 and enforced from workstream 8:
+
+- `testing.AllocsPerRun` tests that pin the allocation count of each of
+  these paths to its v1.52.2 value, failing on any increase;
+- benchmarks of the same paths compared with v1.52.2 (`benchstat`, in the
+  PR that changes the path), reported in the PR;
+- a test that counts goroutines and timers before and after a burst of
+  these operations without application code and requires them equal.
+
+### 5.4 Failure semantics
 
 | Failure | Response |
 |---|---|
@@ -457,7 +556,7 @@ its operation (§7, §8).
 | Executor saturated | `Rejected` within the admission wait; the operation fails with `Bad_TooManyOperations` / `Bad_ResourceUnavailable` (server) or an error |
 | Late authorization result | discarded (§7) |
 | Late external write or method side effect | reported as uncertain (`Bad_Timeout` with the outcome documented as unknown; §7.3) |
-| Reentrant callback | inline for the same category, non-waiting admission for another (rule 5); no lock is held (R1) |
+| Reentrant callback | its nested calls get their own reservations through non-waiting admission (rule 5): they run or are rejected promptly; no lock is held (R1), so no lock-order cycle |
 | Shutdown | bounded by `Close`'s context |
 
 ## 6. Post-commit model-change dispatch (workstream 2)
@@ -566,33 +665,90 @@ model, never under `MapNamespace.Mu`.
 
 ### 6.5 AuditEvents
 
-An AuditEvent the specification requires (OPC 10000-4 and 10000-5 audit
-types the server emits today through `emitAudit`,
-`server/session_audit.go:510`) is not an observation: it is never dropped
-because a queue of the library is full. Design:
+**What the specification requires.** OPC 10000-4 §6.5
+([reference](https://reference.opcfoundation.org/specs/OPC-10000-4/6.5)):
 
-- Audit emission is post-commit, like model changes, through the same
-  ordered dispatcher, so it never runs under `serviceMu` or a session lock.
-- The trade-off is explicit: unlimited lossless delivery, unlimited
-  producer progress and bounded memory cannot all hold. For AuditEvents the
-  library keeps lossless generation and bounded memory, and limits producer
-  progress. For model changes it keeps bounded memory and producer
-  progress, and uses the compression the specification allows. For
-  optional application consumers it keeps bounded memory and producer
-  progress, and drops with counters.
-- The dispatcher's saturation policy never compresses or drops an
-  AuditEvent: when the audit backlog reaches its bound, operations that
-  must be audited are refused (`Bad_ResourceUnavailable`) before they
-  start, rather than performed without their audit record (fail closed),
-  and the condition is counted and logged.
-- Delivery to a subscription keeps the normative behaviour of the event
-  queue: when a monitored item's queue overflows, the
-  `EventQueueOverflowEventType` marker of OPC 10000-4 is the specified
-  signal, and that is what the client sees; the library does not add a
-  second, silent loss.
-- An `EventAccessController` or `RecordEvent` that fails or times out for
-  an AuditEvent is reported as a failed delivery (counted, logged), never
-  as a reason to undo the audited operation.
+- SecureChannel (§6.5.5): OpenSecureChannel (ISSUE) and CloseSecureChannel
+  generate audit Events on success, and every failed invocation generates
+  one (`AuditOpenSecureChannelEventType`, `AuditChannelEventType`);
+  certificate errors add `AuditCertificateEventType` subtypes.
+- Session (§6.5.6): every Session Service, successful or failed
+  (`AuditCreateSessionEventType`, `AuditActivateSessionEventType`,
+  `AuditSessionEventType` for CloseSession); **session termination shall
+  always be audited, timeouts and server shutdown included**, with
+  SourceName `Session/Timeout`, `Session/CloseSession` or
+  `Session/Terminated`.
+- NodeManagement (§6.5.7), Write that changes system state and
+  HistoryUpdate (§6.5.8), Methods that change state (§6.5.9) and
+  TransferSubscriptions (§6.5.10): successful and failed invocations.
+- §6.5 does not say what a Server does when it cannot produce an audit
+  record; the choices below are library decisions.
+
+So a refusal is itself an auditable failed invocation for most of these
+services, and some audits (session termination, channel close) are caused
+by the server, not requested by a client: refusing them is impossible.
+
+**Native generation is independent of optional consumers.** An AuditEvent
+is generated into the server's own event subsystem: the notifier
+hierarchy and the event queues of monitored items, all library code.
+Optional consumers (the `EventHistoryProvider` through `RecordEvent`,
+PubSub forwarding, security observers, loggers) are fed from the
+dispatcher through lanes of their own with bounded queues; their failure,
+blocking or saturation is counted and never slows, blocks or refuses
+native generation. The same holds for model-change and condition events.
+
+**Capacity, with reservations so that refusals and closures can always be
+audited.** The audit backlog of the dispatcher (generated, not yet
+delivered to the event queues of monitored items) has a bound `B` and two
+reserved parts inside it:
+
+1. *Closure reservation*: when a SecureChannel or a Session is created,
+   one audit slot for its end (CloseSecureChannel, or the termination of
+   the Session: close, timeout, shutdown) is reserved and held until that
+   audit is generated. A resource that exists can therefore always be
+   audited when it ends; termination never waits for capacity.
+2. *Refusal reservation* `R`: slots used only by the audit of a refusal for
+   lack of audit capacity.
+
+The ordinary part is `B` minus the held closure slots minus `R`. An
+auditable operation reserves its slot before it starts (prepare, §7):
+
+- slot available: the operation runs and its audit (success or failure)
+  uses the slot;
+- no ordinary slot: the operation is refused before any effect, with
+  `Bad_ResourceUnavailable`, and the refusal is audited from `R` (a failed
+  invocation, §6.5.5–6.5.10);
+- creating a SecureChannel or a Session additionally needs its closure
+  slot: without one it is refused the same way;
+- `R` exhausted: the server stops creating new work that would need an
+  audit: the listener pauses accepting connections, and requests on
+  existing channels that would need an audit are answered with
+  `Bad_ResourceUnavailable` **without** an audit each; one
+  `AuditEventType` summarising the count of such refusals is generated
+  when capacity returns (from the first freed slot), and the condition is
+  counted and logged. This ends the chain: a refusal for lack of capacity
+  never needs capacity it cannot get, and pausing accept involves no
+  OPC UA action to audit.
+
+Delivery from the backlog into the event queues of monitored items is
+library code with no blocking step (the `EventAccessController` decision
+for an item goes through the authorization budget with non-waiting
+admission; a decision that cannot be obtained denies that item the event,
+fail closed, counted), so the backlog drains at the speed of the
+library. Each monitored item keeps the normative overflow of its event
+queue: `EventQueueOverflowEventType` (OPC 10000-4) is what a client sees
+when its queue is full; the library adds no second, silent loss.
+
+The trade-off is explicit: unlimited lossless delivery, unlimited producer
+progress and bounded memory cannot all hold. AuditEvents: lossless
+generation and bounded memory; producer progress is limited by refusal.
+Model changes: bounded memory and producer progress; the compression the
+specification allows (§6.3). Optional consumers: bounded memory and
+producer progress; drops are counted.
+
+An `EventAccessController` or `RecordEvent` that fails or times out for an
+AuditEvent is a failed delivery to that consumer (counted, logged), never
+a reason to undo the audited operation.
 
 ## 7. Prepare, evaluate, revalidate, commit (workstreams 3, 4)
 
@@ -697,7 +853,7 @@ on its reconciliation:
 | RoleSet store | `persistLocked` under `opMu`, roles updated after success (`server/roleset_store.go:248`) | staged; `opMu` not held across the store; generation check at finalize |
 | Push certificate store (`server/push_store.go`) | under `pushManager.mu`, no retry or fencing | staged with fencing of the certificate group |
 | GDS (`gds/gdsserver`) | `g.mu` held across store calls; `finishRequest` puts the application then deletes the request, not atomic | staged; the two writes as one prepared batch, reconciled; fencing per application |
-| UAFX (`uafx/fxserver`, `uafx/fxcm`) | `fxstore.Domain` with fencing; locks of the connection manager held across `Apply` | keep the Domain model, move `Apply` and the method calls to peers out of `Connections.*` and `ConnectionManager.*` locks |
+| UAFX (`uafx/fxserver`, `uafx/fxcm`) | `fxstore.Domain` with fencing; locks of the connection manager held across `Apply` | keep the Domain model, move `Apply` and the method calls to peers out of `Connections.*` and `ConnectionManager.*` locks (PR 6c, in v1.53.0) |
 
 ## 9. PubSub and the client
 
@@ -727,11 +883,7 @@ restarts a component whose goroutine a callback ended (`ErrCallbackExited`,
 - State handlers: `setState` sends on `stateCh` with a blocking send
   (`client.go:1477`): delivered through a bounded lane (latest state wins,
   transitions counted), never on the monitor goroutine.
-- Subscription delivery: `deliverInOrder` calls `notifySubscription` with
-  `deliverMu` held; with `DeliveryBlock` (the default) a slow consumer
-  stops all deliveries and republish. Delivery moves out of `deliverMu`
-  (ordered by sequence number outside the lock), and `DeliveryBlock` gets
-  a bound (§12 Q6).
+- Subscription delivery: see §9.3.
 - `RetryPolicy.ShouldRetry`, the token source, the monitor error handler
   and `OpenSecureChannelHook` run under `protect`-style containment (panic,
   Goexit) and outside the client's locks.
@@ -741,6 +893,46 @@ restarts a component whose goroutine a callback ended (`ErrCallbackExited`,
 - `Session.activateMu`, `subMux`, `monitor.Subscription.mu` and
   `gds.PullClient.mu` are held across round trips: the round trip moves out,
   with a generation check after it.
+
+### 9.3 Client subscription delivery (workstream 7)
+
+Today `deliverInOrder` calls `notifySubscription` with `deliverMu` held,
+and with `DeliveryBlock` (the default, `client_sub.go:27`) the client
+processes no other Publish response, of this subscription or another,
+until `notifyCh` takes the notification. Moving the send out of
+`deliverMu`, or bounding it, would still leave one slow consumer blocking
+the shared Publish loop and every other subscription (head-of-line
+blocking). The design separates the two:
+
+- **Protocol side** (the Publish loop, library code only): receives Publish
+  responses, tracks sequence numbers and gaps, runs Republish, and
+  acknowledges. It never sends to an application channel and never waits
+  for a consumer.
+- **Application side** (one delivery lane per subscription): a bounded
+  queue of NotificationMessages and one goroutine of the subscription that
+  sends them to `notifyCh`, in sequence order, each `NotificationData` in
+  the order received, errors of the subscription included: the
+  `notifyCh` contract is unchanged. The drop policies already work this
+  way (`subscription_delivery.go`); the default gets the same structure. A
+  goroutine per subscription is bounded by the subscriptions the
+  application creates (and the server's limits), as with the drop
+  policies today.
+
+Per policy:
+
+| Policy | When the lane is full |
+|---|---|
+| `DeliveryDropNewest`, `DeliveryDropOldest` | unchanged: drop by the chosen policy and count (`DeliveryStats`) |
+| `DeliveryBlock` (default) | **no silent loss**: the Publish loop stops acknowledging that subscription's further sequence numbers and does not keep their messages; the server keeps them in its retransmission queue (OPC 10000-4 §5.14.1.1). When the lane has room again, the subscription republishes the withheld sequence numbers in order (Republish, §5.14.6) and delivers them before newer messages. A message the server no longer has (`Bad_MessageNotAvailable`, §5.14.6.3) is reported on `notifyCh` as an error of the subscription naming the lost sequence numbers, counted in `DeliveryStats` and reported to the security observer (`SecurityEventNotificationsLost`, as today for gaps) |
+
+So with the default, a slow consumer delays only its own subscription; its
+messages are delivered late, never dropped silently; what the server
+discards while waiting is reported, not hidden. Memory stays bounded: the
+lane holds at most its size, and withheld sequence numbers are kept as
+ranges. The other subscriptions of the client, keep-alive, acknowledgement
+of their messages and Republish of their gaps continue (release test:
+callback blocks → unrelated operations continue). The lane size of the
+default is an additive option (§12 Q6).
 
 ## 10. Exported contracts that change
 
@@ -752,19 +944,38 @@ docs/upgrading.md):
 
 | Contract | Change | Justification | Restore option |
 |---|---|---|---|
-| Callbacks may run under the server's request lock (`serviceMu`), so a serial method or AccessController sees requests one at a time | callbacks run without `serviceMu`; `RegisterSerialMethod` keeps one-at-a-time execution of that method by an admission of one (§12 Q2) | R1; a callback can no longer stop every session | none that restores the lock (forbidden); the per-method serialisation is the documented replacement (§12 Q2) |
+| Callbacks may run under the server's request lock (`serviceMu`), so a serial method or AccessController sees requests one at a time | callbacks run without `serviceMu`; `RegisterSerialMethod` keeps its explicit guarantee: one call of that method at a time (§12 Q2) | R1; a callback can no longer stop every session | none that restores the lock (forbidden); the per-method serialisation is the documented replacement (§12 Q2) |
 | Model-change events, condition events and AuditEvents are delivered before the mutating call returns | delivered after it returns, in commit order | R1, R2; Part 3 §9.32.4 permits it | none |
 | A blocking callback delays the operation indefinitely | it is abandoned at its deadline; the operation fails with `Bad_Timeout` or is fenced | R2 | larger budgets and deadlines (additive options) |
 | Observers and loggers see every event, synchronously | log calls leave internal locks; on shared protocol workers records go through a bounded lane or become counters; observer lanes drop and count when full | R1, R2; maintainer decision on loggers | lane capacity option |
-| `DeliveryBlock` waits as long as the consumer | waits up to a bound, then the client's documented overflow | R2 | an explicit unbounded mode is not offered for the publish loop (§12 Q6) |
+| `DeliveryBlock` holds up every subscription of the client while one consumer is slow | only the slow subscription waits; its further messages are withheld (not acknowledged) and republished when the lane has room; what the server discards meanwhile is reported on `notifyCh` (§9.3) | R2 | the lane size option; blocking the shared Publish loop is not offered |
 | `Server.Close` and `PubSub.Close` wait for callbacks | wait up to their context or a bound | R2 | none needed |
 
 Additive configuration (proposed names, to be settled in the PRs): a
 server option WithCallbackBudget(category, workers, deadline), the
 equivalent options of `pubsub` and the client, a server option
 WithModelChangeQueue(commits, changes), lane capacities for observers, and
-context-taking variants of `ValueFunc` and the validators (§12 Q4). gorelease must report zero incompatible
-changes for each PR.
+context-taking variants of `ValueFunc` and the validators (§12 Q4).
+gorelease must report zero incompatible changes for each PR.
+
+### 10.1 Migration (docs/upgrading.md)
+
+Each PR that changes runtime behaviour adds its entry to a "v1.53.0:
+callback isolation" section of docs/upgrading.md and to `### Breaking` of
+its RELEASE.md section. The section lists, with what an application may
+have to change:
+
+| Runtime change | What an application may notice | What to do |
+|---|---|---|
+| A blocking handler can now time out (data providers, methods, authorization, stores, transports) | the operation fails with `Bad_Timeout` (server) or an error; a write or method may still have taken effect | honour the context; make effects idempotent or check them; raise the category budget or deadline if the work is legitimately slow |
+| Callbacks run outside the library's locks | two callbacks, or a callback and a service, can now run at the same time where `serviceMu` or another internal lock used to serialise them | an application that relied on that implicit serialisation needs its own locking; explicit guarantees stay: `RegisterSerialMethod` still runs its method one call at a time (§12 Q2) |
+| Observations are asynchronous (observers, metrics, loggers on shared workers) | an observer sees an event after the operation; a full lane drops and counts; some per-message log lines become counters | read the drop counters; size the lane; do not use an observer to veto or order protocol work |
+| Model-change, condition and audit notifications are post-commit | events arrive after the mutating call returned, in commit order; a burst may arrive as one compressed `GeneralModelChangeEvent` or a `BaseModelChangeEvent` | treat a `BaseModelChangeEvent` as "re-read" (OPC 10000-3 §9.32.5); do not expect the event inside the call |
+| Stores are staged and fenced | while a write's outcome is unknown, dependent changes of that resource are refused until it is reconciled | implement the settle/read-back of the store; expect busy refusals during an outage |
+| `Close` is bounded | `Server.Close`, `PubSub.Close` and the client return at their deadline even if a callback still runs; the callback's late result is ignored | do not depend on `Close` waiting for your callback; stop your own work through the context |
+| Late results are invalidated | a decision, value or store result that arrives after its deadline, or after its session, configuration or component was closed or replaced, has no effect | nothing; it is no longer able to authorize or mutate state |
+| Subscription delivery is isolated per subscription (`DeliveryBlock`) | a slow consumer delays only its own subscription; its messages are withheld and republished; messages the server discarded meanwhile are reported on `notifyCh` | handle the lost-message error on `notifyCh`; size the lane |
+| Audit capacity | auditable operations may be refused with `Bad_ResourceUnavailable` when the audit backlog is full | size the audit backlog for the expected rate; monitor the counters |
 
 ## 11. Pull requests of workstreams 2 to 8
 
@@ -775,103 +986,152 @@ mandatory release test table.
 
 | # | PR | Depends on | Files | Invariant established | Release tests |
 |---|---|---|---|---|---|
-| 3a | `internal/callback`: executor, admission, budgets, outcomes, shutdown, observational lane | — | `internal/callback/*` (new) | bounded execution: reservations held until termination, no replacement goroutines, per-category budgets, nested admission without deadlock, bounded Close, zero-allocation disabled path | every reservation occupied → rejected within budget; repeated timeout under load → bounded goroutines and queues; callback calls Close → no self-wait; disabled → fast path |
+| 3a | `internal/callback`: executor, admission, budgets, outcomes, shutdown, observational lane; the allocation and goroutine gates of §5.3 | — | `internal/callback/*` (new), `bench_isolation_test.go` files next to the paths gated (new) | bounded execution: reservations held until termination, no replacement goroutines, per-category budgets, non-waiting nested admission (no inline path), bounded Close, accounting across generations; the fast-path invariant of §5.3 pinned | every reservation occupied → rejected within budget; repeated timeout under load → bounded goroutines and queues; callback calls Close → no self-wait; disabled → fast path |
 | 3b | Observational lanes for loggers and observers of the server, PubSub and client | 3a | `internal/callback/lane*.go`, the option plumbing of `server/server_config.go`, `pubsub/options.go`, `config.go`, `internal/secobs` | R1/R2 for observational sites: no observer or log handler under a lock or on a worker (§12 Q1 decides the logger) | callback blocks → unrelated operations continue |
 | 2a | Model-change commit/dispatch split, ordered dispatcher, compression | — (uses 3a's lane only for observers) | `server/model_change.go`, `server/view_events.go`, `server/event_changes.go`, `server/configuration_version.go`, `server/namespace_map.go`, `server/event_monitor.go`, `server/event_emitter.go` | NodeVersion/ViewVersion and events consistent; dispatch with every lock released; commit order preserved | observer blocks during model change → address space consistent and accessible; callback fails during concurrent mutation → no lost or corrupted state; re-enters same API → no deadlock |
 | 2b | Conditions and AuditEvents post-commit | 2a | `server/alarms*.go`, `server/audit*.go`, `server/session_audit.go`, `server/event_queue.go`, `server/event_budget.go` | condition and audit emission outside locks, audits never dropped by the library | re-enters another API → no lock-order inversion |
 | 4a | Authorization through the executor with revalidation | 3a | `server/request_order.go`, `server/decision.go`, `server/diagnostics_access.go`, `server/user_attributes.go`, `server/attribute_service.go` (access checks), `server/view_service.go`, `server/method_service.go` (authorizeCall) | no AccessController/Guard/RoleMapper under `serviceMu`; stale decisions refused | callback returns after session closure → stale decision cannot authorize |
 | 4b | Data providers: historian, methods, ValueFunc/ValueWriter, NameSpace, files, sampler | 3a, 2a | `server/historian.go`, `server/history_*.go`, `server/method_*.go` (handlers), `server/write_value.go`, `server/monitored_item_filter.go`, `server/file*.go`, `server/server.go` (Close, RegisterSerialMethod) | no data provider under a lock; deadlines; sampler and writers not blocked by one provider; bounded Close | callback blocks → unrelated operations continue; callback calls Close |
 | 6a | SKS staged persistence, fencing, SecurityTokenId monotonicity | the v1.52.x SKS correction merged, 3a | `pubsub/security/store.go`, `update.go`, `keyservice.go`, `keypusher.go`, `server/pubsub_sks*.go` | no store under `ks.mu`; uncertainty fenced; ids never reused | store commits then stops responding → uncertainty detected |
-| 6b | PubSub configuration, RoleSet, push, GDS and UAFX stores staged | 3a, 6a (pattern) | `server/pubsub_store.go`, `server/pubsub_group_version.go`, `server/roleset_store.go`, `server/push_store.go`, `server/push.go`, `gds/gdsserver/*.go`, `uafx/fxserver/persist.go`, `uafx/fxserver/restore.go`, `uafx/fxcm/store.go` | same for every store | store stops responding; concurrent mutation |
+| 6b | PubSub configuration, RoleSet, push and GDS stores staged | 3a, 6a (pattern) | `server/pubsub_store.go`, `server/pubsub_group_version.go`, `server/roleset_store.go`, `server/push_store.go`, `server/push.go`, `gds/gdsserver/*.go` | same for every store | store stops responding; concurrent mutation |
+| 6c | UAFX: `fxstore` writes, peer method calls and PubSub configuration of the server out of the `Connections.*`, `ConnectionManager.*` and `fxcm` `set.mu`/`persistence.mu` regions; connection monitor and log store on the executor | 3a, 6b (pattern), 2a | `uafx/fxserver/*.go`, `uafx/fxcm/*.go` | the invariant for every UAFX region of §3.2 | store stops responding; callback blocks; concurrent mutation; re-enters same API |
 | 5 | PubSub runtime callbacks, DataSource, options, transports | 3a | `pubsub/pubsub.go`, `pubsub/lifecycle.go`, `pubsub/publisher.go`, `pubsub/subscriber.go`, `pubsub/queue_link.go`, `pubsub/transport/*` | receive and writer goroutines never wait on application code; bounded Close | callback blocks; repeated timeout |
-| 7 | Client: state lane, delivery out of `deliverMu`, round trips out of locks, `uasc` signing before the gate | 3a | `client.go`, `client_sub*.go`, `client_datatypes.go`, `monitor/*.go`, `gds/pull.go`, `uasc/secure_channel.go` | publish loop and monitor never wait on application code under a lock | callback blocks; re-enters same API |
-| 8 | Regression enforcement | all | `internal/cmd/callbackinventory` (a `-gate` mode), `tests/isolation/*` (new: adversarial server), CI | no new R1 site (the generator fails on an R1 site not in an allow-list that shrinks to empty); adversarial server where each extension panics, Goexits, blocks or re-enters under multi-client load | the whole table, plus race, stress, soak, allocation benchmarks |
+| 7 | Client: state lane, per-subscription delivery lanes with withheld acknowledgement and Republish (§9.3), round trips out of locks, `uasc` signing before the gate | 3a | `client.go`, `client_sub*.go`, `subscription_delivery.go`, `client_datatypes.go`, `monitor/*.go`, `gds/pull.go`, `uasc/secure_channel.go` | the Publish loop and the monitor never wait on application code; one slow subscription does not delay another | callback blocks → unrelated subscriptions continue; re-enters same API |
+| 8a | Static gates | 3a | `internal/cmd/callbackinventory` (a `-gate` mode and the narrow formatting/logging check of §2.1), CI | no new R1 site (fails on an R1 site not in an allow-list that shrinks to empty); no formatting or log call of a possibly-application value under an internal lock | — |
+| 8b | Adversarial runtime suite | 3a (started early, extended by every PR) | `tests/isolation/*` (new) | every extension point and every formatting path of §2.1 can panic, Goexit, block or re-enter under multi-client load while unrelated operations stay available | the whole table, plus race, stress, soak, and the allocation gates of §5.3 |
 
-Parallelism: 3a first; then 2a, 4a, 5, 6a (after the v1.52.x SKS correction) and 7 in
-parallel (disjoint files); 2b after 2a; 4b after 3a and 2a; 3b and 6b
-after 3a; 8 last, with its adversarial suite started early in a separate
-directory. Shared files (`server/server.go`, `server/server_config.go`)
+Parallelism: 3a first; then 2a, 4a, 5, 6a (after the v1.52.x SKS
+correction), 7, 8a and 8b in parallel (disjoint files); 2b after 2a; 4b
+after 3a and 2a; 3b and 6b after 3a; 6c after 6b and 2a. Every PR adds its
+docs/upgrading.md entry (§10.1) and its manual review of §2.1 for the files
+it changes. Shared files (`server/server.go`, `server/server_config.go`)
 are touched by 3b and 4b only; option plumbing is added in each PR's own
 `*_options.go` file to avoid conflicts.
 
 Every PR regenerates the inventory: its R1 and R2 counts fall, and the PR
 reports which sites it removed. v1.53.0 requires zero R1 sites of static or
-dispatch confidence, every `R1?` site reviewed, and every R2 site either
-removed or covered by a deadline the inventory records.
+dispatch confidence, every `R1?` and `R2?` site reviewed, every R2 site
+either removed or covered by a deadline the inventory records, the gates
+of 8a and 8b and of §5.3 green, and the manual review of §2.1 complete.
+UAFX is included (6c): v1.53.0 claims full adoption of policy 1.8 only if
+all of 2a to 8b, 6c included, are merged; if any is not, the release notes
+say that the adoption is partial and list exactly the paths that remain
+(by lock region of §3.2).
 
-Engineering policy: the CONC-R01/CONC-R02 strengthening of the decision is
-an ADR in otfabric/engineering, proposed separately; this repository does
-not change it.
+Engineering policy: the strengthening of CONC-R01/CONC-R02 is approved as
+otfabric/engineering policy 1.8, with go-opcua as its reference
+implementation; moving `.otfabric/policy.yaml` to 1.8 belongs to the PR
+that completes the adoption (or records the partial adoption), not to this
+plan.
 
 ## 12. Open questions for the maintainer
 
-Each has a recommended option (first).
+The ten design decisions, each with the recommendation after the
+corrections of revision 2 (§13).
 
-**Q1. Logging on shared protocol workers.** Decided: no log call under
-an internal lock; on shared workers, isolate or replace with accounting;
-no new framework. Open: which mechanism where. (a) Per-message paths
+**Q1. Logging on shared protocol workers.** Decided: no log call under an
+internal lock; on shared workers, isolate or replace with accounting; no
+new framework. Open: which mechanism where. (a) Per-message paths
 (secure-channel dispatcher, PubSub receive and writer loops, sampler,
 publish loop) replace log calls by counters, reported by a periodic
 summary logged from a non-essential goroutine; other worker paths log
 through one bounded lane per logger that wraps the application's handler
 (`Enabled` answered from a level snapshot the lane refreshes, records
-cloned and resolved in the lane, drops counted); (b) the lane everywhere;
-(c) counters everywhere on workers, with debug logging only off-worker.
-Recommendation: (a).
+cloned and resolved in the lane, so `LogValuer` and formatting run there,
+drops counted); (b) the lane everywhere; (c) counters everywhere on
+workers, debug logging only off-worker. **Recommendation: (a)**; with no
+logger above the enabled level the per-message paths do no logging work at
+all (§5.3).
 
-**Q2. `RegisterSerialMethod`.** It documents serial execution, which today
-comes from `serviceMu`. (a) Serial execution per method through an
-admission of one (an execution-capacity reservation of the method, not a
-lock: a second call is refused with `Bad_TooManyOperations` or waits up
-to its own deadline, and a reentrant call from the handler is refused);
-(b) drop the guarantee as a security behaviour change. Recommendation:
-(a).
+**Q2. `RegisterSerialMethod`.** Its explicit guarantee stays: one call of
+the method at a time. (a) Implemented without `serviceMu`: calls of the
+method wait in arrival order, each at most until its own request deadline
+(then `Bad_Timeout`); the handler runs through the executor with that
+deadline; a call made from inside the handler (reentrant) is refused at
+once (`Bad_TooManyOperations`) instead of deadlocking; other services and
+methods are not held up; (b) drop the guarantee as a security behaviour
+change. **Recommendation: (a).** The waiting is bounded by the request's
+deadline and the in-flight admission, so it is a bounded serialisation the
+application asked for, not an implicit lock.
 
-**Q3. Clocks and random sources on essential workers.** They are called
-per sample, signature and nonce, so the executor on every call is costly.
-(a) Clocks: call outside every lock; on essential workers read the
-application clock through the data lane with a short deadline and fall
-back to the system clock (counted) on timeout, panic or Goexit; random
-sources given through options: the same with a fallback to
-`crypto/rand`; a replaced process-wide `crypto/rand.Reader` is treated as
-process-level configuration, out of scope like memory exhaustion and
-`os.Exit`, and listed as such in LIMITATIONS.md; (b) the executor for
-every call; (c) clocks and random sources only in tests (fake clock),
-with the options documented as test hooks. Recommendation: (a).
+**Q3. Clocks and random sources.** (a) The per-use table of §4.1: alarm
+timers fall back to the system clock per condition (the safe direction is
+that timers fire); alarm timestamps fall back, counted; the key-management
+clock and an application random source fail closed, never substituted; a
+replaced process-wide `crypto/rand.Reader` is out of scope as process-level
+cryptographic configuration (LIMITATIONS.md); (b) fail closed for every
+application clock, alarms included; (c) treat the clock options as test
+hooks only. **Recommendation: (a).**
 
 **Q4. `ValueFunc` and validators have no context.** (a) Add context-taking
-variants (a proposed SetValueFuncContext of `Node`, and so on) and run the old ones through the
-executor with the request's deadline; (b) executor only. Recommendation:
-(a), additive.
+variants (a proposed SetValueFuncContext of `Node`, and so on) and run the
+old ones through the executor with the request's deadline (abandoned at the
+deadline, reservation kept); (b) executor only. **Recommendation: (a)**,
+additive. Nodes without a `ValueFunc` stay on the fast path (§5.3).
 
-**Q5. Default budgets.** Per category: workers and deadline. Proposed:
-authorization 16 workers, 5 s; data 64, the request's `TimeoutHint` capped
-at 60 s; persistence 4, 30 s; transport per connection. (a) Accept;
-(b) other values; (c) budgets scaled from `WithMaxSessions`.
+**Q5. Default budgets.** Per category: workers, deadline, admission wait.
+Proposed: authorization 16 workers, 5 s; data 64, the request's
+`TimeoutHint` capped at 60 s; persistence 4, 30 s; transport per
+connection; admission wait 0 for every category (§5.2 rule 3, required by
+the nested-admission rule). (a) Accept; (b) other values; (c) worker
+counts scaled from `WithMaxSessions`. **Recommendation: (a)**, with all
+values additive options.
 
-**Q6. Client `DeliveryBlock`.** It blocks the publish loop for as long as
-the consumer does. (a) Keep the default, bound the wait (new option, default
-e.g. 10 s), then apply the client's overflow (drop oldest, counted) and
-report it on the subscription; (b) change the default to a non-blocking
-mode; (c) keep unbounded blocking but outside every lock (R1 only).
-Recommendation: (a).
+**Q6. Client `DeliveryBlock`.** (a) Per-subscription delivery lane;
+saturation withholds acknowledgement of that subscription's further
+messages and republishes them later; loss by the server is reported on
+`notifyCh` (§9.3); the default lane size an additive option (proposed: 16
+NotificationMessages); (b) change the default to a dropping policy;
+(c) keep blocking the shared Publish loop with a bound. **Recommendation:
+(a)**: no silent loss, no head-of-line blocking, `notifyCh` and the drop
+policies unchanged.
 
 **Q7. Model-change saturation.** (a) Bounded queue, compression into
-`GeneralModelChangeEvent` then `BaseModelChangeEvent` (§6.3.6, permitted
-by §9.32.4–5); (b) block the mutating call until the dispatcher catches up
-(R2 risk). Recommendation: (a).
+`GeneralModelChangeEvent` then `BaseModelChangeEvent` (§6.3, permitted by
+OPC 10000-3 §9.32.4–5); (b) block the mutating call until the dispatcher
+catches up (R2 risk). **Recommendation: (a).**
 
-**Q8. AuditEvent backlog.** When the audit dispatcher is at its bound:
-(a) refuse new auditable operations (fail closed, §6.5); (b) accept them
-and block their completion until audited. Recommendation: (a).
+**Q8. AuditEvent capacity.** (a) The reservation scheme of §6.5: a closure
+slot reserved with every SecureChannel and Session, a refusal reserve, and
+at its end paused accepting plus a summarising audit, so that every
+termination is audited and no refusal needs capacity it cannot get;
+native generation independent of history providers and observers;
+(b) refuse auditable operations without reserving for closures and
+refusals (the first revision: it cannot audit a timeout under load);
+(c) block the auditable operation until its audit fits (R2 risk).
+**Recommendation: (a).** Proposed sizes: `B` 4096 events, `R` 64.
 
 **Q9. `MapNamespace.Mu` is exported.** Applications may hold it. (a) Keep
 it, document that application code must not call the library while holding
 it, and stop the library from calling application code under it; (b) also
-deprecate it in favour of methods. Recommendation: (a) now, (b) later.
+deprecate it in favour of methods. **Recommendation: (a)** in v1.53.0,
+(b) proposed separately.
 
-**Q10. UAFX scope.** UAFX locks (`Connections.*`, `ConnectionManager.*`,
-`fxcm`) reach many sites through method calls to peers and the PubSub
-configuration of the server. (a) In v1.53.0 with workstream 6b; (b) after
-v1.53.0, documented as a known limitation of UAFX. Recommendation: (a) for
-store and peer calls, the rest in (b) if 6b grows too large.
+**Q10. UAFX scope.** (a) In v1.53.0 (PR 6c): every UAFX lock region of
+§3.2, so that v1.53.0 can claim full adoption of policy 1.8; (b) after
+v1.53.0, with v1.53.0 claiming partial adoption and listing the UAFX
+regions that remain. **Recommendation: (a).**
+
+## 13. Changes of revision 2
+
+After the first review of #174:
+
+1. Nested executor calls no longer run inline on the strength of their
+   context: every call gets its own reservation through non-waiting
+   admission; the argument for deadlock freedom, bounded recursion and
+   deadlines is in §5.2 rule 5.
+2. Client delivery separates the Publish loop (acknowledgement, sequence
+   tracking, Republish) from per-subscription application delivery; the
+   default withholds acknowledgement instead of blocking (§9.3).
+3. and 4. Clock and random-source failures are handled per use; the
+   key-management clock and application random sources fail closed
+   (§4.1).
+5. AuditEvents: OPC 10000-4 §6.5 analysis, closure and refusal
+   reservations, the end of the refusal chain, native generation
+   independent of optional consumers (§6.5).
+6. UAFX is planned into v1.53.0 (PR 6c), and the release claims partial
+   adoption if any PR is missing (§11).
+7. The inventory is an aid, not proof; the supplementary plan for
+   formatting and `LogValuer` paths (§2.1, PRs 8a and 8b).
+8. The fast path is an explicit invariant with allocation gates (§5.3).
+9. Migration section for docs/upgrading.md (§10.1).
