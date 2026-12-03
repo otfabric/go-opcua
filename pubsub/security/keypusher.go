@@ -99,7 +99,7 @@ type KeyPusher struct {
 
 	mu        sync.Mutex
 	closed    bool
-	behind    bool // the store refused an update or a removed SecurityGroup, and may not have the targets
+	behind    bool // a write of the store did not return nil: it may not hold the targets and folders
 	targets   map[string]*pushTarget
 	folders   [][]string
 	listeners map[int]func(string)
@@ -159,10 +159,18 @@ func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error) {
 		}),
 		ks.onRekey(p.groupRekeyed),
 	}
+	// A Store that panics or ends the goroutine (runtime.Goexit) in restore
+	// leaves no function registered with ks.
+	restored := false
+	defer func() {
+		if !restored {
+			_ = p.Close()
+		}
+	}()
 	if err := p.restore(); err != nil {
-		_ = p.Close()
 		return nil, err
 	}
+	restored = true
 	return p, nil
 }
 
@@ -433,7 +441,9 @@ func (t *pushTarget) state() PushTargetState {
 // ConnectSecurityGroup connects a SecurityGroup to a push target: its keys
 // are pushed now and from then on (Part 14 §8.6.2, §8.6.3). replaced is
 // true if it was connected, which pushes the keys again
-// (Good_EntryReplaced). Bad_NotFound for an unknown target or SecurityGroup.
+// (Good_EntryReplaced). Bad_NotFound for an unknown target or SecurityGroup,
+// Bad_InternalError when the store of the KeyService may not hold its
+// SecurityGroups (see OpenKeyService) and refuses to write them again.
 func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string) (replaced bool, err error) {
 	if err := p.locked(func() error {
 		t, err := p.targetLocked(applicationURI)
@@ -442,7 +452,7 @@ func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string)
 			// Under p.mu: the removal of a group takes it after this, and
 			// disconnects the group.
 			var ok bool
-			if instance, ok = p.ks.instanceOf(securityGroupID); !ok {
+			if instance, ok, err = p.ks.settledInstanceOf(securityGroupID); err == nil && !ok {
 				err = fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
 			}
 		}
@@ -538,11 +548,8 @@ func (p *KeyPusher) groupRemoved(securityGroupID string) {
 			return nil
 		}
 		// A store that fails, or does not return, keeps the connection
-		// until the next change.
-		p.behind = true
-		err := p.storeLocked(p.folders, nil)
-		p.behind = err != nil
-		return err
+		// until the next change (p.behind).
+		return p.storeLocked(p.folders, nil)
 	})
 	p.storeRefused(securityGroupID, err)
 	for _, uri := range changed {
@@ -558,9 +565,7 @@ func (p *KeyPusher) groupAdded(securityGroupID string) {
 		if !p.behind {
 			return nil
 		}
-		err := p.storeLocked(p.folders, nil)
-		p.behind = err != nil
-		return err
+		return p.storeLocked(p.folders, nil)
 	})
 	p.storeRefused(securityGroupID, err)
 }

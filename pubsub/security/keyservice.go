@@ -104,7 +104,7 @@ type KeyService struct {
 
 	mu        sync.Mutex
 	store     SecurityGroupStore // nil: the groups are in memory
-	behind    bool               // an update was refused: it may be in the store
+	behind    bool               // a write of the store did not return nil: it may not hold the groups
 	groups    map[string]*sksGroup
 	listeners map[int]func(GroupEvent)
 	rekeyed   map[int]func(securityGroupID string)
