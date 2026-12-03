@@ -7,6 +7,14 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.52.0
+
+Nothing changes without the new options.
+
+| Change | What to do |
+|---|---|
+| The documentation of `Client.Subscribe` said that a notification that does not fit in the channel is dropped and counted. The client has always waited for the channel instead, and meanwhile processes no Publish response of any of its subscriptions | Nothing, if the application reads its channels promptly. One whose consumer may fall behind sets a delivery queue: `SubscriptionParameters{Delivery: opcua.DeliveryDropOldest, DeliveryQueueSize: 1024}` or `NewSubscription().DeliveryQueue(1024, opcua.DeliveryDropOldest)`, and watches `Subscription.DeliveryStats().Dropped`. Without one, the default `DeliveryBlock` keeps every notification |
+
 ## To v1.51.0
 
 | Change | What to do |

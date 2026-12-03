@@ -71,6 +71,23 @@ recovered from, `Counters.CallbackExits` those that ended a goroutine of the
 runtime (`runtime.Goexit`); the connection or writer group concerned shows Error
 with `pubsub.ErrCallbackExited` for its RetryInterval.
 
+## Subscription delivery (client)
+
+`Client.Subscribe` hands notifications to the application's channel. By
+default the client waits for the channel, and a consumer that does not keep up
+holds up the Publish responses of every subscription of the client; nothing is
+dropped, so there is nothing to count. A subscription created with
+`SubscriptionParameters.Delivery` `DeliveryDropNewest` or `DeliveryDropOldest`
+and a positive `DeliveryQueueSize` has a bounded queue of its own, delivered by
+one goroutine, which the client never waits for. `Subscription.DeliveryStats`
+reports its counters: `Dropped` (the overflow policy dropped them), `Discarded`
+(the subscription was cancelled, the client closed or the channel closed before
+they were taken), `Delivered` and `Queued`. The first drop of a subscription is
+logged at Warn, once. A notification dropped there is lost in the application
+only: the client acknowledges it, does not republish it, and does not report it
+as a lost NotificationMessage. See the
+[client guide](docs/client-guide.md#delivery-to-the-channel).
+
 ## Connection and session events
 
 `server.WithSessionObserver` reports client connections (opened, closed with

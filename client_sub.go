@@ -20,14 +20,34 @@ import (
 // Subscribe creates a new OPC-UA subscription with the given parameters.
 //
 // The subscription receives data change and event notifications from the
-// server. Notifications are delivered to notifyCh. If the channel is full,
-// the notification is dropped and counted in stats.
+// server. Notifications are delivered to notifyCh, each NotificationData of a
+// NotificationMessage in the order received, and so are errors of the
+// subscription.
+//
+// By default ([DeliveryBlock]) the client waits until notifyCh takes each
+// notification, and until then processes no other Publish response, of this
+// subscription or another one of the client: a consumer that does not keep
+// up holds up every subscription of the client, and the server keeps the
+// NotificationMessages it is not asked for. Nothing is dropped. The wait ends
+// when the subscription is cancelled or the client is closed. Give notifyCh a
+// buffer and read it promptly, or choose a delivery queue with
+// [SubscriptionParameters].Delivery and DeliveryQueueSize: one goroutine of
+// the subscription then hands the notifications to notifyCh, the client never
+// waits for it, and what does not fit in the queue is dropped by the chosen
+// policy and counted ([Subscription.DeliveryStats]). The goroutine ends with
+// [Subscription.Cancel] and [Client.Close]. Do not close notifyCh while the
+// subscription is in use.
 //
 // Parameters that have not been set use their defaults:
 //   - Interval: 100ms
 //   - LifetimeCount: 10000
 //   - MaxKeepAliveCount: 3000
 //   - MaxNotificationsPerPublish: 10000
+//   - Delivery: DeliveryBlock
+//
+// A delivery that is not supported (a queue without a positive size, or a
+// size without a policy that drops) is an error, and nothing is sent to the
+// server.
 //
 // The caller must call [Subscription.Cancel] when done to clean up resources.
 // For a fluent builder API, see [Client.NewSubscription].
@@ -38,6 +58,9 @@ func (c *Client) Subscribe(ctx context.Context, params *SubscriptionParameters, 
 
 	if params == nil {
 		params = &SubscriptionParameters{}
+	}
+	if err := params.checkDelivery(); err != nil {
+		return nil, err
 	}
 
 	params.setDefaults()
@@ -82,6 +105,9 @@ func (c *Client) Subscribe(ctx context.Context, params *SubscriptionParameters, 
 		c:                         c,
 		cancelled:                 make(chan struct{}),
 	}
+	if params.Delivery != DeliveryBlock {
+		sub.delivery = newDeliveryQueue(sub, params.Delivery, params.DeliveryQueueSize)
+	}
 
 	c.subMux.Lock()
 	defer c.subMux.Unlock()
@@ -96,6 +122,9 @@ func (c *Client) Subscribe(ctx context.Context, params *SubscriptionParameters, 
 	c.subGen++
 	sub.session.Store(in)
 	c.updatePublishTimeoutNeedsSubMuxLock()
+	if sub.delivery != nil {
+		c.startDelivery(sub.delivery)
+	}
 
 	// Start the publish loop if it isn't already running. This is done while
 	// holding subMux, after the subscription is registered, so that it is

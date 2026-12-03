@@ -227,6 +227,13 @@ type Client struct {
 	// republishing done during a connection recovery.
 	deliverMu sync.Mutex
 
+	// deliveries are the delivery queues of the subscriptions whose
+	// goroutine was started, and deliveryClosed is set by Close: no more
+	// are started. Guarded by deliveryMu. See startDelivery.
+	deliveryMu     sync.Mutex
+	deliveries     map[*deliveryQueue]struct{}
+	deliveryClosed bool
+
 	// gaps are the gaps in sequence numbers being filled, by subscription.
 	// Guarded by deliverMu.
 	gaps map[uint32]*subscriptionGap
@@ -1344,6 +1351,9 @@ func (c *Client) Close(ctx context.Context) error {
 		c.mcancel()
 	}
 	c.waitForMonitor(ctx)
+	// The delivery queues of the subscriptions end with the context of the
+	// publish loop; their notifications are discarded.
+	c.closeDeliveries(ctx)
 
 	// try to close the session but ignore any error
 	// so that we close the underlying channel and connection.

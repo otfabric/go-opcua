@@ -573,7 +573,7 @@ application that changes a default documents its own value.
 | MonitoredItems | not limited by the client; `Monitor` splits its items by the server's MaxMonitoredItemsPerCall | |
 | Retransmission queue | none in the client: a sequence number gap is filled with Republish from the server's queue; the messages of the subscription received meanwhile wait, the other subscriptions go on | |
 | Notifications per Publish response | 10000 requested (MaxNotificationsPerPublish) | `SubscriptionParameters` |
-| Queue of a Subscription | the channel the application passes to `Subscribe`; a notification that does not fit is dropped and counted in the stats | |
+| Queue of a Subscription | the channel the application passes to `Subscribe`; the client waits until it takes each notification, and meanwhile delivers nothing to any subscription. Nothing is dropped. With a delivery queue: up to `DeliveryQueueSize` notifications per subscription besides the channel's buffer, the newest or the oldest dropped beyond it and counted, see [delivery to the channel](#delivery-to-the-channel) | `SubscriptionParameters.Delivery`, `DeliveryQueueSize` |
 
 
 ### Operation limits
@@ -1055,6 +1055,7 @@ Builder options:
 - `MonitorItems(items...)` — Add custom monitored item requests (set `QueueSize` / `DiscardOldest` here)
 - `MonitorEvents(filter, nodeIDs...)` — Event notifier monitoring with an `EventFilter`
 - `NotifyChannel(ch)` — Use a custom notification channel
+- `DeliveryQueue(size, policy)` — A bounded delivery queue in front of the channel (see [Delivery to the channel](#delivery-to-the-channel))
 - `Timestamps(ts)` — Timestamps to return on DataChange notifications (same enum as Read)
 
 Against go-opcua servers (v1.3.0+), monitored-item queues follow Part 4: Overflow InfoBit when `QueueSize > 1` and the queue overflows; `DiscardOldest=false` keeps the oldest `QueueSize-1` samples plus the newest.
@@ -1136,6 +1137,57 @@ for msg := range notifyCh {
 ```
 
 The same EOF wrapping applies: if the server closes the connection during `Subscribe` or `Monitor`, the error wraps `io.EOF` with a hint; use `errors.Is(err, io.EOF)` to detect it.
+
+### Delivery to the channel
+
+The client receives the Publish responses of all subscriptions on its own
+goroutines, and hands each notification, and each error of a subscription, to
+the channel of the subscription in the order received.
+`SubscriptionParameters.Delivery` (or `SubscriptionBuilder.DeliveryQueue`)
+chooses how; it is fixed when the subscription is created.
+
+| Delivery | The client | A consumer that does not keep up | Lost |
+|---|---|---|---|
+| `DeliveryBlock` (default) | waits until the channel takes the notification, the subscription is cancelled or the client is closed | holds up every subscription of the client: no Publish response is processed while the client waits, and the server keeps the NotificationMessages it is not asked for, until its own queues overflow | nothing in the client |
+| `DeliveryDropNewest`, `DeliveryQueueSize: n` | puts it in a queue of `n` notifications and goes on; one goroutine of the subscription hands them to the channel, oldest first | holds up nothing else; once `n` wait, each new notification is dropped | the newest, counted |
+| `DeliveryDropOldest`, `DeliveryQueueSize: n` | as `DeliveryDropNewest` | as `DeliveryDropNewest`, but the oldest waiting notification makes room for the new one | the oldest, counted |
+
+```go
+sub, notifs, err := c.NewSubscription().
+    Interval(100 * time.Millisecond).
+    DeliveryQueue(1024, opcua.DeliveryDropOldest).
+    Monitor(nodeID).
+    Start(ctx)
+
+st := sub.DeliveryStats() // Queued, Delivered, Dropped, Discarded
+```
+
+- A queue needs a positive size: `Subscribe` refuses `DeliveryQueueSize <= 0`
+  with a policy that drops, and a size with `DeliveryBlock`, before it sends
+  anything. There is no unbounded queue.
+- What the client does with the protocol does not depend on the delivery: it
+  acknowledges every NotificationMessage it receives with the next Publish
+  request, keeps track of the sequence numbers, fills a gap with Republish and
+  recovers the subscription after a reconnect (OPC 10000-4 §5.14.5, §5.14.6,
+  §6.7). A notification the queue drops is lost in the application only: it is
+  not asked for again, the server is not told, and it is not reported as a lost
+  NotificationMessage (`SubscriptionRecoveryEvent`, the security event of a
+  lost message).
+- The first notification a subscription drops is logged at Warn, once.
+  `DeliveryStats` has the counters: `Dropped` by the policy, `Discarded` when
+  the subscription was cancelled, the client closed or the channel closed
+  before the channel took them, `Delivered` and `Queued`.
+- The goroutine of the queue runs from `Subscribe` until `Subscription.Cancel`
+  or `Client.Close`, which wait for it; the context given to `Subscribe` does
+  not end it. Without a queue there is none.
+- The queue holds up to `DeliveryQueueSize` notifications besides the one being
+  handed over and those in the buffer of the channel. Its memory grows with
+  what waits, up to the size.
+- Do not close the channel while the subscription is in use. If the
+  application does, the send panics on the goroutine of the queue: it is
+  recovered and logged, and the subscription's notifications are discarded
+  from then on. With `DeliveryBlock` the send panics on a goroutine of the
+  client, which ends the program.
 
 ### Servers without Subscriptions
 

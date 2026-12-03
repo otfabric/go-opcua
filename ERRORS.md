@@ -85,7 +85,7 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 | `ErrSubscriptionNotFound` | Monitor request on a subscription that no longer exists |
 | `ErrMonitoredItemNotFound` | Notification or request for an item `monitor` does not hold |
 | `ErrInvalidSubscriptionID` | Subscription ID is zero or does not match the notification |
-| `ErrSlowConsumer` | A subscriber's channel is full and messages may be dropped; also exported by `monitor` |
+| `ErrSlowConsumer` | Package `monitor`: a subscriber's channel is full and messages are dropped; also exported by `monitor`. `Client.Subscribe` does not use it: it waits for the channel, or drops and counts in a delivery queue (`DeliveryStats`) |
 
 ### Namespaces and node IDs
 

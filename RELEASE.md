@@ -1,5 +1,46 @@
 # go-opcua Releases
 
+## v1.52.0
+
+**Date:** 2026-12-03
+**Previous release:** v1.51.0
+
+A client subscription can hand its notifications to the application through a bounded
+queue of its own, so that a consumer that falls behind no longer holds up the other
+subscriptions of the client: what does not fit is dropped by an explicitly chosen policy
+and counted. Without it nothing changes: the client waits for the channel, as it always
+did, and the documentation now says so
+([client guide](docs/client-guide.md#delivery-to-the-channel)).
+
+### Added
+
+- client: `SubscriptionParameters.Delivery` and `DeliveryQueueSize`, and
+  `SubscriptionBuilder.DeliveryQueue(size, policy)`. With `DeliveryDropNewest` or
+  `DeliveryDropOldest` and a positive size, the subscription has a queue of that many
+  notifications and one goroutine that hands them to its channel in the order received;
+  the client never waits for the channel, and drops the newest or the oldest notification
+  when the queue is full. The goroutine ends with `Subscription.Cancel` and `Client.Close`,
+  which wait for it. A size of 0 or less with such a policy, or a size with the default
+  `DeliveryBlock`, is an error of `Subscribe`: no queue is unbounded. Acknowledgements,
+  sequence numbers, Republish and the recovery after a reconnect do not depend on the
+  delivery; a notification the queue drops is not reported to the server or as a lost
+  NotificationMessage. A channel the application closed is recovered from and logged on
+  the goroutine of the queue.
+- client: `Subscription.DeliveryStats` with `DeliveryStats` (`Queued`, `Delivered`,
+  `Dropped`, `Discarded`) and `DeliveryPolicy.String`. The first drop of a subscription is
+  logged at Warn.
+
+### Documentation
+
+- `Client.Subscribe` said that a notification that does not fit in the channel is dropped
+  and counted. The client waits for the channel instead, and meanwhile processes no
+  Publish response of any of its subscriptions; nothing is dropped or counted. The godoc,
+  API.md, the client guide (core capacities and
+  [delivery to the channel](docs/client-guide.md#delivery-to-the-channel)), ERRORS.md and
+  [OBSERVABILITY.md](OBSERVABILITY.md#subscription-delivery-client) describe what it does.
+
+---
+
 ## v1.51.0
 
 **Date:** 2026-12-03

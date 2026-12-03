@@ -460,6 +460,8 @@ func (c *Client) SetSubscriptionDurable(ctx context.Context, subscriptionID, lif
 func (c *Client) RequestServerStateChange(ctx context.Context, in *uamethod.ServerTypeRequestServerStateChangeInput) error        // §9.4, administrative rights
 ```
 
+`Subscribe` delivers the notifications to `notifyCh` as `SubscriptionParameters.Delivery` selects. By default (`DeliveryBlock`) the client waits until the channel takes each one, and processes no other Publish response meanwhile, for any subscription of the client: a consumer that does not keep up holds up all of them, and nothing is dropped. `DeliveryDropNewest` and `DeliveryDropOldest` with a positive `DeliveryQueueSize` give the subscription a bounded queue and one goroutine that hands its notifications to the channel in order; the client never waits for it, and what does not fit is dropped and counted (`Subscription.DeliveryStats`). The goroutine ends with `Subscription.Cancel` and `Client.Close`. Acknowledgements, sequence numbers, Republish and the recovery after a reconnect are the same with either: a notification the queue drops is not reported to the server or as lost. A queue without a positive size, or a size without one of the two policies, is an error. See [delivery to the channel](docs/client-guide.md#delivery-to-the-channel).
+
 `Subscribe` is the ergonomic CreateSubscription path and returns a live `*Subscription`, not `*ua.CreateSubscriptionResponse`. Callers that need the raw protocol response should use `Client.Send` with `ua.CreateSubscriptionRequest`. Mutation APIs on `*Subscription` (`Monitor`, `Unmonitor`, `Modify*`, `Set*`) and `Client.Republish` / `TransferSubscriptions` return full `ua.*Response` values.
 
 `Republish` returns the protocol response without mutating subscription delivery state — callers must handle the returned notification themselves. Automatic reconnect recovery (when `AutoReconnect(true)`, the default) separately runs Transfer → Republish → Recreate and may dispatch recovered notifications through the normal subscription pipeline; see [Subscription recovery](#subscription-recovery). Manual `Republish` / `TransferSubscriptions` do not emit `SubscriptionRecoveryEvent`s.
@@ -617,6 +619,7 @@ func (s *Subscription) Stats(ctx context.Context) (*ua.SubscriptionDiagnosticsDa
 func (s *Subscription) GetMonitoredItems(ctx context.Context) (*uamethod.ServerTypeGetMonitoredItemsOutput, error)
 func (s *Subscription) ResendData(ctx context.Context) error
 func (s *Subscription) SetDurable(ctx context.Context, lifetimeInHours uint32) (uint32, error)
+func (s *Subscription) DeliveryStats() DeliveryStats
 ```
 
 If the server closes the connection during CreateMonitoredItems (e.g. it does not support event or alarm subscriptions), the error may wrap `io.EOF` with a message suggesting that; use `errors.Is(err, io.EOF)` to detect it.
@@ -636,8 +639,35 @@ type SubscriptionParameters struct {
     MaxKeepAliveCount           uint32
     MaxNotificationsPerPublish  uint32
     Priority                    uint8
+    Delivery                    DeliveryPolicy // read by Subscribe only
+    DeliveryQueueSize           int            // > 0 with DeliveryDropNewest and DeliveryDropOldest, 0 with DeliveryBlock
 }
 ```
+
+#### DeliveryPolicy and DeliveryStats
+
+```go
+type DeliveryPolicy uint8
+
+const (
+    DeliveryBlock      DeliveryPolicy = iota // the default: the client waits for the channel
+    DeliveryDropNewest                       // a queue; what does not fit is dropped
+    DeliveryDropOldest                       // a queue; what does not fit replaces the oldest
+)
+
+func (p DeliveryPolicy) String() string
+
+type DeliveryStats struct {
+    Policy    DeliveryPolicy
+    QueueSize int
+    Queued    int    // in the queue now
+    Delivered uint64 // taken by the channel
+    Dropped   uint64 // dropped by the overflow policy
+    Discarded uint64 // not delivered: cancelled, client closed, or channel closed
+}
+```
+
+`DeliveryStats` of a subscription with `DeliveryBlock` has the policy and no counters.
 
 #### PublishNotificationData
 
@@ -665,6 +695,7 @@ func (b *SubscriptionBuilder) Timestamps(ts ua.TimestampsToReturn) *Subscription
 func (b *SubscriptionBuilder) SamplingInterval(d time.Duration) *SubscriptionBuilder  // requested sampling interval for Monitor/MonitorEvents items (ms on wire)
 func (b *SubscriptionBuilder) DataChangeFilter(trigger ua.DataChangeTrigger, deadbandType ua.DeadbandType, deadbandValue float64) *SubscriptionBuilder  // filter for the items added by subsequent Monitor calls
 func (b *SubscriptionBuilder) NotifyChannel(ch chan *PublishNotificationData) *SubscriptionBuilder
+func (b *SubscriptionBuilder) DeliveryQueue(size int, policy DeliveryPolicy) *SubscriptionBuilder  // Delivery and DeliveryQueueSize
 func (b *SubscriptionBuilder) Monitor(nodeIDs ...*ua.NodeID) *SubscriptionBuilder
 func (b *SubscriptionBuilder) MonitorItems(items ...*ua.MonitoredItemCreateRequest) *SubscriptionBuilder
 func (b *SubscriptionBuilder) MonitorEvents(filter *ua.EventFilter, nodeIDs ...*ua.NodeID) *SubscriptionBuilder

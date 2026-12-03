@@ -107,6 +107,18 @@ func (b *SubscriptionBuilder) DataChangeFilter(trigger ua.DataChangeTrigger, dea
 	return b
 }
 
+// DeliveryQueue gives the subscription a delivery queue of size
+// notifications with the overflow policy, DeliveryDropNewest or
+// DeliveryDropOldest: the client hands the notifications to the channel on a
+// goroutine of the subscription and never waits for it. See
+// [SubscriptionParameters].Delivery. Without it the client waits for the
+// channel (DeliveryBlock).
+func (b *SubscriptionBuilder) DeliveryQueue(size int, policy DeliveryPolicy) *SubscriptionBuilder {
+	b.params.Delivery = policy
+	b.params.DeliveryQueueSize = size
+	return b
+}
+
 // NotifyChannel sets the channel for receiving notifications.
 // If not set, Start creates a buffered channel with capacity 256.
 func (b *SubscriptionBuilder) NotifyChannel(ch chan *PublishNotificationData) *SubscriptionBuilder {
