@@ -59,9 +59,22 @@ with `runtime.Goexit`, which `recover` does not see. Whichever way it fails:
   MonitoredItem (it reports `Bad_InternalError`).
 - An observer or a metric that fails changes no outcome.
 
-`ResourceMetrics.OnLimit` must return: for the queue kinds it is called with
-locks of the subscription held. So must an `fxstore.Store` that `uafx/fxserver`
-uses, except at the commit of EstablishConnections, which is rolled back.
+`ResourceMetrics.OnLimit` is called after the fact, on a goroutine of its own and
+with no lock of the server held: one that blocks, panics or ends its goroutine
+holds up no request, subscription or connection
+([OBSERVABILITY.md](OBSERVABILITY.md#resource-limits)). An `fxstore.Store` that
+`uafx/fxserver` uses must return, except at the commit of EstablishConnections,
+which is rolled back.
+
+No lock of the subscriptions, of the sessions or of the accounting of resources is
+held while the server calls code of the application. Locks that order the operations
+on one object are: the lock of the requests, while application code that
+[`WithParallelSessions`](docs/api/server.md#func-withparallelsessions) lists runs; the lock
+of a handle of a FileType object or of a FileDirectory, while its `FileBackend` and
+the content run; the lock of the RoleSet, while a `RoleSetStore` runs; and that of a
+Condition, while its events are delivered (the `AccessController` of the events and an
+`EventHistoryProvider`). Code that does not return holds up that object, and under the
+lock of the requests the requests of the other sessions too.
 
 ## Security observations
 

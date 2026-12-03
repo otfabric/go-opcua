@@ -156,39 +156,59 @@ var limitKinds = [numLimits]LimitKind{
 // interface as well as [ServerMetrics]; a ServerMetrics without OnLimit is
 // used as before.
 //
-// OnLimit is called synchronously on the goroutine that reached the limit,
-// once per refused or dropped thing, and must not block: increment a
-// counter. transport is "opc.tcp", "opc.wss", "opc.https" or
-// "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted,
-// LimitRequestRefused and LimitRequestBackpressure, and LimitHandshakeDelayed
-// and LimitHandshakeRefused of OpenSecureChannel and TLS handshakes, and empty
-// for the other kinds and for those of CreateSession and ActivateSession. For
-// the queue kinds it is called with locks of the subscription held: it may
-// call [Server.ResourceUsage], which takes none of them, but no other method
-// of the Server. A panicking OnLimit is recovered and logged. OnLimit must
-// return: one that ends its goroutine (runtime.Goexit) is logged, and for the
-// queue kinds the locks of the subscription it was called with stay held.
+// OnLimit is called once per refused or dropped thing, after the fact: the
+// server decides and counts under its locks, and tells OnLimit afterwards on
+// a goroutine of its own, never on the goroutine that reached the limit and
+// never with a lock of the server held. So when OnLimit runs the refusal is
+// made, the count of [Server.ResourceUsage] (Rejected) includes it, and the
+// response that carries a refused status may have been sent already; what
+// OnLimit reads of the server is its state at that later moment. The calls
+// come in the order the limits were reached, one at a time, and may come
+// after [Server.Close] returned for limits reached before. OnLimit may call
+// any method of the Server.
+//
+// transport is "opc.tcp", "opc.wss", "opc.https" or "opcua+uajson" for
+// LimitConnectionRefused, LimitConnectionEvicted, LimitRequestRefused and
+// LimitRequestBackpressure, and LimitHandshakeDelayed and
+// LimitHandshakeRefused of OpenSecureChannel and TLS handshakes, and empty for
+// the other kinds and for those of CreateSession and ActivateSession.
+//
+// OnLimit should return promptly: increment a counter. While it does not,
+// the server goes on and up to 1024 reports wait for it; those beyond are not
+// made and are counted by [Server.LimitReportsDropped] (Rejected counts them
+// all the same). A panicking OnLimit is recovered and logged. One that ends
+// its goroutine (runtime.Goexit) is logged, and the next reports are made on
+// another goroutine.
 type ResourceMetrics interface {
 	OnLimit(kind LimitKind, transport string)
 }
 
 // limitCounters counts the limits a server reached and tells hook.
 type limitCounters struct {
-	n      [numLimits]atomic.Uint64
-	hook   ResourceMetrics
-	logger *slog.Logger
+	n [numLimits]atomic.Uint64
+	// reports tells the ResourceMetrics; nil without one.
+	reports *limitReports
 	// report tells the SecurityObserver; nil without one. It does not block.
 	report func(kind LimitKind, transport string)
 }
 
 // newLimitCounters returns the counters of a server whose WithMetrics value
-// is m.
+// is m and whose logger is l (nil: none).
 func newLimitCounters(m ServerMetrics, l *slog.Logger) *limitCounters {
-	rm, _ := m.(ResourceMetrics)
-	return &limitCounters{hook: rm, logger: l}
+	c := &limitCounters{}
+	if rm, ok := m.(ResourceMetrics); ok {
+		if l == nil {
+			l = silentLogger()
+		}
+		c.reports = &limitReports{hook: rm, logger: l}
+	}
+	return c
 }
 
-// hit counts n times that the limit id was reached. l may be nil.
+// hit counts n times that the limit id was reached. l may be nil. It takes
+// no lock but leaf locks and calls no code of the application, so that it
+// may be called with any lock of the server held: the ResourceMetrics is
+// told later (limitReports).
 func (l *limitCounters) hit(id limitID, transport string, n int) {
 	if l == nil || n <= 0 {
 		return
@@ -199,28 +219,133 @@ func (l *limitCounters) hit(id limitID, transport string, n int) {
 			l.report(limitKinds[id], transport)
 		}
 	}
-	if l.hook == nil {
+	l.reports.add(id, transport, uint64(n))
+}
+
+// dropped returns the number of OnLimit calls that were not made.
+func (l *limitCounters) dropped() uint64 {
+	if l == nil || l.reports == nil {
+		return 0
+	}
+	return l.reports.dropped.Load()
+}
+
+// limitReportCapacity is the number of reports that wait for OnLimit. A
+// report holds the calls of one kind on one transport that were reached one
+// after the other.
+const limitReportCapacity = 1024
+
+// limitReport is the calls of OnLimit that wait: n times kind id on
+// transport.
+type limitReport struct {
+	id        limitID
+	transport string
+	n         uint64
+}
+
+// limitReports delivers the limits reached to a ResourceMetrics, after the
+// fact: hit queues them, and a goroutine of their own calls OnLimit. There
+// is at most one such goroutine; it is started when a report waits and none
+// runs, and ends when none waits. So OnLimit never runs on a goroutine of the
+// protocol (a connection, a request, the publishing of a subscription, the
+// sampler) nor with a lock of the server held, and a server that reaches no
+// limit has no goroutine for it.
+type limitReports struct {
+	hook   ResourceMetrics
+	logger *slog.Logger
+	// dropped counts the calls not made because the queue was full.
+	dropped atomic.Uint64
+
+	// mu guards the ring of the reports that wait, head and n, and running.
+	// It is a leaf lock: nothing is called with it held.
+	mu      sync.Mutex
+	queue   [limitReportCapacity]limitReport
+	head, n int
+	// running: a goroutine delivers the reports.
+	running bool
+}
+
+// add queues n calls of OnLimit for id on transport and starts the goroutine
+// that makes them when none runs. It never blocks; calls that do not fit are
+// counted as dropped. A nil limitReports does nothing.
+func (r *limitReports) add(id limitID, transport string, n uint64) {
+	if r == nil {
 		return
 	}
-	for range n {
-		l.call(id, transport)
+	r.mu.Lock()
+	if r.n > 0 {
+		// The same limit again: one report more of the last.
+		if last := &r.queue[(r.head+r.n-1)%limitReportCapacity]; last.id == id && last.transport == transport {
+			last.n += n
+			r.mu.Unlock()
+			return
+		}
+	}
+	if r.n == limitReportCapacity {
+		r.mu.Unlock()
+		r.dropped.Add(n)
+		return
+	}
+	r.queue[(r.head+r.n)%limitReportCapacity] = limitReport{id: id, transport: transport, n: n}
+	r.n++
+	start := !r.running
+	r.running = true
+	r.mu.Unlock()
+	if start {
+		go r.run()
 	}
 }
 
-// call calls the hook. A panic is logged and changes nothing; one that ends
-// the goroutine (runtime.Goexit) is logged, and the caller's deferred calls
-// release what it held.
-func (l *limitCounters) call(id limitID, transport string) {
+// next takes the next call to make, or reports false and that no goroutine
+// runs when there is none.
+func (r *limitReports) next() (limitReport, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.n == 0 {
+		r.running = false
+		return limitReport{}, false
+	}
+	q := &r.queue[r.head]
+	call := limitReport{id: q.id, transport: q.transport, n: 1}
+	if q.n--; q.n == 0 {
+		*q = limitReport{}
+		r.head = (r.head + 1) % limitReportCapacity
+		r.n--
+	}
+	return call, true
+}
+
+// run makes the calls that wait. An OnLimit that ends the goroutine
+// (runtime.Goexit) is logged, and another goroutine makes the calls after
+// it: running stays set, so no other is started meanwhile.
+func (r *limitReports) run() {
+	var call limitReport
 	returned := false
 	defer func() {
-		if r := recover(); r != nil {
-			logPanic(l.logger, "calling OnLimit", r, "kind", string(limitKinds[id]))
-		} else if !returned && l.logger != nil {
-			l.logger.Error("ResourceMetrics.OnLimit ended its goroutine (runtime.Goexit)", "kind", string(limitKinds[id]))
+		if !returned {
+			r.logger.Error("ResourceMetrics.OnLimit ended its goroutine (runtime.Goexit); the next reports are made by another one",
+				"kind", string(limitKinds[call.id]))
+			go r.run()
 		}
 	}()
-	l.hook.OnLimit(limitKinds[id], transport)
-	returned = true
+	for {
+		var ok bool
+		if call, ok = r.next(); !ok {
+			returned = true
+			return
+		}
+		r.call(call)
+	}
+}
+
+// call calls the hook. A panic is logged and changes nothing.
+func (r *limitReports) call(c limitReport) {
+	defer func() {
+		if p := recover(); p != nil {
+			logPanic(r.logger, "calling OnLimit", p, "kind", string(limitKinds[c.id]))
+		}
+	}()
+	r.hook.OnLimit(limitKinds[c.id], c.transport)
 }
 
 // counts returns a copy of the counters, every kind included.
@@ -236,12 +361,18 @@ func (l *limitCounters) counts() map[LimitKind]uint64 {
 	return m
 }
 
-// limitHit counts n times that the limit id was reached. s may be nil.
+// limitHit counts n times that the limit id was reached. s may be nil. It may
+// be called with any lock of the server held.
 func (s *Server) limitHit(id limitID, transport string, n int) {
 	if s != nil {
 		s.limits.hit(id, transport, n)
 	}
 }
+
+// LimitReportsDropped is the number of [ResourceMetrics.OnLimit] calls that
+// were not made because 1024 reports already waited for an OnLimit that did
+// not return. ResourceUsage().Rejected counts those limits all the same.
+func (s *Server) LimitReportsDropped() uint64 { return s.limits.dropped() }
 
 // transportKey is the context key of the transport of a connection.
 type transportKey struct{}
@@ -365,8 +496,7 @@ func (s *Server) ResourceUsage() ResourceUsage {
 }
 
 // subOwners are the subscriptions of a SubscriptionService and their
-// sessions, for ResourceUsage. mu is a leaf lock: ResourceUsage takes it
-// from OnLimit, which can be called with the locks of a subscription held.
+// sessions, for ResourceUsage. mu is a leaf lock.
 type subOwners struct {
 	mu   sync.Mutex
 	subs map[*Subscription]*session

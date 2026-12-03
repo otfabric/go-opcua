@@ -47,7 +47,7 @@ import (
 // return promptly: a Method of [Server.RegisterSerialMethod]; the
 // AccessController in services other than Read, Call, HistoryRead,
 // HistoryUpdate, the MonitoredItem services and Publish; the value function of a Variable
-// that a client writes or queries, or has a MonitoredItem with a deadband of;
+// that a client writes or queries;
 // the methods of a [NameSpace] of the application
 // other than reading a Value; the [SessionObserver].
 //

@@ -211,6 +211,7 @@ func TestHTTPConns(t *testing.T) {
 	h.state(e, http.StateNew)
 	<-e.closed
 	require.Len(t, h.conns, 3)
+	settleReports(t, h.limits.reports)
 	require.Equal(t, 1, r.count(LimitConnectionEvicted, "opc.https"))
 	require.Equal(t, 1, r.count(LimitConnectionRefused, "opc.https"))
 	require.Equal(t, uint64(1), h.limits.counts()[LimitConnectionRefused])

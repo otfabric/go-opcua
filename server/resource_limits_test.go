@@ -71,10 +71,32 @@ func recordLimits(srv *Server) *limitRecorder {
 	return r
 }
 
+// settleLimits waits until OnLimit was told the limits srv reached so far:
+// it is told on a goroutine of its own (limitReports).
+func settleLimits(t testing.TB, srv *Server) {
+	t.Helper()
+	settleReports(t, srv.limits.reports)
+}
+
+// settleReports waits until r made the calls that wait: no goroutine of it
+// runs. A nil r has none.
+func settleReports(t testing.TB, r *limitReports) {
+	t.Helper()
+	if r == nil {
+		return
+	}
+	require.Eventually(t, func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return !r.running
+	}, time.Minute, time.Millisecond, "OnLimit calls that wait")
+}
+
 // requireLimit checks that kind was reached n times on transport, as OnLimit
 // was told and as ResourceUsage counts it.
 func requireLimit(t *testing.T, srv *Server, r *limitRecorder, kind LimitKind, transport string, n int) {
 	t.Helper()
+	settleLimits(t, srv)
 	require.Equal(t, n, r.count(kind, transport), "OnLimit of %s on %q", kind, transport)
 	require.Equal(t, uint64(r.total(kind)), srv.ResourceUsage().Rejected[kind], "counter of %s", kind)
 }
@@ -88,6 +110,7 @@ func TestLimitCounters(t *testing.T) {
 		l.hit(id, "x", int(id)+1)
 	}
 	l.hit(limQueueOverflow, "", 0)
+	settleReports(t, l.reports)
 	counts := l.counts()
 	require.Len(t, counts, int(numLimits))
 	for id, kind := range limitKinds {
@@ -98,6 +121,8 @@ func TestLimitCounters(t *testing.T) {
 	r.during = func() { panic("boom") }
 	l.hit(limQueueStarved, "", 2)
 	require.Equal(t, uint64(int(limQueueStarved)+3), l.counts()[LimitQueueStarved], "counted although OnLimit panicked")
+	settleReports(t, l.reports)
+	require.Equal(t, 2, r.count(LimitQueueStarved, ""), "both calls made although the first panicked")
 
 	var none *limitCounters
 	none.hit(limQueueStarved, "", 1)
@@ -113,7 +138,8 @@ func TestLimitCounters(t *testing.T) {
 func TestServerMetrics_WithoutOnLimit(t *testing.T) {
 	m := &captureServerMetrics{}
 	srv, newSession := limitServer(t, WithMaxSessions(1), WithMetrics(m))
-	require.Nil(t, srv.limits.hook)
+	require.Nil(t, srv.limits.reports)
+	require.Zero(t, srv.LimitReportsDropped())
 	_, err := newSession()
 	require.NoError(t, err)
 	_, err = newSession()

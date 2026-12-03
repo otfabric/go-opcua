@@ -290,7 +290,7 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 		_ = conn.Close()
 		return io.EOF
 	}
-	victim, room := c.makeRoomLocked(assigned)
+	victim, victimID, room := c.makeRoomLocked(assigned)
 	if !room {
 		c.mu.Unlock()
 		c.logger.Warn("connection refused: too many channels", "remote_addr", conn.RemoteAddr(), "max_connections", c.maxChannels)
@@ -303,11 +303,16 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	}
 	c.s[secureChannelID] = sc
 	c.writers[sc] = w
-	c.logger.Info("registered new channel", "secure_channel_id", secureChannelID, "total_channels", len(c.s))
+	total := len(c.s)
 	// Add under the lock that Close holds while it collects the channels, so
 	// that Close waits for exactly the channels it has seen.
 	c.wg.Add(1)
 	c.mu.Unlock()
+	// The logger is application code: it is not called with c.mu held.
+	if victim != nil {
+		c.logger.Warn("closing the oldest unused channel without a session: too many channels", "secure_channel_id", victimID, "max_connections", c.maxChannels)
+	}
+	c.logger.Info("registered new channel", "secure_channel_id", secureChannelID, "total_channels", total)
 	// The channel ends here whatever ends it, also application code on this
 	// goroutine (a validator, an observer) that ends it (runtime.Goexit).
 	if report := c.channelEndedSecurity; report != nil {

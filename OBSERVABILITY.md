@@ -218,18 +218,31 @@ func (m *metrics) OnLimit(kind server.LimitKind, transport string) {
 }
 ```
 
-`OnLimit` is called synchronously on the goroutine that reached the limit,
-once per refused or dropped thing, and must not block. `transport` is
-`opc.tcp`, `opc.wss`, `opc.https` or `opcua+uajson` for
+`OnLimit` is called once per refused or dropped thing, after the fact: the
+server decides and counts under its locks, then tells `OnLimit` on a goroutine
+of its own, never on the goroutine that reached the limit (a connection, a
+request, the publishing of a subscription, the sampler) and never with a lock
+of the server held. When `OnLimit` runs, the refusal is made,
+`ResourceUsage().Rejected` already counts it, and the response with the
+refused status may have been sent; what it reads of the server is the state
+at that later moment. The calls come one at a time, in the order the limits
+were reached, and may come after `Server.Close` returned for limits reached
+before it. `OnLimit` may call any method of the server.
+
+`transport` is `opc.tcp`, `opc.wss`, `opc.https` or `opcua+uajson` for
 `connection_refused`, `connection_evicted`, `request_refused` and
 `request_backpressure`, and for `handshake_delayed` and `handshake_refused` of
 OpenSecureChannel and TLS handshakes; empty otherwise, also for those of
-CreateSession and ActivateSession. For the queue kinds it is called with locks of the subscription
-held: it may call `ResourceUsage`, but no other method of the server. A
-`ServerMetrics` without `OnLimit` works as before; a panicking `OnLimit` is
-recovered and logged. `OnLimit` must return: one that ends its goroutine
-(`runtime.Goexit`) is logged, and for the queue kinds the subscription's locks
-it was called with stay held.
+CreateSession and ActivateSession. A `ServerMetrics` without `OnLimit` works
+as before.
+
+`OnLimit` should return promptly. While it does not, the server goes on and
+up to 1024 reports wait for it (a report is the calls of one kind reached one
+after the other); the calls beyond them are not made and are counted by
+`Server.LimitReportsDropped`, while `Rejected` counts every limit. A panicking
+`OnLimit` is recovered and logged; one that ends its goroutine
+(`runtime.Goexit`) is logged, and another goroutine makes the next calls. A
+server that reaches no limit has no goroutine for `OnLimit`.
 
 Not counted: the handshakes of a listener that `uacp` closes at its own
 limit, and the chunks and partial messages `uasc` refuses; both close the

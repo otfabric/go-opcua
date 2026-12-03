@@ -61,11 +61,11 @@ func (sb *sessionBroker) assignedChannels() map[*uasc.SecureChannel]bool {
 }
 
 // makeRoomLocked makes room for one more channel than the broker has. It
-// returns the writer of the channel that goes, nil if there was room, and
-// false if no channel can go. The caller holds c.mu.
-func (c *channelBroker) makeRoomLocked(assigned map[*uasc.SecureChannel]bool) (*channelWriter, bool) {
+// returns the writer of the channel that goes and its SecureChannelId, nil if
+// there was room, and false if no channel can go. The caller holds c.mu.
+func (c *channelBroker) makeRoomLocked(assigned map[*uasc.SecureChannel]bool) (*channelWriter, uint32, bool) {
 	if c.maxChannels <= 0 || len(c.s) < c.maxChannels {
-		return nil, true
+		return nil, 0, true
 	}
 	var victim *channelWriter
 	var victimID uint32
@@ -76,12 +76,11 @@ func (c *channelBroker) makeRoomLocked(assigned map[*uasc.SecureChannel]bool) (*
 		}
 	}
 	if victim == nil {
-		return nil, false
+		return nil, 0, false
 	}
 	// Its goroutine does the rest when the connection has ended.
 	delete(c.s, victimID)
-	c.logger.Warn("closing the oldest unused channel without a session: too many channels", "secure_channel_id", victimID, "max_connections", c.maxChannels)
-	return victim, true
+	return victim, victimID, true
 }
 
 const (

@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.52.0
+
+| Change | What to do |
+|---|---|
+| `ResourceMetrics.OnLimit` is called after the limit was reached and counted and the locks were released, on a goroutine of the server for it, one call at a time in the order the limits were reached; it may come after `Server.Close` returned. It was called on the goroutine that reached the limit, for the queue kinds with locks of the subscription held. While it does not return, up to 1024 reports wait; the calls beyond them are dropped and counted by `Server.LimitReportsDropped`. There is no option for the synchronous call | Nothing for an `OnLimit` that increments counters. One that reads `ResourceUsage` or other state of the server reads it at the time of the call, not of the limit; take the count of a kind from `ResourceUsage().Rejected`, which counts every limit when it is reached. One that blocked to slow the server down slows nothing now: use the limits of the server (`WithMaxRequestsInFlight`, `WithHandshakeRate`). Watch `LimitReportsDropped` |
+
 ## To v1.51.0
 
 | Change | What to do |

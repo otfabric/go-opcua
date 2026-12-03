@@ -107,29 +107,40 @@ func (s *Server) monitorAccess(ctx context.Context, sc *uasc.SecureChannel, sess
 	return n.AccessStatus(ua.AccessLevelTypeCurrentRead)
 }
 
-// deniedItems returns the data items of sub to modify whose filter asks for a
-// deadband and that its session may not read.
-func (s *MonitoredItemService) deniedItems(sub *Subscription, items []*ua.MonitoredItemModifyRequest) map[uint32]bool {
-	var found []*MonitoredItem
+// modifyCheck is what checkItemsToModify finds about an item to modify: the
+// item, nil when sub has none of its id, and its new filter.
+type modifyCheck struct {
+	item   *MonitoredItem
+	filter itemFilter
+}
+
+// checkItemsToModify finds the items of sub to modify and checks their new
+// filters, without s.Mu: the deadband of a data item the user may read is
+// checked against its Variable, that of one the user may not when the user
+// may (resolveFilter).
+func (s *MonitoredItemService) checkItemsToModify(sub *Subscription, items []*ua.MonitoredItemModifyRequest) []modifyCheck {
+	checks := make([]modifyCheck, len(items))
 	s.Mu.Lock()
-	for _, it := range items {
-		if it == nil || it.RequestedParameters == nil || it.RequestedParameters.Filter == nil {
-			continue
-		}
-		mi := s.itemOf(sub, it.MonitoredItemID)
-		if mi == nil || mi.isEvent {
-			continue
-		}
-		if f, _ := uncheckedDataChangeFilter(mi.Req.ItemToMonitor, it.RequestedParameters.Filter); f.unchecked != nil {
-			found = append(found, mi)
+	for i, it := range items {
+		if it != nil {
+			checks[i].item = s.itemOf(sub, it.MonitoredItemID)
 		}
 	}
 	s.Mu.Unlock()
-	denied := make(map[uint32]bool)
-	for _, mi := range found {
-		denied[mi.ID] = deniedInPublish(mi.Req.ItemToMonitor, s.itemAccess(mi))
+	for i, it := range items {
+		mi := checks[i].item
+		if mi == nil || it.RequestedParameters == nil {
+			continue
+		}
+		// An item's ItemToMonitor and kind never change.
+		rv := mi.Req.ItemToMonitor
+		denied := false
+		if f, _ := uncheckedDataChangeFilter(rv, it.RequestedParameters.Filter); !mi.isEvent && f.unchecked != nil {
+			denied = deniedInPublish(rv, s.itemAccess(mi))
+		}
+		checks[i].filter = s.checkFilter(rv, it.RequestedParameters, mi.isEvent, denied)
 	}
-	return denied
+	return checks
 }
 
 // access returns the session of the Subscription and the channel that

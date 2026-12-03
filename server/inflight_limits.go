@@ -147,7 +147,7 @@ func (l *inflightLimiter) admit(ctx context.Context, done <-chan struct{}, h *in
 			waited = true
 			h.waiting++
 			l.waiters++
-			// OnLimit may call ResourceUsage, which takes l.mu.
+			// Not with l.mu held, which ResourceUsage takes.
 			l.mu.Unlock()
 			l.backpressure(transport)
 			l.mu.Lock()
