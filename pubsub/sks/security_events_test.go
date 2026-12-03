@@ -5,6 +5,7 @@ package sks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/server"
@@ -108,7 +110,67 @@ func TestKeySourceReportsMalformedResponse(t *testing.T) {
 	require.Zero(t, got[0].Count)
 }
 
-// TestReportNothing: without a runtime nothing is reported.
+// TestReportNothing: a KeySource without ReportTo builds and reports no
+// event, and spends nothing on one, for a fetch that succeeded and for one
+// that failed.
 func TestReportNothing(t *testing.T) {
-	report(nil, "sg", nil, pubsub.DropRefused, errors.New("x"))
+	s := &KeySource{cfg: Config{SecurityGroupID: "sg"}}
+	r := &Result{Keys: [][]byte{{1}}, FirstTokenID: 1}
+	var refused error = ua.StatusBadNotFound
+	s.report(r, "", nil)
+	s.report(nil, pubsub.DropRefused, refused)
+	if raceEnabled {
+		t.Skip("allocation counts differ under the race detector")
+	}
+	require.Zero(t, testing.AllocsPerRun(100, func() {
+		s.report(r, "", nil)
+		s.report(nil, pubsub.DropRefused, refused)
+	}))
+}
+
+// TestPullerReportsOnlyWithObserver: the Puller has its KeySources report
+// the GetSecurityKeys calls to its runtime only when the runtime has a
+// SecurityObserver. Without one no event is built, for the fetch that fails
+// (the first SKS is down) and for the one that succeeds.
+func TestPullerReportsOnlyWithObserver(t *testing.T) {
+	ks := newKeyService(t, time.Hour, 1)
+	require.NoError(t, ks.AddSecurityGroup(security.SecurityGroupConfig{SecurityGroupID: "rd", SecurityPolicyURI: security.PolicyURIAes128CTR, KeyLifetime: time.Hour}))
+	s := startSKS(t, ks)
+	for _, observed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("observer=%v", observed), func(t *testing.T) {
+			rec := &keyEvents{}
+			var opts []pubsub.Option
+			if observed {
+				opts = append(opts, pubsub.WithSecurityObserver(rec, pubsub.SecurityObserverOptions{FlushInterval: time.Hour}))
+			}
+			rt, err := pubsub.New(securedConfig(pullEndpoint("opc.tcp://127.0.0.1:1"), pullEndpoint(s.url)), opts...)
+			require.NoError(t, err)
+			cleanup.Register(t, func() { _ = rt.Close() })
+			p, err := NewPuller(rt, PullerOptions{Dial: testDialer(t).Dial})
+			require.NoError(t, err)
+			cleanup.Register(t, func() { _ = p.Close() })
+			require.Eventually(t, func() bool { return len(p.SecurityGroups()) == 2 }, 20*time.Second, 10*time.Millisecond)
+			p.mu.Lock()
+			var reportTo []*pubsub.PubSub
+			for _, g := range []string{"rd", "sg"} {
+				reportTo = append(reportTo, p.sources[g].cfg.ReportTo)
+			}
+			p.mu.Unlock()
+			require.NoError(t, p.Close())
+			require.NoError(t, rt.Close())
+
+			got := map[string][]pubsub.SecurityEventKind{}
+			for _, e := range rec.all() {
+				got[e.Keys.SecurityGroupID] = append(got[e.Keys.SecurityGroupID], e.Kind)
+			}
+			if !observed {
+				require.Equal(t, []*pubsub.PubSub{nil, nil}, reportTo)
+				require.Empty(t, got)
+				return
+			}
+			require.Equal(t, []*pubsub.PubSub{rt, rt}, reportTo)
+			want := []pubsub.SecurityEventKind{pubsub.SecurityKeysRefused, pubsub.SecurityKeysReceived}
+			require.Equal(t, map[string][]pubsub.SecurityEventKind{"rd": want, "sg": want}, got)
+		})
+	}
 }

@@ -221,6 +221,15 @@ type tallied struct {
 	keys   SecurityKeys
 }
 
+// The Puller of pubsub/sks reports its GetSecurityKeys calls to a runtime
+// only when it has an observer (internal/secobs.PubSubHasObserver).
+func init() {
+	secobs.PubSubHasObserver = func(rt any) bool {
+		p, _ := rt.(*PubSub)
+		return p != nil && p.sec != nil
+	}
+}
+
 // startSecurityObserver starts the queue and the reports of the observer, if
 // any.
 func (p *PubSub) startSecurityObserver() {

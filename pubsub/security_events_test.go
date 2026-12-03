@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/secobs"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
@@ -498,4 +499,20 @@ func TestSecurityObserverReceiveAllocs(t *testing.T) {
 		require.LessOrEqual(t, allocs, float64(receiveAllocsV150))
 	}
 	require.Zero(t, counters(t, sub).DecodeErrors)
+}
+
+// TestPubSubHasObserver: the hook that pubsub/sks asks tells a runtime with
+// a SecurityObserver from one without.
+func TestPubSubHasObserver(t *testing.T) {
+	plain, err := New(nil)
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = plain.Close() })
+	observed, err := New(nil, WithSecurityObserver(&secRecorder{}, SecurityObserverOptions{FlushInterval: time.Hour}))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = observed.Close() })
+
+	require.False(t, secobs.PubSubObserved(plain))
+	require.True(t, secobs.PubSubObserved(observed))
+	require.False(t, secobs.PubSubObserved((*PubSub)(nil)))
+	require.False(t, secobs.PubSubObserved("not a runtime"))
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/internal/keyservices"
+	"github.com/otfabric/go-opcua/internal/secobs"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -245,7 +246,7 @@ func (p *Puller) fetchLoop(ctx context.Context, g string, pg *pullGroup) {
 			cfg := p.opts.Source
 			cfg.retry = pg.retry
 			cfg.SecurityGroupID, cfg.Client = g, nil
-			if cfg.ReportTo == nil {
+			if cfg.ReportTo == nil && secobs.PubSubObserved(p.rt) {
 				cfg.ReportTo = p.rt
 			}
 			cfg.Dial = func(ctx context.Context) (*opcua.Client, error) { return p.opts.Dial(ctx, ep) }
