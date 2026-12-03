@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"math"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -127,7 +128,10 @@ type ControlRequest struct {
 // and another code refuses it with Bad_UserAccessDenied. The Caller of r is a
 // copy of its own.
 // It runs before the operation, under the lock that serializes the
-// connection Methods: it must not call them.
+// connection Methods: it must not call them. A panic refuses the operation
+// with Bad_InternalError and is logged. When it panics or ends the goroutine
+// (runtime.Goexit) during EstablishConnections, the call is rolled back as
+// when one of its commands fails, and audited with Bad_InternalError.
 type ControlAuthorizer func(ctx context.Context, r ControlRequest) ua.StatusCode
 
 // ConnectionAdmin returns the NodeId of the well-known Role ConnectionAdmin
@@ -142,12 +146,20 @@ func (n Namespaces) ConnectionAdmin() *ua.NodeID {
 }
 
 // authorize decides r with the ControlAuthorizer, or by the Role
-// ConnectionAdmin.
-func (c *Connections) authorize(ctx context.Context, r ControlRequest) ua.StatusCode {
+// ConnectionAdmin. A ControlAuthorizer that panics refuses with
+// Bad_InternalError.
+func (c *Connections) authorize(ctx context.Context, r ControlRequest) (sc ua.StatusCode) {
 	if mc, ok := server.MethodCallerFromContext(ctx); ok {
 		r.Caller = mc
 	}
 	if a := c.opts.ControlAuthorizer; a != nil {
+		defer func() {
+			if p := recover(); p != nil {
+				c.log.Error("uafx: the ControlAuthorizer panicked; the operation is refused", "operation", r.Operation,
+					"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+				sc = ua.StatusBadInternalError
+			}
+		}()
 		return decided(a(ctx, r))
 	}
 	admin := c.ns.ConnectionAdmin()

@@ -4,6 +4,8 @@ package fxserver
 
 import (
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,4 +39,21 @@ func TestAuthorizersNotBad(t *testing.T) {
 		return ua.StatusUncertain
 	}}}
 	require.Equal(t, ua.StatusBadUserAccessDenied, cm.authorize(context.Background(), CMRequest{}))
+}
+
+// TestAuthorizersPanic: a ControlAuthorizer or CMAuthorizer that panics
+// refuses the operation with Bad_InternalError, and the panic is logged.
+func TestAuthorizersPanic(t *testing.T) {
+	var logs strings.Builder
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	control := &Connections{log: log, opts: ConnectionOptions{ControlAuthorizer: func(context.Context, ControlRequest) ua.StatusCode {
+		panic("test: ControlAuthorizer panics")
+	}}}
+	require.Equal(t, ua.StatusBadInternalError, control.authorize(context.Background(), ControlRequest{}))
+	cm := &ConnectionManager{log: log, opts: ConnectionManagerOptions{Authorizer: func(context.Context, CMRequest) ua.StatusCode {
+		panic("test: CMAuthorizer panics")
+	}}}
+	require.Equal(t, ua.StatusBadInternalError, cm.authorize(context.Background(), CMRequest{}))
+	require.Contains(t, logs.String(), "the ControlAuthorizer panicked")
+	require.Contains(t, logs.String(), "the CMAuthorizer panicked")
 }

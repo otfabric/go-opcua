@@ -127,6 +127,13 @@ func (m *pushManager) storeBatchLocked(ctx context.Context, bs CertificateBatchS
 		return ua.StatusOK
 	}
 	m.logger().Warn("push management: storing the changes failed", "error", err)
+	m.storeFailedLocked(trust, certs)
+	return ua.StatusBadInternalError
+}
+
+// storeFailedLocked records the failure of the store of the trust lists and
+// certificates.
+func (m *pushManager) storeFailedLocked(trust map[groupKind]*trustList, certs []*pendingCert) {
 	for _, g := range m.groups {
 		if trust[g.kind] != nil {
 			m.recordError(g.trustListID(), ua.StatusBadInternalError, "storing the trust list failed")
@@ -135,7 +142,6 @@ func (m *pushManager) storeBatchLocked(ctx context.Context, bs CertificateBatchS
 	for _, p := range certs {
 		m.recordError(m.groups[p.key.group].nodeID(), ua.StatusBadInternalError, "storing the certificate failed")
 	}
-	return ua.StatusBadInternalError
 }
 
 // restore applies what a CertificateLoadStore kept (see

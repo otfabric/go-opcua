@@ -42,7 +42,11 @@ type FileBackend interface {
 	// may be opened (OPC 10000-20 §4.2.2): with EraseExisting the content
 	// of the handle is empty. The FileObject reads and writes the content
 	// at the position of the handle and closes it with Close, at the end
-	// of the session of the handle or with [FileObject.CloseAll].
+	// of the session of the handle or with [FileObject.CloseAll]. When Open,
+	// or a method of the content, panics or ends the goroutine
+	// (runtime.Goexit), the handle is not kept locked or reserved, and a
+	// content Open returned is closed; a panic of Close at the end of a
+	// session is logged.
 	Open(ctx context.Context, mode ua.OpenFileMode) (FileContent, error)
 
 	// Size is the value of the Size Property: "The size of the file in
@@ -372,15 +376,27 @@ func (f *FileObject) pruneLocked() {
 // closeHandles closes the content of removed handles and notifies.
 func (f *FileObject) closeHandles(hs []*fileHandle) {
 	for _, x := range hs {
-		x.mu.Lock()
-		if !x.closed {
-			x.closed = true
-			_ = x.content.Close() // nothing to report it to
-		}
-		x.mu.Unlock()
+		f.closeHandle(x)
 	}
 	if len(hs) > 0 {
 		f.notify()
+	}
+}
+
+// closeHandle closes the content of a removed handle. There is nothing to
+// report a failure of the backend to: a panic of it is logged, and the other
+// handles are closed all the same.
+func (f *FileObject) closeHandle(x *fileHandle) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(f.s.cfg.logger, "closing a file", r)
+		}
+	}()
+	if !x.closed {
+		x.closed = true
+		_ = x.content.Close()
 	}
 }
 
@@ -388,6 +404,11 @@ func (f *FileObject) closeHandles(hs []*fileHandle) {
 // file changed.
 func (f *FileObject) notify() {
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logPanic(f.s.cfg.logger, "notifying a change of a file", r)
+			}
+		}()
 		f.mu.Lock()
 		nodes := slices.Clone(f.nodes)
 		f.mu.Unlock()
@@ -483,6 +504,23 @@ func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, authorized 
 	f.handles[h] = x
 	f.mu.Unlock()
 
+	// The backend opens the content. When it panics or ends the goroutine,
+	// the reserved handle goes, and the content it opened is closed.
+	var content FileContent
+	opened := false
+	defer func() {
+		if opened {
+			return
+		}
+		f.mu.Lock()
+		if f.handles[h] == x {
+			delete(f.handles, h)
+		}
+		f.mu.Unlock()
+		if content != nil {
+			_ = content.Close() // nothing to report it to
+		}
+	}()
 	content, err := open()
 	var pos int64
 	if err == nil && mode&fileModeAppend != 0 {
@@ -492,6 +530,7 @@ func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, authorized 
 			_ = content.Close() // the Open fails with err
 		}
 	}
+	opened = true
 
 	f.mu.Lock()
 	if f.handles[h] != x {
@@ -607,7 +646,17 @@ func (f *FileObject) remove(ctx context.Context, h uint32, check func(*fileHandl
 	}
 	x.mu.Lock()
 	if check != nil {
-		if sc := check(x); sc != ua.StatusOK {
+		// check reads the content, which may panic or end the goroutine:
+		// the handle is not left locked then.
+		checked := false
+		defer func() {
+			if !checked {
+				x.mu.Unlock()
+			}
+		}()
+		sc := check(x)
+		checked = true
+		if sc != ua.StatusOK {
 			x.mu.Unlock()
 			return nil, sc
 		}
@@ -619,9 +668,11 @@ func (f *FileObject) remove(ctx context.Context, h uint32, check func(*fileHandl
 
 // closeContent closes the content of a removed, locked handle.
 func (f *FileObject) closeContent(x *fileHandle) ua.StatusCode {
-	x.closed = true
-	err := x.content.Close()
-	x.mu.Unlock()
+	err := func() error {
+		defer x.mu.Unlock()
+		x.closed = true
+		return x.content.Close()
+	}()
 	f.notify()
 	if err != nil {
 		return fileStatus(err, ua.StatusBadUnexpectedError)

@@ -37,7 +37,9 @@ type RoleSetStore interface {
 	// an error the store must hold the roles it held before, or refuse later
 	// writes until it does, so that a restarted server never starts with a
 	// change it did not apply. roles are those of the RoleSet that are not
-	// Fixed; the store does not keep them.
+	// Fixed; the store does not keep them. A panic is an error of the store;
+	// a store that ends the goroutine (runtime.Goexit) changes nothing in
+	// the RoleSet either, and the next change is made.
 	StoreRoleSet(ctx context.Context, roles []Role, namespaces []string) error
 }
 
@@ -70,9 +72,13 @@ func WithRoleSetStore(st RoleSetStore) Option {
 
 // restore is restoreLocked under opMu, with the change it reports.
 func (rs *RoleSet) restore() error {
-	rs.opMu.Lock()
-	props, err := rs.restoreLocked()
-	rs.opMu.Unlock()
+	var props []*ua.NodeID
+	var err error
+	func() {
+		rs.opMu.Lock()
+		defer rs.opMu.Unlock()
+		props, err = rs.restoreLocked()
+	}()
 	if err == nil && props != nil {
 		rs.changed(props)
 	}
@@ -105,7 +111,11 @@ func (rs *RoleSet) restoreLocked() ([]*ua.NodeID, error) {
 	if !slices.Contains(namespaces, RolesNamespaceURI) {
 		namespaces = append(namespaces, RolesNamespaceURI)
 	}
-	stored, err := st.LoadRoleSet(context.Background(), namespaces)
+	var stored []Role
+	err := callStore(func() (err error) {
+		stored, err = st.LoadRoleSet(context.Background(), namespaces)
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("server: roleset: load the store: %w", err)
 	}
@@ -246,9 +256,20 @@ func (rs *RoleSet) persistLocked(roles []*managedRole) error {
 			out = append(out, r.snapshot())
 		}
 	}
-	if err := st.StoreRoleSet(context.Background(), out, rs.s.namespaceURIs()); err != nil {
+	if err := callStore(func() error { return st.StoreRoleSet(context.Background(), out, rs.s.namespaceURIs()) }); err != nil {
 		rs.s.cfg.logger.Warn("roleset: storing the roles failed", "error", err)
 		return fmt.Errorf("%w: server: roleset: store the roles: %w", ua.StatusBadInternalError, err)
 	}
 	return nil
+}
+
+// callStore calls f, a method of the store of WithRoleSetStore, and returns a
+// panic of it as an error: the change fails as when the store refuses it.
+func callStore(f func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%w: the store panicked: %v", ua.StatusBadInternalError, r)
+		}
+	}()
+	return f()
 }

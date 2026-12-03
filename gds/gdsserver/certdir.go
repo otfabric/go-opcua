@@ -362,45 +362,32 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 	}
 	rid := g.guidOf(in.RequestID)
 
-	g.mu.Lock()
-	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
+	req, sc := g.startIssuing(ctx, c, in.ApplicationID, rid)
 	if sc != ua.StatusOK {
-		g.mu.Unlock()
 		return nil, sc
 	}
-	g.pruneRequestsLocked(ctx)
-	req := g.reqs[rid]
-	if req != nil && req.ApplicationID == app.ID {
-		c.auditGroup = g.node(g.groupByKey(req.CertificateGroup).node)
-		c.auditType = ua.NewNumericNodeID(0, req.CertificateType)
-	}
-	switch {
-	case req == nil || req.ApplicationID != app.ID:
-		sc = outOfRange(ctx, gdsmethod.CertificateDirectoryTypeFinishRequest, "RequestId")
-	case req.State == RequestPending || g.issuing[rid]:
-		sc = ua.StatusBadNothingToDo
-	case req.State == RequestRejected || !isNormal(app.Record.ApplicationURI):
-		sc = ua.StatusBadRequestNotAllowed
-	}
-	if sc != ua.StatusOK {
-		g.mu.Unlock()
-		return nil, sc
-	}
-	req = cloneRequest(req)
-	g.issuing[rid] = true
-	g.mu.Unlock()
 
 	// Key generation and signing happen without the lock (g.cas does not
-	// change after Attach, nor do the certificate and key of a CA).
+	// change after Attach, nor do the certificate and key of a CA). The
+	// request is no longer being issued when this returns, also when what
+	// follows panics or ends the goroutine.
+	locked := false
+	defer func() {
+		if !locked {
+			g.mu.Lock()
+		}
+		delete(g.issuing, rid)
+		g.mu.Unlock()
+	}()
 	certDER, keyPEM, issuer, sc := g.issue(req)
 
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	delete(g.issuing, rid)
+	locked = true
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	if app, sc = g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c)); sc != ua.StatusOK {
+	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
+	if sc != ua.StatusOK {
 		// Unregistered meanwhile, or the certificate of the caller was revoked.
 		return nil, sc
 	}
@@ -426,6 +413,36 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 		IssuerCertificates: [][]byte{slices.Clone(issuer.cert.Raw)},
 	}
 	return out.Pack(), ua.StatusOK
+}
+
+// startIssuing checks, under the lock, that the caller of FinishRequest may
+// complete the request rid of the application appID now, and marks it as
+// being issued. It returns a copy of the request. The lock is released with
+// defer: the checks call Config.SelfAdmin, which may panic or end the
+// goroutine.
+func (g *GDS) startIssuing(ctx context.Context, c *caller, appID *ua.NodeID, rid string) (*Request, ua.StatusCode) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	app, sc := g.authorizeAppLocked(c, g.guidOf(appID), g.isCAAdmin(c))
+	if sc != ua.StatusOK {
+		return nil, sc
+	}
+	g.pruneRequestsLocked(ctx)
+	req := g.reqs[rid]
+	if req != nil && req.ApplicationID == app.ID {
+		c.auditGroup = g.node(g.groupByKey(req.CertificateGroup).node)
+		c.auditType = ua.NewNumericNodeID(0, req.CertificateType)
+	}
+	switch {
+	case req == nil || req.ApplicationID != app.ID:
+		return nil, outOfRange(ctx, gdsmethod.CertificateDirectoryTypeFinishRequest, "RequestId")
+	case req.State == RequestPending || g.issuing[rid]:
+		return nil, ua.StatusBadNothingToDo
+	case req.State == RequestRejected || !isNormal(app.Record.ApplicationURI):
+		return nil, ua.StatusBadRequestNotAllowed
+	}
+	g.issuing[rid] = true
+	return cloneRequest(req), ua.StatusOK
 }
 
 // newKey makes the key of a new key pair request: of the certificate type,

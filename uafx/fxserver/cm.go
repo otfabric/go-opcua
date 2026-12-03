@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -84,6 +85,7 @@ type CMRequest struct {
 // StatusCode is the result for the set, the write or the Method, usually
 // Bad_UserAccessDenied (Part 81 Tables 82 and 86, F.40), and another code
 // refuses it with Bad_UserAccessDenied. The Caller of r is a copy of its own.
+// A panic refuses the operation with Bad_InternalError and is logged.
 type CMAuthorizer func(ctx context.Context, r CMRequest) ua.StatusCode
 
 // ConnectionManagerOptions configure EnableConnectionManager.
@@ -329,13 +331,22 @@ func (c *ConnectionManager) serverMaxInactiveLockTime() time.Duration {
 // may configure sets without a CMAuthorizer (§6.8.2, F.3.2).
 func ConfigureAdmin() *ua.NodeID { return ua.NewNumericNodeID(0, id.WellKnownRoleConfigureAdmin) }
 
-func (c *ConnectionManager) authorize(ctx context.Context, r CMRequest) ua.StatusCode {
+// authorize decides r with the CMAuthorizer, or by the Role ConfigureAdmin.
+// A CMAuthorizer that panics refuses with Bad_InternalError.
+func (c *ConnectionManager) authorize(ctx context.Context, r CMRequest) (sc ua.StatusCode) {
 	if r.Caller == nil && r.Session == nil {
 		if mc, ok := server.MethodCallerFromContext(ctx); ok {
 			r.Caller = mc
 		}
 	}
 	if a := c.opts.Authorizer; a != nil {
+		defer func() {
+			if p := recover(); p != nil {
+				c.log.Error("uafx: the CMAuthorizer panicked; the operation is refused", "operation", r.Operation,
+					"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+				sc = ua.StatusBadInternalError
+			}
+		}()
 		return decided(a(ctx, r))
 	}
 	var roles []*ua.NodeID

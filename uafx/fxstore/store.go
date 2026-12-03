@@ -49,6 +49,10 @@ type Store interface {
 	//
 	// Apply borrows b for the call: it must not change b, its map or its
 	// value slices, nor keep them after it returns.
+	//
+	// A Domain takes an Apply that panics or ends the goroutine
+	// (runtime.Goexit) as one whose outcome is unknown, and a Load that
+	// panics as one that fails.
 	Apply(ctx context.Context, b Batch) error
 	// Close releases the store. Load and Apply after Close return
 	// ErrClosed.

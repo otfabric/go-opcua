@@ -135,7 +135,9 @@ type Config struct {
 	// that of the record but that the GDS did not issue — typically the
 	// self-signed certificate of an application that asks for its first
 	// certificate. nil allows only the certificates the GDS issued to the
-	// application and did not revoke.
+	// application and did not revoke. It is called with the lock of the GDS
+	// held, which is released when it panics or ends the goroutine; the
+	// call it was asked for then fails and changes nothing.
 	SelfAdmin func(app *gds.ApplicationRecord, cert *x509.Certificate) bool
 
 	// Now returns the current time (nil: time.Now).
