@@ -127,6 +127,13 @@ func (s *Server) RegisterHandler(typeID uint16, h Handler) {
 // in a handler, or in application code a handler calls (method handlers,
 // value functions, access controllers, validators), fails that one request
 // with BadInternalError.
+//
+// Application code may also end the goroutine (runtime.Goexit), which
+// recover does not see. serve then leaves the answer in the later of the
+// request for handleRequest: the response of the handler if it returned, so
+// that what an observer or the ServerMetrics do afterwards changes no
+// outcome; else the one the handler gave answerOnExit, audited as the
+// handler's; else a ServiceFault Bad_InternalError, audited as a panic is.
 func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32, req ua.Request) (resp ua.Response) {
 	s.cfg.logger.Debug("handleService", "type", fmt.Sprintf("%T", req))
 
@@ -136,29 +143,59 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 	m := s.cfg.metrics
 	var svc string
 	var start time.Time
-	if m != nil {
-		svc = serviceName(req)
-		m.OnRequest(svc)
-		start = time.Now()
-	}
 
 	var err error
 	var sess *session
 	ctx, certs := s.withCertReport(ctx, req)
-	audited := false
+	// handled: the handler returned; audited: the request was audited;
+	// returned: serve returns.
+	handled, audited, returned := false, false, false
 
 	defer func() {
-		if r := recover(); r != nil {
+		r := recover()
+		if r == nil && returned {
+			return
+		}
+		var exit ua.Response
+		if r != nil {
 			logPanic(s.cfg.logger, "handling a request", r, "type", fmt.Sprintf("%T", req), "request_id", reqID)
+		} else {
+			s.cfg.logger.Error("application code ended the goroutine handling a request (runtime.Goexit)",
+				"type", fmt.Sprintf("%T", req), "request_id", reqID)
+			switch {
+			case handled && err != nil:
+				exit = faultOf(req, resp, err)
+			case handled:
+				exit = resp
+			default:
+				exit = exitAnswer(ctx)
+				if exit != nil {
+					// What the handler did is answered and audited as done.
+					s.requestDone(sc, sess, req, exit, nil, certs, m, svc, start)
+					addDiagnostics(req, exit)
+				}
+			}
+		}
+		if exit == nil {
 			if !audited {
 				s.auditPanicked(sc, sess, req, certs)
 			}
 			if m != nil {
-				m.OnError(svc, time.Since(start), ua.StatusBadInternalError)
+				s.metricsDone(m, svc, start, ua.StatusBadInternalError)
 			}
-			resp = &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), ua.StatusBadInternalError)}
+			exit = &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), ua.StatusBadInternalError)}
+		}
+		resp = exit
+		if r == nil {
+			answerOnExit(ctx, exit)
 		}
 	}()
+
+	if m != nil {
+		svc = serviceName(req)
+		start = time.Now()
+		s.metricsRequest(m, svc)
+	}
 
 	typeID := ua.ServiceTypeID(req)
 	h, ok := s.handlers[typeID]
@@ -180,37 +217,80 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 		}
 		err = ua.StatusBadServiceUnsupported
 	}
-
-	if m != nil {
-		d := time.Since(start)
-		if err != nil {
-			m.OnError(svc, d, err)
-		} else {
-			m.OnResponse(svc, d)
-		}
-	}
+	handled = true
 
 	s.diag.afterRequest(sc, typeID, req, sess, resp, err, before)
 	audited = true
-	s.sessionServiceDone(sc, sess, req, resp, err, certs)
-	s.changeServiceDone(sess, req, resp, err)
+	s.requestDone(sc, sess, req, resp, err, certs, m, svc, start)
 
 	if err != nil {
-		// The ResponseHeader carries "The requestHandle given by the Client
-		// to the request" (Part 4 §7.33), a ServiceFault too: the client
-		// matches the fault to its request by it.
-		fault, ok := resp.(*ua.ServiceFault)
-		if !ok {
-			fault = &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), faultStatus(err))}
-		}
-		resp = fault
+		resp = faultOf(req, resp, err)
 	}
 	if resp != nil {
 		addDiagnostics(req, resp)
 		s.diag.publishResponse(resp)
 	}
-
+	returned = true
 	return resp
+}
+
+// exitAnswer returns the answer a handler gave answerOnExit, nil for none.
+func exitAnswer(ctx context.Context) ua.Response {
+	if l, _ := ctx.Value(laterKey{}).(*later); l != nil {
+		return l.exit
+	}
+	return nil
+}
+
+// requestDone audits a request that was handled and then counts it in the
+// ServerMetrics, so that what the metrics do cannot change what is audited.
+func (s *Server) requestDone(sc *uasc.SecureChannel, sess *session, req ua.Request, resp ua.Response, err error, certs *certReport, m ServerMetrics, svc string, start time.Time) {
+	s.sessionServiceDone(sc, sess, req, resp, err, certs)
+	s.changeServiceDone(sess, req, resp, err)
+	if m != nil {
+		s.metricsDone(m, svc, start, err)
+	}
+}
+
+// faultOf returns the ServiceFault that answers a request whose handler
+// failed with err: the one the handler returned, or one with the status of
+// err. The ResponseHeader carries "The requestHandle given by the Client to
+// the request" (Part 4 §7.33), a ServiceFault too: the client matches the
+// fault to its request by it.
+func faultOf(req ua.Request, resp ua.Response, err error) ua.Response {
+	if fault, ok := resp.(*ua.ServiceFault); ok {
+		return fault
+	}
+	return &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), faultStatus(err))}
+}
+
+// metricsRequest calls ServerMetrics.OnRequest. A panic of the metrics is
+// logged and changes nothing.
+func (s *Server) metricsRequest(m ServerMetrics, svc string) {
+	defer s.recoverMetrics("OnRequest")
+	m.OnRequest(svc)
+}
+
+// metricsDone calls ServerMetrics.OnResponse for a request handled without
+// err, OnError otherwise. A panic of the metrics is logged and changes
+// nothing.
+func (s *Server) metricsDone(m ServerMetrics, svc string, start time.Time, err error) {
+	d := time.Since(start)
+	if err == nil {
+		defer s.recoverMetrics("OnResponse")
+		m.OnResponse(svc, d)
+		return
+	}
+	defer s.recoverMetrics("OnError")
+	m.OnError(svc, d, err)
+}
+
+// recoverMetrics is deferred around a call of the ServerMetrics: it recovers
+// and logs a panic.
+func (s *Server) recoverMetrics(method string) {
+	if r := recover(); r != nil {
+		logPanic(s.cfg.logger, "calling ServerMetrics."+method, r)
+	}
 }
 
 // faultStatus returns the ServiceResult for the error of a service.
@@ -281,8 +361,18 @@ func (s *Server) sendPublishResponse(sc *uasc.SecureChannel, reqID uint32, resp 
 }
 
 // superviseMonitor keeps the request handling goroutine alive. serve
-// recovers from panics in handlers; this covers everything around it.
+// recovers from panics in handlers; this covers everything around it. With
+// WithParallelSessions(false) the requests are handled on this goroutine:
+// application code that ends it (runtime.Goexit) has the request answered
+// (handleRequest), and another goroutine takes over.
 func (s *Server) superviseMonitor(ctx context.Context) {
+	returned := false
+	defer func() {
+		if !returned && ctx.Err() == nil {
+			s.cfg.logger.Error("application code ended the goroutine dispatching requests (runtime.Goexit); it is started again")
+			go s.superviseMonitor(ctx)
+		}
+	}()
 	for ctx.Err() == nil {
 		func() {
 			defer func() {
@@ -293,6 +383,7 @@ func (s *Server) superviseMonitor(ctx context.Context) {
 			s.monitorConnections(ctx)
 		}()
 	}
+	returned = true
 }
 
 // logPanic logs a recovered panic with its stack at Error level.

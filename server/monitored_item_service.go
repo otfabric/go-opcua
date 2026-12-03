@@ -455,6 +455,12 @@ type MonitoredItem struct {
 	// Disabled = no enqueue; Sampling = enqueue only; Reporting = enqueue + Publish.
 	Mode ua.MonitoringMode
 
+	// exited is set when application code asked about the item (the
+	// AccessController, a value function) ended its goroutine
+	// (runtime.Goexit): the item is not asked about any more and reports
+	// Bad_InternalError (itemFailed).
+	exited atomic.Bool
+
 	queueSize          uint32
 	discardOldest      bool
 	timestampsToReturn ua.TimestampsToReturn
@@ -535,15 +541,24 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 		checks = s.checkItemsToCreate(ctx, sc, req)
 	})
 	resp, initial, err := s.createItems(req, cfgs, checks)
+	answerSampled(ctx, resp, err)
 	outside(ctx, func(context.Context) {
 		// A data item reports its current value first (Part 4 §7.25.2); an
 		// aggregate item keeps it as its first raw value. Only the new items
 		// are sampled: their siblings have nothing new to report.
-		for _, p := range initial {
-			s.takeSampleSafe(p, "sampling the initial value of a monitored item")
-		}
+		s.takeSamples(initial, "sampling the initial value of a monitored item")
 	})
 	return resp, err
+}
+
+// answerSampled makes resp the answer of a request whose items are created
+// or changed when application code ends the goroutine (runtime.Goexit) while
+// the samples are taken: the items are there, and the item it ended for
+// reports Bad_InternalError.
+func answerSampled(ctx context.Context, resp ua.Response, err error) {
+	if err == nil && resp != nil {
+		answerOnExit(ctx, resp)
+	}
 }
 
 // itemCheck is what checkItemsToCreate finds about an item to create: the
@@ -861,7 +876,8 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 		denied = s.deniedItems(sub, req.ItemsToModify)
 	})
 	resp, samples, err := s.modifyItems(req, cfgs, denied)
-	outside(ctx, func(context.Context) { s.takeSamples(samples) })
+	answerSampled(ctx, resp, err)
+	outside(ctx, func(context.Context) { s.takeSamples(samples, "sampling a monitored item for a request") })
 	return resp, err
 }
 
@@ -917,10 +933,20 @@ func (s *MonitoredItemService) parseEventFilter(eo *ua.ExtensionObject) (*EventM
 	return emi, ua.NewExtensionObject(efr), st
 }
 
-// takeSamples takes the samples that a request has begun.
-func (s *MonitoredItemService) takeSamples(samples []itemSample) {
+// takeSamples takes the samples that were begun; what says why, for the log.
+// Application code that ends the goroutine (runtime.Goexit) leaves the
+// samples after the one it was called for begun: they are taken again by the
+// sampler.
+func (s *MonitoredItemService) takeSamples(samples []itemSample, what string) {
+	taken := 0
+	defer func() {
+		if taken < len(samples) {
+			s.resumeSamples(nil, samples[taken+1:])
+		}
+	}()
 	for _, p := range samples {
-		s.takeSampleSafe(p, "sampling a monitored item for a request")
+		s.takeSampleSafe(p, what)
+		taken++
 	}
 }
 
@@ -1076,7 +1102,8 @@ func (s *MonitoredItemService) SetMonitoringMode(ctx context.Context, sc *uasc.S
 		return nil, ua.StatusBadMonitoringModeInvalid
 	}
 	resp, samples, err := s.setModes(req)
-	outside(ctx, func(context.Context) { s.takeSamples(samples) })
+	answerSampled(ctx, resp, err)
+	outside(ctx, func(context.Context) { s.takeSamples(samples, "sampling a monitored item for a request") })
 	return resp, err
 }
 

@@ -606,6 +606,14 @@ the message security failed (also for the secured readers), else as
 ReceivedInvalidNetworkMessages. The `Counters` of `Status` stay cumulative and
 are not reset.
 
+An application callback (a DataSetHandler, TargetWriter, event handler,
+DataSource, KeySource, transport or option hook) that panics is recovered and
+counted in `Counters.Panics`. One that ends its goroutine (`runtime.Goexit`) is
+counted in `Counters.CallbackExits`: the connection or writer group whose
+goroutine it ended goes to Error with `pubsub.ErrCallbackExited` and starts
+again after its RetryInterval, with a new transport; the callbacks queued after
+it still run.
+
 ## Configure a remote server
 
 ```go
@@ -2336,7 +2344,8 @@ res, err := requestor.CallAction(ctx, pubsub.ActionTarget{
 - **Results.** Missing or surplus inputs are answered with
   Bad_ArgumentsMissing / Bad_TooManyArguments, inputs of another built-in type
   than the request DataSetMetaData with Bad_TypeMismatch, targets without
-  handler with Bad_NotImplemented, a handler panic with Bad_InternalError.
+  handler with Bad_NotImplemented, a handler that panics or ends its goroutine
+  (`runtime.Goexit`) with Bad_InternalError.
   The handler's context ends with the TimeoutHint; `ActionInvocationFrom(ctx)`
   tells which request it serves.
 - **Limits.** `pubsub.WithActionOptions(pubsub.ActionOptions{...})`:

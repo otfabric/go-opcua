@@ -498,8 +498,10 @@ func (s *Server) emitAudit(ev *BaseEvent) {
 // observeRejected tells the session observer about a refused request.
 func (s *Server) observeRejected(r Rejection) {
 	if o := s.cfg.sessionObserver; o != nil {
-		defer s.recoverObserver("OnRejected")
+		returned := false
+		defer s.observed("OnRejected", &returned)
 		o.OnRejected(r)
+		returned = true
 	}
 }
 

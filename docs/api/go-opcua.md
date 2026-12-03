@@ -738,6 +738,8 @@ If AutoReconnect is enabled, Connect also starts a background goroutine that mon
 
 Connect must be called exactly once. Call [Client.Close](#func-client-close) to disconnect.
 
+A function of the application that Connect calls and that ends the goroutine of the caller (runtime.Goexit) leaves nothing open: the client is closed as with [Client.Close](#func-client-close).
+
 #### func (Client) CreateSession
 
 ```go
@@ -1775,6 +1777,8 @@ type ClientMetrics interface {
 
 ClientMetrics receives callbacks for client-side OPC-UA service calls. All methods are called synchronously; implementations must be non-blocking (e.g. increment an atomic counter, send on a buffered channel).
 
+They are called on the goroutine that sends the request: the caller's, or one of the client (the connection monitor, the publish loop, the session keep-alive). A panic is recovered and logged and does not change the result of the request. A method that ends its goroutine (runtime.Goexit) ends the request; a goroutine of the client is started again, the connection monitor closes the connection (see [WithConnStateHandler](#func-withconnstatehandler)).
+
 Attach an implementation via [WithMetrics](#func-withmetrics).
 
 ### type ConditionEvent
@@ -2700,6 +2704,8 @@ OnUntrustedCertificate makes h decide about the server certificates the trust li
 
 The client logs an accepted certificate at Warn, and its [PeerCertificate](#type-peercertificate) is not Verified. A refusal wraps the error of h and Bad\_CertificateUntrusted. h must be safe for concurrent use and must not call the Client. While it decides about a renewal the connection goes on with the SecurityToken in use, which has a quarter of its lifetime left.
 
+A handler that panics refuses the certificate; the panic is recovered and logged, and the error wraps errors.ErrCallbackPanicked. A handler that ends its goroutine (runtime.Goexit) refuses it too: the connection being opened or validated again is closed, and so is the client when it happens in [Client.Connect](#func-client-connect) or on the connection monitor.
+
 #### func PrivateKey
 
 ```go
@@ -2999,6 +3005,8 @@ func WithConnStateHandler(h func(ConnState)) Option
 
 WithConnStateHandler sets a callback for receiving client connection state changes.
 
+The handler is called on the goroutine that changes the state: the caller of Connect or Close, or the connection monitor. A panic of the handler is recovered and logged and changes nothing. A handler that ends the goroutine of the connection monitor (runtime.Goexit) ends the monitoring of the connection: the client closes its session and its secure channel, no longer reconnects, and reports Closed.
+
 #### func WithDefaultCertificate
 
 ```go
@@ -3050,7 +3058,7 @@ func WithSubscriptionRecoveryHandler(h func(SubscriptionRecoveryEvent)) Option
 
 WithSubscriptionRecoveryHandler sets a callback that is invoked once per subscription after each automatic reconnect recovery attempt.
 
-The handler is called synchronously from the reconnect goroutine and must not block. It receives a [SubscriptionRecoveryEvent](#type-subscriptionrecoveryevent) describing the outcome for each subscription: whether it was transferred, republished, recreated, partially recovered, or lost due to an unrecoverable gap.
+The handler is called synchronously from the reconnect goroutine and must not block. A panic of the handler is recovered and logged; a handler that ends the goroutine (runtime.Goexit) ends the connection, as for [WithConnStateHandler](#func-withconnstatehandler). It receives a [SubscriptionRecoveryEvent](#type-subscriptionrecoveryevent) describing the outcome for each subscription: whether it was transferred, republished, recreated, partially recovered, or lost due to an unrecoverable gap.
 
 This mirrors the [WithConnStateHandler](#func-withconnstatehandler) pattern and is the recommended way to implement observability for subscription recovery without polling.
 

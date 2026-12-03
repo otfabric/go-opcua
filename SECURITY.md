@@ -22,6 +22,47 @@ For configuration and usage (certificates, encryption policies, authentication),
 What a Global Discovery Server approves, and what `gdsserver.Config.AutoApprove` approves
 without an administrator, is in [docs/security.md](docs/security.md#approving-gds-certificate-requests).
 
+## Callbacks of the application
+
+The library calls code of the application: decision points (the
+`AccessController` and its optional interfaces, Guards, Authorizers, the
+validators of certificates and identity tokens, the `RoleMapper`,
+`IssuedTokenExpiry`, `ControlAuthorizer`, `CMAuthorizer`, the reverse connect
+`Filter`, `OnUntrustedCertificate`), observers and metrics (`SessionObserver`,
+`ServerMetrics`, `ResourceMetrics`, `ClientMetrics`, `ConnStateHandler`, fxcm
+Observers), stores (`RoleSetStore`, the push `Store`, `fxstore.Store`,
+`FileBackend`) and handlers (value functions, `ValueWriter`, Method handlers,
+`HistoryProvider`, PubSub handlers, `KeySource`, monitor `MsgHandler`). Such
+code may fail by returning an error, by panicking, or by ending its goroutine
+with `runtime.Goexit`, which `recover` does not see. Whichever way it fails:
+
+- A failure never grants. A decision point that fails refuses with
+  `Bad_InternalError`. A validator of client certificates that fails refuses
+  the certificate; the client is told `Bad_SecurityChecksFailed` (Part 4
+  §6.1.3 Table 100), the `SessionObserver` and the audit event
+  `Bad_InternalError`.
+- The operation the code was called for fails with `Bad_InternalError`. The
+  operations of the request before it stay done and are answered and audited
+  as done: a Write, Call, HistoryUpdate or node management request is no
+  transaction. A panic fails that operation only; `runtime.Goexit` fails it and
+  the operations after it.
+- The request is answered and what it held is released: its in-flight place,
+  locks, handles, connections and secure channels.
+- A goroutine of the library that the code ended is started again: the server's
+  request dispatcher and session reaper, PubSub connections and writer groups
+  (after their RetryInterval), the `KeySource` refresh, the `Puller`, the
+  `KeyPusher`, and the client's keep-alive, server state reads and issued token
+  renewal. Where that is not possible what depends on it ends, and the loss is
+  logged: the client's connection monitor (the client closes the session and
+  the secure channel, then reports `Closed`), the publishing goroutine of a
+  subscription (it is deleted), a server connection (it is closed), a
+  MonitoredItem (it reports `Bad_InternalError`).
+- An observer or a metric that fails changes no outcome.
+
+`ResourceMetrics.OnLimit` must return: for the queue kinds it is called with
+locks of the subscription held. So must an `fxstore.Store` that `uafx/fxserver`
+uses, except at the commit of EstablishConnections, which is rolled back.
+
 ## Default Roles of Methods
 
 | Methods | Default | Restore the earlier access | Kind of the Authorizer |

@@ -231,8 +231,9 @@ func (w *wssJSONServer) serve(c uacp.MessageConn) {
 	}
 	// The end of the connection ends its requests: their responses have
 	// nowhere to go.
+	// The deferred calls end it also when application code ends this
+	// goroutine (runtime.Goexit), a SessionObserver say.
 	remote, opened := c.RemoteAddr(), time.Now()
-	w.srv.observeConnectionOpened(remote)
 	ctx, cancel := context.WithCancel(context.Background())
 	var requests sync.WaitGroup
 	defer func() {
@@ -247,6 +248,7 @@ func (w *wssJSONServer) serve(c uacp.MessageConn) {
 			logPanic(w.srv.cfg.logger, "serving an opcua+uajson connection", p)
 		}
 	}()
+	w.srv.observeConnectionOpened(remote)
 
 	_ = c.SetReadDeadline(time.Now().Add(wssJSONIdleTimeout))
 	// The trust list may have changed since the handshake.

@@ -42,15 +42,34 @@ Pluggable synchronous callbacks for service-level timing:
 Callbacks run on the request path and must not block. See
 [`examples/metrics`](examples/metrics) for a sample adapter.
 
-| Hook | When |
-|------|------|
-| `OnRequest` | Before the request is sent / handled |
-| `OnResponse` | Successful round-trip |
-| `OnError` | Non-timeout failure |
-| `OnTimeout` | Client timeout (client metrics only) |
+| Hook | Client | Server |
+|------|--------|--------|
+| `OnRequest` | Before the request is sent | Before the handler runs |
+| `OnResponse` | Successful round-trip | Handler returned without error and the request was audited; the response is prepared, not yet sent |
+| `OnError` | Non-timeout failure | Handler returned an error (same stage as `OnResponse`) |
+| `OnTimeout` | Client timeout | — |
+
+On the server the calls change no outcome: a method that panics is recovered
+and logged, and one that ends the goroutine (`runtime.Goexit`) after the
+handler returned leaves the request answered and audited as handled. A
+response answered later (Publish, a Write a `ValueWriter` takes) is sent after
+`OnResponse`.
 
 Absence of a metrics implementation is intentional for simple apps; attach one
 only when you have a concrete consumer (Prometheus, statsd, …).
+
+Client: `ClientMetrics`, the `ConnStateHandler` and the
+`SubscriptionRecoveryHandler` run on the goroutine that sends the request or
+changes the state: the caller's, the connection monitor's, the session
+keep-alive's. A panic is recovered and logged at Error with the callback name
+and changes nothing. A callback that ends the connection monitor's goroutine
+(`runtime.Goexit`) closes the session and the secure channel; then the client
+reports `Closed`.
+
+PubSub: `Counters.Panics` counts the application callbacks the runtime
+recovered from, `Counters.CallbackExits` those that ended a goroutine of the
+runtime (`runtime.Goexit`); the connection or writer group concerned shows Error
+with `pubsub.ErrCallbackExited` for its RetryInterval.
 
 ## Connection and session events
 
@@ -152,7 +171,9 @@ OpenSecureChannel and TLS handshakes; empty otherwise, also for those of
 CreateSession and ActivateSession. For the queue kinds it is called with locks of the subscription
 held: it may call `ResourceUsage`, but no other method of the server. A
 `ServerMetrics` without `OnLimit` works as before; a panicking `OnLimit` is
-recovered and logged.
+recovered and logged. `OnLimit` must return: one that ends its goroutine
+(`runtime.Goexit`) is logged, and for the queue kinds the subscription's locks
+it was called with stay held.
 
 Not counted: the handshakes of a listener that `uacp` closes at its own
 limit, and the chunks and partial messages `uasc` refuses; both close the

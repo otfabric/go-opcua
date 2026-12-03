@@ -880,7 +880,8 @@ type ReverseListenerConfig struct {
 	// that are expected to connect. If nil, every server is admitted.
 	//
 	// Filter is called from the goroutines of the listener and must not
-	// block.
+	// block. A Filter that panics or ends its goroutine (runtime.Goexit)
+	// refuses the connection, which Rejected counts.
 	Filter func(*ReverseHello) error
 
 	// HelloTimeout is how long an accepted connection may take to deliver

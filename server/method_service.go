@@ -46,16 +46,52 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 
 	sess := s.srv.sb.Session(req.RequestHeader.AuthenticationToken)
 
-	for i, m := range req.MethodsToCall {
-		m = s.srv.instanceMethod(m)
-		mctx, done, st := s.authorizeCall(ctx, sess, sc, req.RequestHeader, m)
-		if st != ua.StatusOK {
-			results[i] = s.srv.refuseCall(mctx, m, &ua.CallMethodResult{StatusCode: st})
-			continue
+	// Application code that ends the goroutine (runtime.Goexit) ends the
+	// Call at the method it was called for: the methods before it keep
+	// their results, that one and the rest are Bad_InternalError. That one is
+	// reported as a call refused with Bad_InternalError; the rest were not
+	// called.
+	ran := 0
+	defer func() {
+		if ran < len(results) {
+			if m := req.MethodsToCall[ran]; m != nil {
+				s.srv.refuseCall(ctx, s.srv.instanceMethod(m), &ua.CallMethodResult{StatusCode: ua.StatusBadInternalError})
+			}
+			for i := ran; i < len(results); i++ {
+				results[i] = &ua.CallMethodResult{StatusCode: ua.StatusBadInternalError}
+			}
+			answerOnExit(ctx, callResponse(req, results))
 		}
-		results[i] = s.callMethodDone(mctx, m, done)
+	}()
+	for i, m := range req.MethodsToCall {
+		results[i] = s.callOne(ctx, sess, sc, req.RequestHeader, m)
+		ran++
 	}
+	return callResponse(req, results), nil
+}
 
+// callOne is one method of a Call. A panic of application code (an
+// AccessController, a Guard, a handler) fails that method with
+// Bad_InternalError, reported as a call refused with it (RefusedCallReport);
+// the others go on.
+func (s *MethodService) callOne(ctx context.Context, sess *session, sc *uasc.SecureChannel, hdr *ua.RequestHeader, m *ua.CallMethodRequest) (res *ua.CallMethodResult) {
+	mctx := ctx
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.srv.cfg.logger, "calling a method", r, "method_id", m.MethodID)
+			res = s.srv.refuseCall(mctx, m, &ua.CallMethodResult{StatusCode: ua.StatusBadInternalError})
+		}
+	}()
+	m = s.srv.instanceMethod(m)
+	mctx, done, st := s.authorizeCall(ctx, sess, sc, hdr, m)
+	if st != ua.StatusOK {
+		return s.srv.refuseCall(mctx, m, &ua.CallMethodResult{StatusCode: st})
+	}
+	return s.callMethodDone(mctx, m, done)
+}
+
+// callResponse is the response to a Call request with its results.
+func callResponse(req *ua.CallRequest, results []*ua.CallMethodResult) *ua.CallResponse {
 	return &ua.CallResponse{
 		ResponseHeader: &ua.ResponseHeader{
 			Timestamp:          time.Now(),
@@ -67,7 +103,7 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		},
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, nil
+	}
 }
 
 // maxCallChecks is how often a call is authorized again because the Roles of the

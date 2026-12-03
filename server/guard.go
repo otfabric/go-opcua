@@ -115,8 +115,14 @@ func (s *Server) guardCall(ctx context.Context, sess *session, objectID, methodI
 
 // guard asks the Guards with check and returns the first rejection, after
 // telling the OperationGuards that allowed the operation that it is over;
-// or Good and the func that tells them.
-func (s *Server) guard(check func(Guard) ua.StatusCode, done func(OperationGuard)) (ua.StatusCode, func()) {
+// or Good and the func that tells them. A Guard that panics refuses with
+// Bad_InternalError; the OperationGuards that allowed the operation are told
+// it is over then, and also when a Guard ends the goroutine (runtime.Goexit).
+func (s *Server) guard(check func(Guard) ua.StatusCode, done func(OperationGuard)) (st ua.StatusCode, finished func()) {
+	guards := s.guardList()
+	if len(guards) == 0 {
+		return ua.StatusOK, noDone
+	}
 	var allowed []OperationGuard
 	finish := func() {
 		for i := len(allowed) - 1; i >= 0; i-- {
@@ -130,8 +136,20 @@ func (s *Server) guard(check func(Guard) ua.StatusCode, done func(OperationGuard
 			}()
 		}
 	}
-	for _, g := range s.guardList() {
+	returned := false
+	defer func() {
+		if returned {
+			return
+		}
+		if r := recover(); r != nil {
+			logPanic(s.cfg.logger, "asking a Guard", r)
+			st, finished, returned = ua.StatusBadInternalError, noDone, true
+		}
+		finish()
+	}()
+	for _, g := range guards {
 		if st := decided(check(g)); st != ua.StatusOK {
+			returned = true
 			finish()
 			return st, noDone
 		}
@@ -139,6 +157,7 @@ func (s *Server) guard(check func(Guard) ua.StatusCode, done func(OperationGuard
 			allowed = append(allowed, og)
 		}
 	}
+	returned = true
 	if len(allowed) == 0 {
 		return ua.StatusOK, noDone
 	}

@@ -191,7 +191,8 @@ s, err := server.New(server.EndPoint("localhost", 4840), server.WithSessionObser
 
 The methods run synchronously, on the connection's goroutine or where a
 request is handled, and must not block: a slow session method delays every
-client. A panic in them is recovered and logged. A
+client. A panic in them is recovered and logged; so is a method that ends its
+goroutine (`runtime.Goexit`), and what the server was doing is completed. A
 connection loss does not end a session: the session ends when the client
 closes it or its timeout elapses, so a lost client shows
 `OnConnectionClosed` first and `OnSessionClosed` with `SessionTimedOut`
@@ -290,8 +291,12 @@ or the FileHandle and null for the others: no event has the content of a file.
 A FileObject of `Server.NewFile` reports them for the Methods registered with
 `FileObject.RegisterFileMethod`.
 
-A Call request the server refuses as a whole (no session, more Methods than
-MaxNodesPerMethodCall, a handler that panics) reports one
+A Method whose handler panics or ends its goroutine (`runtime.Goexit`) fails
+with `Bad_InternalError` and is reported as a call refused with it; the other
+Methods of the request are called, after a panic, or fail with
+`Bad_InternalError`, after `runtime.Goexit`. A Call request the server
+refuses as a whole (no session, more Methods than MaxNodesPerMethodCall)
+reports one
 AuditUpdateMethodEventType event with Status false and without arguments. Its
 SourceNode and MethodId are the Object and the Method of a request with one
 Method; for several they are the Server object and null.

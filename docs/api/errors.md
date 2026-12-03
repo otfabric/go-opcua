@@ -126,6 +126,23 @@ Protocol errors.
 
 ```go
 var (
+	// ErrCallbackPanicked reports that a function of the application
+	// panicked. The library recovered the panic; a decision of that function
+	// counts as a refusal.
+	ErrCallbackPanicked = errors.New("opcua: callback panicked")
+
+	// ErrCallbackExited reports that a function of the application ended the
+	// goroutine it was called on (runtime.Goexit) instead of returning. A
+	// decision of that function counts as a refusal, and what the goroutine
+	// held is released.
+	ErrCallbackExited = errors.New("opcua: callback ended its goroutine")
+)
+```
+
+Callback errors: what the library reports when a function of the application that it calls does not return.
+
+```go
+var (
 	ErrInvalidNodeID         = errors.New("opcua: invalid node ID")
 	ErrInvalidNamespace      = errors.New("opcua: invalid namespace")
 	ErrTypeAlreadyRegistered = errors.New("opcua: type already registered")

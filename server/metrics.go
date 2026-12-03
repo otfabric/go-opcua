@@ -12,6 +12,11 @@ import (
 // All methods are called synchronously; implementations must be non-blocking
 // (e.g. increment an atomic counter, send on a buffered channel).
 //
+// The calls change no outcome. A method that panics is recovered and logged.
+// One that ends the goroutine (runtime.Goexit) is logged; after the handler
+// returned the request is answered and audited as handled, in OnRequest it
+// fails with Bad_InternalError, as a panicking handler does.
+//
 // Attach an implementation via [WithMetrics].
 type ServerMetrics interface {
 	// OnRequest is called before invoking the service handler.
@@ -19,10 +24,16 @@ type ServerMetrics interface {
 	// "Browse", "Call", "CreateSubscription").
 	OnRequest(service string)
 
-	// OnResponse is called after the handler returns without error.
+	// OnResponse is called after the handler returned without error and the
+	// request was audited, before the response is queued for sending: it
+	// tells that the response was prepared, not that it reached the client.
+	// The response of a request answered later (Publish, or a Write that a
+	// [ValueWriter] takes) is sent after OnResponse. duration is the time from
+	// OnRequest until then.
 	OnResponse(service string, duration time.Duration)
 
-	// OnError is called when the handler returns an error.
+	// OnError is called when the handler returned an error, at the same
+	// stage as OnResponse; the client is answered with a ServiceFault.
 	OnError(service string, duration time.Duration, err error)
 }
 

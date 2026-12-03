@@ -62,14 +62,33 @@ func (s *MonitoredItemService) itemAccess(item *MonitoredItem) (st ua.StatusCode
 		return ua.StatusOK // a Subscription has a service, its items have it and a request
 	}
 	srv := s.SubService.srv
+	if item.exited.Load() {
+		return ua.StatusBadInternalError
+	}
+	returned := false
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(srv.cfg.logger, "checking the access of a monitored item", r)
 			st = ua.StatusBadUserAccessDenied
+		} else if !returned {
+			srv.itemExited(item, "checking the access of a monitored item")
 		}
 	}()
 	sess, sc := item.Sub.access()
-	return srv.monitorAccess(context.Background(), sc, sess, item.Req.ItemToMonitor)
+	st = srv.monitorAccess(context.Background(), sc, sess, item.Req.ItemToMonitor)
+	returned = true
+	return st
+}
+
+// itemExited records that application code asked about item ended the
+// goroutine (runtime.Goexit) while what says what it was asked. The item
+// fails closed from then on: it is not asked about any more, a data item
+// reports Bad_InternalError and an event item receives no events.
+func (s *Server) itemExited(item *MonitoredItem, what string) {
+	if item.exited.CompareAndSwap(false, true) {
+		s.cfg.logger.Error("application code ended its goroutine (runtime.Goexit) while "+what+": the item reports Bad_InternalError",
+			"item_id", item.ID)
+	}
 }
 
 // monitorAccess returns the status of reading what a data item for rv would
@@ -311,15 +330,25 @@ func keptItems(sent []sentItem) []sentItem {
 	return out
 }
 
-// mayReceiveNow is mayReceive; an AccessController that panics denies.
+// mayReceiveNow is mayReceive; an AccessController that panics denies, one
+// that ends the goroutine (runtime.Goexit) denies this event and the later
+// ones of the item.
 func (s *Server) mayReceiveNow(item *MonitoredItem, event *BaseEvent) (ok bool) {
+	if item.exited.Load() {
+		return false
+	}
+	returned := false
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(s.cfg.logger, "checking the access of an event item", r)
 			ok = false
+		} else if !returned {
+			s.itemExited(item, "checking the access of an event item")
 		}
 	}()
-	return s.mayReceive(item, event)
+	ok = s.mayReceive(item, event)
+	returned = true
+	return ok
 }
 
 // resendable returns the message with the sequence number seq of the

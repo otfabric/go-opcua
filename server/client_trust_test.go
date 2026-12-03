@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"math/big"
+	"runtime"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -357,7 +358,11 @@ func TestRecheckApplications(t *testing.T) {
 	var refuse atomic.Pointer[error]
 	set := func(err error) { refuse.Store(&err) }
 	set(nil)
+	var exit atomic.Bool
 	srv, _, audits := auditTestServer(t, WithClientCertificateValidator(func([]byte) error {
+		if exit.Load() {
+			runtime.Goexit()
+		}
 		if err := *refuse.Load(); err != nil {
 			return err
 		}
@@ -437,4 +442,11 @@ func TestRecheckApplications(t *testing.T) {
 	refuse.Store(nil)
 	recheck(2 * certRecheckInterval)
 	require.False(t, open(d))
+
+	// So does one that ends the goroutine (runtime.Goexit).
+	set(nil)
+	e := create(https)
+	exit.Store(true)
+	recheck(2 * certRecheckInterval)
+	require.False(t, open(e))
 }

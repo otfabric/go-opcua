@@ -1719,7 +1719,11 @@ type FileBackend interface {
 	// may be opened (OPC 10000-20 §4.2.2): with EraseExisting the content
 	// of the handle is empty. The FileObject reads and writes the content
 	// at the position of the handle and closes it with Close, at the end
-	// of the session of the handle or with [FileObject.CloseAll].
+	// of the session of the handle or with [FileObject.CloseAll]. When Open,
+	// or a method of the content, panics or ends the goroutine
+	// (runtime.Goexit), the handle is not kept locked or reserved, and a
+	// content Open returned is closed; a panic of Close at the end of a
+	// session is logged.
 	Open(ctx context.Context, mode ua.OpenFileMode) (FileContent, error)
 
 	// Size is the value of the Size Property: "The size of the file in
@@ -3043,6 +3047,11 @@ type MonitoredItem struct {
 	// Mode controls sampling and Publish delivery (Part 4 §5.13.1.3):
 	// Disabled = no enqueue; Sampling = enqueue only; Reporting = enqueue + Publish.
 	Mode ua.MonitoringMode
+
+	// exited is set when application code asked about the item (the
+	// AccessController, a value function) ended its goroutine
+	// (runtime.Goexit): the item is not asked about any more and reports
+	// Bad_InternalError (itemFailed).
 
 	// lastSent is the last notification of the item a Publish response
 	// took, which ResendData repeats (server_methods.go).
@@ -5733,7 +5742,7 @@ type ResourceMetrics interface {
 
 ResourceMetrics is told every time a limit of the server is reached. The value given to [WithMetrics](#func-withmetrics) receives the calls if it implements this interface as well as [ServerMetrics](#type-servermetrics); a ServerMetrics without OnLimit is used as before.
 
-OnLimit is called synchronously on the goroutine that reached the limit, once per refused or dropped thing, and must not block: increment a counter. transport is "opc.tcp", "opc.wss", "opc.https" or "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted, LimitRequestRefused and LimitRequestBackpressure, and LimitHandshakeDelayed and LimitHandshakeRefused of OpenSecureChannel and TLS handshakes, and empty for the other kinds and for those of CreateSession and ActivateSession. For the queue kinds it is called with locks of the subscription held: it may call [Server.ResourceUsage](#func-server-resourceusage), which takes none of them, but no other method of the Server. A panicking OnLimit is recovered and logged.
+OnLimit is called synchronously on the goroutine that reached the limit, once per refused or dropped thing, and must not block: increment a counter. transport is "opc.tcp", "opc.wss", "opc.https" or "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted, LimitRequestRefused and LimitRequestBackpressure, and LimitHandshakeDelayed and LimitHandshakeRefused of OpenSecureChannel and TLS handshakes, and empty for the other kinds and for those of CreateSession and ActivateSession. For the queue kinds it is called with locks of the subscription held: it may call [Server.ResourceUsage](#func-server-resourceusage), which takes none of them, but no other method of the Server. A panicking OnLimit is recovered and logged. OnLimit must return: one that ends its goroutine (runtime.Goexit) is logged, and for the queue kinds the locks of the subscription it was called with stay held.
 
 ### type ResourceUsage
 
@@ -6115,7 +6124,9 @@ type RoleSetStore interface {
 	// an error the store must hold the roles it held before, or refuse later
 	// writes until it does, so that a restarted server never starts with a
 	// change it did not apply. roles are those of the RoleSet that are not
-	// Fixed; the store does not keep them.
+	// Fixed; the store does not keep them. A panic is an error of the store;
+	// a store that ends the goroutine (runtime.Goexit) changes nothing in
+	// the RoleSet either, and the next change is made.
 	StoreRoleSet(ctx context.Context, roles []Role, namespaces []string) error
 }
 ```
@@ -7242,15 +7253,23 @@ type ServerMetrics interface {
 	// "Browse", "Call", "CreateSubscription").
 	OnRequest(service string)
 
-	// OnResponse is called after the handler returns without error.
+	// OnResponse is called after the handler returned without error and the
+	// request was audited, before the response is queued for sending: it
+	// tells that the response was prepared, not that it reached the client.
+	// The response of a request answered later (Publish, or a Write that a
+	// [ValueWriter] takes) is sent after OnResponse. duration is the time from
+	// OnRequest until then.
 	OnResponse(service string, duration time.Duration)
 
-	// OnError is called when the handler returns an error.
+	// OnError is called when the handler returned an error, at the same
+	// stage as OnResponse; the client is answered with a ServiceFault.
 	OnError(service string, duration time.Duration, err error)
 }
 ```
 
 ServerMetrics receives callbacks for server-side OPC-UA service calls. All methods are called synchronously; implementations must be non-blocking (e.g. increment an atomic counter, send on a buffered channel).
+
+The calls change no outcome. A method that panics is recovered and logged. One that ends the goroutine (runtime.Goexit) is logged; after the handler returned the request is answered and audited as handled, in OnRequest it fails with Bad\_InternalError, as a panicking handler does.
 
 Attach an implementation via [WithMetrics](#func-withmetrics).
 

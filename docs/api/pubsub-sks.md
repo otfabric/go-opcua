@@ -160,6 +160,8 @@ type KeySource struct {
 	// last Refresh of RequestKeys
 
 	// the last successful fetch; of the background loop
+	// backoff is the delay of the next fetch after a failed one, 0 after a
+	// success; of the background loop.
 
 }
 ```

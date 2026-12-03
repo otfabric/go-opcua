@@ -1,5 +1,126 @@
 # go-opcua Releases
 
+## v1.51.0
+
+**Date:** 2026-12-03
+**Previous release:** v1.50.0
+
+Application code that the library calls and that fails by panicking or by ending its
+goroutine (`runtime.Goexit`) refuses, fails only what it was called for and leaves nothing
+held: the request is answered and audited as it happened, locks and places are released,
+and the goroutines of the library go on. [SECURITY.md](SECURITY.md#callbacks-of-the-application)
+has the contract; check [docs/upgrading.md](docs/upgrading.md#to-v1510) before the
+upgrade.
+
+### Added
+
+- errors: `ErrCallbackPanicked` and `ErrCallbackExited`, wrapped by the errors of the
+  client when an `OnUntrustedCertificate` handler or a monitor `MsgHandler` panics or ends
+  its goroutine.
+- pubsub: `ErrCallbackExited`, the error of a connection or writer group whose goroutine
+  application code ended, and `Counters.CallbackExits`, which counts them.
+
+### Changed
+
+- server: application code that panics in one operation of a Write, Call, HistoryUpdate or
+  node management request (an `AccessController`, a Guard, a Method handler, a
+  `HistoryProvider`, a `NameSpace`) fails that operation with `Bad_InternalError`; the
+  others are carried out and the request is answered with their results. The whole
+  request failed with a ServiceFault `Bad_InternalError`, also when operations before it
+  were done. Code that ends its goroutine fails its operation and those after it; the
+  operations before it are answered and audited as done.
+- server: a Method whose handler panics or ends its goroutine is reported as a call
+  refused with `Bad_InternalError` (`AuditRefusedCalls`, `RegisterAuditedMethod`).
+- server: a `ClientCertificateValidator` that panics, ends its goroutine or returns
+  `Bad_InternalError` refuses the certificate; the client is told
+  `Bad_SecurityChecksFailed` (Part 4 §6.1.3 Table 100), the `SessionObserver` and the
+  audit event `Bad_InternalError`.
+- A callback of the client that ends the goroutine of the connection monitor ends the
+  connection: the client closes its session and secure channel and then reports
+  `Closed`; it does not reconnect. `Client.Close` reports `Closed` once the secure channel
+  and the connection are closed.
+
+### Fixed
+
+- server: a request whose application code ends its goroutine is answered, with the
+  results of what it did or a ServiceFault `Bad_InternalError`, and gives back its
+  in-flight place. With `WithParallelSessions(false)` the dispatcher is started again.
+  `ServerMetrics` and the `SessionObserver` change no outcome: a request is answered and
+  audited as handled when they fail after the handler returned, and an ActivateSession
+  as done.
+- server: an OpenSecureChannel whose `ClientCertificateValidator` panics or ends its
+  goroutine is refused, its connection closed and its place released; it is reported to
+  the `SessionObserver` and audited as refused. So is a channel whose certificate is
+  checked again (`SetClientTrustList`, push management) and the channels after it, and a
+  session whose application certificate is checked again.
+- server: the goroutine that reaps timed-out sessions is started again when a
+  `SessionObserver`, `RoleMapper` or `SessionEndGuard` ends it, and the sessions it took
+  out are reported; a session whose identity expired and whose `RoleMapper` ends its
+  goroutine is closed. A connection whose `SessionObserver` ends its goroutine is closed.
+- server: a MonitoredItem whose `AccessController` or value function ends its goroutine
+  reports `Bad_InternalError` and is not sampled any more; the other items are sampled.
+  An event item receives no more events. A subscription whose goroutine is ended is
+  deleted and logged.
+- server: a Guard that panics refuses with `Bad_InternalError`; the OperationGuards that
+  allowed the operation are told it is over, also when a Guard ends its goroutine. A
+  `ValueWriter` that ends its goroutine fails its operation and the later ones of the
+  request, which is answered.
+- server: a `RoleSetStore` that panics fails the change with `Bad_InternalError`; one that
+  ends its goroutine changes nothing, and the next change of the RoleSet is made.
+- server: a FileType handle is not left reserved or locked when a `FileBackend` or its
+  content panics or ends its goroutine; a panic of the content's Close at the end of a
+  session, or of `FileConfig.OnChange`, is logged.
+- server: a push management `Store` that panics in ApplyChanges fails it as a Store error
+  does (`Bad_InternalError`, nothing applied, transaction discarded).
+- gds/gdsserver: when `Config.SelfAdmin` panics or ends its goroutine during
+  FinishRequest, the lock of the GDS is released and the request can be finished later.
+- uafx/fxserver: a `ControlAuthorizer` or `CMAuthorizer` that panics refuses with
+  `Bad_InternalError`. An EstablishConnections whose application code panics or ends its
+  goroutine is rolled back as when a command fails, and audited and logged with
+  `Bad_InternalError`; so is a CloseConnections that does not complete (the elements
+  closed before stay closed).
+- uafx/fxstore: a Domain takes a Store Apply that panics or ends its goroutine as an
+  unknown outcome, fenced until Settle, and a Load that panics as a failure.
+- uafx/fxcm: an Observer that panics is recovered and logged and changes nothing the
+  Manager does; a server whose monitoring an Observer ended is monitored again.
+- pubsub: a connection or writer group whose goroutine application code ended (a
+  DataSetHandler, TargetWriter, event handler, DataSource, KeySource, transport or option
+  hook) goes to Error with `ErrCallbackExited` and starts again after its RetryInterval
+  with a new transport, where it stayed Operational and received or published nothing.
+  The callbacks queued after it still run. An `ActionHandler` that ends its goroutine is
+  answered `Bad_InternalError`, and its exchange no longer counts toward
+  `ActionOptions.MaxConcurrent`.
+- pubsub/sks: the refresh of a `KeySource` and the `Puller` go on after application code
+  (Dial, OnUpdate, OnError, DefaultSecurityKeyServices) panics or ends its goroutine; a
+  Dial that panics fails the fetch.
+- pubsub/security: a `KeyPusher` push whose Dial, PushSession, OnError or OnChange panics
+  or ends its goroutine is tried again after the RetryInterval of the target.
+- client: an `OnUntrustedCertificate` handler that panics refuses the certificate, with an
+  error that wraps `errors.ErrCallbackPanicked`; one that ends its goroutine refuses it
+  too, the secure channel being opened or checked again is closed, and `Connect` closes
+  the client. A `uasc` `RenewalCertificateValidator` that panics or ends its goroutine
+  refuses the renewal.
+- client: a `WithConnStateHandler`, `WithSubscriptionRecoveryHandler` or `ClientMetrics`
+  that panics is recovered and logged and changes no result. The session keep-alive, the
+  reads of the server state and the renewal of an issued token go on after a callback
+  ends their goroutine, and a Publish request whose goroutine ends gives its place back.
+- uacp: a `ReverseListenerConfig.Filter` that panics or ends its goroutine refuses the
+  connection: it is answered `Bad_TcpEndpointUrlInvalid`, closed, counted in `Rejected`
+  and gives back its handshake place.
+- monitor: a `MsgHandler` that panics or ends its goroutine no longer stops the delivery of
+  later messages or the client's other subscriptions; the `ErrHandler` gets an error that
+  wraps `errors.ErrCallbackPanicked` or `errors.ErrCallbackExited`.
+
+### Documentation
+
+- `ServerMetrics.OnResponse` and `OnError` are called after the handler returned and the
+  request was audited, before the response is queued: they tell that the response was
+  prepared, not that it was sent ([OBSERVABILITY.md](OBSERVABILITY.md#metrics)).
+- `ResourceMetrics.OnLimit` must return: for the queue kinds it is called with locks of
+  the subscription held.
+
+---
+
 ## v1.50.0
 
 **Date:** 2026-12-03

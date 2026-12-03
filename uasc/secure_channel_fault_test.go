@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -756,6 +757,29 @@ func TestServerOPN_OpenRefused(t *testing.T) {
 			require.Zero(t, c, "the server channel is not open")
 		}
 	})
+
+	// A validator that panics or ends the goroutine (runtime.Goexit) refuses
+	// the certificate: the hook is told Bad_InternalError, the client
+	// Bad_SecurityChecksFailed.
+	for _, how := range []string{"panic", "goexit"} {
+		t.Run("validator "+how, func(t *testing.T) {
+			hooked := make(chan ua.StatusCode, 1)
+			p := newCovPair(t, covRSA, covOpts{noOpen: true, tweakServer: func(c *Config) {
+				c.OpenSecureChannelHook = func(_ *ua.OpenSecureChannelRequest, sc ua.StatusCode) { hooked <- sc }
+				c.ClientCertificateValidator = func([]byte) error {
+					if how == "panic" {
+						panic("validator")
+					}
+					runtime.Goexit()
+					return nil
+				}
+			}})
+			require.ErrorIs(t, p.client.Open(context.Background()), ua.StatusBadSecurityChecksFailed)
+			require.Equal(t, ua.StatusBadInternalError, <-hooked)
+			c, _ := token(p.server)
+			require.Zero(t, c, "the server channel is not open")
+		})
+	}
 
 	t.Run("trusted certificate", func(t *testing.T) {
 		var calls atomic.Int32

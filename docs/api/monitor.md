@@ -112,6 +112,8 @@ type MsgHandler func(*Subscription, *DataChangeMessage)
 
 MsgHandler is a function that is called for each new DataValue.
 
+It is called on a goroutine of the Subscription, one message after the other. A panic of the handler is recovered and handed to the [ErrHandler](#type-errhandler); a handler that ends the goroutine (runtime.Goexit) does not stop the delivery of later messages (see [NodeMonitor.SetErrorHandler](#func-nodemonitor-seterrorhandler)).
+
 ### type NodeMonitor
 
 ```go

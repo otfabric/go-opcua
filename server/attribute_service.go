@@ -561,7 +561,16 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		}
 	}()
 
-	for i := range req.NodesToWrite {
+	// write is the operation i. A panic of application code in it (an
+	// AccessController, a Guard, a NameSpace) fails that operation with
+	// Bad_InternalError; the others go on (a Write is no transaction).
+	write := func(i int) (st ua.StatusCode) {
+		defer func() {
+			if r := recover(); r != nil {
+				logPanic(s.srv.cfg.logger, "writing", r, "node_id", req.NodesToWrite[i].NodeID)
+				st = ua.StatusBadInternalError
+			}
+		}()
 		n := req.NodesToWrite[i]
 		s.srv.cfg.logger.Debug("write", "node_id", n.NodeID, "attribute", n.AttributeID)
 
@@ -575,14 +584,12 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			st = s.srv.stillAsked(ctx, sess)
 		}
 		if st != ua.StatusOK {
-			status[i] = st
-			continue
+			return st
 		}
 
 		ns, err := s.srv.Namespace(int(n.NodeID.Namespace()))
 		if err != nil {
-			status[i] = ua.StatusBadNodeIDUnknown // Part 4 §5.11.4.4
-			continue
+			return ua.StatusBadNodeIDUnknown // Part 4 §5.11.4.4
 		}
 		remember := func() {
 			if audit {
@@ -599,19 +606,16 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		node := ns.Node(n.NodeID)
 		if node != nil {
 			if st := s.srv.checkAccessRestrictions(sc, node); st != ua.StatusOK {
-				status[i] = st
-				continue
+				return st
 			}
 			if n.AttributeID == ua.AttributeIDValue {
 				if st := node.AccessStatus(ua.AccessLevelTypeCurrentWrite); st != ua.StatusOK {
-					status[i] = st
-					continue
+					return st
 				}
 			}
 		}
 		if isEnabledFlag(n) {
-			status[i] = s.srv.diag.writeEnabledFlag(n)
-			continue
+			return s.srv.diag.writeEnabledFlag(n)
 		}
 		// A Value a ValueWriter takes is written by the writer after the loop.
 		var writer ValueWriter
@@ -625,14 +629,12 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		// (Part 4 §5.11.4: Bad_WriteNotSupported); a writer gets them and
 		// decides.
 		if writer == nil && n.Value != nil && n.Value.EncodingMask&unsupportedWriteMask != 0 {
-			status[i] = ua.StatusBadWriteNotSupported
-			continue
+			return ua.StatusBadWriteNotSupported
 		}
 		if node != nil && n.AttributeID == ua.AttributeIDValue && n.Value != nil {
 			v, ok := s.srv.writableValue(node, n.Value.Value)
 			if !ok {
-				status[i] = ua.StatusBadTypeMismatch
-				continue
+				return ua.StatusBadTypeMismatch
 			}
 			n = writeOf(n, v)
 		}
@@ -645,34 +647,52 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			merged, st := writeValueRange(ns, node, n.NodeID, n.AttributeID, n.IndexRange, v, remember, writer == nil)
 			if writer != nil && st == ua.StatusOK {
 				deferWrite(&ua.DataValue{EncodingMask: ua.DataValueValue, Value: merged})
-				continue
+				return ua.StatusOK
 			}
-			status[i] = st
-			continue
+			return st
 		}
 
 		if n.AttributeID != ua.AttributeIDValue {
 			if st := checkAttributeWrite(ns, n.NodeID, n.AttributeID, n.Value); st != ua.StatusOK {
-				status[i] = st
-				continue
+				return st
 			}
 		}
 
 		remember()
 		if writer != nil {
 			if n.Value == nil {
-				status[i] = ua.StatusBadTypeMismatch
-				continue
+				return ua.StatusBadTypeMismatch
 			}
 			deferWrite(n.Value)
-			continue
+			return ua.StatusOK
 		}
 		val := n.Value
 		if n.AttributeID == ua.AttributeIDValue && val != nil {
 			val = stampWritten(val, time.Now())
 		}
-		status[i] = writeNodeValue(ns, node, n.NodeID, n.AttributeID, val)
-
+		return writeNodeValue(ns, node, n.NodeID, n.AttributeID, val)
+	}
+	// Application code that ends the goroutine (runtime.Goexit) ends the
+	// Write at the operation it was called for: the operations before it
+	// keep their results and are audited, that one and the rest are
+	// Bad_InternalError, as are the deferred writes no ValueWriter ran.
+	ran := 0
+	defer func() {
+		if ran == len(req.NodesToWrite) {
+			return
+		}
+		for i := ran; i < len(status); i++ {
+			status[i] = ua.StatusBadInternalError
+		}
+		for _, j := range jobs {
+			status[j.index] = ua.StatusBadInternalError
+		}
+		s.srv.auditWrite(sess, req, old, status)
+		answerOnExit(ctx, writeResponse(req, status))
+	}()
+	for i := range req.NodesToWrite {
+		status[i] = write(i)
+		ran++
 	}
 	if len(jobs) > 0 {
 		if reply := answerLater(ctx); reply != nil {
@@ -682,9 +702,11 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			}
 			answeredLater = true
 			s.srv.runValueWriters(ctx, sess, req.RequestHeader, jobs, status, func(results []ua.StatusCode) {
-				finish()
+				// The answer goes out also when an OperationGuard ends the
+				// goroutine (runtime.Goexit) in finish.
+				defer reply(req, writeResponse(req, results))
 				s.srv.auditWrite(sess, req, old, results)
-				reply(req, writeResponse(req, results))
+				finish()
 			})
 			return nil, nil
 		}
@@ -950,18 +972,56 @@ func (s *AttributeService) HistoryUpdate(ctx context.Context, sc *uasc.SecureCha
 	historian, _ := s.srv.history()
 	results := make([]*ua.HistoryUpdateResult, len(req.HistoryUpdateDetails))
 	diags := newDiagBuilder(nil)
+	// Application code that ends the goroutine (runtime.Goexit) ends the
+	// request at the update it was called for: the updates before it keep
+	// their results and audit events, that one is audited and it and the
+	// rest are Bad_InternalError.
+	ran := 0
+	defer func() {
+		if ran == len(results) {
+			return
+		}
+		failed := &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInternalError}
+		if s.srv.auditsChanges() {
+			s.srv.auditHistoryUpdate(sess, req.RequestHeader, historyDetails(req.HistoryUpdateDetails[ran]), failed, historyUpdateAudit{})
+		}
+		for i := ran; i < len(results); i++ {
+			results[i] = &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInternalError}
+		}
+		answerOnExit(ctx, historyUpdateResponse(req, results, diags))
+	}()
 	for i, detailEO := range req.HistoryUpdateDetails {
 		var a historyUpdateAudit
 		// The HistoryProvider may take as long as its store needs.
 		outside(ctx, func(ctx context.Context) {
-			results[i] = s.dispatchHistoryUpdate(ctx, sc, sess, historian, detailEO, &a)
+			results[i] = s.historyUpdateOne(ctx, sc, sess, historian, detailEO, &a)
 		})
 		if s.srv.auditsChanges() {
 			s.srv.auditHistoryUpdate(sess, req.RequestHeader, historyDetails(detailEO), results[i], a)
 		}
 		results[i] = fieldDiagnostics(diags, req.RequestHeader.ReturnDiagnostics, results[i], a)
+		ran++
 	}
+	return historyUpdateResponse(req, results, diags), nil
+}
 
+// historyUpdateOne is dispatchHistoryUpdate for one update of a request. A
+// panic of application code (an AccessController, a Guard, a
+// HistoryProvider) fails that update with Bad_InternalError; the others go
+// on.
+func (s *AttributeService) historyUpdateOne(ctx context.Context, sc *uasc.SecureChannel, sess *session, historian HistoryProvider, detail *ua.ExtensionObject, a *historyUpdateAudit) (res *ua.HistoryUpdateResult) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.srv.cfg.logger, "updating history", r)
+			res = &ua.HistoryUpdateResult{StatusCode: ua.StatusBadInternalError}
+		}
+	}()
+	return s.dispatchHistoryUpdate(ctx, sc, sess, historian, detail, a)
+}
+
+// historyUpdateResponse is the response to a HistoryUpdate request with its
+// results.
+func historyUpdateResponse(req *ua.HistoryUpdateRequest, results []*ua.HistoryUpdateResult, diags *diagBuilder) *ua.HistoryUpdateResponse {
 	hdr := responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK)
 	if len(diags.table) > 0 {
 		hdr.StringTable = diags.table
@@ -970,7 +1030,7 @@ func (s *AttributeService) HistoryUpdate(ctx context.Context, sc *uasc.SecureCha
 		ResponseHeader:  hdr,
 		Results:         results,
 		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, nil
+	}
 }
 
 // isEventUpdateDetails reports whether HistoryUpdate details change event

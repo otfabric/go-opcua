@@ -7,6 +7,14 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.51.0
+
+| Change | What to do |
+|---|---|
+| Application code that panics in one operation of a Write, Call, HistoryUpdate or node management request fails that operation with `Bad_InternalError`; the others are carried out and the request is answered with their results, where it was answered with a ServiceFault `Bad_InternalError` | Clients and tests that expected the ServiceFault find `Bad_InternalError` in the result of the operation. Nothing on the server |
+| A `ClientCertificateValidator` that returns `Bad_InternalError` (or panics, or ends its goroutine) refuses the client with `Bad_SecurityChecksFailed` on the wire; the `SessionObserver` and the audit event have `Bad_InternalError` | Nothing. Read the reason from `Rejection.Status` or the audit event |
+| A client callback that ends the goroutine of the connection monitor (`runtime.Goexit`) ends the connection: the client closes the session and the secure channel, reports `Closed` and does not reconnect. A `ConnStateHandler` sees `Closed` after the secure channel and the connection are closed | Return from the callbacks; create a new client after `Closed` |
+
 ## To v1.50.0
 
 | Change | What to do |

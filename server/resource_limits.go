@@ -165,7 +165,9 @@ var limitKinds = [numLimits]LimitKind{
 // for the other kinds and for those of CreateSession and ActivateSession. For
 // the queue kinds it is called with locks of the subscription held: it may
 // call [Server.ResourceUsage], which takes none of them, but no other method
-// of the Server. A panicking OnLimit is recovered and logged.
+// of the Server. A panicking OnLimit is recovered and logged. OnLimit must
+// return: one that ends its goroutine (runtime.Goexit) is logged, and for the
+// queue kinds the locks of the subscription it was called with stay held.
 type ResourceMetrics interface {
 	OnLimit(kind LimitKind, transport string)
 }
@@ -198,13 +200,20 @@ func (l *limitCounters) hit(id limitID, transport string, n int) {
 	}
 }
 
+// call calls the hook. A panic is logged and changes nothing; one that ends
+// the goroutine (runtime.Goexit) is logged, and the caller's deferred calls
+// release what it held.
 func (l *limitCounters) call(id limitID, transport string) {
+	returned := false
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(l.logger, "calling OnLimit", r, "kind", string(limitKinds[id]))
+		} else if !returned && l.logger != nil {
+			l.logger.Error("ResourceMetrics.OnLimit ended its goroutine (runtime.Goexit)", "kind", string(limitKinds[id]))
 		}
 	}()
 	l.hook.OnLimit(limitKinds[id], transport)
+	returned = true
 }
 
 // counts returns a copy of the counters, every kind included.

@@ -1262,15 +1262,25 @@ func (s *Subscription) run() {
 	s.seq.Store(s.SequenceID)
 
 	// if this go routine dies, we need to delete ourselves.
+	returned := false
 	defer func() {
 		// A panic here (for instance in a value function called while the
-		// notifications are collected) ends this subscription only.
+		// notifications are collected) ends this subscription only, as does
+		// application code that ends the goroutine (runtime.Goexit).
 		if r := recover(); r != nil {
 			logPanic(s.srv.srv.cfg.logger, "running a subscription", r, "sub_id", s.ID)
+		} else if !returned {
+			s.srv.srv.cfg.logger.Error("application code ended the goroutine of a subscription (runtime.Goexit): the subscription is deleted", "sub_id", s.ID)
 		}
 		s.srv.srv.cfg.logger.Info("subscription shutting down", "sub_id", s.ID)
 		s.srv.DeleteSubscription(s.ID)
 	}()
+	s.publish()
+	returned = true
+}
+
+// publish is the loop of run: it returns when the subscription ends.
+func (s *Subscription) publish() {
 
 	// A subscription created with an invalid session token will have a nil
 	// Session. Fail fast rather than panicking inside the select.

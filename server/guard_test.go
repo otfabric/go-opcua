@@ -226,7 +226,9 @@ func TestGuards_HistoryUpdate(t *testing.T) {
 	}
 	g.asked, g.done, gh.active = nil, nil, nil
 	at := &ua.DeleteAtTimeDetails{NodeID: v.ID(), ReqTimes: []time.Time{annAt(1)}}
-	require.Panics(t, func() { historyUpdate(t, svc, at) })
+	// A HistoryProvider that panics fails its update; the OperationGuards
+	// are told it is over.
+	require.Equal(t, ua.StatusBadInternalError, historyUpdate(t, svc, at)[0].StatusCode)
 	require.Equal(t, []int{1}, gh.active)
 	require.Len(t, g.done, 1)
 

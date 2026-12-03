@@ -277,10 +277,17 @@ func (s *Server) recheckApplications(now time.Time) {
 // returns the result and closes the session if it is refused: "applications
 // shall never communicate with another application that they do not trust"
 // (Part 4 §6.1.3).
+//
+// A validator that panics or ends the goroutine (runtime.Goexit) refuses the
+// certificate (Bad_InternalError).
 func (s *Server) recheckApplication(sess *session) (status ua.StatusCode) {
+	returned := false
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(s.cfg.logger, "validating a client certificate", r, "session_id", sess.ID)
+			status = ua.StatusBadInternalError
+		} else if !returned {
+			s.cfg.logger.Error("the validator of client certificates ended its goroutine (runtime.Goexit)", "session_id", sess.ID)
 			status = ua.StatusBadInternalError
 		}
 		if status != ua.StatusOK {
@@ -289,6 +296,7 @@ func (s *Server) recheckApplication(sess *session) (status ua.StatusCode) {
 		}
 	}()
 	c := s.cfg.checkClientCertificate(sess.remoteCertificate)
+	returned = true
 	s.auditCheck(sess.remoteCertificate, c)
 	return c.status()
 }

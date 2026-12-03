@@ -361,7 +361,10 @@ type Config struct {
 	// return a ua.StatusCode (typically StatusBadCertificateUntrusted) to
 	// reject the request, which closes the connection. The client is told
 	// Bad_SecurityChecksFailed where OPC 10000-4 §6.1.3 Table 100 demands it,
-	// for Bad_CertificateUntrusted among others.
+	// for Bad_CertificateUntrusted among others. A validator that panics or
+	// ends its goroutine (runtime.Goexit) refuses the request too: the
+	// OpenSecureChannelHook is told Bad_InternalError, the client
+	// Bad_SecurityChecksFailed, and the connection is closed.
 	// Nil means no application-certificate trust check at channel open.
 	ClientCertificateValidator func(certDER []byte) error
 
@@ -372,8 +375,10 @@ type Config struct {
 	// renewed for a SecureChannel", OPC 10000-4 §6.1.7). An error refuses
 	// the renewal: the channel closes, as applications "shall never
 	// communicate with another application that they do not trust"
-	// (§6.1.3), and reports the error. Nil means no check. The opening of
-	// the channel is not checked here.
+	// (§6.1.3), and reports the error. A validator that panics or ends its
+	// goroutine (runtime.Goexit) refuses the renewal too (errors
+	// ErrCallbackPanicked, ErrCallbackExited). Nil means no check. The
+	// opening of the channel is not checked here.
 	RenewalCertificateValidator func(certDER []byte) error
 
 	// JSONTypes, when set on a client SecureChannel, returns the DataTypes to

@@ -193,20 +193,25 @@ func (i SessionInfo) clone() SessionInfo {
 	return i
 }
 
-// The observe methods call the session observer, if there is one, and
-// recover a panic in it.
+// The observe methods call the session observer, if there is one, recover a
+// panic in it and log one that ends the goroutine (runtime.Goexit), whose
+// consequences the callers take care of.
 
 func (s *Server) observeConnectionOpened(remote net.Addr) {
 	if o := s.cfg.sessionObserver; o != nil {
-		defer s.recoverObserver("OnConnectionOpened")
+		returned := false
+		defer s.observed("OnConnectionOpened", &returned)
 		o.OnConnectionOpened(remote)
+		returned = true
 	}
 }
 
 func (s *Server) observeConnectionClosed(remote net.Addr, opened time.Time) {
 	if o := s.cfg.sessionObserver; o != nil {
-		defer s.recoverObserver("OnConnectionClosed")
+		returned := false
+		defer s.observed("OnConnectionClosed", &returned)
 		o.OnConnectionClosed(remote, time.Since(opened))
+		returned = true
 	}
 }
 
@@ -214,8 +219,10 @@ func (s *Server) observeSessionActivated(sc *uasc.SecureChannel, sess *session, 
 	tok, _ := sess.identity()
 	info := sess.obs.activate(sc, tok, reactivated, time.Now())
 	if o := s.cfg.sessionObserver; o != nil {
-		defer s.recoverObserver("OnSessionActivated")
+		returned := false
+		defer s.observed("OnSessionActivated", &returned)
 		o.OnSessionActivated(info)
+		returned = true
 	}
 }
 
@@ -224,13 +231,19 @@ func (s *Server) observeSessionClosed(sess *session, reason SessionCloseReason) 
 		return
 	}
 	if o := s.cfg.sessionObserver; o != nil {
-		defer s.recoverObserver("OnSessionClosed")
+		returned := false
+		defer s.observed("OnSessionClosed", &returned)
 		o.OnSessionClosed(sess.obs.snapshot(), reason)
+		returned = true
 	}
 }
 
-func (s *Server) recoverObserver(method string) {
+// observed is deferred around a call of the session observer: it recovers
+// and logs a panic, and logs a call that did not return otherwise.
+func (s *Server) observed(method string, returned *bool) {
 	if r := recover(); r != nil {
 		logPanic(s.cfg.logger, "calling SessionObserver."+method, r)
+	} else if !*returned {
+		s.cfg.logger.Error("SessionObserver." + method + " ended its goroutine (runtime.Goexit)")
 	}
 }

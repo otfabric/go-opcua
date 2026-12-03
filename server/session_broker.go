@@ -269,6 +269,9 @@ type sessionBroker struct {
 	// s contains all sessions watched by the session broker
 	s      map[string]*session
 	logger *slog.Logger
+	// reaped are the sessions that timed out and were not reported yet
+	// (reapExpired).
+	reaped []*session
 
 	// closed is set while the server is shut down. A request that is still
 	// being handled then (the dispatcher is not waited for) gets a session
@@ -729,23 +732,36 @@ func (sb *sessionBroker) alive(authToken *ua.NodeID) *session {
 // Part 4 §5.7.2: a session that receives no request within its revised
 // timeout is closed by the server. Without this a client that disappears
 // without CloseSession (crash, network loss) leaks its session forever.
+//
+// The sessions taken out wait in sb.reaped until they are reported, one at a
+// time: when application code told about one ends the goroutine
+// (runtime.Goexit), the next call reports the others.
 func (sb *sessionBroker) reapExpired(now time.Time) []*session {
 	sb.mu.Lock()
-	var expired []*session
 	for k, s := range sb.s {
 		if s.expired(now) {
-			expired = append(expired, s)
+			sb.reaped = append(sb.reaped, s)
 			delete(sb.s, k)
 		}
 	}
 	sb.mu.Unlock()
 
-	if sb.removed != nil {
-		for _, s := range expired {
+	var expired []*session
+	for {
+		sb.mu.Lock()
+		if len(sb.reaped) == 0 {
+			sb.reaped = nil
+			sb.mu.Unlock()
+			return expired
+		}
+		s := sb.reaped[0]
+		sb.reaped = sb.reaped[1:]
+		sb.mu.Unlock()
+		expired = append(expired, s)
+		if sb.removed != nil {
 			sb.removed(s, SessionTimedOut)
 		}
 	}
-	return expired
 }
 
 // hasID reports whether the broker keeps the session with the given

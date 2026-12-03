@@ -256,12 +256,18 @@ func (m *Manager) observeAdded(e Event) {
 	}
 }
 
-// callObserver calls o with e and recovers a panic of it.
+// callObserver calls o with e and recovers a panic of it. One that ends the
+// goroutine (runtime.Goexit) is logged; the deferred calls of the caller
+// release what it held.
 func (m *Manager) callObserver(o Observer, e Event) {
+	returned := false
 	defer func() {
 		if r := recover(); r != nil {
 			m.log.Error("fxcm: an Observer panicked", "kind", e.Kind, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+		} else if !returned {
+			m.log.Error("fxcm: an Observer ended its goroutine (runtime.Goexit)", "kind", e.Kind)
 		}
 	}()
 	o.Observe(e)
+	returned = true
 }

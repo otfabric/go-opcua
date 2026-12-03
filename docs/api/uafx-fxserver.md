@@ -112,7 +112,7 @@ AssetVerifier verifies an Asset as its VerifyAsset Method does (Part 81 §6.3.3)
 type CMAuthorizer func(ctx context.Context, r CMRequest) ua.StatusCode
 ```
 
-CMAuthorizer decides a CMRequest: [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) allows it, a Bad StatusCode is the result for the set, the write or the Method, usually Bad\_UserAccessDenied (Part 81 Tables 82 and 86, F.40), and another code refuses it with Bad\_UserAccessDenied. The Caller of r is a copy of its own.
+CMAuthorizer decides a CMRequest: [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) allows it, a Bad StatusCode is the result for the set, the write or the Method, usually Bad\_UserAccessDenied (Part 81 Tables 82 and 86, F.40), and another code refuses it with Bad\_UserAccessDenied. The Caller of r is a copy of its own. A panic refuses the operation with Bad\_InternalError and is logged.
 
 ### type CMOperation
 
@@ -595,7 +595,7 @@ StoredNotApplied returns the stored configuration Variables whose values the sta
 type ControlAuthorizer func(ctx context.Context, r ControlRequest) ua.StatusCode
 ```
 
-ControlAuthorizer decides a ControlRequest: [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) allows it, a Bad StatusCode is the result of the Method or command, usually Bad\_UserAccessDenied (Part 81 Tables 65, 67 and 70, OPC 10000-100 §7.2), and another code refuses it with Bad\_UserAccessDenied. The Caller of r is a copy of its own. It runs before the operation, under the lock that serializes the connection Methods: it must not call them.
+ControlAuthorizer decides a ControlRequest: [ua.StatusOK](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusOK) allows it, a Bad StatusCode is the result of the Method or command, usually Bad\_UserAccessDenied (Part 81 Tables 65, 67 and 70, OPC 10000-100 §7.2), and another code refuses it with Bad\_UserAccessDenied. The Caller of r is a copy of its own. It runs before the operation, under the lock that serializes the connection Methods: it must not call them. A panic refuses the operation with Bad\_InternalError and is logged. When it panics or ends the goroutine (runtime.Goexit) during EstablishConnections, the call is rolled back as when one of its commands fails, and audited with Bad\_InternalError.
 
 ### type ControlOperation
 

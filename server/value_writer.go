@@ -72,6 +72,21 @@ type later struct {
 	w     *channelWriter
 	reqID uint32
 	kept  bool
+	// exit is the answer of the request when application code ends the
+	// goroutine that handles it (runtime.Goexit), nil for Bad_InternalError:
+	// see answerOnExit.
+	exit ua.Response
+}
+
+// answerOnExit makes resp the answer of the request of ctx if application
+// code ends the goroutine that handles it (runtime.Goexit) from here on, as
+// nothing after that runs. A handler calls it once what the request did is
+// known: the operations done before stay done and are reported as done. Out
+// of a dispatcher (a handler called directly) it does nothing.
+func answerOnExit(ctx context.Context, resp ua.Response) {
+	if l, _ := ctx.Value(laterKey{}).(*later); l != nil {
+		l.exit = resp
+	}
 }
 
 // answerLater takes the request of ctx out of the dispatcher's hands: the
@@ -166,6 +181,19 @@ func (s *Server) runValueWriters(ctx context.Context, sess *session, hdr *ua.Req
 			}
 			close(done)
 		}()
+		// A writer that ends the goroutine (runtime.Goexit) fails its
+		// operation and those after it with Bad_InternalError: the Write is
+		// answered with what was written.
+		ran := 0
+		defer func() {
+			if ran < len(jobs) {
+				s.cfg.logger.Error("a ValueWriter ended the goroutine of a Write (runtime.Goexit)", "node_id", jobs[ran].write.NodeID)
+				for _, j := range jobs[ran:] {
+					results[j.index] = ua.StatusBadInternalError
+				}
+				answer(results)
+			}
+		}()
 		if prev != nil {
 			select {
 			case <-prev:
@@ -174,6 +202,7 @@ func (s *Server) runValueWriters(ctx context.Context, sess *session, hdr *ua.Req
 		}
 		for _, j := range jobs {
 			results[j.index] = s.callValueWriter(wctx, j)
+			ran++
 		}
 		answer(results)
 	}()

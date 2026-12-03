@@ -460,6 +460,16 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		s.srv.cfg.logger.Info("ActivateSession rejected: the session was closed")
 		return nil, ua.StatusBadSessionIDInvalid
 	}
+	response := &ua.ActivateSessionResponse{
+		ResponseHeader: hdr,
+		ServerNonce:    nonce,
+		// Results:         []ua.StatusCode{},
+		// DiagnosticInfos: []*ua.DiagnosticInfo{},
+	}
+	// The session is activated: application code that ends the goroutine
+	// (runtime.Goexit) from here on, an observer or an AccessController
+	// asked about the items of the session, does not change the answer.
+	answerOnExit(ctx, response)
 	s.srv.observeSessionActivated(sc, sess, reactivated)
 	if reactivated {
 		// "A Server shall re-evaluate the permissions of all MonitoredItems
@@ -468,14 +478,6 @@ func (s *SessionService) ActivateSession(ctx context.Context, sc *uasc.SecureCha
 		// session may have changed too.
 		s.srv.outsideAccess(ctx, func(context.Context) { s.srv.reevaluateItems(ofSession(sess)) })
 	}
-
-	response := &ua.ActivateSessionResponse{
-		ResponseHeader: hdr,
-		ServerNonce:    nonce,
-		// Results:         []ua.StatusCode{},
-		// DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}
-
 	return response, nil
 }
 

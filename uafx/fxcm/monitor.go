@@ -69,12 +69,16 @@ func (m *Manager) monitorOnce(ctx context.Context) {
 		m.wg.Add(1)
 		go func() {
 			defer m.wg.Done()
+			// Deferred, so that the server is monitored again also when an
+			// Observer ended this goroutine (runtime.Goexit).
+			defer func() {
+				m.monitorMu.Lock()
+				defer m.monitorMu.Unlock()
+				delete(m.monitored, addr)
+			}()
 			for _, s := range sets {
 				m.monitorSet(ctx, s, addr)
 			}
-			m.monitorMu.Lock()
-			defer m.monitorMu.Unlock()
-			delete(m.monitored, addr)
 		}()
 	}
 }

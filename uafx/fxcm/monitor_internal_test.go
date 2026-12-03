@@ -4,6 +4,9 @@ package fxcm
 
 import (
 	"context"
+	"log/slog"
+	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,4 +166,50 @@ func TestStateChanges(t *testing.T) {
 	m.opts.Monitor = nil
 	rec("A", uafx.ConnectionEndpointError)
 	require.Empty(t, m.stateChanges(Event{Kind: EventTransition, Set: key}))
+}
+
+// TestMonitorObserverExits: a server whose finding an Observer ended the
+// goroutine of (runtime.Goexit) is monitored again; the Observer's call is
+// logged.
+func TestMonitorObserverExits(t *testing.T) {
+	t.Parallel()
+	logs := &syncBuffer{}
+	var exits atomic.Bool
+	exits.Store(true)
+	found := make(chan struct{}, 16)
+	m, err := New(Options{Dialer: offline{}, ApplicationURI: cmURI, Logger: slog.New(slog.NewTextHandler(logs, nil)),
+		Observer: ObserverFunc(func(e Event) {
+			if e.Kind != EventMonitor {
+				return
+			}
+			found <- struct{}{}
+			if exits.Load() {
+				runtime.Goexit()
+			}
+		})})
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = m.Close() })
+	m.opts.Monitor = &MonitorOptions{} // without its goroutine
+	addr, fe, key := ServerAddress{Address: "opc.tcp://peer:4840"}, ua.NewStringNodeID(1, "fe"), SetKey{Name: "One"}
+	m.sets[keyString(key)] = &set{cfg: &Config{key: key}, records: map[string]*record{
+		recordKey(addr, fe, "E"): {EndpointRecord: EndpointRecord{Set: key, FunctionalEntity: fe, Name: "E",
+			NodeID: ua.NewStringNodeID(1, "e"), Class: KnownOwned}, addr: addr},
+	}}
+	m.statusOf = func(context.Context, *record) (uafx.ConnectionEndpointStatus, bool, error) {
+		return uafx.ConnectionEndpointOperational, true, nil
+	}
+	idle := func() bool {
+		m.monitorMu.Lock()
+		defer m.monitorMu.Unlock()
+		return !m.monitored[addr]
+	}
+	ctx := context.Background()
+	m.monitorOnce(ctx)
+	<-found
+	require.Eventually(t, idle, 10*time.Second, time.Millisecond)
+	require.Contains(t, logs.String(), "fxcm: an Observer ended its goroutine")
+	exits.Store(false)
+	m.monitorOnce(ctx)
+	<-found
+	require.Eventually(t, idle, 10*time.Second, time.Millisecond)
 }

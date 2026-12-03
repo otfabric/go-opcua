@@ -1148,16 +1148,21 @@ func (s *Server) Close() error {
 }
 
 // sessionRemoved is called by the session broker after it forgot a session.
+//
+// What ends with the session is ended before application code is told, and
+// each piece of application code is called also when one before it ended
+// the goroutine (runtime.Goexit): the deferred calls run then too.
 func (s *Server) sessionRemoved(sess *session, reason SessionCloseReason) {
 	s.releaseContinuationPoints(sess)
 	s.diag.sessionRemoved(sess, reason == SessionTimedOut)
-	s.observeSessionClosed(sess, reason)
-	// OPC 10000-20 §4.2.2: a fileHandle is valid in its session only.
-	s.files.sessionEnded(sess.ID)
-	// OPC 10000-12 §7.10.2: so is the push transaction of the session.
+	// OPC 10000-12 §7.10.2: the push transaction is valid in its session
+	// only.
 	s.push.sessionEnded(sess.ID)
-	s.guardSessionEnded(sess)
 	s.auditSessionEnd(sess, reason)
+	defer s.observeSessionClosed(sess, reason)
+	defer s.guardSessionEnded(sess)
+	// OPC 10000-20 §4.2.2: so is a fileHandle.
+	s.files.sessionEnded(sess.ID)
 }
 
 // releaseContinuationPoints frees the continuation points of a session, which
@@ -1192,12 +1197,25 @@ const sessionReapInterval = 250 * time.Millisecond
 // The subscriptions of a timed-out session are not deleted with it: Part 4
 // §5.14.1.1 keeps them alive until their own lifetime expires so that the
 // client can still transfer them to a new session.
+//
+// Application code it calls (a SessionObserver, a RoleMapper, a
+// SessionEndGuard) that ends the goroutine (runtime.Goexit) does not end the
+// reaping: another goroutine takes over, and the sessions that were reaped
+// and not reported yet are reported by it.
 func (s *Server) reapSessions(ctx context.Context) {
 	t := time.NewTicker(sessionReapInterval)
 	defer t.Stop()
+	returned := false
+	defer func() {
+		if !returned && ctx.Err() == nil {
+			s.cfg.logger.Error("application code ended the goroutine that reaps sessions (runtime.Goexit); it is started again")
+			go s.reapSessions(ctx)
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
+			returned = true
 			return
 		case now := <-t.C:
 			for _, sess := range s.sb.reapExpired(now) {
@@ -1243,10 +1261,16 @@ func (s *Server) acceptAndRegister(ctx context.Context, l *uacp.Listener) {
 // it ends. Accepted and reverse connections are served alike.
 func (s *Server) serveConn(ctx context.Context, c *uacp.Conn) {
 	// Last line of defence for this connection's goroutine: the connection
-	// is lost, the server is not.
+	// is lost, the server is not. Application code that ends the goroutine
+	// (runtime.Goexit), which recover does not see, loses it too.
+	returned := false
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(s.cfg.logger, "serving a connection", r)
+			_ = c.Close()
+		} else if !returned {
+			s.cfg.logger.Error("application code ended the goroutine serving a connection (runtime.Goexit): the connection is closed",
+				"remote_addr", c.RemoteAddr())
 			_ = c.Close()
 		}
 	}()
@@ -1257,6 +1281,7 @@ func (s *Server) serveConn(ctx context.Context, c *uacp.Conn) {
 	cert, key := s.cfg.primaryIdentity()
 	cert = s.cfg.withIssuers(cert)
 	_ = s.cb.RegisterConn(ctx, c, cert, key)
+	returned = true
 }
 
 // monitorConnections reads messages off the secure channel connection and
@@ -1289,7 +1314,19 @@ func (s *Server) handleRequest(ctx context.Context, in inbound) {
 	}
 	l := &later{srv: s, sc: in.sc, w: in.w, reqID: in.reqID}
 	rctx := context.WithValue(context.WithValue(ctx, secureChannelIDKey{}, in.secureChannelID), laterKey{}, l)
+	// Application code that ends the goroutine (runtime.Goexit) skips what
+	// follows serve: the request is answered here with what serve left,
+	// which releases its in-flight slot.
+	returned := false
+	defer func() {
+		if !returned && !l.kept && l.exit != nil {
+			if err := in.w.send(in.reqID, l.exit); err != nil {
+				s.cfg.logger.Debug("response dropped", "error", err)
+			}
+		}
+	}()
 	resp := s.serve(rctx, in.sc, in.reqID, in.req)
+	returned = true
 	if resp == nil {
 		if l.kept {
 			// answered later by the handler (a Write a ValueWriter

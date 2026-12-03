@@ -993,7 +993,7 @@ type Observer interface {
 }
 ```
 
-Observer receives the Events of a Manager: transitions, calls, endpoints, settles, retries and monitor findings (design §4.3; the facts a ConnectionManagerLog of fxserver records, CM-8). It must not block, and it is called from several goroutines at once.
+Observer receives the Events of a Manager: transitions, calls, endpoints, settles, retries and monitor findings (design §4.3; the facts a ConnectionManagerLog of fxserver records, CM-8). It must not block, and it is called from several goroutines at once. A panic of Observe is recovered and logged at Error level: it changes nothing the Manager does, and the other Observers get the Event.
 
 ### type ObserverFunc
 

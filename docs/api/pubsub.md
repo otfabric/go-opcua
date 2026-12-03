@@ -104,6 +104,12 @@ var ErrActionTimeout = fmt.Errorf("pubsub: no response to the Action request: %w
 ErrActionTimeout is wrapped by the error of a call that got no Done response within its timeout. It wraps ua.StatusBadTimeout.
 
 ```go
+var ErrCallbackExited = errors.New("pubsub: application code ended a goroutine of the runtime (runtime.Goexit)")
+```
+
+ErrCallbackExited is the error ([Status.LastError](#func-status-lasterror), [Event.Err](#func-event-err)) of a connection or a writer group whose goroutine application code ended with runtime.Goexit, which recover does not see: a DataSetHandler, a TargetWriter, an event handler, a DataSource, a KeySource, a transport or a hook of the options. The component is in Error for the RetryInterval ([WithRetryInterval](#func-withretryinterval)) and then starts again, with a new transport; what it held (pending Action responses, chunks being reassembled) is dropped. Counters.CallbackExits counts these ends.
+
+```go
 var ErrClosed = errors.New("pubsub: runtime closed")
 ```
 
@@ -437,7 +443,7 @@ type ActionHandler func(ctx context.Context, inputs []*ua.Variant) ([]*ua.Varian
 
 ActionHandler executes an Action target. inputs are the fields of the request, in the order of the request DataSetMetaData of the PublishedAction (when it has fields, their number and built-in types are checked before the handler runs). It returns the output fields, in the order of the response DataSetMetaData (the DataSetMetaData of the PublishedDataSet), and the result: the outputs of a Bad result are not sent.
 
-ctx ends with the TimeoutHint of the request (at most ActionOptions.MaxTimeout), when the runtime or the writer stops; a handler must return then, since [PubSub.Close](#func-pubsub-close) waits for it (and so a handler must not call Close itself). [ActionInvocationFrom](#func-actioninvocationfrom) tells which request it serves. A panic is recovered and answered with Bad\_InternalError.
+ctx ends with the TimeoutHint of the request (at most ActionOptions.MaxTimeout), when the runtime or the writer stops; a handler must return then, since [PubSub.Close](#func-pubsub-close) waits for it (and so a handler must not call Close itself). [ActionInvocationFrom](#func-actioninvocationfrom) tells which request it serves. A panic is recovered and answered with Bad\_InternalError, and so is a handler that ends its goroutine (runtime.Goexit, Counters.CallbackExits): its exchange ends as that of a handler that returned.
 
 ### type ActionInvocation
 
@@ -851,6 +857,15 @@ type Counters struct {
 	ActionResponsesSent     uint64
 	ActionResponsesReceived uint64
 	ActionTimeouts          uint64
+
+	// CallbackExits counts the application code that ended a goroutine of
+	// the runtime with runtime.Goexit, which recover does not see: the
+	// callbacks counted by Panics. The runtime recovers the goroutine: a
+	// connection or writer group whose goroutine ended goes to Error
+	// ([ErrCallbackExited]) and starts again after the RetryInterval, an
+	// ActionHandler is answered Bad_InternalError. Like Panics, only the
+	// runtime has it.
+	CallbackExits uint64
 }
 ```
 
@@ -1465,6 +1480,8 @@ func WithEventHandler(h func(Event)) Option
 
 WithEventHandler adds a handler for the events of the runtime: components added and removed, and state changes. Handlers run on the goroutine that made the change, which is a goroutine of the runtime for the state changes of a connection and its readers: they must not block for long, call [PubSub.Close](#func-pubsub-close) or wait for [PubSub.CallAction](#func-pubsub-callaction) (start those in a goroutine of their own).
 
+A handler, like the other callbacks of the runtime (DataSetHandler, TargetWriter, DataSource, KeySource, transport), that panics is recovered (Counters.Panics). One that ends its goroutine (runtime.Goexit) is counted (Counters.CallbackExits); the callbacks after it still run, and a connection or writer group whose goroutine it was starts again after the RetryInterval (ErrCallbackExited).
+
 #### func WithEventSource
 
 ```go
@@ -1592,7 +1609,7 @@ type PubSub struct {
 	// MessageSequenceNumber).
 
 	// panics is Counters.Panics of the runtime: protect counts without mu,
-	// which the caller may hold.
+	// which the caller may hold. exits is Counters.CallbackExits.
 
 }
 ```

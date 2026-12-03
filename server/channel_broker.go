@@ -12,6 +12,7 @@ import (
 	"maps"
 	mrand "math/rand"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -200,7 +201,18 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	if validate := c.checkClient; validate != nil {
 		cfg.ClientCertificateValidator = func(der []byte) error {
 			w.opening.Store(true)
+			// A validator of the application that panics or ends the
+			// goroutine (runtime.Goexit) refuses the certificate: uasc
+			// tells the client and the hook (Bad_InternalError).
+			returned := false
+			defer func() {
+				if !returned {
+					check = certCheck{err: ua.StatusBadInternalError}
+					w.refused.Store(true)
+				}
+			}()
 			check = validate(der)
+			returned = true
 			if check.err == nil {
 				w.opening.Store(false)
 				return nil
@@ -285,6 +297,9 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	// that Close waits for exactly the channels it has seen.
 	c.wg.Add(1)
 	c.mu.Unlock()
+	// The channel ends here whatever ends it, also application code on this
+	// goroutine (a validator, an observer) that ends it (runtime.Goexit).
+	defer c.channelEnded(sc, w, secureChannelID, &opened)
 	if victim != nil {
 		c.limits.hit(limConnectionEvicted, victim.transport, 1)
 	}
@@ -299,7 +314,13 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 		}
 	}
 	c.receive(ctx, sc, w, secureChannelID)
+	return ctx.Err()
+}
 
+// channelEnded forgets a channel of RegisterConn that ended. opened reports
+// whether it was opened.
+func (c *channelBroker) channelEnded(sc *uasc.SecureChannel, w *channelWriter, secureChannelID uint32, opened *bool) {
+	defer c.wg.Done()
 	sc.ReleaseTokens()
 
 	c.mu.Lock()
@@ -316,12 +337,9 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	w.close()
 	<-w.exited
 	_ = sc.Close()
-	if opened && c.channelClosed != nil {
+	if *opened && c.channelClosed != nil {
 		c.channelClosed(secureChannelID)
 	}
-	c.wg.Done()
-
-	return ctx.Err()
 }
 
 // openAdmission returns the OpenSecureChannelAdmission of a channel to
@@ -508,17 +526,42 @@ func (c *channelBroker) recheckChannels(validate func([]byte) certCheck, audit f
 		channels = nil
 	}
 	c.mu.Unlock()
-	for id, sc := range channels {
+	ids := slices.Sorted(maps.Keys(channels))
+	// A validator that ends the goroutine (runtime.Goexit) leaves channels
+	// not validated: they are closed, as their clients' next
+	// OpenSecureChannel is validated.
+	next := 0
+	defer func() {
+		for _, id := range ids[next:] {
+			c.refuseChannel(id, channels[id], ua.StatusBadInternalError)
+		}
+	}()
+	for _, id := range ids {
+		sc := channels[id]
 		cert := sc.RemoteCertificate()
 		if len(cert) == 0 {
+			next++
 			continue
 		}
-		check := validate(cert)
+		check := c.validateAgain(validate, cert)
+		next++
 		results = append(results, result{cert, check})
 		if check.err != nil {
 			c.refuseChannel(id, sc, check.err)
 		}
 	}
+}
+
+// validateAgain validates the certificate of an open channel. A validator
+// that panics refuses it (Bad_InternalError).
+func (c *channelBroker) validateAgain(validate func([]byte) certCheck, cert []byte) (check certCheck) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(c.logger, "validating the client certificate of a secure channel", r)
+			check = certCheck{err: ua.StatusBadInternalError}
+		}
+	}()
+	return validate(cert)
 }
 
 // refuseChannel closes a channel whose client certificate is not accepted,

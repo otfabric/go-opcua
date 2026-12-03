@@ -129,6 +129,8 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 | `ErrDuplicateHandler` | A response handler is already registered for the request ID |
 | `ErrUnknownService` | Request or response type has no service encoding |
 | `ErrReverseHelloRejected` | The announced ServerUri or EndpointUrl is not what the client expects, or does not match the server certificate |
+| `ErrCallbackPanicked` | A callback of the application panicked: an `OnUntrustedCertificate` handler (the certificate is refused; with `ua.StatusBadCertificateUntrusted` in the chain), a monitor `MsgHandler` (to the `ErrHandler`) |
+| `ErrCallbackExited` | A callback of the application ended its goroutine (`runtime.Goexit`): an `OnUntrustedCertificate` handler (the certificate is refused and the secure channel closed), a monitor `MsgHandler` (to the `ErrHandler`) |
 
 ### Other packages
 
@@ -138,6 +140,7 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 | `pubsub.ErrActionTimeout` | An Action call got no Done response within its timeout; wraps `ua.StatusBadTimeout` |
 | `pubsub.ErrGroupVersionExhausted` | A change of the layout of a WriterGroup whose GroupVersion would be after `LastGroupVersion`, 256 before the end of the UInt32, which are for `BeginUndo` (OPC 10000-14 §6.3.1.1.2, OPC 10000-4 §7.43); with `ua.StatusBadConfigurationError` in the chain. The change is not made |
 | `pubsub.ErrGroupVersionLower` | A change that gives a WriterGroup a lower GroupVersion than it has; with `ua.StatusBadConfigurationError` in the chain. The change is not made |
+| `pubsub.ErrCallbackExited` | The error of a connection or writer group (`Status`, its state change event) whose goroutine application code ended with `runtime.Goexit`; it starts again after its RetryInterval |
 | `pubsub.ErrNotRunning` | `PubSub.Ready` on a runtime that is not started or stopped while waiting |
 | `pubsub/jsonmsg.ErrDecode` | Malformed input |
 | `pubsub/security.ErrPolicyMismatch` | Keys offered for a SecurityGroup with another policy; wraps `ua.StatusBadSecurityPolicyRejected` |

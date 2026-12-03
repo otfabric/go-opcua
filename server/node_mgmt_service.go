@@ -113,7 +113,16 @@ type nodeManagementOp struct {
 // §8.56), the AccessController and the Guards, in that order, so that a refusal
 // of the application does not replace Bad_SecurityModeInsufficient. done tells
 // the OperationGuards that it is over; it is a no-op unless the status is Good.
-func (s *NodeManagementService) checkNodeManagement(ctx context.Context, sc *uasc.SecureChannel, sess *session, op nodeManagementOp) (ua.StatusCode, func()) {
+//
+// Application code that panics refuses the operation with Bad_InternalError;
+// the other operations of the request go on.
+func (s *NodeManagementService) checkNodeManagement(ctx context.Context, sc *uasc.SecureChannel, sess *session, op nodeManagementOp) (st ua.StatusCode, done func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.srv.cfg.logger, "authorizing a node management operation", r)
+			st, done = ua.StatusBadInternalError, noDone
+		}
+	}()
 	var changed []*ua.NodeID
 	for _, nid := range []*ua.NodeID{op.node, op.created, op.other} {
 		if nid == nil || slices.ContainsFunc(changed, nid.Equal) {
@@ -352,7 +361,20 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 	mc := s.srv.modelChanges()
 	defer mc.flush()
 	results := make([]*ua.AddNodesResult, len(req.NodesToAdd))
+	// Application code that ends the goroutine (runtime.Goexit) ends the
+	// request at the item it was called for: the items before it keep their
+	// results, that one and the rest are Bad_InternalError.
+	returned, cur := false, 0
+	defer func() {
+		if !returned {
+			for i := cur; i < len(results); i++ {
+				results[i] = &ua.AddNodesResult{StatusCode: ua.StatusBadInternalError}
+			}
+			answerOnExit(ctx, addNodesResponse(req, results))
+		}
+	}()
 	for i, item := range req.NodesToAdd {
+		cur = i
 		if item == nil {
 			results[i] = &ua.AddNodesResult{StatusCode: ua.StatusBadNodeIDInvalid}
 			continue
@@ -390,18 +412,8 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 		done()
 	}
 
-	return &ua.AddNodesResponse{
-		ResponseHeader: &ua.ResponseHeader{
-			Timestamp:          time.Now(),
-			RequestHandle:      req.RequestHeader.RequestHandle,
-			ServiceResult:      ua.StatusOK,
-			ServiceDiagnostics: &ua.DiagnosticInfo{},
-			StringTable:        []string{},
-			AdditionalHeader:   ua.NewExtensionObject(nil),
-		},
-		Results:         results,
-		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, nil
+	returned = true
+	return addNodesResponse(req, results), nil
 }
 
 // checkNode checks what an AddNodesItem says of the Node to add, and returns its
@@ -548,7 +560,20 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 	mc := s.srv.modelChanges()
 	defer mc.flush()
 	results := make([]ua.StatusCode, len(req.ReferencesToAdd))
+	// Application code that ends the goroutine (runtime.Goexit) ends the
+	// request at the item it was called for: the items before it keep their
+	// results, that one and the rest are Bad_InternalError.
+	returned, cur := false, 0
+	defer func() {
+		if !returned {
+			for i := cur; i < len(results); i++ {
+				results[i] = ua.StatusBadInternalError
+			}
+			answerOnExit(ctx, addReferencesResponse(req, results))
+		}
+	}()
 	for i, item := range req.ReferencesToAdd {
+		cur = i
 		if item == nil || item.SourceNodeID == nil {
 			results[i] = ua.StatusBadSourceNodeIDInvalid
 			continue
@@ -581,18 +606,8 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 		done()
 	}
 
-	return &ua.AddReferencesResponse{
-		ResponseHeader: &ua.ResponseHeader{
-			Timestamp:          time.Now(),
-			RequestHandle:      req.RequestHeader.RequestHandle,
-			ServiceResult:      ua.StatusOK,
-			ServiceDiagnostics: &ua.DiagnosticInfo{},
-			StringTable:        []string{},
-			AdditionalHeader:   ua.NewExtensionObject(nil),
-		},
-		Results:         results,
-		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, nil
+	returned = true
+	return addReferencesResponse(req, results), nil
 }
 
 // target returns the target of a Reference as the server keeps it: a Node of
@@ -733,7 +748,20 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 	mc := s.srv.modelChanges()
 	defer mc.flush()
 	results := make([]ua.StatusCode, len(req.NodesToDelete))
+	// Application code that ends the goroutine (runtime.Goexit) ends the
+	// request at the item it was called for: the items before it keep their
+	// results, that one and the rest are Bad_InternalError.
+	returned, cur := false, 0
+	defer func() {
+		if !returned {
+			for i := cur; i < len(results); i++ {
+				results[i] = ua.StatusBadInternalError
+			}
+			answerOnExit(ctx, deleteNodesResponse(req, results))
+		}
+	}()
 	for i, item := range req.NodesToDelete {
+		cur = i
 		if item == nil || item.NodeID == nil {
 			results[i] = ua.StatusBadNodeIDInvalid
 			continue
@@ -741,18 +769,8 @@ func (s *NodeManagementService) DeleteNodes(ctx context.Context, sc *uasc.Secure
 		results[i] = s.deleteItem(ctx, sc, sess, item, mc)
 	}
 
-	return &ua.DeleteNodesResponse{
-		ResponseHeader: &ua.ResponseHeader{
-			Timestamp:          time.Now(),
-			RequestHandle:      req.RequestHeader.RequestHandle,
-			ServiceResult:      ua.StatusOK,
-			ServiceDiagnostics: &ua.DiagnosticInfo{},
-			StringTable:        []string{},
-			AdditionalHeader:   ua.NewExtensionObject(nil),
-		},
-		Results:         results,
-		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, nil
+	returned = true
+	return deleteNodesResponse(req, results), nil
 }
 
 // deleteItem deletes the node of a DeleteNodesItem, if the user may, with its
@@ -917,7 +935,20 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 	mc := s.srv.modelChanges()
 	defer mc.flush()
 	results := make([]ua.StatusCode, len(req.ReferencesToDelete))
+	// Application code that ends the goroutine (runtime.Goexit) ends the
+	// request at the item it was called for: the items before it keep their
+	// results, that one and the rest are Bad_InternalError.
+	returned, cur := false, 0
+	defer func() {
+		if !returned {
+			for i := cur; i < len(results); i++ {
+				results[i] = ua.StatusBadInternalError
+			}
+			answerOnExit(ctx, deleteReferencesResponse(req, results))
+		}
+	}()
 	for i, item := range req.ReferencesToDelete {
+		cur = i
 		if item == nil || item.SourceNodeID == nil {
 			results[i] = ua.StatusBadSourceNodeIDInvalid
 			continue
@@ -950,18 +981,8 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 		done()
 	}
 
-	return &ua.DeleteReferencesResponse{
-		ResponseHeader: &ua.ResponseHeader{
-			Timestamp:          time.Now(),
-			RequestHandle:      req.RequestHeader.RequestHandle,
-			ServiceResult:      ua.StatusOK,
-			ServiceDiagnostics: &ua.DiagnosticInfo{},
-			StringTable:        []string{},
-			AdditionalHeader:   ua.NewExtensionObject(nil),
-		},
-		Results:         results,
-		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}, nil
+	returned = true
+	return deleteReferencesResponse(req, results), nil
 }
 
 // deleteReference deletes the Reference of a DeleteReferencesItem with a resolved
@@ -997,4 +1018,68 @@ func (s *NodeManagementService) deleteReference(item *ua.DeleteReferencesItem, m
 		}
 	}
 	return ua.StatusOK
+}
+
+// addNodesResponse is the response to an AddNodes request with its results.
+func addNodesResponse(req *ua.AddNodesRequest, results []*ua.AddNodesResult) *ua.AddNodesResponse {
+	return &ua.AddNodesResponse{
+		ResponseHeader: &ua.ResponseHeader{
+			Timestamp:          time.Now(),
+			RequestHandle:      req.RequestHeader.RequestHandle,
+			ServiceResult:      ua.StatusOK,
+			ServiceDiagnostics: &ua.DiagnosticInfo{},
+			StringTable:        []string{},
+			AdditionalHeader:   ua.NewExtensionObject(nil),
+		},
+		Results:         results,
+		DiagnosticInfos: []*ua.DiagnosticInfo{},
+	}
+}
+
+// addReferencesResponse is the response to an AddReferences request with its results.
+func addReferencesResponse(req *ua.AddReferencesRequest, results []ua.StatusCode) *ua.AddReferencesResponse {
+	return &ua.AddReferencesResponse{
+		ResponseHeader: &ua.ResponseHeader{
+			Timestamp:          time.Now(),
+			RequestHandle:      req.RequestHeader.RequestHandle,
+			ServiceResult:      ua.StatusOK,
+			ServiceDiagnostics: &ua.DiagnosticInfo{},
+			StringTable:        []string{},
+			AdditionalHeader:   ua.NewExtensionObject(nil),
+		},
+		Results:         results,
+		DiagnosticInfos: []*ua.DiagnosticInfo{},
+	}
+}
+
+// deleteNodesResponse is the response to a DeleteNodes request with its results.
+func deleteNodesResponse(req *ua.DeleteNodesRequest, results []ua.StatusCode) *ua.DeleteNodesResponse {
+	return &ua.DeleteNodesResponse{
+		ResponseHeader: &ua.ResponseHeader{
+			Timestamp:          time.Now(),
+			RequestHandle:      req.RequestHeader.RequestHandle,
+			ServiceResult:      ua.StatusOK,
+			ServiceDiagnostics: &ua.DiagnosticInfo{},
+			StringTable:        []string{},
+			AdditionalHeader:   ua.NewExtensionObject(nil),
+		},
+		Results:         results,
+		DiagnosticInfos: []*ua.DiagnosticInfo{},
+	}
+}
+
+// deleteReferencesResponse is the response to a DeleteReferences request with its results.
+func deleteReferencesResponse(req *ua.DeleteReferencesRequest, results []ua.StatusCode) *ua.DeleteReferencesResponse {
+	return &ua.DeleteReferencesResponse{
+		ResponseHeader: &ua.ResponseHeader{
+			Timestamp:          time.Now(),
+			RequestHandle:      req.RequestHeader.RequestHandle,
+			ServiceResult:      ua.StatusOK,
+			ServiceDiagnostics: &ua.DiagnosticInfo{},
+			StringTable:        []string{},
+			AdditionalHeader:   ua.NewExtensionObject(nil),
+		},
+		Results:         results,
+		DiagnosticInfos: []*ua.DiagnosticInfo{},
+	}
 }

@@ -160,12 +160,18 @@ func (s *Server) expireIdentities(now time.Time) {
 
 // makeAnonymous replaces the identity of the session with the anonymous one,
 // if it expired at now and the client has not activated the session with a
-// new token meanwhile. It returns false if the RoleMapper panics.
+// new token meanwhile. It returns false if the RoleMapper panics. One that
+// ends the goroutine (runtime.Goexit) has the session closed here, as the
+// caller does not get to do it: an expired identity keeps no roles.
 func (s *Server) makeAnonymous(sess *session, now time.Time) (ok bool) {
+	returned := false
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(s.cfg.logger, "mapping the roles of an anonymous session", r)
 			ok = false
+		} else if !returned {
+			s.cfg.logger.Error("the RoleMapper ended its goroutine (runtime.Goexit) for a session whose identity expired", "session_id", sess.ID)
+			s.closeExpired(sess)
 		}
 	}()
 	anonymous := &ua.AnonymousIdentityToken{}
@@ -175,6 +181,7 @@ func (s *Server) makeAnonymous(sess *session, now time.Time) (ok bool) {
 		s.cfg.logger.Info("the user identity token of a session expired: the session is anonymous now", "session_id", sess.ID)
 		s.reevaluateItems(ofSession(sess))
 	}
+	returned = true
 	return true
 }
 

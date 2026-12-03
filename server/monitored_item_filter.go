@@ -515,14 +515,45 @@ func (s *MonitoredItemService) abandonSamples(ps []itemSample) {
 }
 
 // takeSampleSafe is takeSample that survives a panic of the value function.
-// what says what is sampled, for the log.
+// what says what is sampled, for the log. A value function or an
+// AccessController that ends the goroutine (runtime.Goexit) fails the item:
+// it reports Bad_InternalError with its next sample, which is due at once.
 func (s *MonitoredItemService) takeSampleSafe(p itemSample, what string) {
+	returned := false
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(s.SubService.srv.cfg.logger, what, r)
+		} else if !returned {
+			s.SubService.srv.itemExited(p.item, what)
+			s.resumeSamples(p.item, nil)
 		}
 	}()
 	s.takeSample(p)
+	returned = true
+}
+
+// resumeSamples has the samples of the items of ps, which were begun and not
+// taken, and that of item, whose sample ended, taken again at once: the
+// goroutine that took them ended (runtime.Goexit). Caller must not hold s.Mu.
+func (s *MonitoredItemService) resumeSamples(item *MonitoredItem, ps []itemSample) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	now := time.Now()
+	for _, p := range ps {
+		s.endRead(p)
+		s.resume(p.item, now)
+	}
+	if item != nil {
+		s.resume(item, now)
+	}
+}
+
+// resume has a sample of item taken at now, if it is still sampled. Caller
+// must hold s.Mu.
+func (s *MonitoredItemService) resume(item *MonitoredItem, now time.Time) {
+	if s.Items[item.ID] == item && item.Mode != ua.MonitoringModeDisabled {
+		s.deferSample(item, now)
+	}
 }
 
 // resolveFilter checks the deadband of p that was accepted unchecked because
@@ -681,11 +712,9 @@ func (s *MonitoredItemService) armSampler(due time.Time) {
 func (s *MonitoredItemService) runSampler() {
 	s.samplerRuns.Add(1)
 	defer s.samplerRuns.Add(-1)
-	for _, p := range s.beginDueSamples() {
-		// A value function of the application may panic; that must not end
-		// the process.
-		s.takeSampleSafe(p, "sampling monitored items")
-	}
+	// A value function of the application may panic; that must not end the
+	// process.
+	s.takeSamples(s.beginDueSamples(), "sampling monitored items")
 }
 
 // beginDueSamples begins the samples that are due and re-arms the timer for

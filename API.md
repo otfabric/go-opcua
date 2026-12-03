@@ -2372,6 +2372,9 @@ type X509UserValidator func(certDER []byte) error
 // against the server's trust store.
 // Return nil to accept, or ua.StatusBadCertificateUntrusted to reject.
 // The client is told Bad_SecurityChecksFailed (Part 4 §6.1.3 Table 100).
+// A validator that panics or ends its goroutine (runtime.Goexit) refuses
+// the certificate (Bad_InternalError; the client is told
+// Bad_SecurityChecksFailed).
 // Configured via WithClientTrustList, WithClientCertificateTrustList or
 // WithClientCertificateValidator. Without any of them (or push management)
 // the server has an empty trust list and trusts no client; see
@@ -2402,7 +2405,9 @@ first. Writers run off the request dispatcher: a slow one (a device write and
 read-back) holds up only its own Write request, which keeps its in-flight slot
 until every writer of the request returned; the writes of one session reach
 the writers in order. `ctx` ends at `Close` or when the request's TimeoutHint
-elapses; a panic fails the operation with `Bad_InternalError`.
+elapses; a panic fails the operation with `Bad_InternalError`, and a writer
+that ends its goroutine (`runtime.Goexit`) fails it and the operations of the
+request after it.
 
 ---
 
@@ -3132,6 +3137,12 @@ type ServerMetrics interface {
 }
 ```
 
+`OnResponse` and `OnError` are called after the handler returned and the request
+was audited, before the response is queued: the response is prepared, not yet
+sent. The calls change no outcome; a panic is recovered and logged, and
+`runtime.Goexit` after the handler returned leaves the request answered and
+audited as handled.
+
 ### SessionObserver
 
 ```go
@@ -3180,7 +3191,9 @@ type Rejection struct {
 func WithSessionObserver(o SessionObserver) Option
 ```
 
-Synchronous, must not block; a panic is recovered and logged. Sessions that
+Synchronous, must not block; a panic is recovered and logged, and so is a
+method that ends its goroutine (`runtime.Goexit`): what the server was doing is
+completed. Sessions that
 were never activated are not reported. See the
 [server guide](docs/server-guide.md#connection-and-session-events).
 
