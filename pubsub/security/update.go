@@ -141,13 +141,13 @@ func (ks *KeyService) planUpdate(p *KeyPusher, u ConfigurationUpdate) (_ *KeyPus
 	if p == nil && len(u.RemoveTargets)+len(u.AddTargets)+len(u.ModifyTargets) > 0 {
 		return nil, nil, nil, fmt.Errorf("pubsub/security: push targets without a KeyPusher: %w", ua.StatusBadNotSupported)
 	}
-	unlock = ks.lockWith(p)
+	release := ks.lockWith(p)
 	// Released with defer unless the plan is returned: the plan generates
 	// keys with the clock and the random source of the options.
 	planned := false
 	defer func() {
 		if !planned {
-			unlock()
+			release()
 		}
 	}()
 	if p != nil && p.closed {
@@ -161,7 +161,7 @@ func (ks *KeyService) planUpdate(p *KeyPusher, u ConfigurationUpdate) (_ *KeyPus
 		return nil, nil, nil, err
 	}
 	planned = true
-	return p, ch, unlock, nil
+	return p, ch, release, nil
 }
 
 // lockWith locks p, unless it is nil, and ks, in this order.
