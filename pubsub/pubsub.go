@@ -455,20 +455,27 @@ func (p *PubSub) waitReady(ctx, run context.Context, ready []<-chan struct{}) er
 // handlers, DataSource) run on its goroutines: calling Close from one of
 // them deadlocks. Start it in a goroutine of its own instead.
 func (p *PubSub) Close() error {
-	p.lock()
-	if p.closed {
-		p.unlock()
-		return nil
-	}
-	p.closed = true
-	p.running = false
-	p.reconcileLocked()
-	if p.cancel != nil {
-		p.cancel()
-	}
-	p.unlock()
-	p.wg.Wait()
-	p.stopSecurityObserver()
+	// The runtime stops even if application code that stopping calls
+	// (reconcileLocked) ends this goroutine.
+	first := false
+	defer func() {
+		if first {
+			p.wg.Wait()
+			p.stopSecurityObserver()
+		}
+	}()
+	p.withLock(func() {
+		if p.closed {
+			return
+		}
+		first = true
+		p.closed = true
+		p.running = false
+		if p.cancel != nil {
+			defer p.cancel()
+		}
+		p.reconcileLocked()
+	})
 	return nil
 }
 

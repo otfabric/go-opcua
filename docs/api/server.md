@@ -6536,7 +6536,9 @@ type Server struct {
 	// secq delivers the events of the SecurityObserver; nil without one.
 
 	// histMu guards historian and historyCPs, which SetHistorian replaces
-	// while services and event reports use them.
+	// while services and event reports use them. histSetMu orders the calls
+	// of SetHistorian, which run application code; it is taken before
+	// histMu.
 
 	// historian provides optional HistoryRead support (nil = unsupported).
 

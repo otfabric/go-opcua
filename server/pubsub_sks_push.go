@@ -137,13 +137,18 @@ func (h *SecurityKeyService) addPushFolderMethods(n *Node) {
 // pushChanged makes the nodes those of the KeyPusher, after a change of the
 // target with the given ApplicationUri.
 func (h *SecurityKeyService) pushChanged(applicationURI string) {
-	h.mu.Lock()
-	changed := h.syncPushLocked()
+	var changed bool
 	var times []*Node
-	if t := h.push.targets[applicationURI]; t != nil {
-		times = t.times
-	}
-	h.mu.Unlock()
+	func() {
+		// The nodes that change report model changes, whose events reach
+		// application code: h.mu is released with defer.
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		changed = h.syncPushLocked()
+		if t := h.push.targets[applicationURI]; t != nil {
+			times = t.times
+		}
+	}()
 	for _, n := range times {
 		h.srv.ChangeNotification(n.ID())
 	}
@@ -163,20 +168,22 @@ func (h *SecurityKeyService) syncPushLocked() (changed bool) {
 	for i := range targets {
 		want[targets[i].ApplicationURI] = &targets[i]
 	}
+	// A node is forgotten after it was removed: the removal reports model
+	// changes, whose events reach application code, and one that does not
+	// return is made again by the next sync.
 	for uri, t := range h.push.targets {
 		if w := want[uri]; w == nil || !samePushTarget(w.PushTarget, t.cfg) {
-			delete(h.push.targets, uri)
 			h.removeWithMethods(t.node, pushMethods)
+			delete(h.push.targets, uri)
 			changed = true
 		}
 	}
-	h.push.folders = slices.DeleteFunc(h.push.folders, func(f *pushFolder) bool {
-		gone := len(f.path) > 0 && !slices.ContainsFunc(folders, func(p []string) bool { return slices.Equal(p, f.path) })
-		if gone {
+	for _, f := range slices.Clone(h.push.folders) {
+		if len(f.path) > 0 && !slices.ContainsFunc(folders, func(p []string) bool { return slices.Equal(p, f.path) }) {
 			h.removeWithMethods(f.node, pushMethods)
+			h.push.folders = slices.DeleteFunc(h.push.folders, func(g *pushFolder) bool { return g == f })
 		}
-		return gone
-	})
+	}
 	for _, path := range folders {
 		h.addPushFolderLocked(path)
 	}

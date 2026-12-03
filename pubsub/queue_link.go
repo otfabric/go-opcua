@@ -230,12 +230,17 @@ func (p *PubSub) runLinkLoop(ctx context.Context, c *connection, gen uint64, l *
 		if err == nil {
 			tc, err = p.open(ctx, cfg)
 		}
-		p.lock()
-		if ctx.Err() == nil {
-			l.tc, l.err = tc, err
-			p.reconcileLocked()
+		if err == nil {
+			// Also when application code that reconciling calls ends
+			// the goroutine.
+			defer p.closeWith(ctx, tc)()
 		}
-		p.unlock()
+		p.withLock(func() {
+			if ctx.Err() == nil {
+				l.tc, l.err = tc, err
+				p.reconcileLocked()
+			}
+		})
 		if err == nil {
 			break
 		}
@@ -245,7 +250,6 @@ func (p *PubSub) runLinkLoop(ctx context.Context, c *connection, gen uint64, l *
 		case <-retry.C:
 		}
 	}
-	defer p.closeWith(ctx, tc)()
 	subs := p.newTopicSubs(c, tc, l.kick, p.connectionHandler(c, gen, func(m *transport.Message) { p.receiveOn(c, gen, m, atAddress, &l.addressReceiver) }))
 	defer subs.close()
 	expire := time.NewTicker(p.reassemblyTimeout())
@@ -257,16 +261,16 @@ func (p *PubSub) runLinkLoop(ctx context.Context, c *connection, gen uint64, l *
 		want := maps.Clone(l.topics)
 		p.unlock()
 		subs.sync(ctx, want)
-		p.lock()
-		if ctx.Err() == nil {
-			l.subscribed = make(map[string]bool, len(subs.subs))
-			for topic := range subs.subs {
-				l.subscribed[topic] = true
+		p.withLock(func() {
+			if ctx.Err() == nil {
+				l.subscribed = make(map[string]bool, len(subs.subs))
+				for topic := range subs.subs {
+					l.subscribed[topic] = true
+				}
+				// Responder groups wait for their request queue.
+				p.reconcileLocked()
 			}
-			// Responder groups wait for their request queue.
-			p.reconcileLocked()
-		}
-		p.unlock()
+		})
 		if first {
 			close(l.ready)
 		}

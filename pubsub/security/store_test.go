@@ -25,6 +25,24 @@ type memStore struct {
 	folders [][]string
 	err     error // of the next calls
 	writes  int
+	// fail, if not nil, is called by the next write, which it ends: it
+	// panics or ends the goroutine (runtime.Goexit).
+	fail func()
+}
+
+// failNext makes the next write call f.
+func (m *memStore) failNext(f func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.fail = f
+}
+
+// failing calls the function of failNext once. m.mu is held.
+func (m *memStore) failing() {
+	if f := m.fail; f != nil {
+		m.fail = nil
+		f()
+	}
 }
 
 var errStore = errors.New("store: no")
@@ -44,6 +62,7 @@ func (m *memStore) LoadSecurityGroups(context.Context) ([]StoredGroup, error) {
 func (m *memStore) StoreSecurityGroups(_ context.Context, groups []StoredGroup) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.failing()
 	if m.err != nil {
 		return m.err
 	}
@@ -61,6 +80,7 @@ func (m *memStore) LoadPushTargets(context.Context) ([]StoredTarget, [][]string,
 func (m *memStore) StorePushTargets(_ context.Context, targets []StoredTarget, folders [][]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.failing()
 	if m.err != nil {
 		return m.err
 	}

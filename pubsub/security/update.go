@@ -81,8 +81,10 @@ func (ks *KeyService) UpdateConfiguration(p *KeyPusher, u ConfigurationUpdate) (
 	if err != nil {
 		return nil, err
 	}
-	done, err := ks.commitLocked(p, ch)
-	unlock()
+	done, err := func() (*madeChange, error) {
+		defer unlock()
+		return ks.commitLocked(p, ch)
+	}()
 	if err != nil {
 		return nil, err
 	}
@@ -139,20 +141,27 @@ func (ks *KeyService) planUpdate(p *KeyPusher, u ConfigurationUpdate) (_ *KeyPus
 	if p == nil && len(u.RemoveTargets)+len(u.AddTargets)+len(u.ModifyTargets) > 0 {
 		return nil, nil, nil, fmt.Errorf("pubsub/security: push targets without a KeyPusher: %w", ua.StatusBadNotSupported)
 	}
-	unlock = ks.lockWith(p)
+	release := ks.lockWith(p)
+	// Released with defer unless the plan is returned: the plan generates
+	// keys with the clock and the random source of the options.
+	planned := false
+	defer func() {
+		if !planned {
+			release()
+		}
+	}()
 	if p != nil && p.closed {
 		if len(u.RemoveTargets)+len(u.AddTargets)+len(u.ModifyTargets) > 0 {
-			unlock()
 			return nil, nil, nil, ErrPusherClosed
 		}
 		p = nil // it has no part in the change of SecurityGroups any more
 	}
 	ch, err := ks.planLocked(p, u)
 	if err != nil {
-		unlock()
 		return nil, nil, nil, err
 	}
-	return p, ch, unlock, nil
+	planned = true
+	return p, ch, release, nil
 }
 
 // lockWith locks p, unless it is nil, and ks, in this order.
@@ -353,8 +362,32 @@ func (ks *KeyService) modifiedLocked(g *sksGroup, cfg SecurityGroupConfig, now t
 	return &n, false, nil
 }
 
-// commitLocked makes a change, in the stores first.
+// commitLocked makes a change, in the stores first. A store that panics or
+// ends the goroutine (runtime.Goexit) makes no change: the SecurityGroups
+// are those from before, and what the stores hold is not known, as after a
+// store that refused the push targets (SettleUpdate).
 func (ks *KeyService) commitLocked(p *KeyPusher, ch *change) (*madeChange, error) {
+	old := ks.groups
+	returned := false
+	defer func() {
+		if returned {
+			return
+		}
+		ks.groups = old
+		if ks.store != nil && len(ch.groups) > 0 {
+			ks.behind = true
+		}
+		if len(ch.targets) > 0 {
+			p.behind = true
+		}
+	}()
+	done, err := ks.commitStoredLocked(p, ch)
+	returned = true
+	return done, err
+}
+
+// commitStoredLocked is commitLocked.
+func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange, error) {
 	done := &madeChange{groups: map[string]*sksGroup{}, targets: map[string]*StoredTarget{}}
 	old := ks.groups
 	groups := maps.Clone(old)
@@ -497,13 +530,15 @@ func (ks *KeyService) tellRekeyed(securityGroupID string) {
 
 // undoUpdate undoes a change.
 func (ks *KeyService) undoUpdate(p *KeyPusher, ch *change, done *madeChange) error {
-	unlock := ks.lockWith(p)
-	back, err := ks.planUndoLocked(p, ch, done)
-	var undone *madeChange
-	if err == nil {
-		undone, err = ks.commitLocked(p, back)
-	}
-	unlock()
+	var back *change
+	undone, err := func() (*madeChange, error) {
+		defer ks.lockWith(p)()
+		var err error
+		if back, err = ks.planUndoLocked(p, ch, done); err != nil {
+			return nil, err
+		}
+		return ks.commitLocked(p, back)
+	}()
 	if err != nil {
 		return err
 	}

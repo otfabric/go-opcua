@@ -317,22 +317,26 @@ func (s *Server) bumpNodeVersion(vid *ua.NodeID) {
 	if p == nil {
 		return
 	}
-	// Two updates of one node must not both read the same version.
-	s.nsMeta.versionMu.Lock()
-	next := "1"
-	if dv := p.Value(); dv != nil && dv.Value != nil {
-		if cur, ok := dv.Value.Value().(string); ok {
-			if v, err := strconv.ParseUint(cur, 10, 64); err == nil && v < 1<<63 {
-				next = strconv.FormatUint(v+1, 10)
+	func() {
+		// Two updates of one node must not both read the same version. The
+		// value function of p may be the application's
+		// (Node.SetValueFunc), which may panic or end the goroutine.
+		s.nsMeta.versionMu.Lock()
+		defer s.nsMeta.versionMu.Unlock()
+		next := "1"
+		if dv := p.Value(); dv != nil && dv.Value != nil {
+			if cur, ok := dv.Value.Value().(string); ok {
+				if v, err := strconv.ParseUint(cur, 10, 64); err == nil && v < 1<<63 {
+					next = strconv.FormatUint(v+1, 10)
+				}
 			}
 		}
-	}
-	_, _ = p.setAttribute(ua.AttributeIDValue, &ua.DataValue{
-		EncodingMask:    ua.DataValueValue | ua.DataValueSourceTimestamp,
-		Value:           ua.MustVariant(next),
-		SourceTimestamp: time.Now(),
-	})
-	s.nsMeta.versionMu.Unlock()
+		_, _ = p.setAttribute(ua.AttributeIDValue, &ua.DataValue{
+			EncodingMask:    ua.DataValueValue | ua.DataValueSourceTimestamp,
+			Value:           ua.MustVariant(next),
+			SourceTimestamp: time.Now(),
+		})
+	}()
 	s.ChangeNotification(vid)
 }
 
