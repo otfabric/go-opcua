@@ -807,18 +807,36 @@ func TestCallbackExitAllocs(t *testing.T) {
 }
 
 // exitingLimits ends the goroutine in OnLimit.
-type exitingLimits struct{ countingMetrics }
+type exitingLimits struct {
+	countingMetrics
+	calls atomic.Int32
+}
 
-func (*exitingLimits) OnLimit(LimitKind, string) { runtime.Goexit() }
+func (m *exitingLimits) OnLimit(LimitKind, string) {
+	m.calls.Add(1)
+	runtime.Goexit()
+}
 
-// TestCallbackExitOnLimit: an OnLimit that ends the goroutine is logged; the
-// limit is counted.
+// TestCallbackExitOnLimit: an OnLimit that ends its goroutine does not end
+// the goroutine that reached the limit, which OnLimit does not run on; it is
+// logged, the limit is counted, and the next calls are made.
 func TestCallbackExitOnLimit(t *testing.T) {
 	var log exitLog
-	l := newLimitCounters(&exitingLimits{}, slog.New(slog.NewTextHandler(&log, nil)))
-	onGoroutine(func() { l.hit(0, "opc.tcp", 1) })
-	require.Equal(t, uint64(1), l.n[0].Load())
-	require.Contains(t, log.String(), "OnLimit ended its goroutine")
+	m := &exitingLimits{}
+	l := newLimitCounters(m, slog.New(slog.NewTextHandler(&log, nil)))
+	l.hit(0, "opc.tcp", 2)
+	l.hit(1, "opc.tcp", 1)
+	settleReports(t, l.reports)
+	require.Equal(t, uint64(2), l.n[0].Load())
+	require.Equal(t, int32(3), m.calls.Load())
+	require.Equal(t, 3, strings.Count(log.String(), "OnLimit ended its goroutine"))
+	require.Zero(t, l.dropped())
+
+	// Without a logger the exits are not logged, and the calls made.
+	l = newLimitCounters(m, nil)
+	l.hit(0, "", 1)
+	settleReports(t, l.reports)
+	require.Equal(t, int32(4), m.calls.Load())
 }
 
 // TestCallbackExitOutsideDispatcher: serve called without a dispatcher (no

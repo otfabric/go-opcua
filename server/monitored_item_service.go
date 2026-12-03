@@ -532,8 +532,9 @@ func (s *MonitoredItemService) CreateMonitoredItems(ctx context.Context, sc *uas
 		return nil, err
 	}
 	// The aggregate configuration comes from the history provider, which
-	// is not called with Mu held; nor are the AccessController and the value
-	// functions of the items, nor any of them with the lock of the request.
+	// is not called with Mu held; nor are the AccessController, the value
+	// functions of the items and the NameSpaces that check their filters, nor
+	// any of them with the lock of the request.
 	var cfgs map[int]aggregate.Config
 	var checks []itemCheck
 	outside(ctx, func(ctx context.Context) {
@@ -562,11 +563,47 @@ func answerSampled(ctx context.Context, resp ua.Response, err error) {
 }
 
 // itemCheck is what checkItemsToCreate finds about an item to create: the
-// status that refuses it, and whether the user may not read the node of one
-// that is created all the same.
+// status that refuses it, whether the user may not read the node of one
+// that is created all the same, and its filter.
 type itemCheck struct {
 	status ua.StatusCode
 	denied bool
+	filter itemFilter
+}
+
+// itemFilter is the filter of a MonitoredItem to create or modify, checked
+// against the address space before MonitoredItemService.Mu is taken: the
+// check of a deadband reads the Variable (its DataType, Value and EURange,
+// which a value function or a NameSpace of the application may give), and
+// that of an EventFilter the types of the NameSpaces. An AggregateFilter is
+// checked with the lock held, without code of the application.
+type itemFilter struct {
+	// data is the DataChangeFilter of a data item.
+	data dataChangeFilter
+	// event and result are the EventFilter of an event item and its
+	// EventFilterResult.
+	event  *EventMonitoredItem
+	result *ua.ExtensionObject
+	// status refuses the filter.
+	status ua.StatusCode
+}
+
+// checkFilter checks the filter of params for an item of rv, an event item or
+// a data item whose deadband is checked when the user may read it (not
+// denied). It calls code of the application: the caller holds no lock.
+func (s *MonitoredItemService) checkFilter(rv *ua.ReadValueID, params *ua.MonitoringParameters, isEvent, denied bool) itemFilter {
+	var eo *ua.ExtensionObject
+	if params != nil {
+		eo = params.Filter
+	}
+	var f itemFilter
+	switch {
+	case isEvent:
+		f.event, f.result, f.status = s.parseEventFilter(eo)
+	case aggregateFilterOf(eo) == nil:
+		f.data, f.status = s.parseDataChangeFilter(rv, eo, denied)
+	}
+	return f
 }
 
 // checkItemsToCreate tells for each item to create whether its node exists
@@ -599,8 +636,12 @@ func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.
 		} else {
 			checks[i].status = st
 		}
-		if checks[i].status == ua.StatusOK && it.ItemToMonitor.AttributeID == ua.AttributeIDEventNotifier {
+		isEvent := it.ItemToMonitor.AttributeID == ua.AttributeIDEventNotifier
+		if checks[i].status == ua.StatusOK && isEvent {
 			checks[i].status = s.SubService.srv.eventNotifierStatus(it.ItemToMonitor.NodeID)
+		}
+		if checks[i].status == ua.StatusOK {
+			checks[i].filter = s.checkFilter(it.ItemToMonitor, it.RequestedParameters, isEvent, checks[i].denied)
 		}
 	}
 	return checks
@@ -746,7 +787,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 			if af := aggregateFilterOf(itemreq.RequestedParameters.Filter); af != nil {
 				agg, st = newAggregateItem(itemreq.ItemToMonitor, af, cfgs[i], ts, samplingMS, pubMS, time.Now())
 			} else {
-				filter, st = s.parseDataChangeFilter(itemreq.ItemToMonitor, itemreq.RequestedParameters.Filter, checks[i].denied)
+				filter, st = checks[i].filter.data, checks[i].filter.status
 			}
 			if st != ua.StatusOK {
 				res[i] = &ua.MonitoredItemCreateResult{
@@ -779,7 +820,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 		// Check for event monitoring (AttributeIDEventNotifier with EventFilter).
 		var filterResult *ua.ExtensionObject
 		if isEventItem {
-			emi, efr, st := s.parseEventFilter(itemreq.RequestedParameters.Filter)
+			emi, efr, st := checks[i].filter.event, checks[i].filter.result, checks[i].filter.status
 			if st != ua.StatusOK {
 				res[i] = &ua.MonitoredItemCreateResult{
 					StatusCode:   st,
@@ -870,12 +911,12 @@ func (s *MonitoredItemService) ModifyMonitoredItems(ctx context.Context, sc *uas
 	}
 
 	var cfgs map[uint32]aggregate.Config
-	var denied map[uint32]bool
+	var checks []modifyCheck
 	outside(ctx, func(context.Context) {
 		cfgs = s.modifyAggregateConfigs(sub, req.ItemsToModify)
-		denied = s.deniedItems(sub, req.ItemsToModify)
+		checks = s.checkItemsToModify(sub, req.ItemsToModify)
 	})
-	resp, samples, err := s.modifyItems(req, cfgs, denied)
+	resp, samples, err := s.modifyItems(req, cfgs, checks)
 	answerSampled(ctx, resp, err)
 	outside(ctx, func(context.Context) { s.takeSamples(samples, "sampling a monitored item for a request") })
 	return resp, err
@@ -951,9 +992,10 @@ func (s *MonitoredItemService) takeSamples(samples []itemSample, what string) {
 }
 
 // modifyItems modifies the items of req, given their aggregate
-// configurations and those that the user may not read, and begins the
-// samples of those that start to report values or to calculate them.
-func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, cfgs map[uint32]aggregate.Config, denied map[uint32]bool) (_ ua.Response, samples []itemSample, _ error) {
+// configurations and checks, and begins the samples of those that start to
+// report values or to calculate them. An item that was deleted since it was
+// checked is Bad_MonitoredItemIdInvalid.
+func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, cfgs map[uint32]aggregate.Config, checks []modifyCheck) (_ ua.Response, samples []itemSample, _ error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -965,8 +1007,8 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 	results := make([]*ua.MonitoredItemModifyResult, len(req.ItemsToModify))
 	for i, item := range req.ItemsToModify {
 		var mi *MonitoredItem
-		if item != nil {
-			mi = s.itemOf(sub, item.MonitoredItemID)
+		if item != nil && i < len(checks) && s.itemOf(sub, item.MonitoredItemID) == checks[i].item {
+			mi = checks[i].item
 		}
 		if mi == nil {
 			results[i] = &ua.MonitoredItemModifyResult{
@@ -990,7 +1032,7 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 		sample := false
 		var queueLimit uint32
 		if item.RequestedParameters != nil && mi.isEvent {
-			emi, efr, st := s.parseEventFilter(item.RequestedParameters.Filter)
+			emi, efr, st := checks[i].filter.event, checks[i].filter.result, checks[i].filter.status
 			if st != ua.StatusOK {
 				results[i] = &ua.MonitoredItemModifyResult{
 					StatusCode:   st,
@@ -1012,7 +1054,7 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 			if af := aggregateFilterOf(item.RequestedParameters.Filter); af != nil {
 				agg, st = newAggregateItem(mi.Req.ItemToMonitor, af, cfgs[mi.ID], ts, sampling, pubMS, time.Now())
 			} else {
-				filter, st = s.parseDataChangeFilter(mi.Req.ItemToMonitor, item.RequestedParameters.Filter, denied[mi.ID])
+				filter, st = checks[i].filter.data, checks[i].filter.status
 			}
 			if st != ua.StatusOK {
 				results[i] = &ua.MonitoredItemModifyResult{

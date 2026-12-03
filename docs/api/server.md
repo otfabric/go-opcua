@@ -4745,7 +4745,7 @@ The default is 4. Zero or a negative value selects the default.
 func WithMetrics(m ServerMetrics) Option
 ```
 
-WithMetrics sets a metrics callback handler for the server. All methods are called synchronously; implementations must be non-blocking. If m also implements [ResourceMetrics](#type-resourcemetrics), it is told about every limit the server reaches (see [Server.ResourceUsage](#func-server-resourceusage)).
+WithMetrics sets a metrics callback handler for the server. The methods of ServerMetrics are called synchronously; implementations must be non-blocking. If m also implements [ResourceMetrics](#type-resourcemetrics), it is told about every limit the server reaches, after the fact and on a goroutine of its own (see [Server.ResourceUsage](#func-server-resourceusage)).
 
 #### func WithModelChangeEvents
 
@@ -4808,7 +4808,7 @@ func WithParallelSessions(enabled bool) Option
 
 WithParallelSessions sets whether the requests of different sessions are handled in parallel. It is on by default: a slow Method, value function or history provider holds up only the session whose request it serves, and the application code the server calls ([MethodHandler](#type-methodhandler), [ValueFunc](#type-valuefunc), [HistoryProvider](#type-historyprovider), [AccessController](#type-accesscontroller), the validators of user tokens) may be called concurrently for different sessions. The requests of one session are handled one after the other, in the order they arrived.
 
-Some application code is still called while other sessions wait, and must return promptly: a Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod); the AccessController in services other than Read, Call, HistoryRead, HistoryUpdate, the MonitoredItem services and Publish; the value function of a Variable that a client writes or queries, or has a MonitoredItem with a deadband of; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value; the [SessionObserver](#type-sessionobserver).
+Some application code is still called while other sessions wait, and must return promptly: a Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod); the AccessController in services other than Read, Call, HistoryRead, HistoryUpdate, the MonitoredItem services and Publish; the value function of a Variable that a client writes or queries; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value; the [SessionObserver](#type-sessionobserver).
 
 WithParallelSessions(false) restores the behaviour of v1.42 and earlier: one goroutine handles the requests of every session in turn.
 
@@ -5785,7 +5785,11 @@ type ResourceMetrics interface {
 
 ResourceMetrics is told every time a limit of the server is reached. The value given to [WithMetrics](#func-withmetrics) receives the calls if it implements this interface as well as [ServerMetrics](#type-servermetrics); a ServerMetrics without OnLimit is used as before.
 
-OnLimit is called synchronously on the goroutine that reached the limit, once per refused or dropped thing, and must not block: increment a counter. transport is "opc.tcp", "opc.wss", "opc.https" or "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted, LimitRequestRefused and LimitRequestBackpressure, and LimitHandshakeDelayed and LimitHandshakeRefused of OpenSecureChannel and TLS handshakes, and empty for the other kinds and for those of CreateSession and ActivateSession. For the queue kinds it is called with locks of the subscription held: it may call [Server.ResourceUsage](#func-server-resourceusage), which takes none of them, but no other method of the Server. A panicking OnLimit is recovered and logged. OnLimit must return: one that ends its goroutine (runtime.Goexit) is logged, and for the queue kinds the locks of the subscription it was called with stay held.
+OnLimit is called once per refused or dropped thing, after the fact: the server decides and counts under its locks, and tells OnLimit afterwards on a goroutine of its own, never on the goroutine that reached the limit and never with a lock of the server held. So when OnLimit runs the refusal is made, the count of [Server.ResourceUsage](#func-server-resourceusage) (Rejected) includes it, and the response that carries a refused status may have been sent already; what OnLimit reads of the server is its state at that later moment. The calls come in the order the limits were reached, one at a time, and may come after [Server.Close](#func-server-close) returned for limits reached before. OnLimit may call any method of the Server.
+
+transport is "opc.tcp", "opc.wss", "opc.https" or "opcua+uajson" for LimitConnectionRefused, LimitConnectionEvicted, LimitRequestRefused and LimitRequestBackpressure, and LimitHandshakeDelayed and LimitHandshakeRefused of OpenSecureChannel and TLS handshakes, and empty for the other kinds and for those of CreateSession and ActivateSession.
+
+OnLimit should return promptly: increment a counter. While it does not, the server goes on and up to 1024 reports wait for it; those beyond are not made and are counted by [Server.LimitReportsDropped](#func-server-limitreportsdropped) (Rejected counts them all the same). A panicking OnLimit is recovered and logged. One that ends its goroutine (runtime.Goexit) is logged, and the next reports are made on another goroutine.
 
 ### type ResourceUsage
 
@@ -6988,6 +6992,14 @@ func (s *Server) KeyCredentials(resourceURI string) []pubsub.KeyCredential
 ```
 
 KeyCredentials returns the KeyCredentials of [WithKeyCredentials](#func-withkeycredentials) or [WithManagedKeyCredentials](#func-withmanagedkeycredentials) with a ResourceUri, with their secrets: the KeyCredentials of an sks.EndpointDialer.
+
+#### func (Server) LimitReportsDropped
+
+```go
+func (s *Server) LimitReportsDropped() uint64
+```
+
+LimitReportsDropped is the number of [ResourceMetrics.OnLimit](#func-resourcemetrics-onlimit) calls that were not made because 1024 reports already waited for an OnLimit that did not return. ResourceUsage().Rejected counts those limits all the same.
 
 #### func (Server) Namespace
 

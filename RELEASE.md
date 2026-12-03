@@ -18,6 +18,13 @@ and counted. Without it nothing changes: the client waits for the channel, as it
 did, and the documentation now says so
 ([client guide](docs/client-guide.md#delivery-to-the-channel)).
 
+The server calls no code of the application with a lock of its subscriptions, its sessions
+or its resource accounting held: `ResourceMetrics.OnLimit` is told after the fact, on a
+goroutine of its own, and the filters of MonitoredItems are checked against the address
+space before the subscriptions are locked. An `OnLimit` that blocks, panics or ends its
+goroutine holds up no request, subscription or connection. Check
+[docs/upgrading.md](docs/upgrading.md#to-v1520) before the upgrade.
+
 ### Breaking
 
 - ua: `DecodeXML` refuses the content of an XmlElement, and the body of an ExtensionObject
@@ -61,6 +68,20 @@ did, and the documentation now says so
   critical. Trust lists that the application sets (`PushManagement.TrustList`,
   `SetGroupTrustList`, `SetClientTrustList`) and the certificates the library makes are
   not affected. See [docs/upgrading.md](docs/upgrading.md#to-v1520).
+- server: `ResourceMetrics.OnLimit` is called after the limit was reached, counted and
+  the locks were released, on a goroutine of the server for it, one call at a time in the
+  order the limits were reached. It was called on the goroutine that reached the limit,
+  for the queue kinds with locks of the subscription held. When it runs now the refusal is
+  made, `ResourceUsage().Rejected` counts it, and the response with the refused status may
+  have been sent; it may come after `Server.Close` returned, for limits reached before.
+  It may call any method of the server. While it does not return, up to 1024 reports wait
+  and the calls beyond them are dropped and counted (`Server.LimitReportsDropped`);
+  `Rejected` counts every limit. No option restores the synchronous call: it ran code of
+  the application under the locks of the protocol, and one that did not return held them
+  for good. Consumers: an `OnLimit` that increments counters, as OBSERVABILITY.md shows,
+  needs nothing. One that reads the state of the server at the moment of the limit, or
+  blocks to slow the server down, sees the later state and slows nothing. opcuactl and
+  opcua-interop do not implement `ResourceMetrics`.
 
 ### Added
 
@@ -79,12 +100,30 @@ did, and the documentation now says so
 - client: `Subscription.DeliveryStats` with `DeliveryStats` (`Queued`, `Delivered`,
   `Dropped`, `Discarded`) and `DeliveryPolicy.String`. The first drop of a subscription is
   logged at Warn.
+- server: `Server.LimitReportsDropped`, the number of `OnLimit` calls not made because
+  1024 reports already waited for an `OnLimit` that did not return.
 
 ### Changed
 
 - server: the errors that certificate management ignores when it validates a certificate
   (CloseAndUpdate, AddCertificate, UpdateCertificate) are logged at Warn also with
   auditing off; they were logged with the audit events only.
+
+### Fixed
+
+- server: the DataChangeFilter of CreateMonitoredItems and ModifyMonitoredItems is checked
+  against its Variable (the DataType, the Value and the EURange that a value function or a
+  `NameSpace` of the application gives), and an EventFilter against the types of the
+  NameSpaces, before the MonitoredItems are locked and without the lock of the request.
+  They were checked with both held, so a value function that called back into the
+  subscriptions (`ChangeNotification`, `EmitEvent`) did not return, and a slow one held up
+  the publishing of every subscription. An item deleted between the check and the change
+  is `Bad_MonitoredItemIdInvalid`, as before.
+- server: the logger is called after the lock of the subscriptions, of the sessions or of
+  the secure channels is released when DeleteSubscriptions deletes a subscription, a
+  session is looked up or closed with an unknown AuthenticationToken, and a channel is
+  registered or one is closed to make room. A handler that panicked there left the lock
+  held, and one that was slow held up the requests of every session.
 
 ### Documentation
 
@@ -94,6 +133,8 @@ did, and the documentation now says so
   API.md, the client guide (core capacities and
   [delivery to the channel](docs/client-guide.md#delivery-to-the-channel)), ERRORS.md and
   [OBSERVABILITY.md](OBSERVABILITY.md#subscription-delivery-client) describe what it does.
+- The callbacks of the application that the server still calls with a lock held, and
+  why, are listed in [SECURITY.md](SECURITY.md#callbacks-of-the-application).
 
 ### Tests
 

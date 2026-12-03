@@ -822,13 +822,14 @@ func (s *SubscriptionService) DeleteSubscriptions(ctx context.Context, sc *uasc.
 			results[i] = ua.StatusBadSubscriptionIDInvalid
 			continue
 		}
-		s.srv.cfg.logger.Info("subscription deleted by client", "sub_id", subid)
 		removed[subid] = s.removeNeedsLock(subid)
 		results[i] = ua.StatusOK
 	}
 	s.Mu.Unlock()
 
 	for subid, sub := range removed {
+		// The logger is application code: it is not called with s.Mu held.
+		s.srv.cfg.logger.Info("subscription deleted by client", "sub_id", subid)
 		s.finishDelete(subid, sub)
 	}
 	if len(removed) > 0 {

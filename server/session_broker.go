@@ -596,11 +596,12 @@ func (sb *sessionBroker) activate(s *session) (reactivated, ok bool) {
 func (sb *sessionBroker) Close(authToken *ua.NodeID) error {
 	sb.mu.Lock()
 	s := sb.s[authToken.String()]
-	if s == nil {
-		sb.logger.Warn("sessionBroker.Close: error looking up session", "auth_token", authToken)
-	}
 	delete(sb.s, authToken.String())
 	sb.mu.Unlock()
+	if s == nil {
+		// The logger is application code: it is not called with sb.mu held.
+		sb.logger.Warn("sessionBroker.Close: error looking up session", "auth_token", authToken)
+	}
 
 	if s != nil && sb.removed != nil {
 		sb.removed(s, SessionClosedByClient)
@@ -689,20 +690,21 @@ func (sb *sessionBroker) reopen() {
 
 func (sb *sessionBroker) Session(authToken *ua.NodeID) *session {
 	sb.mu.Lock()
-	defer sb.mu.Unlock()
-
 	s := sb.s[authToken.String()]
+	// Every service request looks its session up, so this is where the
+	// session timeout is restarted, under sb.mu as the reaper reaps. A
+	// session that has timed out stays closed although the reaper has not
+	// removed it yet (Part 4 §5.7.2).
+	alive := s != nil && s.touchIfAlive(time.Now())
+	sb.mu.Unlock()
 	if s == nil {
+		// The logger is application code: it is not called with sb.mu held.
 		sb.logger.Warn("sessionBroker.Session: error looking up session", "auth_token", authToken)
 		return nil
 	}
-	// Every service request looks its session up, so this is where the
-	// session timeout is restarted. A session that has timed out stays
-	// closed although the reaper has not removed it yet (Part 4 §5.7.2).
-	if !s.touchIfAlive(time.Now()) {
+	if !alive {
 		return nil
 	}
-
 	return s
 }
 
