@@ -98,7 +98,10 @@ func (w *clientWarnings) get() []opcua.ClientSecurityEvent {
 // OpenSecureChannel and CreateSession.
 func TestSecurity_ClientCertificateUsage(t *testing.T) {
 	srvID := p256App(t, "usage server", serverAppURI, kuSelf, true, false, nil)
-	legacy := p256App(t, "legacy client", "urn:legacy:client", kuSelf|x509.KeyUsageCRLSign, true, true, nil)
+	// The uses Table 50 asks of a self-signed application instance certificate,
+	// with the cA flag TRUE and no cRLSign: it has not the authority of a CA
+	// (with cRLSign it would be a CA certificate with a URI, which may issue).
+	legacy := p256App(t, "legacy client", "urn:legacy:client", kuSelf, true, true, nil)
 
 	for _, tc := range []struct {
 		name   string

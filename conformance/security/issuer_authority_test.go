@@ -67,7 +67,11 @@ func TestSecurity_IssuerAuthority(t *testing.T) {
 				_, u := newServer(t,
 					server.ApplicationIdentity(srvID.Cert, srvID.Key),
 					server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt),
-					server.WithClientTrustList(tc.list), server.WithTrustListValidation(suppress))
+					server.WithClientTrustList(tc.list), server.WithTrustListValidation(suppress),
+					// The legacy application has the cA flag TRUE and its revocation
+					// is not checked: CAFlagAccept accepts it as itself (Table 50)
+					// and gives it no authority to issue.
+					server.WithClientCertificateCAFlag(server.CAFlagAccept))
 				ep := endpointFor(t, u, ua.SecurityPolicyURIECCNistP256, ua.MessageSecurityModeSignAndEncrypt)
 				c, err := dialClient(t, u, opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
 					opcua.Certificate(tc.client.Cert), opcua.PrivateKeySigner(tc.client.Key), opcua.TrustedCertificates(srvID.X509))
