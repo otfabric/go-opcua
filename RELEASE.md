@@ -148,6 +148,13 @@ counter, never waited for, and nothing at all without one
 - `ResourceMetrics.OnLimit` must return: for the queue kinds it is called with locks of
   the subscription held.
 
+### Tests
+
+- Interop: the adapter images are those of opcua-interop v0.24.0, and o6-python 3.1.1 is a
+  new peer with a ledger of its own (`interop/testdata/ledger-o6-python.json`). o6 is a
+  Python layer over open62541, so its rows show that go-opcua works with that layer, not
+  with a second independent implementation ([INTEROP.md](INTEROP.md#go-opcua--o6-python)).
+
 ---
 
 ## v1.50.0

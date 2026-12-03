@@ -21,8 +21,9 @@ OPC UA for Go: client, server, PubSub and OPC UA FX in one library.
   roles and permissions. A connection without security has to be asked for.
 - **Tested against six other stacks**, as client and as server: open62541 (C),
   Eclipse Milo (Java), async-opcua (Rust), UA-.NETStandard (C#), node-opcua
-  (TypeScript) and asyncua (Python). Each result is in a
-  [ledger](#interop-evidence), with what is not verified.
+  (TypeScript) and asyncua (Python), and also against o6-python, a Python
+  layer over open62541. Each result is in a [ledger](#interop-evidence), with
+  what is not verified.
 - **Made for operation.** `context` on every call, reconnection that recovers
   subscriptions, retries, `slog` logging and metrics hooks.
 
@@ -248,7 +249,7 @@ when to choose one of them.
 Each ledger row is one capability in one direction (go-opcua client to peer
 server, or peer client to go-opcua server), checked by a test against a pinned
 container of the peer from [opcua-interop](https://github.com/otfabric/opcua-interop)
-v0.23.1. `unsupported` rows record what the peer (or its adapter) lacks or where it
+v0.24.0. `unsupported` rows record what the peer (or its adapter) lacks or where it
 deviates from the specification; the test pins that behaviour or skips with the
 reason. `unverified` rows carry the reason they are still open
 ([`interop/GAPS.md`](interop/GAPS.md)).
@@ -260,6 +261,11 @@ reason. `unverified` rows carry the reason they are still open
 | UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 291 | 0 | 136 | 28 | 47 |
 | node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 202 | 4 | 227 | 22 | 47 |
 | asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 169 | 0 | 258 | 28 | 47 |
+| o6-python ¹ | [`ledger-o6-python.json`](interop/testdata/ledger-o6-python.json) | 183 | 0 | 244 | 28 | 47 |
+
+¹ o6-python is a Python layer over open62541 (master commit `c100bd57`), not an
+independent stack: its rows show that go-opcua works with that layer
+([INTEROP.md](INTEROP.md#go-opcua--o6-python)).
 
 Interop with these stacks found and fixed go-opcua defects that a Go-to-Go
 test cannot show, among them the RSA-OAEP-SHA256 block size (UA-.NETStandard),

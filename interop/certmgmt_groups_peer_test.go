@@ -126,10 +126,7 @@ func TestCertMgmtPushGroups_GoClient_PeerServers(t *testing.T) {
 			})
 
 			t.Run("coverage/certmgmt.push.transaction-diagnostics/"+p.direction, func(t *testing.T) {
-				extra, _, err := testpki.SelfSigned("go-opcua interop diagnostics "+p.name, "urn:otfabric:interop:diagnostics")
-				if err != nil {
-					t.Fatal(err)
-				}
+				extra := pushApplicationCert(t, "go-opcua interop diagnostics "+p.name, "urn:otfabric:interop:diagnostics")
 				g := gds.New(pushClient(t, h.endpoint, true))
 				if err := g.AddCertificate(ctx, extra, true); err != nil {
 					t.Fatalf("AddCertificate: %v", err)

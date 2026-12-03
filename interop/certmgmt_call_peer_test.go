@@ -83,6 +83,11 @@ func TestCertMgmtPush_AsyncuaClientCall_GoServer(t *testing.T) {
 		pki: "asyncua-client", direction: "asyncua-client-to-go-server", caps: allCallCaps})
 }
 
+func TestCertMgmtPush_O6PythonClientCall_GoServer(t *testing.T) {
+	runCertMgmtCallPeer(t, callPeer{name: "o6-python", env: o6PythonEnv, image: defaultO6PythonImage,
+		pki: o6PythonClientPKI, direction: dirO6PythonClientToGoServer, caps: allCallCaps})
+}
+
 func TestCertMgmtPush_AsyncOpcuaClientCall_GoServer(t *testing.T) {
 	runCertMgmtCallPeer(t, callPeer{name: "async-opcua", env: asyncOpcuaEnv, image: defaultAsyncOpcuaImage,
 		pki: "async-opcua-client", direction: "async-opcua-client-to-go-server", caps: allCallCaps})

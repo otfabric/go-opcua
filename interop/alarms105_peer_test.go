@@ -75,6 +75,17 @@ func TestGoServer_AsyncuaClient_Alarms105(t *testing.T) {
 	t.Run("coverage/alarms.audit-events/asyncua-client-to-go-server", p.assertAudit)
 }
 
+func TestGoServer_O6PythonClient_Alarms105(t *testing.T) {
+	requireAdapterOp(t, o6PythonEnv, defaultO6PythonImage, "call")
+	requireAdapterOp(t, o6PythonEnv, defaultO6PythonImage, "event-subscribe")
+	p := startAlarms105(t, runO6PythonClientResult)
+	t.Run("coverage/alarms.alarm-state-methods/o6-python-client-to-go-server", p.assertStateMethods)
+	t.Run("coverage/alarms.dialog/o6-python-client-to-go-server", p.assertDialog)
+	t.Run("coverage/alarms.branches/o6-python-client-to-go-server", p.assertBranches)
+	t.Run("coverage/alarms.alarm-groups/o6-python-client-to-go-server", p.assertGroups)
+	t.Run("coverage/alarms.audit-events/o6-python-client-to-go-server", p.assertAudit)
+}
+
 // alarms105Peer is the go-opcua server fixture of the v1.05 alarm tests and
 // the adapter client that drives it.
 type alarms105Peer struct {

@@ -70,7 +70,7 @@ selfintegration: ## Run integration tests (Go client vs in-process Go server)
 	@go test -count=1 -race -v -tags=integration ./tests/go...
 
 interop: ## Run interop tests against opcua-interop adapter images (-tags=interop)
-	@echo "Running interop tests (the adapter images of the six pinned peers)"
+	@echo "Running interop tests (the adapter images of the seven pinned peers)"
 	# Suite is ~10m locally / slower on CI GHA runners; keep headroom under the
 	# workflow job timeout-minutes (45). Do not use 600s — it flakes at the edge.
 	@go test -count=1 -tags=interop -timeout 45m ./interop/...

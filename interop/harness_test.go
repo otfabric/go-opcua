@@ -18,7 +18,7 @@
 //	MILO_IMAGE                 Docker image for the Milo adapter      (default: digest pin below)
 //	OPCUA_INTEROP_FIXTURE_DIR  Directory containing baseline.json     (default: testdata)
 //	OPCUA_INTEROP_PKI_DIR      Root of the test PKI tree, with the ECC certificates of
-//	                           opcua-interop v0.23.1 certs/generate.sh (default: ../../opcua-interop/certs/test-pki)
+//	                           opcua-interop v0.24.0 certs/generate.sh (default: ../../opcua-interop/certs/test-pki)
 //	OPCUA_INTEROP_REQUIRE_CAPABILITIES=1
 //	                           Fail instead of skip when the image lacks an operation or
 //	                           feature the suite has evidence for, or the PKI is missing.
@@ -70,18 +70,18 @@ const (
 	// opcua-interop tags are immutable: on a new release update the version
 	// and the digests below in lockstep (harness defaults, interop.yml,
 	// INTEROP.md, coverage.json, render-interop-coverage).
-	interopVersion = "v0.23.1"
+	interopVersion = "v0.24.0"
 
-	// Digests are the GHCR multi-arch indexes of the v0.23.1 publication
-	// (the async-opcua, dotnet, node-opcua and asyncua defaults are in their
+	// Digests are the GHCR multi-arch indexes of the v0.24.0 publication
+	// (the async-opcua, dotnet, node-opcua, asyncua and o6-python defaults are in their
 	// *_harness_test.go files):
-	// https://github.com/otfabric/opcua-interop/releases/tag/v0.23.1
-	// https://github.com/otfabric/opcua-interop/actions/runs/46469983162
+	// https://github.com/otfabric/opcua-interop/releases/tag/v0.24.0
+	// https://github.com/otfabric/opcua-interop/actions/runs/47083403745
 	// A capability-gated test fails (it does not skip) when a default image
 	// is not the release named by interopVersion: see requirePinnedVersion.
 
-	defaultOpen62541Image = "ghcr.io/otfabric/opcua-interop-open62541@sha256:a76a9c7bb9353ebecfed73bc629dc1b6fa0d2368acb36825713200f110173b26"
-	defaultMiloImage      = "ghcr.io/otfabric/opcua-interop-milo@sha256:35127f71b974e51e2580d586aeb751fde6a92fdd7845afa9e40d1b5b265f31b3"
+	defaultOpen62541Image = "ghcr.io/otfabric/opcua-interop-open62541@sha256:2736af50c362238c81ed98e781d2c07a01c858366fb96f4175270cf88c604a72"
+	defaultMiloImage      = "ghcr.io/otfabric/opcua-interop-milo@sha256:200b00bd47036e4ec2905b8db39d9eaebeff8be3a5e7770b6da650ba26299c99"
 	defaultFixtureDir     = "testdata"
 
 	interopNamespaceURI = "urn:otfabric:opcua-interop:model"

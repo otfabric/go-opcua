@@ -22,6 +22,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -133,6 +134,31 @@ var pushPeers = []pushPeer{
 		direction: dirGoClientToDotnetServer, roles: true},
 	{name: "node-opcua", env: nodeOpcuaEnv, image: defaultNodeOpcuaImage, pki: "node-opcua-server",
 		direction: "go-client-to-node-opcua-server", roles: true, applyIdle: ua.StatusBadNothingToDo},
+	// o6-python: open62541's push management (a later commit than the
+	// open62541 adapter) behind o6's roles: the SecurityAdmin user of the
+	// push fixture on a SignAndEncrypt session.
+	{name: "o6-python", env: o6PythonEnv, image: defaultO6PythonImage, pki: o6PythonServerPKI,
+		direction: dirGoClientToO6PythonServer, roles: true, applyIdle: ua.StatusBadNothingToDo},
+}
+
+// pushApplicationCert is a self-signed application instance certificate
+// with the KeyUsage of Part 6 §6.2.2 for an RSA key, keyCertSign included
+// because it signs itself. open62541 after v1.5.10 (o6-python) checks the
+// KeyUsage of a certificate added to the DefaultApplicationGroup and refuses
+// one without these bits with Bad_CertificateUseNotAllowed.
+func pushApplicationCert(t *testing.T, cn, appURI string) []byte {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := testpki.CertTemplate(cn, appURI)
+	tmpl.KeyUsage |= x509.KeyUsageCertSign
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return der
 }
 
 // pushClient connects to the peer over Basic256Sha256 SignAndEncrypt, as the
@@ -214,10 +240,7 @@ func testCertMgmtPushPeerServer(t *testing.T, p pushPeer) {
 	})
 
 	t.Run("coverage/certmgmt.push.trust-list/"+p.direction, func(t *testing.T) {
-		extra, _, err := testpki.SelfSigned("go-opcua interop push "+p.name, "urn:otfabric:interop:push")
-		if err != nil {
-			t.Fatal(err)
-		}
+		extra := pushApplicationCert(t, "go-opcua interop push "+p.name, "urn:otfabric:interop:push")
 		before := readTrustList(t, ctx, h.endpoint)
 		if containsCert(before.TrustedCertificates, extra) {
 			t.Fatal("the new certificate is trusted before AddCertificate")

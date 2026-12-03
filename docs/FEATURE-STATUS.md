@@ -1,6 +1,6 @@
 # Feature status
 
-What go-opcua implements and how each area is verified. Status: v1.43.0, interop ledger pinned to opcua-interop v0.23.1. The sources of truth are the service matrix in the [features](features.md#service-support-matrix) and the ledger [interop/COVERAGE.md](../interop/COVERAGE.md); this page summarises them per area. What is out of scope or unverified is in [LIMITATIONS.md](../LIMITATIONS.md).
+What go-opcua implements and how each area is verified. Status: v1.43.0, interop ledger pinned to opcua-interop v0.24.0. The sources of truth are the service matrix in the [features](features.md#service-support-matrix) and the ledger [interop/COVERAGE.md](../interop/COVERAGE.md); this page summarises them per area. What is out of scope or unverified is in [LIMITATIONS.md](../LIMITATIONS.md).
 
 Nothing here is a conformance claim: no OPC Foundation certification has been attempted.
 
@@ -15,7 +15,7 @@ Nothing here is a conformance claim: no OPC Foundation certification has been at
 
 ## How to read the table
 
-The columns count ledger capabilities against open62541 and Eclipse Milo, the two peers of `interop/coverage.json`. A capability counts for **Client** when go-opcua's client has a verified direction against either peer, and for **Server** when either peer's client has one against go-opcua's server. **Not verified** counts capabilities with no verified direction there: the peers cannot exercise them, or they are deferred. Go-to-Go tests never count. async-opcua, UA-.NETStandard, node-opcua and asyncua keep ledgers of their own in `interop/testdata/ledger-*.json`; totals per peer are in the [README](../README.md#interop-evidence).
+The columns count ledger capabilities against open62541 and Eclipse Milo, the two peers of `interop/coverage.json`. A capability counts for **Client** when go-opcua's client has a verified direction against either peer, and for **Server** when either peer's client has one against go-opcua's server. **Not verified** counts capabilities with no verified direction there: the peers cannot exercise them, or they are deferred. Go-to-Go tests never count. async-opcua, UA-.NETStandard, node-opcua, asyncua and o6-python keep ledgers of their own in `interop/testdata/ledger-*.json`; totals per peer are in the [README](../README.md#interop-evidence).
 
 | Area | Capabilities | Client verified | Server verified | Not verified |
 |---|---:|---:|---:|---:|
@@ -53,4 +53,4 @@ These counts are a snapshot of `interop/COVERAGE.md`; when they differ, the ledg
 | Conformance (Go to Go) | `conformance/` |
 | Chaos and parallelism | `chaos/`, CI job `chaos` |
 | Fuzz | `make fuzz`, every target in CI |
-| Independent stacks | `interop/`: open62541, Milo, async-opcua, UA-.NETStandard, node-opcua, asyncua, all in every interop run ([INTEROP.md](../INTEROP.md)) |
+| Independent stacks | `interop/`: open62541, Milo, async-opcua, UA-.NETStandard, node-opcua, asyncua, all in every interop run, and o6-python, a Python layer over open62541 that is not independent of it ([INTEROP.md](../INTEROP.md)) |

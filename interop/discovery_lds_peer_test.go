@@ -866,6 +866,7 @@ func TestMulticast_GoAndPeers(t *testing.T) {
 		{"dotnet", dotnetEnv, defaultDotnetImage},
 		{"node-opcua", nodeOpcuaEnv, defaultNodeOpcuaImage},
 		{"asyncua", asyncuaEnv, defaultAsyncuaImage},
+		{"o6-python", o6PythonEnv, defaultO6PythonImage},
 	}
 	for _, p := range peers {
 		t.Run("coverage/discovery.find-servers-on-network/"+p.name+"-client-to-go-lds", func(t *testing.T) {

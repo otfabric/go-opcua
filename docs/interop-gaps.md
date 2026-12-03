@@ -8,8 +8,10 @@ test that found it skips with the reason or pins the behaviour, and the
 ledger row says `unsupported` with the same reason.
 
 Versions: the peers are open62541 1.5.10, Eclipse Milo 1.1.8, async-opcua
-0.19.0, UA-.NETStandard 2.0.2, node-opcua 2.189.0 and opcua-asyncio
-(`asyncua`) 2.1.0, as packaged by opcua-interop v0.23.1. The interop suite runs
+0.19.0, UA-.NETStandard 2.0.2, node-opcua 2.189.0, opcua-asyncio
+(`asyncua`) 2.1.0 and o6-python 3.1.1 (a Python layer over open62541 at
+master commit `c100bd57`, not an independent stack), as packaged by
+opcua-interop v0.24.0. The interop suite runs
 against them for every pull request that changes code: a test that pins a
 deviation fails when the peer no longer has it, one that skips does not. The
 entries were last read one by one against go-opcua v1.31.0 (2026-11-12);
@@ -126,6 +128,17 @@ The Global Discovery Server and GDS client (Opc.Ua.Gds.Server / .Gds.Client 2.0.
 - **Sessions:** MaxRequestMessageSize is revised to 65536; there are no server diagnostics.
 - **Strings:** go-opcua encodes an empty Go string as a null String, which asyncua reads as `None`.
 - Node management is served to the `Admin` role only; no ECC, no reverse connect, no Part 6 JSON codec, PubSub is experimental (UADP over UDP).
+
+### o6-python 3.1.1 (open62541 at `c100bd57`)
+
+o6 is a Python layer over open62541, so most of what you meet is open62541's.
+
+- **Push management:** AddCertificate to the DefaultApplicationGroup checks the KeyUsage of Part 6 §6.2.2 and refuses a certificate without it with `BadCertificateUseNotAllowed`; a self-signed certificate needs keyCertSign as well. GetCertificates, CreateSelfSignedCertificate, DeleteCertificate, the DefaultHttpsGroup trust list, TransactionDiagnostics, the certificate alarms and PFX keys are not provided; ResetToServerDefaults answers `BadNotImplemented`. Give pushed certificates the full KeyUsage.
+- **Reverse connect:** in the interop suite the client reads the endpoints over a reverse connection and then opens the secured channel to the EndpointUrl of the ReverseHello itself. The suite has not tested a client that cannot reach that URL; keep it reachable, or use a plain reverse connection, which stays on the connection the server opened.
+- **Subscriptions:** a percent deadband is refused with `BadMonitoredItemFilterUnsupported`; a TransferSubscriptions between two anonymous sessions on a None channel is refused with `BadUserAccessDenied`.
+- **Discovery:** the server is no discovery server (RegisterServer answers `BadServiceUnsupported`); no mDNS.
+- **Strings:** a null String reaches o6's Python code as an empty `str`.
+- No DiagnosticInfos for ReturnDiagnostics; no ECC, opc.wss, opc.https or JSON transport in the opcua-interop adapter.
 
 ## go-opcua defects found by interop
 

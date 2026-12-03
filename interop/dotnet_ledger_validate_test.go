@@ -77,8 +77,8 @@ func TestDotnetLedgerValid(t *testing.T) {
 	}](t, filepath.Join(dir, "testdata", "ledger-dotnet.json"))
 
 	// Keep in step with interopVersion (harness_test.go).
-	if ledger.InteropVersion != "v0.23.1" {
-		t.Errorf("interopVersion = %q, want v0.23.1", ledger.InteropVersion)
+	if ledger.InteropVersion != "v0.24.0" {
+		t.Errorf("interopVersion = %q, want v0.24.0", ledger.InteropVersion)
 	}
 	if ledger.Peer.Stack != "opcfoundation-uanetstandard" || ledger.Peer.Version == "" {
 		t.Errorf("peer = %+v, want stack opcfoundation-uanetstandard with a version", ledger.Peer)

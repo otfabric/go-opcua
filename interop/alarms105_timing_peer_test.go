@@ -72,6 +72,16 @@ func TestGoServer_AsyncuaClient_Alarms105Timing(t *testing.T) {
 	t.Run("coverage/alarms.alarm-metrics/asyncua-client-to-go-server", p.assertMetrics)
 }
 
+func TestGoServer_O6PythonClient_Alarms105Timing(t *testing.T) {
+	requireAdapterOp(t, o6PythonEnv, defaultO6PythonImage, "read")
+	requireAdapterOp(t, o6PythonEnv, defaultO6PythonImage, "call")
+	p := startAlarmTiming(t, runO6PythonClientResult)
+	t.Run("coverage/alarms.alarm-timing/o6-python-client-to-go-server", p.assertTiming)
+	t.Run("coverage/alarms.audible-sound/o6-python-client-to-go-server", p.assertAudible)
+	t.Run("coverage/alarms.first-in-group/o6-python-client-to-go-server", p.assertFirstInGroup)
+	t.Run("coverage/alarms.alarm-metrics/o6-python-client-to-go-server", p.assertMetrics)
+}
+
 // alarmTimingPeer is the go-opcua server fixture of the timing tests and the
 // adapter client that reads it.
 type alarmTimingPeer struct {
