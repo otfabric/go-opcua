@@ -292,10 +292,11 @@ func TestRegressionPanicsAreContained(t *testing.T) {
 		t.Error("the value function panic was not logged at Error level with its stack")
 	}
 
-	// 2. panic in a method handler
-	_, err = victim.CallMethod(ctx, e.objectsID(), e.methodID(), int32(13))
-	if !isStatus(err, ua.StatusBadInternalError) {
-		t.Fatalf("call of a method whose handler panics: got %v, want BadInternalError", err)
+	// 2. panic in a method handler: the operation fails, the request is
+	// answered
+	res, err := victim.CallMethod(ctx, e.objectsID(), e.methodID(), int32(13))
+	if err != nil || res.StatusCode != ua.StatusBadInternalError {
+		t.Fatalf("call of a method whose handler panics: got %v %v, want BadInternalError", res, err)
 	}
 	healthy(victim, "victim", "after the method handler panic")
 	healthy(other, "other client", "after the method handler panic")
