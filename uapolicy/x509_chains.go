@@ -27,7 +27,23 @@ func VerifyCertificateChains(certs []*x509.Certificate, roots *x509.CertPool, an
 
 // VerifyCertificateChainsAt is VerifyCertificateChains with now as the time
 // the validity periods are checked against.
+//
+// A chain is returned only when each certificate that issued another one of it
+// has the authority of a CA, not only the cA flag TRUE: an application instance
+// certificate, trusted or not, issues no certificate (OPC 10000-6 §6.2.2 Table
+// 50, §6.2.4 Table 52). Without such a chain the error wraps
+// ua.StatusBadCertificateIssuerUseNotAllowed.
 func VerifyCertificateChainsAt(certs []*x509.Certificate, roots *x509.CertPool, anchors []*x509.Certificate, now time.Time) ([][]*x509.Certificate, error) {
+	chains, err := verifyChainsAt(certs, roots, anchors, now)
+	if err != nil {
+		return nil, err
+	}
+	return authorizedChains(chains)
+}
+
+// verifyChainsAt is VerifyCertificateChainsAt without the authority of the
+// issuers.
+func verifyChainsAt(certs []*x509.Certificate, roots *x509.CertPool, anchors []*x509.Certificate, now time.Time) ([][]*x509.Certificate, error) {
 	if len(certs) == 0 || certs[0] == nil {
 		return nil, fmt.Errorf("%w: no certificate", errors.ErrInvalidCertificate)
 	}

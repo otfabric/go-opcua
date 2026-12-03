@@ -82,10 +82,30 @@ refused: check [docs/upgrading.md](docs/upgrading.md#to-v1530) before the upgrad
 
 ---
 
-## v1.52.4
+## v1.52.3
 
 **Date:** 2026-12-04
-**Previous release:** v1.52.3
+**Previous release:** v1.52.2
+
+### Security
+
+- client, server, uapolicy: a certificate that issued another certificate of a chain
+  needs the authority of a CA, not only the cA flag TRUE, which OPC 10000-6 §6.2.2
+  Table 50 accepts in application instance certificates for backward interoperability.
+  It has that authority with the cA flag TRUE, keyCertSign in its keyUsage if it has
+  one, also cRLSign if its keyUsage has keyEncipherment, dataEncipherment or
+  keyAgreement, and a keyUsage with keyCertSign and cRLSign if it has a URI in its
+  subjectAltName. A chain through any other certificate is refused with
+  `Bad_CertificateIssuerUseNotAllowed`, which no option suppresses, whether that
+  certificate is trusted, comes from IssuerCertificates or was presented by the peer.
+  An application instance certificate with the cA flag TRUE is still accepted as the
+  certificate of its own application. CA certificates with the keyUsage of a CA, also
+  with a URI, and CA certificates without a keyUsage and without a URI are not
+  affected. This applies to `TrustedCertificates`, `TrustList`,
+  `WithClientCertificateTrustList`, `WithClientTrustList`, push management and
+  `uapolicy.VerifyCertificate` / `VerifyCertificateChains`
+  ([security guide](docs/security.md#which-certificates-issue-certificates)).
+  No API changes.
 
 ### Fixed
 

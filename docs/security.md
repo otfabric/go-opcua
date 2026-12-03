@@ -1622,6 +1622,42 @@ accept partial or complete chains" (OPC 10000-6 §6.2.6), but open62541 1.5.10 a
 async-opcua 0.19.0 clients do not connect to a server that sends them
 ([interop-gaps.md](interop-gaps.md)).
 
+### Which certificates issue certificates
+
+A trust list holds application instance certificates, trusted for themselves
+(OPC 10000-6 §6.2.2 Table 50), and CA certificates, trusted for the
+certificates they issue (§6.2.4 Table 52). Both may have the cA flag TRUE:
+Table 50 accepts it in an application instance certificate "to ensure backward
+interoperability". The client and the server tell them apart by the uses of
+the certificate (OPC 10000-4 §6.1.3 Table 100: the uses "shall match use
+requested for the Certificate (i.e. Application, Software or CA)"). A
+certificate that issued another one of a chain is an issuer only when it has
+the cA flag TRUE and
+
+- keyCertSign in its keyUsage, if it has one (RFC 5280 §6.1.4 (n));
+- cRLSign as well, if its keyUsage has keyEncipherment, dataEncipherment or
+  keyAgreement, uses of the key of an application (Table 50);
+- a keyUsage with keyCertSign and cRLSign, if it has a URI in its
+  subjectAltName, as the ApplicationUri of an application instance
+  certificate is.
+
+Table 50 never asks cRLSign of an application instance certificate. A
+certificate with the profile of an application without it is not an issuer:
+a chain through it is refused with `Bad_CertificateIssuerUseNotAllowed`,
+which no option suppresses, also when the certificate is trusted, accepted by
+an `UntrustedCertificateHandler` or comes from IssuerCertificates. Such a
+certificate is still accepted as the certificate of its own application, with
+the checks of the other steps. A CA certificate with a URI in its
+subjectAltName keeps its authority with the keyUsage of a CA, and so does one
+without a URI and without a keyUsage, as older tools made them. The
+extendedKeyUsage plays no part. This holds for every validation against
+trusted certificates: `TrustedCertificates`, `TrustList`,
+`WithClientCertificateTrustList`, `WithClientTrustList`, push management and
+its groups, and `uapolicy.VerifyCertificate`.
+
+IssuerCertificates are no trust anchors: a chain is trusted only through a
+certificate of TrustedCertificates (or the certificate itself).
+
 ### Trust List with Revocation (client)
 
 `opcua.TrustList` takes a whole `ua.TrustListDataType` (OPC 10000-12
