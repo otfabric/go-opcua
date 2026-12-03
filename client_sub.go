@@ -367,6 +367,7 @@ func (c *Client) sendRepublishRequestsUpTo(ctx context.Context, limit int, sub *
 	if retransmissionGap(availableSeq, sub.nextSeq) {
 		c.cfg.logger.Warn("next sequence number not in retransmission buffer", "sub_id", sub.id(), "next_seq", sub.nextSeq, "available_seq", availableSeq)
 		result.gapDetected = true
+		c.observeLost(sub.id(), sub.nextSeq, firstAvailableAfter(availableSeq, sub.nextSeq)-1, "not in the retransmission queue of the server after a reconnect")
 	}
 
 	for range limit {

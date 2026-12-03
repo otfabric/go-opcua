@@ -12,6 +12,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/mdns"
 	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uasc"
 )
 
@@ -344,3 +345,9 @@ func (b *NetworkBrowser) TestingEvent(e mdns.Event) { b.onEvent(e) }
 
 // TestingSetSessionCertificate sets the server certificate of the session.
 func (c *Client) TestingSetSessionCertificate(der []byte) { c.Session().serverCertificate = der }
+
+// TestingReverseListener returns the reverse connect listener of c, which it
+// opens on first use.
+func TestingReverseListener(ctx context.Context, c *Client) (*uacp.ReverseListener, error) {
+	return c.reverseListener(ctx)
+}

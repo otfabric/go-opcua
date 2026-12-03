@@ -564,6 +564,13 @@ func (v *serverCertValidator) applicationURI() string {
 // handler about one that is valid but not trusted. It reports whether the
 // certificate was verified against the trust list.
 func (c *Client) checkServerCertificate(der []byte) (bool, error) {
+	verified, err := c.validateServer(der)
+	c.observeCertificate(der, verified, err)
+	return verified, err
+}
+
+// validateServer is checkServerCertificate without the security event.
+func (c *Client) validateServer(der []byte) (bool, error) {
 	mode := c.cfg.sechan.SecurityMode
 	err := c.cfg.validateServerCertificate(der, mode)
 	var untrusted *untrustedCertificateError

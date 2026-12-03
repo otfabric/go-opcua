@@ -107,6 +107,11 @@ type Config struct {
 	// (ReturnDiagnostics option).
 	returnDiagnostics uint32
 
+	// securityObserver and securityQueueSize are those of
+	// WithSecurityObserver.
+	securityObserver  ClientSecurityObserver
+	securityQueueSize int
+
 	// dynamicTypes is set by DynamicTypeDecoding: the client decodes
 	// structures it has no Go type for with their DataTypeDefinition.
 	dynamicTypes bool

@@ -199,6 +199,7 @@ func (c *Client) republishForGap(ctx context.Context, g *subscriptionGap, seq ui
 	switch {
 	case errors.Is(err, ua.StatusBadMessageNotAvailable):
 		logger.Warn("publish: notification message lost, the server no longer has it")
+		c.observeLost(g.id, seq, seq, "a missing notification message could not be republished")
 		return nil, nil
 	case err != nil:
 		logger.Warn("publish: republishing a missing notification message failed", "error", err)

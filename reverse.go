@@ -167,7 +167,7 @@ func (c *Client) reverseListener(ctx context.Context) (*uacp.ReverseListener, er
 	l, err := uacp.ListenReverse(ctx, rc.listenAddr, &uacp.ReverseListenerConfig{
 		// The listener serves this client only, so a server the client
 		// does not expect is turned away instead of being kept.
-		Filter: c.matchReverseHello,
+		Filter: c.filterReverseHello,
 		Logger: c.cfg.logger,
 	})
 	if err != nil {
@@ -219,6 +219,16 @@ func (c *Client) matchReverseHello(rhe *uacp.ReverseHello) error {
 	return nil
 }
 
+// filterReverseHello is matchReverseHello for the listener the client opened
+// itself, which refuses what does not match: the refusal is reported.
+func (c *Client) filterReverseHello(rhe *uacp.ReverseHello) error {
+	err := c.matchReverseHello(rhe)
+	if err != nil {
+		c.observeReverseRefused(rhe, nil, err)
+	}
+	return err
+}
+
 // acceptReverse waits for the server to connect and returns the connection
 // together with the endpoint URL to use on it.
 func (c *Client) acceptReverse(ctx context.Context) (*uacp.Conn, string, error) {
@@ -246,6 +256,7 @@ func (c *Client) acceptReverse(ctx context.Context) (*uacp.Conn, string, error) 
 		return nil, "", err
 	}
 	if err := c.checkReverseServerCertificate(rhe); err != nil {
+		c.observeReverseRefused(rhe, conn.RemoteAddr(), err)
 		_ = conn.Close()
 		return nil, "", err
 	}

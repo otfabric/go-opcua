@@ -21,6 +21,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/secobs"
 	"github.com/otfabric/go-opcua/internal/stats"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
@@ -104,6 +105,10 @@ func GetEndpoints(ctx context.Context, endpoint string, opts ...Option) ([]*ua.E
 type Client struct {
 	// endpointURL is the endpoint URL the client connects to.
 	endpointURL string
+
+	// secq delivers the events of the ClientSecurityObserver, nil without
+	// one.
+	secq *secobs.Queue[ClientSecurityEvent]
 
 	// cfg is the configuration for the client.
 	cfg *Config
@@ -368,6 +373,7 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 	if cfg.dynamicTypes {
 		cfg.sechan.JSONTypes = c.jsonTypes
 	}
+	c.startSecurityObserver()
 	c.pauseSubscriptions(context.Background())
 	c.setPublishTimeout(uasc.MaxTimeout)
 	// cannot use setState here since it would trigger the stateCh
@@ -1095,6 +1101,7 @@ func (c *Client) Dial(ctx context.Context) error {
 	}
 
 	if err := sc.Open(ctx); err != nil {
+		c.observeChannelRefused(sc, err)
 		// closing the secure channel also stops its dispatcher
 		_ = sc.Close()
 		_ = conn.Close()
@@ -1371,7 +1378,9 @@ func (c *Client) Close(ctx context.Context) error {
 	c.closeDone.Store(true)
 
 	// Last: Closed means that nothing is left open, and a state handler
-	// that ends the goroutine (runtime.Goexit) skips nothing.
+	// that ends the goroutine (runtime.Goexit) skips nothing. The security
+	// events are delivered then too.
+	defer c.secq.Close()
 	c.setState(ctx, Closed)
 
 	return nil
@@ -1621,6 +1630,10 @@ func (c *Client) setSession(s *Session) {
 type Session struct {
 	cfg *uasc.SessionConfig
 
+	// obsID identifies the session in the security events
+	// (ClientSecurityKeys.Session).
+	obsID uint64
+
 	// activateMu serializes the ActivateSession calls of the session: the
 	// reconnect logic and the application can activate it at the same time,
 	// and each activation uses the nonce and the ephemeral key the previous
@@ -1749,6 +1762,9 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 	// for the CreateSessionRequest the authToken is always nil.
 	// use sc.SendRequest() to enforce this.
 	err := sc.SendRequest(ctx, req, nil, func(v ua.Response) error {
+		if hdr := v.Header(); hdr != nil && isBadStatus(hdr.ServiceResult) {
+			c.observeRefused(SecurityEventSessionRefused, "CreateSession", sc, nil, hdr)
+		}
 		var res *ua.CreateSessionResponse
 		if err := assign(v, &res); err != nil {
 			return err
@@ -1826,6 +1842,7 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 		}
 
 		s = &Session{
+			obsID:             clientSessionObsIDs.Add(1),
 			cfg:               cfg,
 			tokenSource:       c.tokenSourceOf(cfg),
 			resp:              res,
@@ -2226,6 +2243,7 @@ func (c *Client) sendActivateSession(ctx context.Context, s *Session, act activa
 		outcome = activationUnknown
 		if hdr := v.Header(); hdr != nil && hdr.ServiceResult&0x80000000 != 0 {
 			outcome = activationRefused
+			c.observeRefused(SecurityEventActivateSessionRefused, "ActivateSession", sc, s, hdr)
 			// The response to a refused secret may bring the next key
 			// (Part 6 §6.8.2).
 			if keyPolicy != "" {
@@ -2388,6 +2406,9 @@ func (c *Client) sendRetry(ctx context.Context, req ua.Request, h func(ua.Respon
 
 // doSend performs a single send attempt with metrics instrumentation.
 func (c *Client) doSend(ctx context.Context, req ua.Request, h func(ua.Response) error) error {
+	if c.secq != nil && h != nil {
+		h = c.watchRefusals(req, h)
+	}
 	m := c.cfg.metrics
 	if m != nil {
 		svc := serviceName(req)
