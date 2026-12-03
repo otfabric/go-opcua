@@ -1571,7 +1571,7 @@ Subscribe creates a new OPC-UA subscription with the given parameters.
 
 The subscription receives data change and event notifications from the server. Notifications are delivered to notifyCh, each NotificationData of a NotificationMessage in the order received, and so are errors of the subscription.
 
-By default (DeliveryBlock) the client waits until notifyCh takes each notification, and until then processes no other Publish response, of this subscription or another one of the client: a consumer that does not keep up holds up every subscription of the client, and the server keeps the NotificationMessages it is not asked for. Nothing is dropped. The wait ends when the subscription is cancelled or the client is closed. Give notifyCh a buffer and read it promptly, or choose a delivery queue with [SubscriptionParameters](#type-subscriptionparameters).Delivery and DeliveryQueueSize: one goroutine of the subscription then hands the notifications to notifyCh, the client never waits for it, and what does not fit in the queue is dropped by the chosen policy and counted ([Subscription.DeliveryStats](#func-subscription-deliverystats)). The goroutine ends with [Subscription.Cancel](#func-subscription-cancel) and [Client.Close](#func-client-close). Do not close notifyCh while the subscription is in use.
+By default (DeliveryBlock) the client waits until notifyCh takes each notification, and until then processes no other Publish response, of this subscription or another one of the client: a consumer that does not keep up holds up every subscription of the client, and the server keeps the NotificationMessages it is not asked for. Nothing is dropped. The wait ends when the subscription is cancelled or the client is closed. Give notifyCh a buffer and read it promptly, or choose a delivery queue with [SubscriptionParameters](#type-subscriptionparameters).Delivery and DeliveryQueueSize: one goroutine of the subscription then hands the notifications to notifyCh, the client never waits for it, and what does not fit in the queue is dropped by the chosen policy and counted ([Subscription.DeliveryStats](#func-subscription-deliverystats)). The goroutine ends with [Subscription.Cancel](#func-subscription-cancel) and [Client.Close](#func-client-close). Do not close notifyCh while the subscription is in use. The client never closes it. If the application closes it anyway, the send that fails does not panic: the client logs an error, discards that notification and the later ones (counted in [Subscription.DeliveryStats](#func-subscription-deliverystats)) and cancels the subscription as [Subscription.Cancel](#func-subscription-cancel) does, deleting it on the server. A later Cancel by the application then returns the error the server answers for a subscription it does not know. The other subscriptions are not affected.
 
 Parameters that have not been set use their defaults:
 
@@ -2185,7 +2185,7 @@ type DeliveryStats struct {
 }
 ```
 
-DeliveryStats describes the delivery of the notifications of a Subscription to its channel, see [Subscription.DeliveryStats](#func-subscription-deliverystats). The counters are those of the delivery queue: with DeliveryBlock there is none, and they are 0.
+DeliveryStats describes the delivery of the notifications of a Subscription to its channel, see [Subscription.DeliveryStats](#func-subscription-deliverystats). The counters are those of the delivery queue. With DeliveryBlock there is none: they are 0, except Discarded, which counts the notifications that were not delivered because the application closed the channel.
 
 ### type DiscoveryResult
 
@@ -3633,6 +3633,12 @@ type Subscription struct {
 	// delivery is the queue of a subscription created with a delivery
 	// policy that drops; nil with DeliveryBlock. Set before the
 	// subscription is registered, and not changed after that.
+
+	// notifsClosed is set when a send on Notifs panicked because the
+	// application closed the channel, see notifsClosedStop.
+
+	// discarded counts, with DeliveryBlock, the notifications that were not
+	// delivered because the application closed Notifs.
 
 }
 ```

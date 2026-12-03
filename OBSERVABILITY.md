@@ -85,7 +85,11 @@ reports its counters: `Dropped` (the overflow policy dropped them), `Discarded`
 they were taken), `Delivered` and `Queued`. The first drop of a subscription is
 logged at Warn, once. A notification dropped there is lost in the application
 only: the client acknowledges it, does not republish it, and does not report it
-as a lost NotificationMessage. See the
+as a lost NotificationMessage. An application that closes the channel of a
+subscription in use (it must not) stops that subscription, with any delivery:
+the client logs it at Error, once (`sub_id`, `policy`), counts the
+notifications it could not deliver in `Discarded`, with `DeliveryBlock` too,
+and cancels the subscription; the other subscriptions are not affected. See the
 [client guide](docs/client-guide.md#delivery-to-the-channel).
 
 ## Connection and session events

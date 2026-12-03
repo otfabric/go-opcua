@@ -667,7 +667,9 @@ type DeliveryStats struct {
 }
 ```
 
-`DeliveryStats` of a subscription with `DeliveryBlock` has the policy and no counters.
+`DeliveryStats` of a subscription with `DeliveryBlock` has the policy and, of the counters, only `Discarded`: the notifications not delivered because the application closed the channel.
+
+`Subscribe` never closes `notifyCh`, and the application must not close it while the subscription is in use. If it does, the send does not panic, with any delivery: the client logs an error, discards and counts the notifications, and cancels that subscription as `Cancel` does (it is deleted on the server); the others are not affected. See [delivery to the channel](docs/client-guide.md#delivery-to-the-channel).
 
 #### PublishNotificationData
 

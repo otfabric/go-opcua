@@ -1,5 +1,29 @@
 # go-opcua Releases
 
+## v1.53.1
+
+**Date:** 2026-12-03
+**Previous release:** v1.53.0
+
+### Fixed
+
+- client: an application that closes the channel of a subscription while the
+  subscription is in use, which `Subscribe` documents it must not do, no longer ends the
+  program. The send that finds the channel closed panicked on a goroutine of the client
+  with the default `DeliveryBlock`; with a delivery queue the subscription went on
+  without delivering. With any delivery the client now recovers that panic, and only
+  that one, where it sends, and stops that subscription: it logs an error once, discards
+  and counts the notifications in `DeliveryStats().Discarded` (with `DeliveryBlock` too),
+  and cancels the subscription as `Subscription.Cancel` does, deleting it on the server
+  (OPC 10000-4 §5.14.8); a later `Cancel` of the application gets
+  `Bad_SubscriptionIdInvalid`. The other subscriptions and the Publish requests of the
+  client are not affected. The client never closes the channel and reports nothing on
+  it. Acknowledgements, sequence numbers and Republish are unchanged: messages are
+  acknowledged as they are received, with any delivery. Nothing changes for an
+  application that keeps the channel open; that path allocates nothing more.
+
+---
+
 ## v1.52.0
 
 **Date:** 2026-12-03
