@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// inventory is generated once for the tests of this package.
+var inventory struct {
+	files map[string][]byte
+	err   error
+	done  bool
+}
+
+func generated(t *testing.T) map[string][]byte {
+	t.Helper()
+	if raceEnabled {
+		t.Skip("the whole-module analysis is checked by the plain test run")
+	}
+	if old, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(outFile))); err == nil {
+		var head struct {
+			GoVersion string `json:"go_version"`
+		}
+		if json.Unmarshal(old, &head) == nil && head.GoVersion != goRelease() {
+			t.Skipf("%s was generated with %s; the analysis includes the standard library of %s", outFile, head.GoVersion, goRelease())
+		}
+	}
+	if !inventory.done {
+		inventory.files, inventory.err = generate(filepath.Join("..", "..", ".."))
+		inventory.done = true
+	}
+	if inventory.err != nil {
+		t.Fatal(inventory.err)
+	}
+	return inventory.files
+}
+
+// TestInventoryInSync fails when docs/design/callback-inventory.json,
+// callback-inventory.md or the summary section of callback-isolation.md
+// differs from a fresh run: a change of the library
+// that adds, moves or removes an application execution point, or changes
+// what is held there, regenerates them (go run
+// ./internal/cmd/callbackinventory) in the same change.
+func TestInventoryInSync(t *testing.T) {
+	for name, want := range generated(t) {
+		got, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s is out of date: run go run ./internal/cmd/callbackinventory and commit it", name)
+		}
+	}
+}
+
+// TestKindsClassified fails when the tool finds application code that no
+// rule of kinds.go classifies.
+func TestKindsClassified(t *testing.T) {
+	data := string(generated(t)[outFile])
+	if strings.Contains(data, `"unclassified"`) {
+		for _, line := range strings.Split(data, "\n") {
+			if strings.Contains(line, `"unclassified"`) {
+				t.Errorf("unclassified: %s", strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
+func TestClassifyKind(t *testing.T) {
+	for kind, want := range map[string]string{
+		"server.AccessController.CheckRead":                      catAuthorization,
+		"server.HistoryProvider.ReadRaw":                         catData,
+		"log/slog.Handler.Handle":                                catObservational,
+		"pubsub/security.SecurityGroupStore.StoreSecurityGroups": catPersistence,
+		"net.Conn.Write":                                         catTransport,
+		"server.EventHistoryProvider.RecordEvent":                catNotification,
+	} {
+		r, ok := classifyKind(kind)
+		if !ok || r.category != want {
+			t.Errorf("classifyKind(%q) = %q, %v; want %q", kind, r.category, ok, want)
+		}
+	}
+	if _, ok := classifyKind("example.Unknown.Method"); ok {
+		t.Error("an unknown kind is classified")
+	}
+}
+
+func TestReplaceSection(t *testing.T) {
+	doc := []byte("a\n" + beginMark + "old\n" + endMark + "b\n")
+	got, err := replaceSection(doc, []byte("new\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "a\n" + beginMark + "\nnew\n\n" + endMark + "b\n"; string(got) != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if _, err := replaceSection([]byte("no marks"), nil); err == nil {
+		t.Error("a document without the marks is accepted")
+	}
+}
