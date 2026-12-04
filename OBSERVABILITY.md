@@ -94,7 +94,11 @@ reports its counters: `Dropped` (the overflow policy dropped them), `Discarded`
 they were taken), `Delivered` and `Queued`. The first drop of a subscription is
 logged at Warn, once. A notification dropped there is lost in the application
 only: the client acknowledges it, does not republish it, and does not report it
-as a lost NotificationMessage. See the
+as a lost NotificationMessage. An application that closes the channel of a
+subscription in use (it must not) stops that subscription, with any delivery:
+the client logs it at Error, once (`sub_id`, `policy`), counts the
+notifications it could not deliver in `Discarded`, with `DeliveryBlock` too,
+and cancels the subscription; the other subscriptions are not affected. See the
 [client guide](docs/client-guide.md#delivery-to-the-channel).
 
 ## Connection and session events
@@ -116,8 +120,8 @@ allocated without one; the native audit events of the server
 
 | Component | Option | Events |
 |---|---|---|
-| Server | `server.WithSecurityObserver(o, server.SecurityObserverOptions{...})` | connection accepted, closed; channel opened, renewed, refused, closed; session created, activated, refused, closed; identity token rejected; each authorization decision of a request with the check that decided it; limits reached; response prepared, response sent; GetSecurityKeys of the SKS of the server; push management calls; the audit events of gdsserver and fxserver (`ReportAuditEvent`) and what the application reports with `Server.ReportSecurityEvent` |
-| Client | `opcua.WithSecurityObserver(o, queueSize)` | server certificate accepted, refused; OpenSecureChannel, CreateSession, ActivateSession refused; other requests refused for security reasons; notification messages lost (`Bad_MessageNotAvailable`, reconnect gaps); reverse connections refused |
+| Server | `server.WithSecurityObserver(o, server.SecurityObserverOptions{...})` | connection accepted, closed; channel opened, renewed, refused, closed; client certificate accepted with a warning (a suppressed validation error, the cA flag TRUE); session created, activated, refused, closed; identity token rejected; each authorization decision of a request with the check that decided it; limits reached; response prepared, response sent; GetSecurityKeys of the SKS of the server; push management calls; the audit events of gdsserver and fxserver (`ReportAuditEvent`) and what the application reports with `Server.ReportSecurityEvent` |
+| Client | `opcua.WithSecurityObserver(o, queueSize)` | server certificate accepted, accepted with a warning (a suppressed validation error, the cA flag TRUE), refused; OpenSecureChannel, CreateSession, ActivateSession refused; other requests refused for security reasons; notification messages lost (`Bad_MessageNotAvailable`, reconnect gaps); reverse connections refused |
 | PubSub | `pubsub.WithSecurityObserver(o, pubsub.SecurityObserverOptions{...})` | received messages dropped by reason (security, unknown key, security mode, replay, sequence, version, decode, chunk), keyed by the claimed PublisherId, WriterGroupId and DataSetWriterId and the SecurityGroup; ActionRequests refused and admitted; GetSecurityKeys calls of pubsub/sks (`sks.Config.ReportTo`) |
 
 **Delivery.** Each component delivers its events through a bounded queue

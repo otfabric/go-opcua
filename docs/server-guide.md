@@ -2672,7 +2672,10 @@ err = srv.SetClientTrustList(tl)
 `WithClientCertificateTrustList` trusts a fixed set of certificates without
 revocation lists, which is enough for self-signed ones.
 `WithTrustListValidation` accepts certificates whose revocation status is
-unknown.
+unknown. The uses of the certificate are checked too: a usage error that may
+be suppressed is logged and audited, `WithStrictClientCertificateUsage` refuses
+it, and `WithClientCertificateCAFlag` decides about a certificate with the cA
+flag TRUE ([security guide](security.md#certificate-usage)).
 
 An application that keeps its own trust list, changes it while the server
 runs or records refused certificates for an administrator sets its own

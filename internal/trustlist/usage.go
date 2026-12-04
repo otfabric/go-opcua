@@ -32,7 +32,41 @@ const (
 	// UsageServer validates the application instance certificate of a
 	// Server: an RSA certificate has to have the extendedKeyUsage serverAuth.
 	UsageServer
+	// UsageClient validates the application instance certificate of a
+	// Client: an RSA certificate has to have the extendedKeyUsage clientAuth.
+	UsageClient
 )
+
+// CAFlag is what the validation of the application instance certificate of a
+// peer (Options.Peer) does with one whose cA flag is TRUE. "The cA flag shall
+// be FALSE for any ApplicationInstance Certificate, however, TRUE shall be
+// accepted to ensure backward interoperability when validating
+// ApplicationInstance Certificates, if revocation checks are enabled. If
+// revocation checks are disabled then a Certificate with the cA flag set to
+// TRUE should not be accepted. It should be possible to disable backward
+// interoperability in configuration" (OPC 10000-6 §6.2.2 Table 50,
+// basicConstraints).
+type CAFlag uint8
+
+const (
+	// CAFlagAcceptWithRevocation accepts the certificate, subject to the
+	// other checks, when revocation is checked, and refuses it otherwise.
+	CAFlagAcceptWithRevocation CAFlag = iota
+	// CAFlagAccept accepts it also when revocation is not checked, which the
+	// table recommends against.
+	CAFlagAccept
+	// CAFlagRefuse refuses it: backward interoperability is disabled.
+	CAFlagRefuse
+)
+
+// HasCAFlag reports whether the basicConstraints of cert have the cA flag
+// TRUE. Of the application instance certificate of a peer that was accepted
+// (Options.Peer), "If an application accepts an ApplicationInstance
+// Certificate with cA flag set to TRUE, it shall write a warning to the log"
+// (OPC 10000-6 §6.2.2 Table 50).
+func HasCAFlag(cert *x509.Certificate) bool {
+	return cert.BasicConstraintsValid && cert.IsCA
+}
 
 // Object identifiers of the extensions (RFC 5280 §4.2.1.3, §4.2.1.12).
 var (
@@ -70,25 +104,35 @@ type usageFinding struct {
 	err       error
 }
 
-// checkUsage checks the uses of the certificates of a chain: the first for
-// the use u, or as a CA certificate if it is one (IsCA), and the others as
-// issuers. It returns the findings that may be suppressed and the first that
-// may not, if any.
-func checkUsage(chain []*x509.Certificate, u Usage) (suppressible []error, _ error) {
-	if u == UsageNone {
-		return nil, nil
-	}
+// checkUsage checks the uses of the certificates of a chain, the step
+// Certificate Usage: the first for the use o.Usage, the others as issuers.
+// The first is checked as a CA certificate if it is one (IsCA), unless it is
+// the application instance certificate of a peer (o.Peer), which is checked
+// as one whatever its cA flag, with the uses the SecureChannel makes of its
+// key, and with o.CAFlag; revoked tells whether the revocation status of the
+// certificate is checked. With UsageNone nothing is checked. Whether an
+// issuer has the authority of a CA is not checked here:
+// uapolicy.VerifyCertificateChains refuses a chain through one without it.
+// It returns the findings that may be suppressed and the first that may
+// not, if any.
+func checkUsage(chain []*x509.Certificate, o Options, revoked bool) (suppressible []error, _ error) {
 	leaf := chain[0]
 	var findings []usageFinding
-	if IsCA(leaf) {
+	switch {
+	case o.Usage == UsageNone:
+	case o.Peer:
+		findings = slices.Concat(caFlag(leaf, o.CAFlag, revoked), channelUsage(leaf), applicationUsage(leaf, o.Usage))
+	case IsCA(leaf):
 		findings = caUsage(leaf, ua.StatusBadCertificateUseNotAllowed)
-	} else {
-		findings = applicationUsage(leaf, u)
+	default:
+		findings = applicationUsage(leaf, o.Usage)
 	}
 	// "These steps are repeated for each Certificate in the chain" (OPC
 	// 10000-4 §6.1.3). A self-signed certificate is the end of its chain.
 	for _, issuer := range chain[1:] {
-		if !issuer.Equal(leaf) {
+		switch {
+		case issuer.Equal(leaf):
+		case o.Usage != UsageNone:
 			findings = append(findings, caUsage(issuer, ua.StatusBadCertificateIssuerUseNotAllowed)...)
 		}
 	}
@@ -101,6 +145,52 @@ func checkUsage(chain []*x509.Certificate, u Usage) (suppressible []error, _ err
 	return suppressible, nil
 }
 
+// caFlag checks the cA flag of the application instance certificate of a peer
+// against OPC 10000-6 §6.2.2 Table 50 (see CAFlag). The refusal is not one
+// that may be suppressed: it is what the configuration asks for.
+func caFlag(cert *x509.Certificate, policy CAFlag, revoked bool) []usageFinding {
+	if !HasCAFlag(cert) {
+		return nil
+	}
+	switch {
+	case policy == CAFlagRefuse:
+		return []usageFinding{{true, fmt.Errorf("%w: the application instance certificate %q has the cA flag TRUE, and backward interoperability is disabled (OPC 10000-6 Table 50)",
+			ua.StatusBadCertificateUseNotAllowed, cert.Subject)}}
+	case policy == CAFlagAcceptWithRevocation && !revoked:
+		return []usageFinding{{true, fmt.Errorf("%w: the application instance certificate %q has the cA flag TRUE and its revocation is not checked (OPC 10000-6 Table 50)",
+			ua.StatusBadCertificateUseNotAllowed, cert.Subject)}}
+	}
+	return nil
+}
+
+// channelUsage checks that the keyUsage of the application instance
+// certificate of a peer, if it has one, allows what the SecureChannel does
+// with its key: it signs with it, and an RSA key also encrypts the
+// OpenSecureChannel messages, "signed and encrypted if the SecurityMode is not
+// None (even if the SecurityMode is Sign)" (OPC 10000-6 §6.7.4), and the
+// secrets of user identity tokens. "The key usage extension defines the
+// purpose (e.g., encipherment, signature, certificate signing) of the key
+// contained in the certificate" (RFC 5280 §4.2.1.3): a key that the
+// certificate restricts to other uses is not used for these, whether the
+// extension is critical or not. That error is not suppressed, as the
+// application "may" (OPC 10000-4 §6.1.3 Table 100). An ECC key enciphers
+// nothing: the ECC policies agree on keys with ephemeral keys (OPC 10000-6
+// §6.8.1).
+func channelUsage(cert *x509.Certificate) []usageFinding {
+	if present, _ := usageExtension(cert, oidKeyUsage); !present {
+		return nil
+	}
+	required := x509.KeyUsageDigitalSignature
+	if _, isRSA := cert.PublicKey.(*rsa.PublicKey); isRSA {
+		required |= x509.KeyUsageKeyEncipherment
+	}
+	if cert.KeyUsage&required == required {
+		return nil
+	}
+	return []usageFinding{{true, fmt.Errorf("%w: the keyUsage of %q lacks %s, which the SecureChannel uses the key for (OPC 10000-6 §6.7.4)",
+		ua.StatusBadCertificateUseNotAllowed, cert.Subject, strings.Join(keyUsageNames(required&^cert.KeyUsage), ", "))}}
+}
+
 // applicationUsage checks an application instance certificate against OPC
 // 10000-6 §6.2.2 Table 50:
 //
@@ -110,10 +200,18 @@ func checkUsage(chain []*x509.Certificate, u Usage) (suppressible []error, _ err
 //     but not recommended. Self-signed Certificates shall also include
 //     keyCertSign."
 //   - extendedKeyUsage: "For RSA profiles, the extendedKeyUsage shall specify
-//     serverAuth for Servers and shall specify clientAuth for Clients. [...]
-//     For ECC profiles, serverAuth and clientAuth are optional. Other
+//     serverAuth for Servers and shall specify clientAuth for Clients. The
+//     extendedKeyUsage should also specify clientAuth for Servers. For ECC
+//     profiles, serverAuth and clientAuth are optional. Other
 //     extendedKeyUsage bits are allowed." anyExtendedKeyUsage does not restrict
-//     the key (RFC 5280 §4.2.1.12).
+//     the key (RFC 5280 §4.2.1.12). clientAuth for a Server is recommended,
+//     not required: it is not checked. UsageApplication, a Client or a
+//     Server, needs one of the two.
+//
+// The profile, RSA or ECC, is that of the key: a SecureChannel with an RSA
+// SecurityPolicy needs an RSA key, one with an ECC SecurityPolicy an ECC key,
+// and the key of another kind fails it (OPC 10000-7, the profiles of the
+// SecurityPolicies).
 //
 // A key that is not RSA is an ECC key: ECDSA, Ed25519 or Ed448 (OPC 10000-6
 // §6.8.1, "Certificates for ECC have a public-private key pair that are used
@@ -140,8 +238,12 @@ func applicationUsage(cert *x509.Certificate, u Usage) []usageFinding {
 		return out
 	}
 	want := []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
-	if u == UsageServer {
+	switch u {
+	case UsageServer:
 		want = want[:1]
+	case UsageClient:
+		want = want[1:]
+	case UsageNone, UsageApplication:
 	}
 	switch present, critical := usageExtension(cert, oidExtKeyUsage); {
 	case !present:

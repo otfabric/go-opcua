@@ -284,7 +284,7 @@ type KeyPusher struct {
 
 	// from the KeyService
 
-	// the store refused an update or a removed SecurityGroup, and may not have the targets
+	// a write of the store did not return nil: it may not hold the targets and folders
 
 }
 ```
@@ -341,7 +341,7 @@ Close stops the pushes: the sessions in progress are cancelled and the goroutine
 func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string) (replaced bool, err error)
 ```
 
-ConnectSecurityGroup connects a SecurityGroup to a push target: its keys are pushed now and from then on (Part 14 §8.6.2, §8.6.3). replaced is true if it was connected, which pushes the keys again (Good\_EntryReplaced). Bad\_NotFound for an unknown target or SecurityGroup.
+ConnectSecurityGroup connects a SecurityGroup to a push target: its keys are pushed now and from then on (Part 14 §8.6.2, §8.6.3). replaced is true if it was connected, which pushes the keys again (Good\_EntryReplaced). Bad\_NotFound for an unknown target or SecurityGroup, Bad\_InternalError when the store of the KeyService may not hold its SecurityGroups (see OpenKeyService) and refuses to write them again.
 
 #### func (KeyPusher) DisconnectSecurityGroup
 
@@ -630,7 +630,7 @@ Remove unregisters the ring of a SecurityGroupId.
 type KeyService struct {
 
 	// nil: the groups are in memory
-	// an update was refused: it may be in the store
+	// a write of the store did not return nil: it may not hold the groups
 
 }
 ```
@@ -652,6 +652,8 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 ```
 
 OpenKeyService returns a KeyService with the SecurityGroups of st, which keeps them from then on: AddSecurityGroup, RemoveSecurityGroup, InvalidateKeys and ForceKeyRotation return when the change is durable, and change nothing when st refuses it (Bad\_InternalError). Options are those of NewKeyService.
+
+A change whose write st refuses, or does not return from (a panic or runtime.Goexit), is not made in the KeyService, but st may hold it. Until the KeyService has written all its SecurityGroups again, the next change writes them with it and is not made when st refuses that; a push target is connected to a SecurityGroup (KeyPusher.ConnectSecurityGroup, UpdateConfiguration) only after they are written; SettleUpdate writes them on its own. A restart from either state st may hold is consistent, and a restored SecurityGroup has SecurityTokenIds after those of every key the KeyService handed out.
 
 The store has no keys. A restored SecurityGroup gets new keys, with SecurityTokenIds after those it had, as after InvalidateKeys (Part 14 §8.4.2: "The new current SecurityTokenId shall be incremented beyond the SecurityTokenId of the last invalidated future key"): Publishers and Subscribers change to them at their next fetch, and get them at once from a KeyPusher. The SecurityTokenIds of the time the KeyService was not running are found with the clock; one that was set back over the restart may repeat some.
 
@@ -773,7 +775,7 @@ SecurityGroups returns the configurations of all SecurityGroups, sorted by id.
 func (ks *KeyService) SettleUpdate(p *KeyPusher) error
 ```
 
-SettleUpdate writes the SecurityGroups and the push targets of p, nil for none, to their stores again after an UpdateConfiguration, or the undo of one, that a store refused: which of both it holds then may not be known. It does nothing when all were written since.
+SettleUpdate writes the SecurityGroups and the push targets of p, nil for none, to their stores again after a change that a store refused or did not return from (a panic or runtime.Goexit): an UpdateConfiguration, the undo of one, or a change of a SecurityGroup or push target alone. Which state the store holds then is not known. It does nothing when all were written since.
 
 #### func (KeyService) UpdateConfiguration
 

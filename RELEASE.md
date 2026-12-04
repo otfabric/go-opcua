@@ -1,5 +1,147 @@
 # go-opcua Releases
 
+## v1.53.0
+
+**Date:** 2026-12-04
+**Previous release:** v1.52.3
+
+The client and the server validate the uses of the application instance certificate of
+their peer, the step Certificate Usage of OPC 10000-4 §6.1.3 Table 100, against OPC
+10000-6 §6.2.2 Table 50, with one implementation for both roles: the server for the
+certificate of a client at OpenSecureChannel, at each renewal of the SecurityToken and at
+CreateSession; the client for that of the server at OpenSecureChannel, each renewal,
+CreateSession, when it connects again and for a certificate it takes from the endpoints it
+fetches again. An application instance certificate with the cA flag TRUE gets the
+backward interoperability of Table 50. Certificates that were accepted before may be
+refused: check [docs/upgrading.md](docs/upgrading.md#to-v1530) before the upgrade
+([security guide](docs/security.md#certificate-usage)).
+
+### Breaking
+
+- client, server: a peer application instance certificate is refused with
+  `Bad_CertificateUseNotAllowed` when the certificate indicates that a use of Table 50 is
+  mandatory, which Table 100 does not let an application suppress: a critical keyUsage
+  or extendedKeyUsage that lacks a use the table asks for (RSA digitalSignature,
+  nonRepudiation, keyEncipherment and dataEncipherment; ECC digitalSignature; self-signed
+  also keyCertSign; RSA extendedKeyUsage serverAuth for a server and clientAuth for a
+  client, or anyExtendedKeyUsage). A keyUsage without digitalSignature or, RSA,
+  keyEncipherment is refused whether it is critical or not: the SecureChannel signs with
+  the key and encrypts the OpenSecureChannel messages with an RSA key "even if the
+  SecurityMode is Sign" (OPC 10000-6 §6.7.4). The client checked digitalSignature, and
+  keyEncipherment for SignAndEncrypt and opc.https only; the server checked no use of a
+  client certificate. The server tells the client the StatusCode, as Table 100 does not
+  map it to `Bad_SecurityChecksFailed`. Who is affected: certificates made with Go
+  (`x509.CreateCertificate`, which marks keyUsage critical) that are self-signed without
+  `x509.KeyUsageCertSign`, RSA certificates without keyEncipherment used in Sign mode, and
+  RSA certificates whose critical extendedKeyUsage lacks the role they are used for. No
+  option accepts them: the certificate itself makes the use mandatory. A server
+  application that must accept them for a while validates with a
+  `WithClientCertificateValidator` of its own.
+- client, server: an application instance certificate with the cA flag TRUE is refused
+  with `Bad_CertificateUseNotAllowed` when its revocation is not checked: "If revocation
+  checks are disabled then a Certificate with the cA flag set to TRUE should not be
+  accepted" (Table 50). The revocation is not checked with SuppressRevocationStatusUnknown
+  (`opcua.TrustListValidation`, `server.WithTrustListValidation`) and, on the client,
+  without a `TrustList`: `TrustedCertificates` has no revocation lists. Accepted, it is
+  logged at Warn and reported as a warning event ("it shall write a warning to the
+  log"). `opcua.ServerCertificateCAFlag(opcua.CAFlagAccept)` and
+  `server.WithClientCertificateCAFlag(server.CAFlagAccept)` restore the acceptance
+  without a revocation check, with the warning; `CAFlagRefuse` disables backward
+  interoperability ("It should be possible to disable backward interoperability in
+  configuration").
+
+### Added
+
+- `opcua.StrictServerCertificateUsage()` and `server.WithStrictClientCertificateUsage()`
+  refuse a peer certificate for the usage errors that may be suppressed too (a
+  non-critical extension that lacks a use, a missing extension). By default they are
+  accepted, logged at Warn and reported: "Suppressed validation errors are always
+  reported" (OPC 10000-4 §6.1.3).
+- `opcua.ServerCertificateCAFlag`, `server.WithClientCertificateCAFlag` and the
+  `CAFlagPolicy` values `CAFlagAcceptWithRevocation` (default), `CAFlagAccept` and
+  `CAFlagRefuse`. `New` refuses the server options with a `ClientCertificateValidator`,
+  which decides for itself, and with `WithInsecureAcceptUntrustedClientCertificates`.
+- Security events `opcua.SecurityEventCertificateWarning` and
+  `server.SecurityCertificateWarning`: a peer certificate accepted with a suppressed
+  validation error (its StatusCode in `Status`) or with the cA flag TRUE (`Status`
+  Good). The server reports them for each validation of the certificate, with its
+  thumbprint, and logs the suppressed errors of CreateSession also when auditing is off.
+
+### Fixed
+
+- pubsub/security: a write of the `SecurityGroupStore` by `AddSecurityGroup`,
+  `RemoveSecurityGroup`, `InvalidateKeys` or `ForceKeyRotation` that returns an error,
+  panics or ends its goroutine (`runtime.Goexit`) leaves the SecurityGroups and their keys
+  as they were, as before, and now also records that the store may not hold them, as
+  `UpdateConfiguration` already did. `SettleUpdate` writes all SecurityGroups again; it did
+  nothing after such a change. The next change writes them together with itself, and is
+  not made while the store refuses. A restart from either state the store may hold gives
+  every SecurityGroup SecurityTokenIds after those of every key that was handed out.
+- pubsub/security: while the `SecurityGroupStore` may not hold the SecurityGroups,
+  `KeyPusher.ConnectSecurityGroup` and an `UpdateConfiguration` that changes only push
+  targets write them first, and return `Bad_InternalError` without a change when the store
+  refuses that: a push target is connected only to a SecurityGroup the store holds.
+- pubsub/security: the same for the `PushTargetStore` of a `KeyPusher`: a write by
+  `AddPushTarget`, `RemovePushTarget`, `AddFolder`, `RemoveFolder`, `ConnectSecurityGroup`
+  or `DisconnectSecurityGroup` that does not return nil is written again by `SettleUpdate`
+  or the next change.
+- pubsub/security: a `PushTargetStore` that panics or ends its goroutine while
+  `NewKeyPusher` restores it leaves no function registered with the `KeyService`.
+- interop: the self-signed certificate of the discovery peer has keyCertSign (Table 50).
+
+### Known limitations
+
+- pubsub/security: the `SecurityGroupStore` and the `PushTargetStore` are still called
+  with the lock of the KeyService or the KeyPusher held; a store that does not return
+  holds them up. Staged writes outside the lock come with the callback-isolation work
+  (engineering policy 1.8, ADR-0020) in a later release ([docs/pubsub.md](docs/pubsub.md)).
+
+---
+
+## v1.52.3
+
+**Date:** 2026-12-04
+**Previous release:** v1.52.2
+
+### Security
+
+- client, server, uapolicy: a certificate that issued another certificate of a chain
+  needs the authority of a CA, not only the cA flag TRUE, which OPC 10000-6 §6.2.2
+  Table 50 accepts in application instance certificates for backward interoperability.
+  It has that authority with the cA flag TRUE, keyCertSign in its keyUsage if it has
+  one, also cRLSign if its keyUsage has keyEncipherment, dataEncipherment or
+  keyAgreement, and a keyUsage with keyCertSign and cRLSign if it has a URI in its
+  subjectAltName. A chain through any other certificate is refused with
+  `Bad_CertificateIssuerUseNotAllowed`, which no option suppresses, whether that
+  certificate is trusted, comes from IssuerCertificates or was presented by the peer.
+  An application instance certificate with the cA flag TRUE is still accepted as the
+  certificate of its own application. CA certificates with the keyUsage of a CA, also
+  with a URI, and CA certificates without a keyUsage and without a URI are not
+  affected. This applies to `TrustedCertificates`, `TrustList`,
+  `WithClientCertificateTrustList`, `WithClientTrustList`, push management and
+  `uapolicy.VerifyCertificate` / `VerifyCertificateChains`
+  ([security guide](docs/security.md#which-certificates-issue-certificates)).
+  No API changes.
+
+### Fixed
+
+- client: an application that closes the channel of a subscription while the
+  subscription is in use, which `Subscribe` documents it must not do, no longer ends the
+  program. The send that finds the channel closed panicked on a goroutine of the client
+  with the default `DeliveryBlock`; with a delivery queue the subscription went on
+  without delivering. With any delivery the client now recovers that panic, and only
+  that one, where it sends, and stops that subscription: it logs an error once, discards
+  and counts the notifications in `DeliveryStats().Discarded` (with `DeliveryBlock` too),
+  and cancels the subscription as `Subscription.Cancel` does, deleting it on the server
+  (OPC 10000-4 §5.14.8); a later `Cancel` of the application gets
+  `Bad_SubscriptionIdInvalid`. The other subscriptions and the Publish requests of the
+  client are not affected. The client never closes the channel and reports nothing on
+  it. Acknowledgements, sequence numbers and Republish are unchanged: messages are
+  acknowledged as they are received, with any delivery. Nothing changes for an
+  application that keeps the channel open; that path allocates nothing more.
+
+---
+
 ## v1.52.2
 
 **Date:** 2026-12-03

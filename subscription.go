@@ -109,6 +109,13 @@ type Subscription struct {
 	// policy that drops; nil with DeliveryBlock. Set before the
 	// subscription is registered, and not changed after that.
 	delivery *deliveryQueue
+
+	// notifsClosed is set when a send on Notifs panicked because the
+	// application closed the channel, see notifsClosedStop.
+	notifsClosed atomic.Bool
+	// discarded counts, with DeliveryBlock, the notifications that were not
+	// delivered because the application closed Notifs.
+	discarded atomic.Uint64
 }
 
 // SubscriptionParameters configures a subscription's behavior.
@@ -716,16 +723,26 @@ func (s *Subscription) publishTimeout() time.Duration {
 // notify hands data to the consumer: to the delivery queue if the
 // subscription has one, which never blocks, and else to Notifs, waiting
 // until the channel takes it, the subscription is cancelled or ctx is done.
+// A channel the application closed stops the subscription, see
+// recoverNotifsSend.
 func (s *Subscription) notify(ctx context.Context, data *PublishNotificationData) {
 	if s.delivery != nil {
 		s.delivery.push(data)
 		return
 	}
+	if s.notifsClosed.Load() {
+		s.discarded.Add(1)
+		return
+	}
+	defer s.recoverNotifsSend()
 	select {
 	case <-ctx.Done():
 		return
 	case <-s.cancelled:
 		// nobody is expected to read Notifs any more
+		if s.notifsClosed.Load() {
+			s.discarded.Add(1)
+		}
 		return
 	case s.Notifs <- data:
 	}

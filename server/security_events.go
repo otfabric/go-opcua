@@ -35,6 +35,18 @@ const (
 	SecurityChannelRefused SecurityEventKind = "channel_refused"
 	// SecurityChannelClosed: a secure channel that was opened ended.
 	SecurityChannelClosed SecurityEventKind = "channel_closed"
+	// SecurityCertificateWarning: the application instance certificate of a
+	// client, or a certificate of push management, was accepted with a
+	// warning, Reason says which: an error of the validation that was
+	// suppressed (OPC 10000-4 §6.1.3: "Suppressed validation errors are
+	// always reported via auditing"), whose StatusCode Status is, or a cA flag
+	// TRUE accepted for backward interoperability (OPC 10000-6 §6.2.2 Table
+	// 50, see WithClientCertificateCAFlag), with Status Good. Detail has the
+	// "certificate_thumbprint", the SHA-1 thumbprint of the certificate in
+	// hex. It is reported for every validation of the certificate: at
+	// OpenSecureChannel, at the renewal of its SecurityToken and at
+	// CreateSession.
+	SecurityCertificateWarning SecurityEventKind = "certificate_warning"
 	// SecuritySessionCreated: a CreateSession succeeded.
 	SecuritySessionCreated SecurityEventKind = "session_created"
 	// SecuritySessionActivated: an ActivateSession succeeded.

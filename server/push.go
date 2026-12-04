@@ -519,7 +519,7 @@ func newPushManager(cfg *PushManagement, sc *serverConfig) *pushManager {
 	// The options are checked by WithPushManagement.
 	https, _ := trustlist.ParseValidation(cfg.HTTPSTrustListValidation)
 	user, _ := trustlist.ParseValidation(cfg.UserTokenTrustListValidation)
-	validation := [numDefaultGroups]trustlist.Options{sc.trustListOptions, https, user}
+	validation := [numDefaultGroups]trustlist.Options{sc.clientOptions(), https, user}
 	for k := range numDefaultGroups {
 		d := &groupDefs[k]
 		m.addGroup(&certGroup{
@@ -589,7 +589,13 @@ func (m *pushManager) checkWith(k groupKind, o trustlist.Options, der []byte, no
 // validateWith is check with the audit events of the validation, for a
 // certificate that no Service passed.
 func (m *pushManager) validateWith(k groupKind, der []byte) ua.StatusCode {
-	c := m.check(k, der)
+	// The certificate is of no known role: the step Certificate Usage of a
+	// client application instance certificate is not made, nor that of its
+	// cA flag. An application instance certificate issues none, whatever the
+	// options (OPC 10000-6 §6.2.2 Table 50).
+	o := m.groups[k].validation
+	o.Peer, o.Usage, o.SuppressUsage = false, trustlist.UsageNone, false
+	c := m.checkWith(k, o, der, m.trustNow())
 	if m.s != nil {
 		m.s.auditCheck(der, c)
 	}

@@ -7,6 +7,20 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.53.0
+
+| Change | What to do |
+|---|---|
+| The client and the server refuse the application instance certificate of their peer (`Bad_CertificateUseNotAllowed`) when a critical keyUsage or extendedKeyUsage lacks a use of OPC 10000-6 §6.2.2 Table 50, or the keyUsage lacks digitalSignature or, RSA, keyEncipherment (also in Sign mode). A self-signed certificate made with Go without `x509.KeyUsageCertSign` is one of them | Check the certificates of your clients and servers: `openssl x509 -noout -ext keyUsage,extendedKeyUsage,basicConstraints -in cert.pem`. Issue them with the uses of Table 50: RSA digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment and extendedKeyUsage serverAuth (server), clientAuth (client) or both; ECC digitalSignature; self-signed also keyCertSign, which does not make it a CA. In Go add `x509.KeyUsageCertSign` to self-signed templates. No option accepts them; a server can validate client certificates with a `WithClientCertificateValidator` of its own until they are replaced |
+| A certificate with the cA flag TRUE is refused when its revocation is not checked: on the client without a `TrustList` or with SuppressRevocationStatusUnknown, on the server with `WithTrustListValidation` SuppressRevocationStatusUnknown. When it is checked the certificate is accepted with a warning in the log and a security event | Issue application instance certificates with `basicConstraints=critical,CA:FALSE` (`openssl req -x509` makes CA:TRUE unless told). Until then validate with a `TrustList` and the revocation lists of its CAs, or restore the acceptance with `opcua.ServerCertificateCAFlag(opcua.CAFlagAccept)` or `server.WithClientCertificateCAFlag(server.CAFlagAccept)`. `CAFlagRefuse` refuses such certificates always |
+| A suppressible usage error (a non-critical extension that lacks a use, a missing extension) is logged at Warn and reported as `server.SecurityCertificateWarning` or `opcua.SecurityEventCertificateWarning`; the server audits it as AuditCertificateMismatchEventType with Status TRUE | Nothing. `server.WithStrictClientCertificateUsage()` and `opcua.StrictServerCertificateUsage()` refuse such certificates |
+
+## To v1.52.3
+
+| Change | What to do |
+|---|---|
+| A chain whose issuer is not a CA by its uses is refused with `Bad_CertificateIssuerUseNotAllowed`: an issuer needs the cA flag TRUE, keyCertSign in its keyUsage if it has one, cRLSign as well if its keyUsage has keyEncipherment, dataEncipherment or keyAgreement, and a keyUsage with keyCertSign and cRLSign if it has a URI in its subjectAltName ([security guide](security.md#which-certificates-issue-certificates)) | Issue certificates with a CA certificate: `openssl x509 -noout -ext basicConstraints,keyUsage,subjectAltName -in ca.pem` shows `CA:TRUE` and `Certificate Sign, CRL Sign`. A CA certificate without them is replaced by one with them for the same key and name. Application instance certificates with the cA flag TRUE stay accepted as themselves; they issue nothing. There is no option |
+
 ## To v1.52.0
 
 | Change | What to do |

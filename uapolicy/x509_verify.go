@@ -38,6 +38,11 @@ var oidExtensionNameConstraints = asn1.ObjectIdentifier{2, 5, 29, 30}
 // signature with SHA-1 or MD5, as in crypto/x509. A certificate that
 // is itself a trust anchor is trusted.
 //
+// Every certificate that issued another one of a chain needs the authority of
+// a CA, on both paths: an application instance certificate, even one with the
+// cA flag TRUE that is a trust anchor, issues no certificate
+// (ua.StatusBadCertificateIssuerUseNotAllowed; see VerifyCertificateChainsAt).
+//
 // Any extended key usage is accepted.
 //
 // At most 128 certificates are accepted, and no signature is verified with an

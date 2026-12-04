@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -75,6 +76,8 @@ func issueRenewal(t *testing.T, tmpl *x509.Certificate, issuer *testpki.Identity
 	parent, signer := tmpl, key
 	if issuer != nil {
 		parent, signer = issuer.X509, issuer.Key
+	} else {
+		tmpl.KeyUsage |= x509.KeyUsageCertSign // self-signed (OPC 10000-6 §6.2.2 Table 50)
 	}
 	der, err := uapolicy.CreateCertificate(rand.Reader, tmpl, parent, key.Public(), signer)
 	require.NoError(t, err)
@@ -626,6 +629,15 @@ func TestClientRefetchedCandidate(t *testing.T) {
 		return issueRenewal(t, tmpl, p.inter).Cert
 	}
 	revoked := p.leaf(t, 12*time.Hour)
+	// An application instance certificate with the cA flag TRUE, accepted for
+	// backward interoperability (OPC 10000-6 §6.2.2 Table 50), and one that
+	// its key signed: an application certificate issues none.
+	appCA := issueRenewal(t, func() *x509.Certificate {
+		tmpl := testpki.CertTemplate("renewal server", renewalServerURI)
+		tmpl.IsCA = true
+		return tmpl
+	}(), p.inter)
+	minted := issueRenewal(t, testpki.CertTemplate("renewal server", renewalServerURI), appCA)
 	const url = "opc.tcp://localhost:4840"
 	ep := &ua.EndpointDescription{
 		EndpointURL: url, SecurityPolicyURI: ua.SecurityPolicyURIECCNistP256, SecurityMode: ua.MessageSecurityModeSignAndEncrypt,
@@ -647,6 +659,9 @@ func TestClientRefetchedCandidate(t *testing.T) {
 		{"another use", leaf(func(c *x509.Certificate) { c.KeyUsage = x509.KeyUsageContentCommitment }), nil, false},
 		{"expired", leaf(func(c *x509.Certificate) { c.NotAfter = time.Now().Add(-time.Minute) }), nil, false},
 		{"revoked", revoked.Cert, nil, false},
+		{"cA TRUE", appCA.Cert, nil, true},
+		{"cA TRUE, refused", appCA.Cert, []opcua.Option{opcua.ServerCertificateCAFlag(opcua.CAFlagRefuse)}, false},
+		{"issued by an application", append(slices.Clone(minted.Cert), appCA.Cert...), nil, false},
 		{"malformed", p.server.Cert[1:], nil, false},
 		{"no certificate", nil, nil, false},
 	} {

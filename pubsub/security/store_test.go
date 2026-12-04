@@ -26,23 +26,37 @@ type memStore struct {
 	err     error // of the next calls
 	writes  int
 	// fail, if not nil, is called by the next write, which it ends: it
-	// panics or ends the goroutine (runtime.Goexit).
-	fail func()
+	// panics, ends the goroutine (runtime.Goexit) or returns an error. With
+	// failCommitted the write is made before.
+	fail          func() error
+	failCommitted bool
 }
 
-// failNext makes the next write call f.
+// failNext makes the next write call f, which does not return, before it
+// writes.
 func (m *memStore) failNext(f func()) {
+	m.failNextWith(func() error { f(); return errStore }, false)
+}
+
+// failNextWith makes the next write call f, after it is made with committed.
+func (m *memStore) failNextWith(f func() error, committed bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.fail = f
+	m.fail, m.failCommitted = f, committed
 }
 
-// failing calls the function of failNext once. m.mu is held.
-func (m *memStore) failing() {
-	if f := m.fail; f != nil {
-		m.fail = nil
-		f()
+// failing calls the function of failNext once, after commit with
+// failCommitted; failed reports whether it did. m.mu is held.
+func (m *memStore) failing(commit func()) (failed bool, err error) {
+	f := m.fail
+	if f == nil {
+		return false, nil
 	}
+	m.fail = nil
+	if m.failCommitted {
+		commit()
+	}
+	return true, f()
 }
 
 var errStore = errors.New("store: no")
@@ -62,12 +76,17 @@ func (m *memStore) LoadSecurityGroups(context.Context) ([]StoredGroup, error) {
 func (m *memStore) StoreSecurityGroups(_ context.Context, groups []StoredGroup) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.failing()
+	commit := func() {
+		m.writes++
+		m.groups = groups
+	}
+	if failed, err := m.failing(commit); failed {
+		return err
+	}
 	if m.err != nil {
 		return m.err
 	}
-	m.writes++
-	m.groups = groups
+	commit()
 	return nil
 }
 
@@ -80,12 +99,17 @@ func (m *memStore) LoadPushTargets(context.Context) ([]StoredTarget, [][]string,
 func (m *memStore) StorePushTargets(_ context.Context, targets []StoredTarget, folders [][]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.failing()
+	commit := func() {
+		m.writes++
+		m.targets, m.folders = targets, slices.Clone(folders)
+	}
+	if failed, err := m.failing(commit); failed {
+		return err
+	}
 	if m.err != nil {
 		return m.err
 	}
-	m.writes++
-	m.targets, m.folders = targets, slices.Clone(folders)
+	commit()
 	return nil
 }
 

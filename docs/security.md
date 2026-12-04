@@ -510,7 +510,10 @@ os.WriteFile("cert.pem", certPEM, 0600)
 os.WriteFile("key.pem", keyPEM, 0600)
 ```
 
-Using OpenSSL from the command line:
+Using OpenSSL from the command line. `openssl req -x509` makes a CA
+certificate unless told otherwise; an application instance certificate has the
+cA flag FALSE and the uses of OPC 10000-6 §6.2.2 Table 50, keyCertSign included
+when it is self-signed ([Certificate Usage](#certificate-usage)):
 
 ```bash
 # Generate a 2048-bit RSA key and self-signed certificate
@@ -518,6 +521,9 @@ openssl req -x509 -newkey rsa:2048 \
     -keyout key.pem -out cert.pem \
     -days 365 -nodes \
     -subj "/CN=OPC-UA Test" \
+    -addext "basicConstraints=critical,CA:FALSE" \
+    -addext "keyUsage=critical,digitalSignature,nonRepudiation,keyEncipherment,dataEncipherment,keyCertSign" \
+    -addext "extendedKeyUsage=serverAuth,clientAuth" \
     -addext "subjectAltName=URI:urn:otfabric:opcua:client,DNS:localhost"
 
 # 4096-bit keys also work with every RSA policy (Aes256_Sha256_RsaPss etc.)
@@ -525,6 +531,9 @@ openssl req -x509 -newkey rsa:4096 \
     -keyout key.pem -out cert.pem \
     -days 365 -nodes \
     -subj "/CN=OPC-UA Test" \
+    -addext "basicConstraints=critical,CA:FALSE" \
+    -addext "keyUsage=critical,digitalSignature,nonRepudiation,keyEncipherment,dataEncipherment,keyCertSign" \
+    -addext "extendedKeyUsage=serverAuth,clientAuth" \
     -addext "subjectAltName=URI:urn:otfabric:opcua:client,DNS:localhost"
 
 # For the ECC policies: an ECDSA key on P-256 (ECC_nistP256,
@@ -534,7 +543,8 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
     -keyout key.pem -out cert.pem \
     -days 365 -nodes \
     -subj "/CN=OPC-UA Test" \
-    -addext "keyUsage=digitalSignature,nonRepudiation" \
+    -addext "basicConstraints=critical,CA:FALSE" \
+    -addext "keyUsage=critical,digitalSignature,nonRepudiation,keyCertSign" \
     -addext "subjectAltName=URI:urn:otfabric:opcua:client,DNS:localhost"
 
 # For ECC_curve25519: an Ed25519 key.
@@ -542,7 +552,8 @@ openssl req -x509 -newkey ed25519 \
     -keyout key.pem -out cert.pem \
     -days 365 -nodes \
     -subj "/CN=OPC-UA Test" \
-    -addext "keyUsage=digitalSignature,nonRepudiation" \
+    -addext "basicConstraints=critical,CA:FALSE" \
+    -addext "keyUsage=critical,digitalSignature,nonRepudiation,keyCertSign" \
     -addext "subjectAltName=URI:urn:otfabric:opcua:client,DNS:localhost"
 
 # For ECC_brainpoolP256r1 / ECC_brainpoolP384r1: an ECDSA key on
@@ -551,7 +562,8 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:brainpoolP256r1 \
     -keyout key.pem -out cert.pem \
     -days 365 -nodes \
     -subj "/CN=OPC-UA Test" \
-    -addext "keyUsage=digitalSignature,nonRepudiation" \
+    -addext "basicConstraints=critical,CA:FALSE" \
+    -addext "keyUsage=critical,digitalSignature,nonRepudiation,keyCertSign" \
     -addext "subjectAltName=URI:urn:otfabric:opcua:client,DNS:localhost"
 
 # For ECC_curve448: an Ed448 key.
@@ -559,7 +571,8 @@ openssl req -x509 -newkey ed448 \
     -keyout key.pem -out cert.pem \
     -days 365 -nodes \
     -subj "/CN=OPC-UA Test" \
-    -addext "keyUsage=digitalSignature,nonRepudiation" \
+    -addext "basicConstraints=critical,CA:FALSE" \
+    -addext "keyUsage=critical,digitalSignature,nonRepudiation,keyCertSign" \
     -addext "subjectAltName=URI:urn:otfabric:opcua:client,DNS:localhost"
 ```
 
@@ -570,8 +583,9 @@ openssl req -x509 -newkey ed448 \
 - **Key files:** PKCS #1 (`RSA PRIVATE KEY`), PKCS #8 (`PRIVATE KEY`: RSA, ECDSA, Ed25519, Ed448) or SEC 1 (`EC PRIVATE KEY`, NIST and Brainpool curves), PEM or DER; `uapolicy.ParsePrivateKey` reads all of them
 - **Key size:** RSA 2048+ bits for `Basic256Sha256`, `Aes128_Sha256_RsaOaep` and `Aes256_Sha256_RsaPss` (4096 is also accepted)
 - **SAN:** Must include an `ApplicationURI` as a URI subject alternative name
-- **Key usage:** RSA: `DigitalSignature`, `KeyEncipherment`, `DataEncipherment`. ECC: `DigitalSignature` (an ECC key enciphers nothing)
-- **Extended key usage:** `ServerAuth`, `ClientAuth`
+- **Key usage:** RSA: `DigitalSignature`, `ContentCommitment` (nonRepudiation), `KeyEncipherment`, `DataEncipherment`. ECC: `DigitalSignature` (an ECC key enciphers nothing). Self-signed: `CertSign` (keyCertSign) too, which does not make it a CA
+- **Extended key usage:** `ServerAuth` for a server, `ClientAuth` for a client (RSA; both for a certificate of both)
+- **Basic constraints:** cA FALSE; a cA TRUE is accepted only for backward interoperability, see [Certificate Usage](#certificate-usage)
 
 ### Production Certificate Management
 
@@ -1557,7 +1571,7 @@ c, err := opcua.NewClient(endpoint,
 |-------|-------------|
 | **Trust chain** | Certificate must chain to a trusted root (the certificates given to `TrustedCertificates`); no revocation list is checked, see below |
 | **Expiration** | Rejects expired or not-yet-valid certificates |
-| **Key usage** | Rejects certificates that declare `KeyUsage` without `DigitalSignature` (and, for RSA certificates, `KeyEncipherment` for SignAndEncrypt and opc.https, where it encrypts the secrets of user tokens) |
+| **Certificate usage** | The keyUsage, extendedKeyUsage and cA flag of OPC 10000-6 §6.2.2 Table 50, see [Certificate Usage](#certificate-usage) |
 | **ApplicationURI SAN** | When using `SecurityFromEndpoint`, URI SANs must match the endpoint `ApplicationDescription` |
 | **Host name** | With `VerifyServerHostName`, a DNS name or IP address of the certificate must be the host of the endpoint URL (OPC 10000-4 §6.1.3 Table 100, `Bad_CertificateHostNameInvalid`) |
 
@@ -1608,6 +1622,42 @@ accept partial or complete chains" (OPC 10000-6 §6.2.6), but open62541 1.5.10 a
 async-opcua 0.19.0 clients do not connect to a server that sends them
 ([interop-gaps.md](interop-gaps.md)).
 
+### Which certificates issue certificates
+
+A trust list holds application instance certificates, trusted for themselves
+(OPC 10000-6 §6.2.2 Table 50), and CA certificates, trusted for the
+certificates they issue (§6.2.4 Table 52). Both may have the cA flag TRUE:
+Table 50 accepts it in an application instance certificate "to ensure backward
+interoperability". The client and the server tell them apart by the uses of
+the certificate (OPC 10000-4 §6.1.3 Table 100: the uses "shall match use
+requested for the Certificate (i.e. Application, Software or CA)"). A
+certificate that issued another one of a chain is an issuer only when it has
+the cA flag TRUE and
+
+- keyCertSign in its keyUsage, if it has one (RFC 5280 §6.1.4 (n));
+- cRLSign as well, if its keyUsage has keyEncipherment, dataEncipherment or
+  keyAgreement, uses of the key of an application (Table 50);
+- a keyUsage with keyCertSign and cRLSign, if it has a URI in its
+  subjectAltName, as the ApplicationUri of an application instance
+  certificate is.
+
+Table 50 never asks cRLSign of an application instance certificate. A
+certificate with the profile of an application without it is not an issuer:
+a chain through it is refused with `Bad_CertificateIssuerUseNotAllowed`,
+which no option suppresses, also when the certificate is trusted, accepted by
+an `UntrustedCertificateHandler` or comes from IssuerCertificates. Such a
+certificate is still accepted as the certificate of its own application, with
+the checks of the other steps. A CA certificate with a URI in its
+subjectAltName keeps its authority with the keyUsage of a CA, and so does one
+without a URI and without a keyUsage, as older tools made them. The
+extendedKeyUsage plays no part. This holds for every validation against
+trusted certificates: `TrustedCertificates`, `TrustList`,
+`WithClientCertificateTrustList`, `WithClientTrustList`, push management and
+its groups, and `uapolicy.VerifyCertificate`.
+
+IssuerCertificates are no trust anchors: a chain is trusted only through a
+certificate of TrustedCertificates (or the certificate itself).
+
 ### Trust List with Revocation (client)
 
 `opcua.TrustList` takes a whole `ua.TrustListDataType` (OPC 10000-12
@@ -1625,7 +1675,7 @@ Table 100, and the error wraps their StatusCode:
 | Every CA of the chain has a current revocation list, unless suppressed | `Bad_CertificateRevocationUnknown`, `Bad_CertificateIssuerRevocationUnknown` |
 | Nothing in the chain is revoked; never suppressed | `Bad_CertificateRevoked`, `Bad_CertificateIssuerRevoked` |
 
-Key usage and the ApplicationUri are checked as above. A revocation list is
+Certificate usage and the ApplicationUri are checked as above. A revocation list is
 current from its thisUpdate until its nextUpdate, and when it has no critical extension (a delta,
 partial or indirect list); a certificate on an outdated list stays revoked.
 The host name is not checked for a trusted certificate, and nothing is looked
@@ -1654,7 +1704,7 @@ decide otherwise (ConformanceUnit Security Administration) in two ways:
 Either way the certificate must pass every other check: its chain is complete
 with valid signatures up to a self-signed certificate (a self-signed
 certificate is its own), nothing in it has expired or, with `TrustList`, is
-revoked or has an unknown revocation status, the key usage fits, a DNS name
+revoked or has an unknown revocation status, its uses fit ([Certificate Usage](#certificate-usage)), a DNS name
 or IP address of it is the host of the endpoint URL
 (`Bad_CertificateHostNameInvalid`), and its URI is the ApplicationUri of the
 server, which must be known from `SecurityFromEndpoint`
@@ -1720,7 +1770,10 @@ s, _ := server.New(
 A `WithClientCertificateValidator` decides for itself; the StatusCode it
 returns is mapped as above. It is a **delegated** decision: it replaces the
 validation against the trust list, so it makes the checks of Table 100 itself
-(the chain to a trusted certificate, validity, key usage, revocation). The
+(the chain to a trusted certificate, validity, certificate usage and the cA
+flag, revocation); `WithClientCertificateCAFlag` and
+`WithStrictClientCertificateUsage` do not apply to it, and `New` refuses them
+with it. The
 server makes the checks that do not depend on trust whatever it answers: the
 signature of OpenSecureChannel that proves the possession of the key, the
 certificate of CreateSession being that of the SecureChannel, and the
@@ -1756,6 +1809,68 @@ trust" (Part 4 §6.1.3).
 - It cannot be combined with a trust list, `WithClientCertificateValidator` or
   `WithPushManagement`: `New` fails.
 - The server has no trust list for `SetClientTrustList` to replace.
+
+### Certificate Usage
+
+The client validates the uses of the application instance certificate of the
+server, and the server those of a client, with the step Certificate Usage of
+OPC 10000-4 §6.1.3 Table 100, against OPC 10000-6 §6.2.2 Table 50. They do so
+whenever they validate the certificate: when a SecureChannel is opened and its
+SecurityToken renewed, at CreateSession, when the client connects again, and
+for a certificate the client takes from the endpoints it fetches again. Both
+use one implementation, with the role of the peer:
+
+| Use | RSA | ECC |
+|---|---|---|
+| keyUsage digitalSignature | required | required |
+| keyUsage nonRepudiation, keyEncipherment, dataEncipherment | required | not required |
+| keyUsage keyCertSign | if self-signed | if self-signed |
+| extendedKeyUsage | serverAuth for a server, clientAuth for a client (anyExtendedKeyUsage is accepted) | not required |
+| basicConstraints | cA FALSE; TRUE only for backward interoperability, below | same |
+
+"This error may be suppressed unless the Certificate indicates that the usage
+is mandatory" (Table 100). These are refused always, with
+`Bad_CertificateUseNotAllowed`, or `Bad_CertificateIssuerUseNotAllowed` for an
+issuer, which the server tells the client:
+
+- a **critical** keyUsage or extendedKeyUsage that lacks a use of the table.
+  `crypto/x509` marks keyUsage critical: a self-signed certificate made with
+  `x509.CreateCertificate` needs `x509.KeyUsageCertSign`;
+- a keyUsage, critical or not, without digitalSignature or, with an RSA key,
+  keyEncipherment: the SecureChannel signs with the key, and encrypts the
+  OpenSecureChannel messages with an RSA key "even if the SecurityMode is
+  Sign" (OPC 10000-6 §6.7.4);
+- an issuer of the chain without the authority of a CA
+  ([which certificates issue certificates](#which-certificates-issue-certificates)).
+
+The others, a non-critical extension that lacks a use or a missing one, are
+suppressed: the certificate is accepted and each error is logged at Warn and
+reported, by the server as an AuditCertificateMismatchEventType with Status
+TRUE (with `WithAuditing`) and a `server.SecurityCertificateWarning`, by the
+client as an `opcua.SecurityEventCertificateWarning`.
+`opcua.StrictServerCertificateUsage()` and
+`server.WithStrictClientCertificateUsage()` refuse them too.
+
+**The cA flag.** "The cA flag shall be FALSE for any ApplicationInstance
+Certificate, however, TRUE shall be accepted to ensure backward
+interoperability when validating ApplicationInstance Certificates, if
+revocation checks are enabled. If revocation checks are disabled then a
+Certificate with the cA flag set to TRUE should not be accepted" (Table 50).
+
+| Certificate | `CAFlagAcceptWithRevocation` (default) | `CAFlagAccept` | `CAFlagRefuse` |
+|---|---|---|---|
+| cA FALSE | validated | validated | validated |
+| cA TRUE, revocation checked | accepted with a warning | accepted with a warning | `Bad_CertificateUseNotAllowed` |
+| cA TRUE, revocation not checked | `Bad_CertificateUseNotAllowed` | accepted with a warning | `Bad_CertificateUseNotAllowed` |
+
+The revocation is checked unless SuppressRevocationStatusUnknown is set
+(`opcua.TrustListValidation`, `server.WithTrustListValidation`, the options of
+the DefaultApplicationGroup of push management), and on the client only with a
+`TrustList`: `TrustedCertificates` has no revocation lists. The policy is set
+with `opcua.ServerCertificateCAFlag` and `server.WithClientCertificateCAFlag`.
+A certificate accepted with the flag is logged at Warn ("it shall write a
+warning to the log") and reported as a warning event with Status Good. It is
+never an issuer: a certificate that its key signed is refused, trusted or not.
 
 ### Certificates of Open Connections
 

@@ -4,6 +4,9 @@ package opcua_test
 
 import (
 	"context"
+	"log/slog"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uacp"
 )
 
 // value is the value of the last data change n carries, as dataMsg and the
@@ -349,4 +353,118 @@ func TestDelivery_Live(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, c.Close(ctx))
 	requireEnded(t, other)
+}
+
+// errorLog keeps the messages logged at level Error.
+type errorLog struct {
+	mu   sync.Mutex
+	msgs []string
+}
+
+func (l *errorLog) Enabled(_ context.Context, level slog.Level) bool { return level >= slog.LevelError }
+func (l *errorLog) WithAttrs([]slog.Attr) slog.Handler               { return l }
+func (l *errorLog) WithGroup(string) slog.Handler                    { return l }
+
+func (l *errorLog) Handle(_ context.Context, r slog.Record) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.msgs = append(l.msgs, r.Message)
+	return nil
+}
+
+// count returns how many messages contain s.
+func (l *errorLog) count(s string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, m := range l.msgs {
+		if strings.Contains(m, s) {
+			n++
+		}
+	}
+	return n
+}
+
+// TestDelivery_ClosedChannel: an application that closes the channel of a
+// subscription while it is in use, against the contract of Subscribe, does
+// not take the process down, whatever the delivery. The client logs the
+// error, discards and counts the notifications, and cancels that
+// subscription, which the server no longer knows then. Another subscription
+// of the client keeps receiving.
+func TestDelivery_ClosedChannel(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		policy opcua.DeliveryPolicy
+		size   int
+	}{{opcua.DeliveryBlock, 0}, {opcua.DeliveryDropNewest, 2}, {opcua.DeliveryDropOldest, 2}} {
+		t.Run(tc.policy.String(), func(t *testing.T) {
+			t.Parallel()
+			srv, url := testutil.NewTestServer(t)
+			ns := testutil.AddTestNodes(t, srv)
+			logs := &errorLog{}
+			c := testutil.NewTestClientWithACK(t, url,
+				&uacp.Acknowledge{ReceiveBufSize: uacp.DefaultReceiveBufSize, SendBufSize: uacp.DefaultSendBufSize},
+				opcua.WithLogger(slog.New(logs)))
+			ctx := context.Background()
+			nodeID := ua.NewStringNodeID(ns.ID(), "IntVar")
+
+			ch := make(chan *opcua.PublishNotificationData, 1)
+			closed, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 10 * time.Millisecond, Delivery: tc.policy, DeliveryQueueSize: tc.size}, ch)
+			require.NoError(t, err)
+			res, err := closed.Monitor(ctx, ua.TimestampsToReturnBoth, opcua.NewMonitoredItemCreateRequestWithDefaults(nodeID, ua.AttributeIDValue, 1))
+			require.NoError(t, err)
+			require.Equal(t, ua.StatusOK, res.Results[0].StatusCode)
+			fast, fastCh, err := c.NewSubscription().Interval(10 * time.Millisecond).Monitor(nodeID).Start(ctx)
+			require.NoError(t, err)
+			cleanup.Register(t, func() { _ = fast.Cancel(ctx) })
+
+			set := func(v int32) {
+				n := ns.Node(nodeID)
+				require.NoError(t, n.SetAttribute(ua.AttributeIDValue, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(v)}))
+				ns.ChangeNotification(nodeID)
+			}
+			waitValue := func(want int32) {
+				deadline := time.After(recoveryTimeout)
+				for {
+					select {
+					case n := <-fastCh:
+						if n.Error == nil && value(t, n) == int64(want) {
+							return
+						}
+					case <-deadline:
+						t.Fatalf("the other subscription did not receive %d", want)
+					}
+				}
+			}
+			waitValue(42)
+			require.Equal(t, int64(42), value(t, <-ch))
+			close(ch)
+
+			// The next values are sent on the closed channel.
+			gone := func() bool { return len(c.SubscriptionIDs()) == 1 }
+			for v := int32(100); !gone(); v++ {
+				require.Less(t, v, int32(1000), "the subscription with the closed channel was not cancelled")
+				set(v)
+				waitValue(v)
+			}
+			require.Equal(t, []uint32{fast.SubscriptionID}, c.SubscriptionIDs())
+			if tc.policy != opcua.DeliveryBlock {
+				requireEnded(t, closed)
+			}
+			st := closed.DeliveryStats()
+			require.Equal(t, tc.policy, st.Policy)
+			require.GreaterOrEqual(t, st.Discarded, uint64(1))
+			if tc.policy != opcua.DeliveryBlock {
+				require.Equal(t, uint64(1), st.Delivered)
+			}
+			require.Equal(t, 1, logs.count("the application closed the notification channel of a subscription"))
+			// Deleted on the server: cancelling it again is refused.
+			require.ErrorIs(t, closed.Cancel(ctx), ua.StatusBadSubscriptionIDInvalid)
+
+			set(500)
+			waitValue(500)
+			require.Equal(t, opcua.DeliveryStats{Policy: opcua.DeliveryBlock}, fast.DeliveryStats())
+			require.Zero(t, logs.count("deleting the subscription whose notification channel was closed failed"))
+		})
+	}
 }
