@@ -18,18 +18,27 @@ var inventory struct {
 	done  bool
 }
 
+// requireEnv names the variable that turns every skip of the whole-module
+// analysis into a failure: the Inventory job of .github/workflows/ci.yml
+// sets it, so that the check cannot pass by skipping.
+const requireEnv = "CALLBACKINVENTORY_REQUIRE"
+
+// skip skips the test, or fails it when requireEnv is set.
+func skip(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv(requireEnv) != "" {
+		t.Fatalf(format+" ("+requireEnv+" is set: the inventory must be checked here)", args...)
+	}
+	t.Skipf(format, args...)
+}
+
 func generated(t *testing.T) map[string][]byte {
 	t.Helper()
 	if raceEnabled {
-		t.Skip("the whole-module analysis is checked by the plain test run")
+		skip(t, "the whole-module analysis is checked by the plain test run (the Inventory job)")
 	}
-	if old, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(outFile))); err == nil {
-		var head struct {
-			GoVersion string `json:"go_version"`
-		}
-		if json.Unmarshal(old, &head) == nil && head.GoVersion != goRelease() {
-			t.Skipf("%s was generated with %s; the analysis includes the standard library of %s", outFile, head.GoVersion, goRelease())
-		}
+	if v := recordedRelease(t); v != goRelease() {
+		skip(t, "%s was generated with %s; the analysis includes the standard library of %s", outFile, v, goRelease())
 	}
 	if !inventory.done {
 		inventory.files, inventory.err = generate(filepath.Join("..", "..", ".."))
@@ -39,6 +48,65 @@ func generated(t *testing.T) map[string][]byte {
 		t.Fatal(inventory.err)
 	}
 	return inventory.files
+}
+
+// recordedRelease is the Go release that generated the checked-in
+// inventory.
+func recordedRelease(t *testing.T) string {
+	t.Helper()
+	old, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(outFile)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var head struct {
+		GoVersion string `json:"go_version"`
+	}
+	if err := json.Unmarshal(old, &head); err != nil {
+		t.Fatal(err)
+	}
+	return head.GoVersion
+}
+
+// TestInventoryJobPinned fails when the Inventory job of
+// .github/workflows/ci.yml does not run on the Go release that generated
+// the inventory, or does not set requireEnv: the one job that must check
+// the inventory would then skip it, or check it against another standard
+// library.
+func TestInventoryJobPinned(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := jobBlock(string(data), "inventory")
+	if job == "" {
+		t.Fatal("ci.yml has no inventory job")
+	}
+	release := strings.TrimPrefix(recordedRelease(t), "go")
+	if !strings.Contains(job, "go-version: '"+release+"'") {
+		t.Errorf("the inventory job does not pin go-version: '%s' (the release of %s)", release, outFile)
+	}
+	if !strings.Contains(job, requireEnv+`: "1"`) {
+		t.Errorf("the inventory job does not set %s", requireEnv)
+	}
+	if strings.Contains(job, "-race") {
+		t.Error("the inventory job runs under the race detector, where the analysis is skipped")
+	}
+}
+
+// jobBlock returns the lines of the job name of a workflow: from its key
+// at two spaces of indentation to the next key there.
+func jobBlock(workflow, name string) string {
+	var b strings.Builder
+	in := false
+	for _, line := range strings.Split(workflow, "\n") {
+		if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") && !strings.HasPrefix(line, "  #") && strings.HasSuffix(line, ":") {
+			in = line == "  "+name+":"
+		}
+		if in {
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String()
 }
 
 // TestInventoryInSync fails when docs/design/callback-inventory.json,

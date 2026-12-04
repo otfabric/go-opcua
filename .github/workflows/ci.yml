@@ -63,6 +63,32 @@ jobs:
       - name: Chaos suites (race)
         run: go test -count=1 -race -timeout=10m ./chaos/...
 
+  # The callback inventory (docs/design/callback-inventory.json, design
+  # docs/design/callback-isolation.md §2.2). The analysis includes the
+  # standard library, so its result depends on the Go release: this job
+  # runs on the release that generated the files (TestInventoryJobPinned
+  # fails when they differ) and sets CALLBACKINVENTORY_REQUIRE, which turns
+  # every skip of the whole-module check into a failure. The shared jobs
+  # still run the package: on the other release, and under the race
+  # detector, they skip the whole-module check and run the analyzer
+  # fixtures (TestAnalyzerFixtures), which are the race coverage of the
+  # analysis.
+  inventory:
+    name: Callback inventory (Go 1.27, pinned)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CALLBACKINVENTORY_REQUIRE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+      - name: Inventory in sync, kinds classified, analyzer fixtures
+        run: go test -count=1 -v -timeout=10m ./internal/cmd/callbackinventory
+      - name: Generator check
+        run: go run ./internal/cmd/callbackinventory -check
+
   # The server package runs apart from the shared jobs: in the shared Race
   # job, next to every other package, it hit the 120 s package timeout
   # (#43, Go 1.26 and 1.27). The plain run keeps the shared 120 s timeout;
