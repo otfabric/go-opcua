@@ -27,7 +27,9 @@ func libraryGoroutines() int {
 	buf = buf[:runtime.Stack(buf, true)]
 	n := 0
 	for g := range strings.SplitSeq(string(buf), "\n\n") {
-		if strings.Contains(g, "internal/callback.(*") && !strings.Contains(g, "internal/callback.Test") {
+		// A test goroutine runs under testing.tRunner; the inliner may give
+		// test helpers that the workers run names under the test.
+		if strings.Contains(g, "internal/callback.(*") && !strings.Contains(g, "testing.tRunner") {
 			n++
 		}
 	}
