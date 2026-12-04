@@ -438,6 +438,7 @@ func (f *configFile) releaseUsedLocked(conns []*ua.PubSubConnectionDataType) {
 }
 
 func (f *configFile) closeAndUpdate(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	defer f.m.s.ps.sks.Load().limitLog()() // after the locks
 	f.m.s.ps.txn.Lock()
 	defer f.m.s.ps.txn.Unlock()
 

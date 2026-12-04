@@ -55,6 +55,22 @@ upgrade.
   for a service before Start, or registered one after Start. A handler registered once
   before Start replaces the server's own one, as before. No option restores the earlier
   behaviour: register handlers once, before Start.
+- pubsub/security, server: a `KeyService` keeps at most 256 SecurityGroups with at
+  most 64 MiB of key material together, a SecurityGroup counting for
+  `MaxPastKeyCount` + 1 + `MaxFutureKeyCount` keys of the key length of its
+  SecurityPolicy. `KeyService.AddSecurityGroup`, the Method AddSecurityGroup of
+  `EnableSecurityKeyService`, and `UpdateConfiguration` and CloseAndUpdate of
+  the PubSub configuration refuse a SecurityGroup, or a modification of one,
+  above a limit with `Bad_ResourceUnavailable` (`security.ErrSecurityGroupLimit`)
+  before they generate keys, and change nothing. Before, a KeyService took
+  SecurityGroups until the memory of the process ran out. The SecurityGroups
+  there keep working, the ones `OpenKeyService` loads are not refused, and
+  RemoveSecurityGroup frees a place. Applications notice that keep more than 256
+  SecurityGroups, or SecurityGroups with more key material (more than fifteen
+  SecurityGroups of PubSub-Aes256-CTR with the 65535 keys a SecurityGroup keeps at
+  most). `security.WithMaxSecurityGroups` and
+  `security.WithMaxKeyBytes` raise the limits; `math.MaxInt` and `math.MaxInt64`
+  restore the earlier behaviour ([docs/pubsub.md](docs/pubsub.md#security)).
 
 ### Added
 
@@ -66,6 +82,12 @@ upgrade.
   `ClientCertificateValidator` accepted in CreateSession on a SecurityPolicy other than
   None. On SecurityPolicy None, and with `WithInsecureAcceptUntrustedClientCertificates`,
   they are false, and `ClientApplicationURI` is only what the client sent.
+- pubsub/security: `WithMaxSecurityGroups` and `WithMaxKeyBytes`, the limits of the
+  SecurityGroups of a `KeyService`, with `DefaultMaxSecurityGroups` (256) and
+  `DefaultMaxKeyBytes` (64 MiB); `ErrSecurityGroupLimit`, which wraps
+  `Bad_ResourceUnavailable`; `KeyService.LimitRefusals`, the number of refusals.
+  A server with `EnableSecurityKeyService` logs refusals at Warn, at most once a
+  minute.
 
 ---
 

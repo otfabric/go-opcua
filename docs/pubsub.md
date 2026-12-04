@@ -1038,6 +1038,30 @@ MaxPastKeyCount, folder) returns its SecurityGroupId and NodeId with
 §8.5.2). GetSecurityGroup of an unknown SecurityGroupId is `Bad_NoMatch`
 (§8.3.3).
 
+A KeyService keeps at most 256 SecurityGroups (`security.WithMaxSecurityGroups`,
+`security.DefaultMaxSecurityGroups`) with at most 64 MiB of key material
+together (`security.WithMaxKeyBytes`, `security.DefaultMaxKeyBytes`). A
+SecurityGroup counts for the most keys it keeps, `MaxPastKeyCount` + 1 +
+`MaxFutureKeyCount`, times the key length of its SecurityPolicy (68 bytes for
+PubSub-Aes256-CTR, 52 for PubSub-Aes128-CTR), and for the future keys above a
+smaller `MaxFutureKeyCount` that a modification left; the memory of the keys is
+about twice their key material. Ten past and ten future keys of 256
+SecurityGroups of PubSub-Aes256-CTR take 357 KiB. The Method AddSecurityGroup,
+`KeyService.AddSecurityGroup` and a CloseAndUpdate or `UpdateConfiguration` that
+would go above a limit are `Bad_ResourceUnavailable` ("all resources were in
+use", OPC 10000-4 §7.38.2; Part 14 §8.5.2 names no code for it,
+`security.ErrSecurityGroupLimit`) before keys are generated, and change nothing;
+an id in use stays `Bad_NodeIdExists` or `Good_DataIgnored`. RemoveSecurityGroup
+frees a place. The SecurityGroups there keep their keys: what `OpenKeyService`
+loads is not refused, and a change that makes no more SecurityGroups or key
+material is made above a limit too. `KeyService.LimitRefusals` counts the
+refusals; a server with `EnableSecurityKeyService` logs them at Warn, at most
+once a minute, after the Method released its locks. `math.MaxInt` and
+`math.MaxInt64` set no limit, as before v1.54.0: the SecurityGroups and their
+nodes are then bounded only by the memory of the process, and every caller the
+Authorizer allows AddSecurityGroup (`security.DefaultAuthorizer`: every one
+with a user identity) can use it up.
+
 SecurityGroups are in SecurityGroupFolders (`SecurityGroupFolder` of the
 `SecurityGroupConfig`, or AddSecurityGroupFolder), which their parent folder
 organizes (§8.5.1). RemoveSecurityGroupFolder removes the SecurityGroups and

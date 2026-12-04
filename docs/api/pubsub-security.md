@@ -38,10 +38,22 @@ const (
 Security policy URIs.
 
 ```go
+const DefaultMaxKeyBytes = 64 << 20
+```
+
+DefaultMaxKeyBytes is the key material, in bytes, the SecurityGroups of a KeyService keep at most together by default (WithMaxKeyBytes): 64 MiB. 256 SecurityGroups of PubSub-Aes256-CTR with 10 past and 10 future keys take 357 KiB; it is room for 256 SecurityGroups of 3855 keys, or 15 of the 65535 keys a SecurityGroup keeps at most.
+
+```go
 const DefaultMaxPastKeys = 2
 ```
 
 DefaultMaxPastKeys is the number of past keys a KeyRing keeps by default to decrypt messages that were in flight during a key change.
+
+```go
+const DefaultMaxSecurityGroups = 256
+```
+
+DefaultMaxSecurityGroups is the number of SecurityGroups a KeyService keeps at most by default (WithMaxSecurityGroups). A SecurityGroup is the key domain of the Publishers and Subscribers that share its keys, a few per application or ConnectionConfigurationSet: 256 leaves room for the deployments of a site, and bounds the SecurityGroups and the nodes of them a server publishes.
 
 ```go
 const DefaultPushTimeout = 30 * time.Second
@@ -109,6 +121,12 @@ var ErrPusherClosed = fmt.Errorf("pubsub/security: the KeyPusher is closed: %w",
 ```
 
 ErrPusherClosed is returned by the methods that change a closed KeyPusher. It wraps Bad\_InvalidState.
+
+```go
+var ErrSecurityGroupLimit = fmt.Errorf("pubsub/security: the SecurityGroups of the KeyService are at its limit: %w", ua.StatusBadResourceUnavailable)
+```
+
+ErrSecurityGroupLimit refuses a SecurityGroup, or a modification of one, above the number of SecurityGroups or the key material of a KeyService (WithMaxSecurityGroups, WithMaxKeyBytes). It wraps Bad\_ResourceUnavailable: "The operation could not be processed because all resources were in use" (OPC 10000-4 §7.38.2).
 
 ## Functions
 
@@ -629,8 +647,13 @@ Remove unregisters the ring of a SecurityGroupId.
 ```go
 type KeyService struct {
 
+	// WithMaxSecurityGroups, WithMaxKeyBytes
+	// the SecurityGroups ErrSecurityGroupLimit refused
+
 	// nil: the groups are in memory
 	// a write of the store did not return nil: it may not hold the groups
+
+	// of the SecurityGroups AddSecurityGroup generates keys for
 
 }
 ```
@@ -665,7 +688,7 @@ It fails when st cannot be loaded or written, or holds a SecurityGroup AddSecuri
 func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error
 ```
 
-AddSecurityGroup creates a SecurityGroup with a current key (token id 1) and MaxFutureKeyCount future keys, as open62541 does. Errors carry the status codes of AddSecurityGroup: Bad\_InvalidArgument for an empty or too long id, a non-positive KeyLifetime or a MaxPastKeyCount + MaxFutureKeyCount above 65534, Bad\_NodeIdExists for an id in use, Bad\_SecurityPolicyRejected for an unknown policy, Bad\_InternalError when the store of OpenKeyService refuses it.
+AddSecurityGroup creates a SecurityGroup with a current key (token id 1) and MaxFutureKeyCount future keys, as open62541 does. Errors carry the status codes of AddSecurityGroup: Bad\_InvalidArgument for an empty or too long id, a non-positive KeyLifetime or a MaxPastKeyCount + MaxFutureKeyCount above 65534, Bad\_NodeIdExists for an id in use, Bad\_SecurityPolicyRejected for an unknown policy, ErrSecurityGroupLimit (Bad\_ResourceUnavailable) above the limits of WithMaxSecurityGroups and WithMaxKeyBytes, Bad\_InternalError when the store of OpenKeyService refuses it. The checks come before a key is generated.
 
 #### func (KeyService) Authorize
 
@@ -736,6 +759,14 @@ func (ks *KeyService) KeySource(securityGroupID string) (KeySource, error)
 ```
 
 KeySource returns a KeySource with the keys of a SecurityGroup of the KeyService, for publishers and subscribers in the process of the SKS. It follows the rotation of the group; once the group is removed it returns ErrNoKeys.
+
+#### func (KeyService) LimitRefusals
+
+```go
+func (ks *KeyService) LimitRefusals() uint64
+```
+
+LimitRefusals is the number of SecurityGroups, and modifications of them, that AddSecurityGroup, UpdateConfiguration and CheckUpdate refused with ErrSecurityGroupLimit since the KeyService was made.
 
 #### func (KeyService) OnChange
 
@@ -893,6 +924,14 @@ func WithClock(now func() time.Time) Option
 
 WithClock sets the clock of the key rotation (tests use a fake clock).
 
+#### func WithMaxKeyBytes
+
+```go
+func WithMaxKeyBytes(n int64) Option
+```
+
+WithMaxKeyBytes sets the key material, in bytes, the SecurityGroups of a KeyService keep at most together (default DefaultMaxKeyBytes); n \<= 0 is the default. A SecurityGroup counts for the most keys it keeps, MaxPastKeyCount + 1 + MaxFutureKeyCount, times the KeyLength of its SecurityPolicy (68 bytes for PubSub-Aes256-CTR, 52 for PubSub-Aes128-CTR), and for the future keys above a smaller MaxFutureKeyCount that a modification left. The memory of the keys is about twice their key material. AddSecurityGroup and UpdateConfiguration refuse a SecurityGroup, or a modification of one, above it with ErrSecurityGroupLimit. math.MaxInt64 sets no limit but that of WithMaxSecurityGroups.
+
 #### func WithMaxPastKeys
 
 ```go
@@ -900,6 +939,14 @@ func WithMaxPastKeys(n int) Option
 ```
 
 WithMaxPastKeys sets how many keys before the current one a KeyRing keeps (default DefaultMaxPastKeys). Negative values are treated as 0.
+
+#### func WithMaxSecurityGroups
+
+```go
+func WithMaxSecurityGroups(n int) Option
+```
+
+WithMaxSecurityGroups sets the number of SecurityGroups a KeyService keeps at most (default DefaultMaxSecurityGroups); n \<= 0 is the default. AddSecurityGroup and UpdateConfiguration refuse a SecurityGroup above it with ErrSecurityGroupLimit. math.MaxInt sets no limit but that of WithMaxKeyBytes.
 
 #### func WithRandom
 

@@ -47,10 +47,12 @@ type options struct {
 	maxPastKeys int
 	rand        io.Reader
 	authorizer  Authorizer
+	maxGroups   int
+	maxKeyBytes int64
 }
 
 func buildOptions(opts []Option) options {
-	o := options{now: time.Now, maxPastKeys: DefaultMaxPastKeys}
+	o := options{now: time.Now, maxPastKeys: DefaultMaxPastKeys, maxGroups: DefaultMaxSecurityGroups, maxKeyBytes: DefaultMaxKeyBytes}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&o)
@@ -84,6 +86,39 @@ func WithRandom(r io.Reader) Option {
 // DefaultAuthorizer).
 func WithAuthorizer(a Authorizer) Option {
 	return func(o *options) { o.authorizer = a }
+}
+
+// WithMaxSecurityGroups sets the number of SecurityGroups a KeyService keeps
+// at most (default DefaultMaxSecurityGroups); n <= 0 is the default.
+// AddSecurityGroup and UpdateConfiguration refuse a SecurityGroup above it
+// with ErrSecurityGroupLimit. math.MaxInt sets no limit but that of
+// WithMaxKeyBytes.
+func WithMaxSecurityGroups(n int) Option {
+	return func(o *options) {
+		if n <= 0 {
+			n = DefaultMaxSecurityGroups
+		}
+		o.maxGroups = n
+	}
+}
+
+// WithMaxKeyBytes sets the key material, in bytes, the SecurityGroups of a
+// KeyService keep at most together (default DefaultMaxKeyBytes); n <= 0 is
+// the default. A SecurityGroup counts for the most keys it keeps,
+// MaxPastKeyCount + 1 + MaxFutureKeyCount, times the KeyLength of its
+// SecurityPolicy (68 bytes for PubSub-Aes256-CTR, 52 for PubSub-Aes128-CTR),
+// and for the future keys above a smaller MaxFutureKeyCount that a
+// modification left. The memory of the keys is about twice their key
+// material. AddSecurityGroup and UpdateConfiguration refuse a SecurityGroup,
+// or a modification of one, above it with ErrSecurityGroupLimit.
+// math.MaxInt64 sets no limit but that of WithMaxSecurityGroups.
+func WithMaxKeyBytes(n int64) Option {
+	return func(o *options) {
+		if n <= 0 {
+			n = DefaultMaxKeyBytes
+		}
+		o.maxKeyBytes = n
+	}
 }
 
 type ringEntry struct {

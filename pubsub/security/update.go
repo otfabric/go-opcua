@@ -214,10 +214,16 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		}
 		return ks.groups[id]
 	}
+	// used is what the SecurityGroups count for after each step, checked
+	// against the limits before keys are generated.
+	before := ks.usageLocked()
+	used := before
 	for _, id := range u.RemoveGroups {
-		if group(id) == nil {
+		g := group(id)
+		if g == nil {
 			return nil, errGroup(id, ua.StatusBadNotFound)
 		}
+		used = used.sub(g.usage())
 		ch.groups[id] = nil
 	}
 	for _, cfg := range u.AddGroups {
@@ -225,6 +231,15 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		if group(id) != nil {
 			return nil, errGroup(id, ua.StatusBadNodeIDExists)
 		}
+		policy, err := cfg.check()
+		if err != nil {
+			return nil, err
+		}
+		next := used.add(usage{groups: 1, bytes: keyBytes(cfg, policy, 0)})
+		if err := ks.admitLocked(before, next); err != nil {
+			return nil, err
+		}
+		used = next
 		g, err := ks.newGroup(cfg, 1, now)
 		if err != nil {
 			return nil, err
@@ -239,6 +254,16 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		if g == nil {
 			return nil, errGroup(id, ua.StatusBadNotFound)
 		}
+		policy, err := cfg.check()
+		if err != nil {
+			return nil, err
+		}
+		// At most: the future keys g has stay unless the keys are invalidated.
+		next := used.sub(g.usage()).add(usage{groups: 1, bytes: keyBytes(cfg, policy, g.future())})
+		if err := ks.admitLocked(before, next); err != nil {
+			return nil, err
+		}
+		used = next
 		n, rekeyed, err := ks.modifiedLocked(g, cfg, now)
 		if err != nil {
 			return nil, err

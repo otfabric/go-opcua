@@ -151,6 +151,7 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 | `pubsub/security.ErrNoKeys` | No key for this security token |
 | `pubsub/security.ErrConfigurationChanged` | The undo of `KeyService.UpdateConfiguration`: a SecurityGroup or push target of the update changed since; nothing is undone |
 | `pubsub/security.ErrKeyExpired` | The key expired more than two KeyLifetimes ago (OPC 10000-14 §6.2.12.2); wraps `ErrNoKeys` |
+| `pubsub/security.ErrSecurityGroupLimit` | `KeyService.AddSecurityGroup` or `UpdateConfiguration` above the number of SecurityGroups or the key material of the KeyService (`WithMaxSecurityGroups`, `WithMaxKeyBytes`); nothing is changed; wraps `ua.StatusBadResourceUnavailable` |
 | `pubsub/security.ErrPusherClosed` | A change of a closed `KeyPusher`; wraps `ua.StatusBadInvalidState` |
 | `*pubsub/security.PushTargetError` | `KeyPusher.AddPushTarget`: the invalid arguments of AddPushTarget (`Arguments`); wraps `ua.StatusBadInvalidArgument` |
 | `uamethod.ErrNotEncrypted` | A call that was not made, as its arguments have a credential or key and the channel of the client is not encrypted, or the client has no method `ChannelEncrypted` ([docs/security.md](docs/security.md#inline-credentials)): `uamethod`, `remote.Client`, `sks.SetSecurityKeys`, and `uafx.EstablishConnections` with `uafx.ErrCall`; wraps `ua.StatusBadSecurityModeInsufficient` |
