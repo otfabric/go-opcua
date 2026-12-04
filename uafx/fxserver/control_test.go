@@ -374,7 +374,60 @@ func TestLockingServices(t *testing.T) {
 	assert.Equal(t, ua.StatusOK, f.writeValue(t, b, gainID, 1.0))
 }
 
-// TestLockTime: when Locks go and when they are renewed, on a clock the
+// TestEstablishControlForEndpointWhileWriteRuns: EstablishControl with the
+// NodeId of a ConnectionEndpoint as LockContext takes the Locks for the
+// endpoint, and is refused while a client's write that the Lock of
+// ListToRestrict would prevent runs (OPC 10000-100 §7.2, Part 81 §6.5.3).
+func TestEstablishControlForEndpointWhileWriteRuns(t *testing.T) {
+	t.Parallel()
+	f := newControlFX(t, fxserver.ConnectionOptions{})
+	res := f.establish(t, f.fullRequest("Owner"))
+	require.Equal(t, ua.StatusOK, res.Status, "%+v", res.ConnectionEndpointConfigurationResults)
+	ep := res.ConnectionEndpointConfigurationResults[0].ConnectionEndpointID
+	a, b := f.client(t, appA), f.client(t, appB)
+
+	// B's write of AxisIn, which ListToRestrict of Control covers, waits
+	// in its ValueWriter (see TestLockingServices).
+	started, release := make(chan struct{}), make(chan struct{})
+	axisIn := f.srv.Node(f.id(axisInID))
+	require.NotNil(t, axisIn)
+	axisIn.SetValueWriter(func(context.Context, *server.ValueWrite) ua.StatusCode {
+		close(started)
+		<-release
+		return ua.StatusOK
+	})
+	result := make(chan ua.StatusCode, 1)
+	go func() {
+		res, err := b.Write(context.Background(), &ua.WriteRequest{NodesToWrite: []*ua.WriteValue{{
+			NodeID: f.id(axisInID), AttributeID: ua.AttributeIDValue,
+			Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(1.0)},
+		}}})
+		if err != nil {
+			result <- ua.StatusBadUnexpectedError
+			return
+		}
+		result <- res.Results[0]
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the ValueWriter was not called")
+	}
+	assert.Equal(t, int32(-1), f.lockStatus(t, a, controlID, controlID+establishCtl, ep.String()), "B's write runs and is not the endpoint's")
+	assert.Equal(t, false, f.value(t, controlID+isControlled))
+	close(release)
+	assert.Equal(t, ua.StatusOK, <-result)
+	axisIn.SetValueWriter(nil)
+
+	assert.Equal(t, int32(0), f.lockStatus(t, a, controlID, controlID+establishCtl, ep.String()), "the write is over")
+	assert.Equal(t, true, f.value(t, controlID+isControlled))
+	locked, client, _ := f.lockProps(t, controlID+restrictLock)
+	assert.True(t, locked)
+	assert.Equal(t, ep.String(), client, "the endpoint holds the Lock")
+	assert.Equal(t, ua.StatusBadLocked, f.writeValue(t, b, axisInID, 1.0), "B is not the endpoint")
+}
+
+// TestLockTime:when Locks go and when they are renewed, on a clock the
 // test moves (the monitor runs too, but time stands still for it):
 //   - a Lock without activity goes after the MaxInactiveLockTime of its
 //     folder, else of the server (Part 81 §6.5.6, OPC 10000-100 §7.4);
