@@ -279,9 +279,19 @@ func TestLockOwnerUntrustedCertificates(t *testing.T) {
 	f.c = cm
 	require.Equal(t, int32(0), f.lockStatus(t, cm, controlID, controlID+establishCtl, ""))
 
-	f.refusedAsOwner(t, f.secured(t, other, otherKey, ""), "another certificate")
-	f.refusedAsOwner(t, f.secured(t, cert, key, "bob"), "another session")
+	claimers := []*opcua.Client{f.secured(t, other, otherKey, ""), f.secured(t, cert, key, "bob")}
+	f.refusedAsOwner(t, claimers[0], "another certificate")
+	f.refusedAsOwner(t, claimers[1], "another session")
 	assert.Equal(t, ua.StatusOK, f.writeValue(t, cm, gainID, 5.0))
+
+	// The Locks of the controlled group, free again, are the controller's.
+	block := uint32(controlID + blockLock)
+	assert.Equal(t, int32(0), f.lockStatus(t, cm, block, block+lockExit))
+	for _, c := range claimers {
+		_, sc := f.call(t, c, block, block+lockInit, "")
+		assert.Equal(t, ua.StatusBadUserAccessDenied, sc, "InitLock of the controlled group")
+	}
+	assert.Equal(t, int32(0), f.lockStatus(t, cm, block, block+lockInit, ""))
 	_, sc := f.call(t, cm, controlID, controlID+releaseCtl)
 	require.Equal(t, ua.StatusOK, sc)
 }
@@ -313,4 +323,43 @@ func TestLockOwnerSelfServiceAuthorizer(t *testing.T) {
 	_, sc = f.call(t, owner, controlID, controlID+releaseCtl)
 	require.Equal(t, ua.StatusOK, sc)
 	assert.Equal(t, false, f.value(t, controlID+isControlled))
+}
+
+// TestControlAuthorizerClientTrusted: the Caller of a ControlRequest tells a
+// ClientApplicationURI the server validated a certificate for (ClientTrusted)
+// from one the client only sent: on None, and with
+// WithInsecureAcceptUntrustedClientCertificates, ClientTrusted is false, so a
+// ControlAuthorizer that grants by ApplicationUri and ClientTrusted refuses a
+// session that sends the ApplicationUri of another.
+func TestControlAuthorizerClientTrusted(t *testing.T) {
+	t.Parallel()
+	byApplication := func(_ context.Context, r fxserver.ControlRequest) ua.StatusCode {
+		if r.Caller != nil && r.Caller.ClientTrusted && r.Caller.ClientApplicationURI == testpki.ClientAppURI {
+			return ua.StatusOK
+		}
+		return ua.StatusBadUserAccessDenied
+	}
+	f := newOwnerFX(t, false, fxserver.ConnectionOptions{ControlAuthorizer: byApplication})
+	p, err := testpki.Get()
+	require.NoError(t, err)
+	claimer := f.none(t, testpki.ClientAppURI, "")
+	f.c = claimer
+	_, sc := f.call(t, claimer, controlID, controlID+establishCtl, "")
+	assert.Equal(t, ua.StatusBadUserAccessDenied, sc, "the ApplicationUri sent on None")
+	block := uint32(controlID + blockLock)
+	_, sc = f.call(t, claimer, block, block+lockInit, "")
+	assert.Equal(t, ua.StatusBadUserAccessDenied, sc)
+	app := f.secured(t, p.ClientCert, p.ClientKey, "")
+	assert.Equal(t, int32(0), f.lockStatus(t, app, controlID, controlID+establishCtl, ""), "the validated application")
+	f.refusedAsOwner(t, claimer, "the ApplicationUri sent on None")
+	_, sc = f.call(t, app, controlID, controlID+releaseCtl)
+	require.Equal(t, ua.StatusOK, sc)
+
+	u := newOwnerFX(t, true, fxserver.ConnectionOptions{ControlAuthorizer: byApplication})
+	cert, key, err := testpki.SelfSigned("claimer", testpki.ClientAppURI)
+	require.NoError(t, err)
+	untrusted := u.secured(t, cert, key, "")
+	u.c = untrusted
+	_, sc = u.call(t, untrusted, controlID, controlID+establishCtl, "")
+	assert.Equal(t, ua.StatusBadUserAccessDenied, sc, "a certificate the server did not validate")
 }

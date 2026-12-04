@@ -46,6 +46,14 @@ func TestInitLockNeedsConnectionAdmin(t *testing.T) {
 		assert.False(t, locked, "Lock %d", l)
 		assert.Empty(t, client, "Lock %d", l)
 	}
+	// RenewLock and ExitLock of a free Lock take nothing (E_NotLocked).
+	for _, l := range []uint32{ctlBlock, ctlRestrict} {
+		for _, m := range []uint32{lockRenew, lockExit} {
+			assert.Equal(t, int32(-1), f.lockStatus(t, p, l, l+m), "Lock %d Method %d", l, m)
+		}
+		locked, _, _ := f.lockProps(t, l)
+		assert.False(t, locked, "Lock %d", l)
+	}
 	assert.Equal(t, ua.StatusOK, f.writeValue(t, a, tableID, []float64{1}))
 	assert.Equal(t, ua.StatusOK, f.writeValue(t, a, gainID, 1.0))
 	assert.Equal(t, ua.StatusOK, f.writeValue(t, a, limitID, 1.0))
@@ -67,6 +75,7 @@ func TestInitLockNeedsConnectionAdmin(t *testing.T) {
 	assert.Equal(t, int32(0), f.lockStatus(t, b, ctlBlock, ctlBlock+lockBreak))
 	_, sc = f.call(t, p, ctlBlock, ctlBlock+lockInit, "")
 	assert.Equal(t, ua.StatusBadUserAccessDenied, sc, "after BreakLock")
+	assert.Equal(t, int32(-1), f.lockStatus(t, p, ctlBlock, ctlBlock+lockRenew), "RenewLock after BreakLock")
 	locked, _, _ := f.lockProps(t, ctlBlock)
 	assert.False(t, locked)
 	assert.Equal(t, int32(0), f.lockStatus(t, b, ctlBlock, ctlBlock+lockInit, ""))
