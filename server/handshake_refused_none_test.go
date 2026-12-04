@@ -8,6 +8,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +26,13 @@ import (
 // request with the security policy None and an invalid SecurityMode, which
 // the server refuses. The connection stays open until the test ends.
 func refusedOpen(t *testing.T, srv *Server) {
+	t.Helper()
+	refusedOpenOf(t, srv, ua.SecurityTokenRequestTypeIssue)
+}
+
+// refusedOpenOf is refusedOpen with the RequestType typ: a Renew on a new
+// connection is refused as one that opens the channel.
+func refusedOpenOf(t *testing.T, srv *Server, typ ua.SecurityTokenRequestType) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -45,7 +54,7 @@ func refusedOpen(t *testing.T, srv *Server) {
 	body, err := ua.Encode(&ua.OpenSecureChannelRequest{
 		RequestHeader:         &ua.RequestHeader{Timestamp: time.Now(), TimeoutHint: 5000},
 		ClientProtocolVersion: c.Version(),
-		RequestType:           ua.SecurityTokenRequestTypeIssue,
+		RequestType:           typ,
 		SecurityMode:          ua.MessageSecurityMode(99),
 		RequestedLifetime:     60000,
 	})
@@ -121,6 +130,103 @@ func TestHandshakeRate_RefusedOpenNone(t *testing.T) {
 	require.NoError(t, c.Connect(context.Background()))
 }
 
+// TestHandshakeRate_RefusedOpenNoneRenew: the RequestType that a refused
+// request claims does not exempt it. A Renew on a new connection, which has
+// no channel to renew and took no token, waits for its token before it is
+// audited, as an Issue does.
+func TestHandshakeRate_RefusedOpenNoneRenew(t *testing.T) {
+	srv, clk, r := pacedServer(t, WithHandshakeRate(10, 2), InsecureNoSecurity()) // no reserve
+	_, audits := auditHistory(t, srv)
+	for range 200 {
+		srv.handshakes.take()
+	}
+	refusedOpenOf(t, srv, ua.SecurityTokenRequestTypeRenew)
+	clk.waitArmedWithin(t, handshakeWait, "a refusal that claims to renew does not wait for a token")
+	require.Zero(t, len(audits(id.AuditOpenSecureChannelEventType)), "audited before its token")
+	clk.Advance(handshakeWait)
+	require.Eventually(t, func() bool { return srv.ResourceUsage().Rejected[LimitHandshakeRefused] == 1 }, 10*time.Second, time.Millisecond)
+	requireLimit(t, srv, r, LimitHandshakeRefused, transportTCP, 1)
+	require.Zero(t, len(audits(id.AuditOpenSecureChannelEventType)), "not audited")
+}
+
+// stallingSink is an EventHistoryProvider of the application that holds the
+// audit events of refused OpenSecureChannel requests until release is
+// closed: a slow store.
+type stallingSink struct {
+	*Historian
+	in      atomic.Int32
+	release chan struct{}
+}
+
+func (s *stallingSink) RecordEvent(notifier *ua.NodeID, ev *HistoricalEvent) {
+	if et := ev.EventType(); et != nil && et.IntID() == id.AuditOpenSecureChannelEventType {
+		if ok, _ := ev.field("Status").(bool); !ok {
+			s.in.Add(1)
+			<-s.release
+		}
+	}
+	s.Historian.RecordEvent(notifier, ev)
+}
+
+// TestRefusedOpen_SlowSink: refused OpenSecureChannel requests do not pile
+// up in an audit sink that does not keep up. At most maxRefusalsReported of
+// them are in the sink at a time; one more is counted as
+// LimitHandshakeRefused and not audited, while a channel that opens is
+// audited meanwhile. When the sink catches up, the ones it held are recorded.
+func TestRefusedOpen_SlowSink(t *testing.T) {
+	srv, _, r := pacedServer(t, WithHandshakeRate(1e6, 1e6), InsecureNoSecurity()) // tokens to spare
+	serverObj := ua.NewNumericNodeID(0, id.Server)
+	sink := &stallingSink{Historian: NewHistorian(), release: make(chan struct{})}
+	sink.EnableEvents(serverObj, 1000)
+	srv.SetAuditing(true)
+	srv.SetHistorian(sink)
+	require.NoError(t, srv.EnableEventHistory(serverObj, EventHistoryOptions{}))
+	var once sync.Once
+	release := func() { once.Do(func() { close(sink.release) }) }
+	cleanup.Register(t, release)
+
+	for range maxRefusalsReported {
+		refusedOpen(t, srv)
+	}
+	require.Eventually(t, func() bool { return sink.in.Load() == maxRefusalsReported }, 10*time.Second, time.Millisecond)
+
+	const more = 5
+	for range more {
+		refusedOpen(t, srv)
+	}
+	require.Eventually(t, func() bool { return srv.ResourceUsage().Rejected[LimitHandshakeRefused] == more }, 10*time.Second, time.Millisecond,
+		"refusals beyond the bound are counted")
+	requireLimit(t, srv, r, LimitHandshakeRefused, transportTCP, more)
+	require.EqualValues(t, maxRefusalsReported, sink.in.Load(), "refusals beyond the bound in the sink")
+
+	// Control: a channel that opens is audited while the sink holds the
+	// refusals.
+	c, err := opcua.NewClient(fmt.Sprintf("opc.tcp://127.0.0.1:%d", srv.Port()), opcua.InsecureNoSecurity(), opcua.AutoReconnect(false))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = c.Close(context.Background()) })
+	require.NoError(t, c.Connect(context.Background()))
+	opened := func() (ok, refused int) {
+		evs, _, _ := sink.ReadEvents(serverObj, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), 0, nil, nil)
+		for _, ev := range evs {
+			if et := ev.EventType(); et != nil && et.IntID() == id.AuditOpenSecureChannelEventType {
+				if good, _ := ev.field("Status").(bool); good {
+					ok++
+				} else {
+					refused++
+				}
+			}
+		}
+		return ok, refused
+	}
+	ok, refused := opened()
+	require.Positive(t, ok, "the channel that opened is audited")
+	require.Zero(t, refused)
+
+	release()
+	require.Eventually(t, func() bool { _, refused := opened(); return refused == maxRefusalsReported }, 10*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return srv.cb.reporting.Load() == 0 }, 10*time.Second, time.Millisecond)
+}
+
 // TestRefusedUnpaced: what the channel broker paces.
 func TestRefusedUnpaced(t *testing.T) {
 	paced := 0
@@ -128,13 +234,28 @@ func TestRefusedUnpaced(t *testing.T) {
 	issue := &ua.OpenSecureChannelRequest{RequestType: ua.SecurityTokenRequestTypeIssue}
 	renew := &ua.OpenSecureChannelRequest{RequestType: ua.SecurityTokenRequestTypeRenew}
 	ctx := context.Background()
-	require.False(t, cb.refusedUnpaced(ctx, nil, nil, issue, ua.StatusOK), "not refused")
-	require.False(t, cb.refusedUnpaced(ctx, nil, nil, renew, ua.StatusBadSecurityModeRejected), "a renewal")
-	require.False(t, cb.refusedUnpaced(ctx, nil, nil, nil, ua.StatusBadSecurityModeRejected), "no request")
+	require.False(t, cb.refusedUnpaced(ctx, nil, nil, nil), "no request")
 	require.Zero(t, paced)
-	require.True(t, cb.refusedUnpaced(ctx, nil, nil, issue, ua.StatusBadSecurityModeRejected))
-	require.Equal(t, 1, paced)
-	require.False(t, (&channelBroker{}).refusedUnpaced(ctx, nil, nil, issue, ua.StatusBadSecurityModeRejected), "no pacing")
+	require.True(t, cb.refusedUnpaced(ctx, nil, nil, issue))
+	require.True(t, cb.refusedUnpaced(ctx, nil, nil, renew), "the RequestType a request claims")
+	require.Equal(t, 2, paced)
+	require.False(t, (&channelBroker{}).refusedUnpaced(ctx, nil, nil, issue), "no pacing")
+}
+
+// TestReportRefusal: at most maxRefusalsReported refusals are reported at a
+// time; the others are counted.
+func TestReportRefusal(t *testing.T) {
+	r := &limitRecorder{}
+	cb := &channelBroker{logger: silentLogger(), limits: newLimitCounters(r, silentLogger())}
+	ctx := context.Background()
+	for range maxRefusalsReported {
+		require.True(t, cb.reportRefusal(ctx, nil))
+	}
+	require.False(t, cb.reportRefusal(ctx, nil))
+	require.EqualValues(t, maxRefusalsReported, cb.reporting.Load())
+	require.EqualValues(t, 1, cb.limits.counts()[LimitHandshakeRefused])
+	cb.reporting.Add(-1)
+	require.True(t, cb.reportRefusal(ctx, nil))
 }
 
 // TestPaceRefusedOpen_NoRate: without a handshake rate every refusal is

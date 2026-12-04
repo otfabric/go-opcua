@@ -91,7 +91,10 @@ const (
 	// LimitHandshakeRefused: one of them found no token of WithHandshakeRate
 	// in time and was refused: OpenSecureChannel with Bad_TcpServerTooBusy,
 	// the TLS handshake failed, CreateSession or ActivateSession with
-	// Bad_ResourceUnavailable.
+	// Bad_ResourceUnavailable. Also a refused OpenSecureChannel request that
+	// is not audited and reported to the RejectionObserver one by one: one
+	// with the security policy None that found no token in time, or one that
+	// found 64 refusals being reported already.
 	LimitHandshakeRefused LimitKind = "handshake_refused"
 )
 

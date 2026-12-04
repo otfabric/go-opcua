@@ -238,7 +238,7 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `admission_rejected` | CreateSubscription, or an item of CreateMonitoredItems, is Bad_OutOfMemory: the memory of the subscriptions (`WithMaxQueuedBytes`) is used up |
 | `request_backpressure` | A request waits before it is served because the requests in flight of the server reached `WithMaxRequestsInFlight` or `WithMaxRequestBytesInFlight`; its connection is not read meanwhile. Nothing is refused |
 | `handshake_delayed` | An OpenSecureChannel, TLS handshake, CreateSession or ActivateSession waited for a token of `WithHandshakeRate` and then went ahead (a renewal that waited 10 s in vain too) |
-| `handshake_refused` | One of them found no token in time: OpenSecureChannel `Bad_TcpServerTooBusy`, the TLS handshake failed, CreateSession or ActivateSession `Bad_ResourceUnavailable`; or an OpenSecureChannel request with the policy None that was refused, which is then not audited one by one |
+| `handshake_refused` | One of them found no token in time: OpenSecureChannel `Bad_TcpServerTooBusy`, the TLS handshake failed, CreateSession or ActivateSession `Bad_ResourceUnavailable`; or a refused OpenSecureChannel request that is not audited and reported to the `RejectionObserver` one by one: one with the policy None that found no token in time, or one that found 64 refusals being reported already |
 
 To be told as it happens, give `server.WithMetrics` a value that also
 implements `server.ResourceMetrics`:

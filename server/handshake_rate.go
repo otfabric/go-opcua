@@ -51,9 +51,12 @@ const (
 // opc.wss. Each of these takes a token from a bucket that perSecond tokens a
 // second fill up to burst; one OpenSecureChannel takes a token per chunk.
 // Operations with security policy None take none, except an OpenSecureChannel
-// request that is refused: it takes one, as a new connection does, before the
-// refusal is audited and reported to the RejectionObserver, and one that finds
-// none in time is counted as LimitHandshakeRefused instead.
+// request that is refused, whatever its RequestType: it takes one, as a new
+// connection does, before the refusal is audited and reported to the
+// RejectionObserver, and one that finds none in time is counted as
+// LimitHandshakeRefused instead. At most 64 refused OpenSecureChannel requests
+// of any policy are audited and reported at a time; a refusal beyond them is
+// counted as LimitHandshakeRefused instead.
 //
 // What finds no token waits for one; nothing that was accepted is withdrawn:
 //

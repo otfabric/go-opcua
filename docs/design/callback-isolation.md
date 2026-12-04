@@ -333,7 +333,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 1567 |
+| Application execution points | 1569 |
 | Under an internal lock (static or dispatch path) | 592 |
 | On an essential worker (static or dispatch path) | 664 |
 | Violating R1 | 555 |
@@ -341,7 +341,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | R1? (lock only on a function-value path, or reach possible; review) | 447 |
 | R2? (reach possible; review) | 53 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 103 |
-| Category hand classified (kinds.go) | 1567 |
+| Category hand classified (kinds.go) | 1569 |
 
 ### By category
 
@@ -351,7 +351,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 420 | 190 | 232 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 11 | 22 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 704 | 266 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 706 | 266 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 218 | 29 | 99 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
@@ -368,7 +368,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | move out of lock; staged persistence | 31 |
 | move out of lock; transport deadlines | 44 |
 | none (construction time) | 1 |
-| observational lane | 438 |
+| observational lane | 440 |
 | post-commit dispatch | 35 |
 | staged persistence | 33 |
 | transport deadlines | 174 |
@@ -378,7 +378,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
 | 2 | 37 | 18 | 18 |
-| 3 | 624 | 218 | 431 |
+| 3 | 626 | 218 | 431 |
 | 4 | 318 | 124 | 133 |
 | 5 | 132 | 9 | 63 |
 | 6 | 142 | 82 | 87 |

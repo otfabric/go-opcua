@@ -8,7 +8,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | | Sites |
 |---|---:|
-| Application execution points | 1567 |
+| Application execution points | 1569 |
 | Under an internal lock (static or dispatch path) | 592 |
 | On an essential worker (static or dispatch path) | 664 |
 | Violating R1 | 555 |
@@ -16,7 +16,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | R1? (lock only on a function-value path, or reach possible; review) | 447 |
 | R2? (reach possible; review) | 53 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 103 |
-| Category hand classified (kinds.go) | 1567 |
+| Category hand classified (kinds.go) | 1569 |
 
 ## By category
 
@@ -26,7 +26,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 420 | 190 | 232 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 11 | 22 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 704 | 266 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 706 | 266 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 218 | 29 | 99 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
@@ -43,7 +43,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | move out of lock; staged persistence | 31 |
 | move out of lock; transport deadlines | 44 |
 | none (construction time) | 1 |
-| observational lane | 438 |
+| observational lane | 440 |
 | post-commit dispatch | 35 |
 | staged persistence | 33 |
 | transport deadlines | 174 |
@@ -53,7 +53,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
 | 2 | 37 | 18 | 18 |
-| 3 | 624 | 218 | 431 |
+| 3 | 626 | 218 | 431 |
 | 4 | 318 | 124 | 133 |
 | 5 | 132 | 9 | 63 |
 | 6 | 142 | 82 | 87 |
@@ -366,7 +366,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.Node.mu` | server/node.go:658 locked in (*server.Node).typeDefinition | 1 | 3 |
 | `server.Node.valueMu` | server/write_value.go:107 locked in server.writeNodeValue | 1 | 4 |
 | `server.SubscriptionService.Mu` | server/subscription_service.go:159 locked in (*server.SubscriptionService).CreateSubscription | 1 | 3 |
-| `server.channelBroker.mu` | server/channel_broker.go:594 locked in (*server.channelBroker).refuseChannel | 1 | 3 |
+| `server.channelBroker.mu` | server/channel_broker.go:649 locked in (*server.channelBroker).refuseChannel | 1 | 3 |
 | `server.configFile.mu` | server/pubsub_config_file.go:313 locked in (*server.configFile).reserve | 1 | 4 |
 | `server.discoveryManager.annMu` | server/discovery_lds.go:291 locked in (*server.discoveryManager).cleanup | 1 | 3 |
 | `server.discoveryManager.annMu` | server/discovery_lds.go:485 locked in (*server.discoveryManager).register | 1 | 3 |
@@ -375,7 +375,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.fileHandle.mu` | server/file.go:770 locked in (*server.FileObject).Write | 1 | 4 |
 | `server.fileHandle.mu` | server/file.go:803 locked in (*server.FileObject).SetPosition | 1 | 4 |
 | `server.fileHandle.mu` | server/file.go:850 locked in (*server.FileObject).handleRead | 1 | 7 |
-| `server.handshakeLimiter.mu` | server/handshake_rate.go:153 locked in (*server.handshakeLimiter).acquire | 1 | 4 |
+| `server.handshakeLimiter.mu` | server/handshake_rate.go:159 locked in (*server.handshakeLimiter).acquire | 1 | 4 |
 | `server.httpConns.mu` | server/connection_limits.go:221 locked in (*server.httpConns).close | 1 | 4 |
 | `server.namespaceMeta.mu` | server/namespace_metadata.go:366 locked in (*server.Server).importModelDefaults | 1 | 4 |
 | `server.namespaceMeta.versionMu` | server/configuration_version.go:88 locked in (*server.Server).advanceConfigurationVersion$1 | 1 | 4 |
@@ -492,8 +492,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `io.ReadCloser.Read` | 72 | transport |
 | `io.Reader.Read` | 116 | transport |
 | `io.Writer.Write` | 2 | transport |
-| `log/slog.Handler.Enabled` | 669 | observational |
-| `log/slog.Handler.Handle` | 666 | observational |
+| `log/slog.Handler.Enabled` | 671 | observational |
+| `log/slog.Handler.Handle` | 668 | observational |
 | `log/slog.Handler.WithAttrs` | 2 | observational |
 | `log/slog.Handler.WithGroup` | 1 | observational |
 | `net.Addr.Network` | 12 | transport |
@@ -1009,20 +1009,20 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/transport/udp/udp.go:624 | `(*pubsub/transport/udp.Conn).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | UDP transport receive loop |
 | pubsub/transport/udp/udp.go:628 | `(*pubsub/transport/udp.Conn).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | UDP transport receive loop |
 | reverse.go:268 | `(*opcua.Client).acceptReverse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| server/channel_broker.go:272 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:296 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:313 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:315 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:336 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:432 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:445 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:449 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:457 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:468 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:473 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:483 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:489 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:599 | `(*server.channelBroker).refuseChannel` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.channelBroker.mu` s, `server.pushManager.mu` s |  |
+| server/channel_broker.go:285 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:309 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:326 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:328 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:349 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:487 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:500 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:504 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:512 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:523 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:528 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:538 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:544 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/channel_broker.go:654 | `(*server.channelBroker).refuseChannel` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.channelBroker.mu` s, `server.pushManager.mu` s |  |
 | server/channel_writer.go:301 | `(*server.channelWriter).write` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server channel writer |
 | server/channel_writer.go:317 | `(*server.channelWriter).write` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server channel writer |
 | server/datatype_definition.go:221 | `(*server.definitionImport).definition` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
@@ -1099,15 +1099,15 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/reverse_connect.go:315 | `(*server.ReverseConnect).run` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server reverse connect loop |
 | server/reverse_connect.go:382 | `(*server.ReverseConnect).attempt` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server reverse connect loop |
 | server/server.go:864 | `(*server.Server).AddNamespace` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/server.go:1267 | `(*server.Server).reapSessions$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server session reaper |
-| server/server.go:1279 | `(*server.Server).reapSessions$2` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server session reaper |
-| server/server.go:1317 | `(*server.Server).acceptAndRegister` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server accept loop |
-| server/server.go:1320 | `(*server.Server).acceptAndRegister` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server accept loop |
-| server/server.go:1325 | `(*server.Server).acceptAndRegister` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server accept loop |
-| server/server.go:1342 | `(*server.Server).serveConn$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/server.go:1369 | `(*server.Server).monitorConnections` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)) |
-| server/server.go:1398 | `(*server.Server).handleRequest$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)) |
-| server/server.go:1415 | `(*server.Server).handleRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)) |
+| server/server.go:1268 | `(*server.Server).reapSessions$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server session reaper |
+| server/server.go:1280 | `(*server.Server).reapSessions$2` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server session reaper |
+| server/server.go:1318 | `(*server.Server).acceptAndRegister` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server accept loop |
+| server/server.go:1321 | `(*server.Server).acceptAndRegister` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server accept loop |
+| server/server.go:1326 | `(*server.Server).acceptAndRegister` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server accept loop |
+| server/server.go:1343 | `(*server.Server).serveConn$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
+| server/server.go:1370 | `(*server.Server).monitorConnections` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)) |
+| server/server.go:1399 | `(*server.Server).handleRequest$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)) |
+| server/server.go:1416 | `(*server.Server).handleRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)) |
 | server/service_handlers.go:153 | `(*server.Server).serve` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/service_handlers.go:178 | `(*server.Server).serve$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/service_handlers.go:233 | `(*server.Server).serve` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
@@ -1308,7 +1308,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/guard.go:105 | `(*server.Server).guardWrite$1` | `server.Guard.CheckWrite` | authorization | R1 R2 | `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s |  |
 | server/guard.go:113 | `(*server.Server).guardCall$1` | `server.Guard.CheckCall` | authorization | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | server/guard.go:179 | `(*server.Server).guardSessionEnded$1` | `server.SessionEndGuard.SessionEnded` | authorization | R1? R2 |  | server session reaper |
-| server/handshake_rate.go:250 | `(*server.handshakeLimiter).serve` | `server.Clock.AfterFunc result 0` | data provider | R1 R2 | `server.handshakeLimiter.mu` s* |  |
+| server/handshake_rate.go:256 | `(*server.handshakeLimiter).serve` | `server.Clock.AfterFunc result 0` | data provider | R1 R2 | `server.handshakeLimiter.mu` s* |  |
 | server/history_events.go:401 | `(*server.Server).recordEvent` | `server.EventHistoryProvider.RecordEvent` | notification | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +2 |
 | server/https.go:813 | `server.requestHandleOf` | `ua.Response.Header` | data provider | R2 |  | server WebSocket JSON receive loop; server channel writer |
 | server/https.go:921 | `(*server.Server).namespaceURIs` | `server.NameSpace.Name` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.pubsubState.background` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server WebSocket JSON receive loop |
@@ -1349,7 +1349,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/server.go:864 | `(*server.Server).AddNamespace` | `server.NameSpace.Name` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/server.go:867 | `(*server.Server).AddNamespace` | `server.NameSpace.SetID` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/server.go:878 | `(*server.Server).AddNamespace` | `server.NameSpace.ID` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/server.go:1663 | `(*server.Server).Node` | `server.NameSpace.Node` | data provider | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` d, `pubsub/uadp.rawTypes.mu` d, `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.MapNamespace.Mu` s, `server.Node.valueMu` s, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.Subscription.evMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +19 |
+| server/server.go:1664 | `(*server.Server).Node` | `server.NameSpace.Node` | data provider | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` d, `pubsub/uadp.rawTypes.mu` d, `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.MapNamespace.Mu` s, `server.Node.valueMu` s, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.Subscription.evMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +19 |
 | server/service_handlers.go:230 | `(*server.Server).serve` | `(*server.Server).RegisterHandler param 1` | data provider | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/service_handlers.go:289 | `(*server.Server).metricsRequest` | `server.ServerMetrics.OnRequest` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/service_handlers.go:299 | `(*server.Server).metricsDone` | `server.ServerMetrics.OnResponse` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |

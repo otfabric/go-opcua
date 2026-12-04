@@ -2675,7 +2675,10 @@ const (
 	// LimitHandshakeRefused: one of them found no token of WithHandshakeRate
 	// in time and was refused: OpenSecureChannel with Bad_TcpServerTooBusy,
 	// the TLS handshake failed, CreateSession or ActivateSession with
-	// Bad_ResourceUnavailable.
+	// Bad_ResourceUnavailable. Also a refused OpenSecureChannel request that
+	// is not audited and reported to the RejectionObserver one by one: one
+	// with the security policy None that found no token in time, or one that
+	// found 64 refusals being reported already.
 	LimitHandshakeRefused LimitKind = "handshake_refused"
 )
 ```
@@ -4470,7 +4473,7 @@ WithDurableSubscriptions sets the limits of durable subscriptions, or with Disab
 func WithHandshakeRate(perSecond float64, burst int) Option
 ```
 
-WithHandshakeRate bounds the asymmetric cryptography the server does for clients that have not authenticated yet: the decryption and signatures of OpenSecureChannel requests that issue or renew a token, the signatures of CreateSession and ActivateSession, and the TLS handshakes of opc.https and opc.wss. Each of these takes a token from a bucket that perSecond tokens a second fill up to burst; one OpenSecureChannel takes a token per chunk. Operations with security policy None take none, except an OpenSecureChannel request that is refused: it takes one, as a new connection does, before the refusal is audited and reported to the RejectionObserver, and one that finds none in time is counted as LimitHandshakeRefused instead.
+WithHandshakeRate bounds the asymmetric cryptography the server does for clients that have not authenticated yet: the decryption and signatures of OpenSecureChannel requests that issue or renew a token, the signatures of CreateSession and ActivateSession, and the TLS handshakes of opc.https and opc.wss. Each of these takes a token from a bucket that perSecond tokens a second fill up to burst; one OpenSecureChannel takes a token per chunk. Operations with security policy None take none, except an OpenSecureChannel request that is refused, whatever its RequestType: it takes one, as a new connection does, before the refusal is audited and reported to the RejectionObserver, and one that finds none in time is counted as LimitHandshakeRefused instead. At most 64 refused OpenSecureChannel requests of any policy are audited and reported at a time; a refusal beyond them is counted as LimitHandshakeRefused instead.
 
 What finds no token waits for one; nothing that was accepted is withdrawn:
 

@@ -106,6 +106,9 @@ type channelBroker struct {
 
 	// refusing is how many refused connections wait for their client to read why.
 	refusing atomic.Int32
+	// reporting is how many refused OpenSecureChannel requests are being
+	// audited and reported to the RejectionObserver (maxRefusalsReported).
+	reporting atomic.Int32
 
 	// checkTLSPeer validates the TLS client certificate of a connection.
 	checkTLSPeer func(*uacp.Conn) error
@@ -256,9 +259,12 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 			if report := c.channelSecurity; report != nil {
 				report(conn.ID(), sc, secureChannelID, req, status)
 			}
-			if c.refusedUnpaced(ctx, conn.RemoteAddr(), sc, req, status) {
-				check = certCheck{}
-				return
+			if isBad(status) {
+				if c.refusedUnpaced(ctx, conn.RemoteAddr(), sc, req) || !c.reportRefusal(ctx, conn.RemoteAddr()) {
+					check = certCheck{}
+					return
+				}
+				defer c.reporting.Add(-1)
 			}
 			hook(sc, secureChannelID, req, status, check)
 			check = certCheck{}
@@ -375,13 +381,14 @@ func (c *channelBroker) channelEnded(sc *uasc.SecureChannel, w *channelWriter, s
 
 // refusedUnpaced paces a refused request to open the channel sc that took no
 // token of WithHandshakeRate for asymmetric work: one with the security
-// policy None (or none yet). It waits for a token, as a new connection does,
-// before the refusal is audited and reported to the RejectionObserver, so
-// that a peer cannot have them made faster than the rate, whatever it sends.
-// It reports true if no token came in time: the refusal is then counted as
-// LimitHandshakeRefused and not audited or reported one by one.
-func (c *channelBroker) refusedUnpaced(ctx context.Context, remote net.Addr, sc *uasc.SecureChannel, req *ua.OpenSecureChannelRequest, status ua.StatusCode) bool {
-	if c.paceRefused == nil || !isBad(status) || req == nil || req.RequestType == ua.SecurityTokenRequestTypeRenew {
+// policy None (or none yet), whatever RequestType it claims, a renewal of a
+// channel opened with None too. It waits for a token, as a new connection
+// does, before the refusal is audited and reported to the RejectionObserver,
+// so that a peer cannot have them made faster than the rate, whatever it
+// sends. It reports true if no token came in time: the refusal is then
+// counted as LimitHandshakeRefused and not audited or reported one by one.
+func (c *channelBroker) refusedUnpaced(ctx context.Context, remote net.Addr, sc *uasc.SecureChannel, req *ua.OpenSecureChannelRequest) bool {
+	if c.paceRefused == nil || req == nil {
 		return false
 	}
 	if sc != nil {
@@ -390,6 +397,28 @@ func (c *channelBroker) refusedUnpaced(ctx context.Context, remote net.Addr, sc 
 		}
 	}
 	return !c.paceRefused(ctx, remote, transportOf(ctx))
+}
+
+// maxRefusalsReported is how many refused OpenSecureChannel requests are
+// audited and reported to the RejectionObserver at the same time.
+const maxRefusalsReported = 64
+
+// reportRefusal reports whether a refused OpenSecureChannel request is
+// audited and reported to the RejectionObserver one by one. The audit event
+// goes to the event history and the observer to application code, which can
+// be slow: a refusal that finds maxRefusalsReported others being reported is
+// counted as LimitHandshakeRefused instead, so that refusals cannot pile up
+// in front of the audit events of other clients, or hold a goroutine each,
+// faster than they are reported. When it reports true the caller releases
+// c.reporting.
+func (c *channelBroker) reportRefusal(ctx context.Context, remote net.Addr) bool {
+	if c.reporting.Add(1) <= maxRefusalsReported {
+		return true
+	}
+	c.reporting.Add(-1)
+	c.logger.Debug("refused OpenSecureChannel not audited: too many refusals are being reported", "remote_addr", remote, "max", maxRefusalsReported)
+	c.limits.hit(limHandshakeRefused, transportOf(ctx), 1)
+	return false
 }
 
 // openAdmission returns the OpenSecureChannelAdmission of a channel to
