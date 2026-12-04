@@ -1,10 +1,12 @@
 # Design: application callback isolation
 
-Status: **proposal for maintainer review, revision 3**. This is workstream 1
-of the P0 callback-isolation initiative. Revision 3 follows the maintainer's
-changes-requested review of #174 (findings F01–F14, the decisions on
-Q1–Q10, and the addendum). §17 maps each finding to the section that
-resolves it.
+Status: **architecture approved by the maintainer (2026-12-04),
+revision 3.1**. This is workstream 1 of the P0 callback-isolation
+initiative. Revision 3 followed the maintainer's changes-requested review
+of #174 (findings F01–F14, the decisions on Q1–Q10, and the addendum).
+Revision 3.1 applies the maintainer's decisions on the qualified points
+and the conditions on WS3a (§17.1, §17.2). §17 maps each finding to the
+section that resolves it.
 
 Nothing in this document is implemented. It is the inventory and the plan
 that workstreams 2 to 8 implement, each in its own pull request.
@@ -475,7 +477,7 @@ bound, returns an error), the library does not quietly use another one.
 
 | Source | Use in go-opcua | Failure handling |
 |---|---|---|
-| Clock for execution deadlines | executor deadlines, request deadlines, admission waits | Library-owned monotonic timing (`time.Now`, `time.Timer`); never an application clock |
+| Clock for internal execution, resource accounting and shutdown bounds | executor deadlines and limits, request deadlines, the shutdown bound of `Close` (§5.2 rule 9), lane and journal accounting, back-off of settle loops | Library-owned monotonic timing (the monotonic reading of `time.Now`, `time.Timer`). Never an application clock, never wall-clock arithmetic, so a wall-clock step cannot lengthen or shorten a bound |
 | Application clock for timestamps and timers: `server.WithAlarmClock` (`server/clock.go:14`) | `Clock.Now` for `UnshelveTime` and condition event times; `Clock.AfterFunc` for shelving expiry, OnDelay/OffDelay, ReAlarmTime | Explicit failure: the operation that needs the time fails before it takes effect (for example, a Shelve method call returns a bad status) and the failure is counted and reported. A documented fallback to the system clock is available only when the application configures it (an additive option). Revision 2's silent per-condition fallback is withdrawn |
 | Clock for certificate validity (the trust-list validation clock, internal) | certificate validity checks | Keep the configured policy; fail closed |
 | Clock for key lifetime: `pubsub/security.WithClock` (`pubsub/security/keyring.go:63`) | rotation, key start times, restart advance (§9.3) | Never silently change the time basis. If the clock fails, the operation that needs it fails, and `GetSecurityKeys` returns a bad status rather than keys computed on another clock |
@@ -484,6 +486,11 @@ bound, returns an error), the library does not quietly use another one.
 
 Hot paths use clock snapshots: one read per operation, passed down, and
 no executor per clock read.
+
+An application clock never takes part in the library's own bounds. A
+failing, frozen or stepping application clock can therefore make the
+operations that need it fail. It cannot stop or stretch execution limits,
+resource accounting or shutdown.
 
 Replacing the process-wide `crypto/rand.Reader` is process-level
 configuration, outside the guarantee. The library cannot isolate a
@@ -565,7 +572,7 @@ func New(owner string, budgets map[Category]Budget) *Executor
 // never waits), Closed.
 func (e *Executor) Do(ctx context.Context, c Category, r Resource, s SessionKey, f func(context.Context) error) Outcome
 
-func (e *Executor) Close(ctx context.Context) error // bounded; never waits for the calling worker
+func (e *Executor) Close(ctx context.Context) error // initiation never blocks; completion waits at most min(ctx, shutdown bound)
 ```
 
 ### 5.2 Rules
@@ -600,13 +607,28 @@ func (e *Executor) Close(ctx context.Context) error // bounded; never waits for 
    callback that calls the library (reentrancy) gets, for every
    independent execution, its own reservation through the same
    non-waiting admission.
-5. **No self-wait.** A callback that calls `Close` of its own owner must
-   not wait for itself. The executor records the goroutine identity of
-   each running worker (`internal/goid`), a fact of execution that cannot
-   be retained or passed on. `Close` called on a worker goroutine stops
-   admission, cancels, and waits for every other worker up to its context,
-   but never for the calling one. No capacity decision depends on
-   goroutine identity; only the self-wait exclusion does.
+5. **Shutdown is a bounded state transition, not a wait for callbacks.**
+   No goroutine identity is used: no reentrancy mechanism depends on which
+   goroutine calls. `Close` has two parts:
+   - **Initiation.** Closing is a state change of the owner. It is
+     idempotent, never blocks, and runs no application code. It stops
+     admission, cancels the contexts of running calls, and marks every
+     running execution as belonging to the closing generation.
+   - **Completion.** `Close` then waits for the running executions to end,
+     for at most the shutdown bound (rule 9). Executions still running at
+     the bound are abandoned and counted (rule 10). `Close` returns an
+     error that names how many were abandoned.
+
+   So a callback that calls `Close`, directly or indirectly (through
+   another library call, through an application function that calls
+   `Close` of a component that shares the owner, or from a goroutine it
+   started and waits for), waits at most the shutdown bound. That bound
+   includes its own execution, which cannot end while it waits. It never
+   waits forever. The library does not try to recognise such calls. A
+   second `Close` during completion waits on the same completion and the
+   same bound; it does not restart them. Bounded, identity-free semantics
+   cover every indirect path. An exclusion based on goroutine identity
+   would cover only the direct call on the worker goroutine.
 6. **Recursion and cross-category recursion are bounded.** Each nested
    level holds one reservation until it returns, and admission never
    waits. So a chain that needs capacity held by its own outer calls, in
@@ -626,18 +648,31 @@ func (e *Executor) Close(ctx context.Context) error // bounded; never waits for 
    calls the application's handler itself, so a logger that blocks cannot
    keep a reservation held. A Goexit is detected by a flag in the worker's
    deferred function (recover does not see it) and handled the same way.
-9. **Bounded shutdown.** `Close` stops admission, cancels the contexts of
-   running calls, and waits until they end or its own context ends.
+9. **Finite, library-owned shutdown bound.** `Close` waits for at most the
+   earlier of two times:
+   - its context's deadline;
+   - the owner's shutdown bound. This is library-owned and finite, with a
+     default of 10 s, configurable by an additive option. It is measured
+     on the monotonic clock (§4.2).
+
+   Even with `context.Background()`, `Close` returns within the bound.
    Reservations still occupied then are abandoned: their goroutines finish
-   when the callback returns, and do nothing after it except accounting.
-   `Close` never waits for a callback without a bound.
+   when the callback returns, and do nothing after that except accounting
+   and disposal (§5.6). Every wait in the shutdown path is under this
+   bound, for every component of the owner: executor, lanes, writers,
+   transports. Examples are today's unbounded `s.writers.Wait()` in
+   `Server.Close` and the `WaitGroup` wait of `PubSub.Close` (§3.3).
 10. **Accounting outlives generations.** Budgets and the count of
     abandoned executions belong to the long-lived owner (the `Server`,
     the `Client`, the `PubSub`), not to a connection, a session or an
     executor instance. A reconnect, a restarted component or a recreated
     executor starts with the reservations of the callbacks still running.
-    Nothing resets the counters. Execution-capacity reservations are not
-    dependencies: no operation waits for one to be released.
+    So does a component started again after `Close`, where the type allows
+    it. Each execution carries the generation it was admitted in. When it
+    terminates, it releases its reservation in the owner's accounting,
+    never in a later generation's fresh budget. Nothing resets the
+    counters. Execution-capacity reservations are not dependencies: no
+    operation waits for one to be released.
 11. **Late results are inert.** A result that arrives after its caller
     stopped waiting is discarded by a generation check (§8.2). So is a
     result that arrives after the owner closed or replaced the state it
@@ -651,6 +686,25 @@ func (e *Executor) Close(ctx context.Context) error // bounded; never waits for 
     when the observer is configured. The library never waits for a lane.
     A full lane drops and counts. Native protocol events never go through
     a lossy lane (§6, §7).
+13. **Non-waiting admission is not independent progress.** A refusal
+    within a bound does not make a loop that serves many consumers
+    independent of them. A shared loop that calls application code for
+    each consumer in turn (a dispatcher asking each subscription's
+    access controller, a sampler asking each node's `ValueFunc`) still
+    progresses at the speed of the slowest callback, multiplied by the
+    number of consumers. Rule: **a shared library loop never waits on an
+    application callback, sequentially or otherwise.**
+    - It hands the work to a per-consumer stage: a bounded queue owned by
+      the consumer (session, subscription, monitored item, reader),
+      served by the execution foundation.
+    - It continues at once.
+    - The stage completes the work in order for that consumer, and its
+      bound and overflow are the consumer's: normative overflow for event
+      queues, a refusal or a counted drop elsewhere.
+
+    The loop's progress depends only on library code. A blocked
+    application callback stalls at most the consumers whose stage it
+    serves. §6.3 point 4 applies this rule to native event dispatch.
 
 ### 5.3 Budgets
 
@@ -712,7 +766,7 @@ interface. Gates, part of WS3a and enforced from WS8:
 | Callback exceeds its deadline | `TimedOut`: the caller continues; the late result is discarded; the reservation stays until the callback terminates |
 | Executor, resource or session share saturated | `Rejected` at once, with the documented error (rule 3) |
 | Reentrant callback | its own reservation through non-waiting admission; runs or is rejected promptly; no lock held, so no lock-order cycle |
-| Callback calls `Close` | bounded shutdown; the calling worker is never waited for (rule 5) |
+| Callback calls `Close`, directly or indirectly | initiation is immediate; completion waits at most the shutdown bound, then abandons and counts what still runs, the calling callback included (rules 5, 9) |
 | Late result | discarded by the generation check (§8.2) |
 | Late external side effect (write, method) | reported as uncertain: `Bad_Timeout`, with the outcome documented as unknown; never retried automatically (§5.6) |
 | Shutdown | bounded by the context of `Close` |
@@ -837,10 +891,27 @@ OPC 10000-3 §9.32
    sequence order to the native event subsystem: the notifier hierarchy
    and the event queues of monitored items, with normative overflow
    (`EventQueueOverflowEventType`). Native delivery is library code and
-   never waits on an optional application consumer. Event access
-   decisions for a monitored item are authorization: they go through the
-   executor with non-waiting admission, and a decision that cannot be
-   obtained denies that item the event (fail closed, counted).
+   never waits on an optional application consumer. **It never waits on
+   application authorization either, neither sequentially nor at all**
+   (§5.2 rule 13).
+   - Events that need an application Event access decision for a
+     monitored item go to that subscription's authorization stage: a
+     bounded, ordered queue of (event, item) pairs owned by the
+     subscription and served by the authorization budget. The dispatcher
+     appends and moves on.
+   - The stage asks the application, and appends allowed events to the
+     item's event queue in the dispatcher's order.
+   - A refused, failed, timed-out or unobtainable decision denies that
+     item the event (fail closed, counted).
+   - A full stage is treated as overflow of the items it serves, with the
+     normative `EventQueueOverflowEventType` marker for each affected
+     item.
+   - Decisions that need no application code (native permissions, the
+     default controller) stay on the dispatcher, synchronously.
+
+   A blocked controller therefore delays only the subscriptions whose
+   stage waits for it. The dispatcher, other subscriptions and the
+   journal's capacity (§7.3) are unaffected.
 5. **Optional consumers** (`RecordEvent`, PubSub forwarding of events,
    observers) are fed from the dispatcher through their own lanes (§5.2
    rule 12). Their blocking, failure or saturation is counted and
@@ -975,9 +1046,11 @@ SourceNames.
 ### 7.3 Capacity, reserved before admission
 
 The audit journal holds generated records that are not yet delivered to
-the event queues. Delivery is library code with no blocking step (Event
-access decisions are non-waiting, §6.3 point 4), so the journal drains at
-the speed of the library. Its capacity has three parts:
+the event queues. Delivery is library code with no blocking step: Event
+access decisions are made in per-subscription stages, never by the
+dispatcher (§6.3 point 4). A record leaves the journal once it has been
+handed to the stages, so the journal drains at the speed of the library,
+whatever the application's controllers do. Its capacity has three parts:
 
 1. **Lifecycle part, provisioned statically.** One closure slot per
    possible SecureChannel and per possible Session:
@@ -988,6 +1061,16 @@ the speed of the library. Its capacity has three parts:
    This covers CloseSecureChannel, CloseSession, session timeout, identity
    expiry, trust-list-driven closes, reclaim, and shutdown. Termination
    never waits for capacity and never competes with requests.
+
+   **Across auditing configuration changes.** Auditing can be switched
+   at runtime (`Server.SetAuditing`, `server/audit.go:45`). Closure slots
+   are therefore reserved for every channel and session whether auditing
+   is on or off. The reservation is a count, not memory: records are
+   allocated only when generated. Turning auditing on later finds every
+   existing channel and session already covered. Turning it off releases
+   nothing: a channel or session that ends after auditing was turned on
+   again still has its slot. The audit generated for a termination
+   follows the auditing state at the moment of termination, as today.
 2. **Request part, reserved before admission.** When a request has been
    decoded and before its handler starts, the server reserves the audit
    records the request can generate:
@@ -1020,10 +1103,50 @@ the speed of the library. Its capacity has three parts:
    one. When capacity returns, one AuditEvent per class summarises the
    count and the interval.
 
-   **Auditing of unlimited rejections is not lossless.** The design
-   promises lossless audits for admitted operations and for lifecycle
-   events. For pre-admission failures it promises an exact count, and
-   individual audits up to a bound.
+   **A summary is not an audit.** A summarising event is **not**
+   normatively equivalent to the individual AuditEvents that OPC 10000-4
+   §6.5 requires for each failed invocation. When the boundary pool is
+   exhausted, the server has failed to generate mandatory audits, and it
+   says so explicitly, as below. The design promises lossless audits for
+   admitted operations and for lifecycle events. For pre-admission
+   failures it promises an exact count and individual audits up to a
+   bound, never equivalence.
+
+**Prevent overload before invocation where possible.** Pre-admission
+failures are kept rare by the limits that act before an invocation
+exists:
+
+- the handshake rate (`WithHandshakeRate`, `server/handshake_rate.go:84`);
+- the connection limits (`WithMaxConnections`);
+- the unactivated-session limit per channel
+  (`WithMaxUnactivatedSessionsPerChannel`);
+- the in-flight back pressure.
+
+WS2b sizes the boundary pool against these limits, so that within the
+configured limits every pre-admission failure gets an individual audit.
+Exhaustion then means the limits themselves were exceeded or are
+misconfigured.
+
+**Degraded auditing is exposed, never silent.** The server has an
+auditing state:
+
+- `complete`: every mandatory audit was generated;
+- `degraded`: the boundary pool is exhausted, and failures are being
+  counted;
+- `lost`: mandatory audits were not generated, with the count per class
+  and the interval.
+
+The state and the counters are exposed through:
+
+- the server's diagnostics (additive);
+- a security observer event at each state change;
+- an Error log line through the logger lane at each change;
+- the summarising AuditEvent, which carries the class, the count and the
+  interval, and states that individual audits were not generated.
+
+The `lost` count never resets during the life of the server. Resolving
+these mechanisms in detail (pool sizing, the exposed names, the
+diagnostics nodes) is a precondition of WS2b.
 
 Shutdown (`Server.Close`): sessions and channels are closed with their
 termination audits generated from their closure slots (independent
@@ -1186,20 +1309,38 @@ Only the third can be resolved by read-back.
    mutations fail promptly with a busy status. They do not wait without
    bound, and the store's own reentrant calls cannot deadlock. Reads of
    committed state continue.
-4. **Optional extension interface.** A store may implement an extension
-   that offers durable generation checks, conditional writes or fencing
-   tokens, for example:
+4. **Optional extension interface: durable fencing, not only CAS.** A
+   conditional write on a revision (compare-and-swap) does not on its own
+   make it safe to supersede an unfinished write. A write that has
+   already passed its revision check inside the store, and is still
+   committing, can commit after the library has moved on. Whether a late
+   write is rejected depends on when the store checks, which the library
+   cannot observe. A store may therefore implement an extension offering
+   **durable fencing**:
+   - a fencing token, strictly increasing and durably recorded by the
+     store, accompanies each write;
+   - the store **checks the token atomically with the commit** and
+     rejects a write whose token is lower than one it has already seen;
+   - issuing a new token is itself durable: a new token returned by the
+     store means that every write with a lower token will be rejected,
+     including writes still in flight.
+
+   For example:
 
    ```text
-   StoreSecurityGroupsIf(ctx, groups, expectRevision) (revision, error)
+   FenceSecurityGroups(ctx) (token, error)                      // durable: older tokens are dead from now on
+   StoreSecurityGroupsFenced(ctx, token, groups) (revision, error)
    ```
 
-   With it, a timed-out write can be superseded safely: a late write
-   carries a stale revision and is rejected by the store, so the fence can
-   be lifted at the timeout. The library's own `pubsub/sksstore` (backed
-   by `fxstore`, which has a revision and fences on unknown outcomes
-   until `Settle`) implements it. Applications may. The existing
-   interfaces are unchanged.
+   Only with such a store can a timed-out write be superseded. The library
+   obtains a new token, and from then on the old write can no longer
+   commit. With any other store, conditional writes included, the domain
+   stays fenced until the original execution has terminated and its
+   outcome is reconciled (§9.1, point 3 above). The library's own
+   `pubsub/sksstore`, backed by `fxstore`, which has a revision and fences
+   unknown outcomes until `Settle`, implements the extension in WS6a only
+   if `fxstore` can give this commit-time guarantee. Otherwise it
+   reconciles. The existing interfaces are unchanged.
 5. `uafx/fxstore.Domain` is the precedent for fencing and settlement
    (`ErrFenced`, `Require`, `Settle`).
 
@@ -1217,8 +1358,14 @@ It already persists a **SecurityTokenId high-water mark**: `LastTokenID`,
 the id of the last entry with future keys included, and `Since`
 (`store.go:19-34`, `:150-151`). At restart it advances by the elapsed
 KeyLifetimes with the Part 14 wraparound (`NextTokenID`,
-`advanceTokenID`, `keyring.go:24-39`). WS6a moves the stores out of the
-locks with §9.2 and closes three gaps.
+`advanceTokenID`, `keyring.go:24-39`). Key material is never persisted
+(`StoredGroup` "has no keys"). Every open regenerates all keys and
+rewrites the store (`store.go:120-140`). WS6a moves the stores out of the
+locks with §9.2 and closes the gaps below.
+
+The maintainer approved durable reservation windows **in principle**.
+The guarantees of this section must be established, with tests, before
+WS6a is implemented.
 
 **Token id progression (OPC 10000-14 §8.3.2).** The SecurityTokenId
 starts at 1 and increments by 1 each time the KeyLifetime elapses, even
@@ -1232,42 +1379,68 @@ design follows that progression: no literal monotonicity forever, ids in
   caveat at `store.go:104-106`). WS6a makes the persisted `LastTokenID`
   a reservation: the highest id that may be served before the next write,
   set W lifetimes ahead of the current key (W configurable, default 64).
-  Time-based rotation inside the window needs no write; key material is
-  never persisted. Crossing the window requires a committed write first.
-- **Restart.** The next id is the stored reservation advanced by
-  `max(1, elapsed KeyLifetimes)`, both offsets from the same stored base,
-  so the maximum is well defined under wraparound. A clock set back can no
-  longer repeat an id, and a clock set forward skips ids, as the
-  specification's progression does during downtime.
+  Time-based rotation inside the window needs no write. Crossing the
+  window requires a committed write first.
 - **Serving rule.** An id is served only if it is at or below the
   durably committed reservation. A write whose outcome is uncertain
-  reserves nothing: its ids are not served, and later reservations
-  start above both the committed and the uncertain one, so an id possibly
-  persisted by an uncertain write is never reused.
-- **Wraparound** keeps the existing arithmetic (0xFFFFFFFF → 1).
-  Uniqueness holds within one cycle of the 32-bit space, which is the
-  specification's own bound.
+  reserves nothing: its ids are not served. Later reservations start
+  above both the committed and the uncertain one, so an id possibly
+  persisted by an uncertain write is never reused. The reservation is
+  written under the fencing of §9.2. So a late, unfinished write can
+  never lower a reservation that a later write raised: without durable
+  fencing, the domain stays fenced until it has terminated.
 
-**Key validity under uncertainty.**
+**Guarantees to establish before WS6a:**
+
+| Situation | Guarantee |
+|---|---|
+| Restart | Every open writes a new reservation before any key is served, and serves no key until that write commits (fail closed at startup; v1.53.0 already rewrites at open). The first id is the stored reservation advanced by max(1, elapsed KeyLifetimes), both offsets from the same stored base, so the maximum is well defined under wraparound. A clock set back cannot repeat an id. A clock set forward skips ids, as the specification's progression does during downtime. All key material is new after a restart |
+| Restart after an uncertain write | The store is loaded and the reservation taken from it. Because the uncertain write may or may not have committed, the new reservation starts above the larger of the stored one and the window the uncertain write could have reserved (stored reservation + W), so neither outcome can repeat an id |
+| Migration from v1.53.0 | A v1.53.0 store holds `LastTokenID` as the last id with future keys, not as a reservation. A store without the reservation marker (an additive field or record, settled in WS6a) is migrated on first open: the start is advanced by the window W on top of the elapsed lifetimes, to cover ids that v1.53.0 handed out by rotation after its last write. A reservation is written with the marker before any key is served. A v1.53.0 binary opening a migrated store sees an ordinary `LastTokenID` that is higher; its own restart rule stays safe |
+| Removal and re-creation | Part 14 §8.3.2 does not say how token ids continue when a SecurityGroup with the same id is created again. The library keeps a durable tombstone of a removed group's reservation in the collection, for the time its keys could still be held: (MaxPastKeyCount + MaxFutureKeyCount + 1) KeyLifetimes after removal. A group re-created with that id within that time starts above the tombstone. After it, every old key has expired, and the sequence may start at 1 again. A `KeySource` bound to the old group serves nothing of the new one (the `added` pointer guard, kept) |
+| Wraparound | The existing arithmetic (0xFFFFFFFF → 1, never 0) is kept for reservations, restart offsets and tombstones alike. Uniqueness holds within one cycle of the 32-bit space, the specification's own bound. A reservation plus the elapsed lifetimes that would pass a full cycle since the stored base (more than 2³²−2 lifetimes of downtime) is refused at open as an unsafe state, not wrapped silently |
+
+**Key validity, invalidation and rotation.**
 
 - Committed keys stay usable only within their lifetime, invalidation and
   security policy. A fence never extends a lifetime.
 - When the reservation window is exhausted during a fence, the group
   serves no new keys (fail closed) until the store is reconciled.
-- An invalidation (`InvalidateKeys`, `ForceKeyRotation`) or removal
-  (`RemoveSecurityGroup`) withdraws the old keys from serving **at
-  once**, before the store write, whatever the write's outcome. Until the
-  write commits, the group serves no keys. This changes v1.53.0, where a
-  refused `InvalidateKeys` leaves the old keys current
-  (`pubsub/security/store_uncertain_test.go:158-161`). The change is in
-  the safe direction and is documented as a behaviour change (§12.3). An
-  uncertain outcome never permits serving expired or possibly invalidated
-  keys.
+- **InvalidateKeys and RemoveSecurityGroup withdraw keys at once**, fail
+  closed. The old keys stop being served before the store write, whatever
+  the write's outcome. Until the write commits, the group serves no keys.
+  This changes v1.53.0, where a refused `InvalidateKeys` leaves the old
+  keys current (`pubsub/security/store_uncertain_test.go:158-161`), and is
+  documented as a behaviour change (§12.3). An uncertain outcome never
+  permits serving expired or possibly invalidated keys.
+- **ForceKeyRotation is not invalidation.** Part 14 §8.4.3 keeps the
+  future keys valid: "The future keys of this SecurityGroup remain
+  valid". The current implementation follows this (`ForceKeyRotation`,
+  `pubsub/security/keyservice.go`). The key that was current becomes a
+  past key, and the next future key becomes current. Under store
+  uncertainty a rotation is simply not applied:
+  - the current key stays current within its lifetime;
+  - the future keys stay valid;
+  - nothing is withdrawn;
+  - the rotation is reported as failed or uncertain to its caller.
+
+  Its new future key needs an id inside the committed reservation, like a
+  rotation on time.
+- **Failed invalidation across restart.** Key material is never
+  persisted, and every open regenerates all keys with ids above the
+  reservation (table above). So no key that existed before a restart is
+  served after it, whether the invalidation's write failed, was
+  uncertain, or never ran. For an invalidation, a restart therefore
+  completes the invalidation's purpose. A **removal** whose write failed
+  is not complete: after a restart, the durable state still holds the
+  group, and it serves new keys, never the old ones. The failed
+  `RemoveSecurityGroup` returned an error to its caller, which must repeat
+  it. The documentation of `RemoveSecurityGroup` says so. A removal with
+  an uncertain outcome is settled at the next open by the loaded
+  collection: present means not removed.
 - A removed group's keys are invalid immediately (§8.3.2: "invalid
   immediately after a SecurityGroup is removed", for an SKS in the
-  Publisher). A re-added group with the same id starts a new token
-  sequence above the old reservation, and a `KeySource` bound to the old
-  group serves nothing of the new one.
+  Publisher).
 
 **Domains.** The groups (one domain) and the push targets (one domain) are
 written as two staged steps. The push targets stay fenced until the
@@ -1357,9 +1530,59 @@ are separated:
 
 | Policy | On saturation |
 |---|---|
-| `DeliveryBlock` (default) | **Suspend that subscription explicitly; never drop locally, never become DropOldest.** When free space falls below a headroom equal to the most Publish responses that can be in flight (`publishRequestBound`), the client suspends the subscription's publishing on the server (SetPublishingMode false, `subscription.go:684`), off the engine and off `deliverMu`. Messages already in flight fit in the headroom. The server keeps the subscription, its monitored items keep sampling and queueing, and any loss there is the server's normative item-queue overflow (the Overflow bit of data changes, `EventQueueOverflowEventType`), visible to the application in the data. The suspension is reported independently (below). **Recovery:** when the queue drains below a low-water mark, the client re-enables publishing, unless the application itself disabled it (`publishingDisabled`). **Failure:** if suspension cannot be applied (the server refuses, the call times out) and the queue fills, local delivery of that subscription fails: the client stops queueing for it, counts what it discards, reports the failure, and deletes the subscription on the server (the #169 path), because it can neither deliver nor stop the flow. Failure is terminal for that subscription; the application re-creates it |
+| `DeliveryBlock` (default) | **Suspend that subscription explicitly; never drop locally, never become DropOldest.** The queue keeps a headroom for everything that can still arrive for the subscription after a suspension is decided (accounting below). When free space falls below that headroom, the client suspends the subscription's publishing on the server (SetPublishingMode false, `subscription.go:684`), off the engine and off `deliverMu`. The server keeps the subscription, and its monitored items keep sampling and queueing. **Recovery:** when the queue drains below a low-water mark, the client re-enables publishing, unless the application itself disabled it (`publishingDisabled`). **Failure:** if suspension cannot be applied (the server refuses, the call times out) and the queue fills, local delivery of that subscription fails explicitly. The client stops queueing for it, counts what it discards, reports the failure, and deletes the subscription on the server (the #169 path), because it can neither deliver nor stop the flow. Failure is terminal for that subscription; the application re-creates it |
 | `DeliveryDropOldest` | Drop the oldest queued notification and count it (today's behaviour); also reported through the independent report |
 | `DeliveryDropNewest` | Drop the newest and count it (today's behaviour); also reported |
+
+**What the promise is.** `DeliveryBlock` promises **no silent local
+loss**: every NotificationMessage the client has received for the
+subscription is either delivered to the channel or counted and reported
+by an explicit failure. It does **not** promise lossless end-to-end
+delivery. While a subscription is suspended, the server's monitored-item
+queues can overflow. That loss happens at the server, under the
+specification's rules, and it is not always signalled. A data-change
+item with a queue size of one replaces its value without setting the
+Overflow bit; with larger queues the Overflow bit is set, and event
+queues add `EventQueueOverflowEventType`. The documentation of
+`DeliveryBlock` states this.
+
+**Headroom accounting.** Each of the following is counted in
+notifications and in bytes:
+
+- every outstanding Publish request: each can return one
+  NotificationMessage for this subscription;
+- every Republish request in flight for its gaps;
+- every message held while a gap is filled (`subscriptionGap.held`);
+- the reserved slot for an error of the subscription.
+
+A message's size is bounded by the subscription's
+MaxNotificationsPerPublish, when the server applies one, and always by the
+secure channel's maximum response size. So the headroom is
+
+```text
+(outstanding Publish + Republish in flight + held) × maximum notifications and bytes per message + 1 error slot
+```
+
+It is recomputed when the number of outstanding Publish requests or the
+channel limits change. With MaxNotificationsPerPublish 0 (unlimited), the
+bound is in bytes only. The queue's own bounds (items and bytes, §5.3)
+include the headroom. A queue that cannot hold its headroom under the
+configured bounds is a configuration error reported when the
+subscription is created, not a silent drop later.
+
+**Generation ownership.** Suspension and resumption belong to the
+client-side subscription and to the server-side generation they were
+issued for:
+
+- a SetPublishingMode for a server subscription that has since been
+  transferred, recreated or deleted is discarded when it completes;
+- after recreation or transfer, the client applies the suspension state
+  of the client-side subscription to the new server-side subscription
+  (created or transferred with publishing disabled when suspended);
+- queued messages keep the generation they were received in, and are
+  delivered in order across the change;
+- the accounting is that of the client-side subscription, and is not
+  reset by a new generation (§5.2 rule 10).
 
 **Reporting** is independent of the saturated channel, which cannot carry
 its own failure:
@@ -1446,6 +1669,8 @@ where one is safe.
 - **Every confirmed isolation violation blocks v1.54.0.** A confirmed
   callback-under-lock path documented in LIMITATIONS.md is never
   compliant (§15).
+- The complete release gate of §15 is retained. There is no partial
+  adoption of policy 1.8, no v2 and no module-path migration.
 - The v1.52.x and v1.53.x security and correctness patches are released
   independently of this work. None waits for it, and none carries part
   of it.
@@ -1467,7 +1692,7 @@ Each PR that changes runtime behaviour adds its entry here and to
 | Stores are staged and fenced over the whole collection | while a write's outcome is unknown, conflicting changes of that store are refused until it is reconciled, also after a timeout | implement the settle path or the conditional-write extension; expect busy refusals during an outage |
 | SKS: invalidation and removal withdraw keys at once | a group whose `InvalidateKeys` write fails serves no keys until the store recovers (v1.53.0 kept the old keys current) | restore the store; the safe direction is intended |
 | SKS: token ids are reserved durably | the store is written about once per W key lifetimes even with no configuration change | none; W is configurable |
-| `DeliveryBlock` suspends the slow subscription | instead of stalling every subscription, a consumer that does not keep up has its subscription's publishing disabled on the server until it catches up; server-side queue overflow is visible in the data; if suspension fails, that subscription fails and is deleted, and the failure is reported | handle the delivery event or check the state; size the queue; re-create a failed subscription |
+| `DeliveryBlock` suspends the slow subscription | instead of stalling every subscription, a consumer that does not keep up has its subscription's publishing disabled on the server until it catches up. No silent local loss, but no lossless end-to-end delivery: the server's item queues can overflow meanwhile, signalled by the Overflow bit and `EventQueueOverflowEventType`, except for data-change items with queue size one, which replace values without a signal. If suspension fails, that subscription fails and is deleted, and the failure is reported | handle the delivery event or check the state; size the queue; use queue sizes above one where every change matters; re-create a failed subscription |
 | Clock failures are explicit | an alarm clock that fails makes the operation needing it fail, unless a fallback is configured | configure the fallback explicitly if wanted |
 | `Close` is bounded | `Server.Close`, `PubSub.Close` and the client return at their deadline even if a callback still runs | stop your own work through the context |
 | Late results are invalidated | a decision, value or store result that arrives after its deadline, or after its session, configuration or component changed, has no effect | nothing |
@@ -1509,7 +1734,7 @@ Each PR states:
 
 | PR | Depends on | Files | Invariant established |
 |---|---|---|---|
-| 3a `internal/callback` | WS1 | `internal/callback/*` (new), allocation and goroutine gates next to the gated paths | non-waiting admission per category, resource and session; reservations until termination; no context-based ownership; no inline nesting; no self-wait; panic reporting off the application logger; bounded Close; accounting across generations; fast path of §5.4 pinned |
+| 3a `internal/callback` | WS1 | `internal/callback/*` (new), allocation and goroutine gates next to the gated paths | non-waiting admission per category, resource and session; reservations until termination; no context-based ownership; no inline nesting; no goroutine identity; shutdown as a bounded state transition with a finite library-owned bound, also under `context.Background()` and for direct or indirect `Close` from callbacks; per-consumer stages so that no shared loop waits on a callback (§5.2 rule 13); panic reporting off the application logger; accounting across generations; fast path of §5.4 pinned |
 | 8b adversarial suite | 3a (started with it, extended by every PR) | `tests/isolation/*` (new) | the server, PubSub and client with every extension able to panic, Goexit, block or re-enter, under multi-client load |
 | 2a commit journal | 3a | `server/model_change.go`, `view_events.go`, `event_changes.go`, `configuration_version.go`, `namespace_map.go`, `event_monitor.go`, `event_emitter.go`, `node.go` (NodeVersion ownership) | §6: no lost sequence, bounded journal, per-source compression, native delivery independent of consumers |
 | 2b conditions and audits | 2a | `server/alarms*.go`, `audit*.go`, `session_audit.go`, `event_queue.go`, `event_budget.go`, `inflight_limits.go` (audit admission) | §6.6, §7: audit capacity reserved before admission, lifecycle slots, boundary pool, consumer lanes |
@@ -1564,7 +1789,7 @@ returns.
 | Context reused from another goroutine | Cannot bypass admission | §5.2 rule 4 | 3a |
 | Every worker blocked | Dependent operations fail boundedly; unrelated work continues | §5.2 rule 3, §5.3 | 3a, 4b |
 | Callback recursively invokes another callback (same and cross category) | No capacity or lock deadlock | §5.2 rules 4, 6 | 3a |
-| Callback calls Close | Bounded shutdown, no self-wait | §5.2 rule 5 | 3a |
+| Callback calls Close, directly or through another call | Bounded shutdown within the library-owned bound, also with `context.Background()`; no self-wait beyond the bound | §5.2 rules 5, 9 | 3a |
 | Serial Method times out but keeps running | The next invocation cannot overlap | §5.6, §8.4 | 4b |
 | Timed-out persistence write commits late | Conflicting writes stay fenced | §9.2 | 6a, 6b |
 | Two groups share a collection store | No lost updates | §9.2 point 2 | 6a |
@@ -1647,7 +1872,7 @@ confirmed violation left.
 
 | Finding | Resolution | Sections |
 |---|---|---|
-| F01 Nested inline execution | Removed. Contexts never prove ownership. Each execution has its own capacity. Admission is non-waiting, with a documented error. Self-wait is excluded by goroutine identity. Panic reports stay off the application logger on the failed worker. Tests listed | §5.2 rules 3–8, §14.2 |
+| F01 Nested inline execution | Removed. Contexts never prove ownership. Each execution has its own capacity. Admission is non-waiting, with a documented error. Shutdown is a bounded state transition with no goroutine identity, covering indirect `Close`. Shared loops never wait on callbacks. Panic reports stay off the application logger on the failed worker. Tests listed | §5.2 rules 3–13, §14.2 |
 | F02 Persistence fencing | Four outcomes. Fence until termination and reconciliation, never released by a timeout. Domain = the whole collection; group commit; optional conditional-write extension. Durable reservation window for SecurityTokenId with Part 14 §8.3.2 progression and wraparound. No expired or possibly invalidated keys | §9.1–9.3 |
 | F03 Removing serviceMu | Per-subsystem invariant table. Internal generations (NodeVersion is not one). Revalidation and admission as one boundary. Operation ownership for application effects. No auto-retry | §8 |
 | F04 Client delivery | Engine and per-subscription delivery separated. Acks on receipt (as today). DeliveryBlock suspends explicitly, fails explicitly if suspension fails, never silent DropOldest. Recovery, reporting, cancellation and lifecycle defined | §11.1, §12.3 |
@@ -1663,40 +1888,122 @@ confirmed violation left.
 | F14 Release gate | Replaced | §15 |
 | Addendum | F04 lifecycle; F05 consumers; F06 CloseSession and shutdown; logging WithAttrs/WithGroup; unskippable inventory job; compatibility; gates; independent patches; containment as the goal | §11.1, §6.3, §7.3, §4.3, §2.3, §12, §0 |
 
-### 17.1 Points that hold with a qualification
+### 17.1 Qualified points and the maintainer's decisions on them
 
-1. **F04: "DeliveryBlock never drops".** With acknowledgements on receipt
-   (F04's own rule), a message the client has received and cannot deliver
-   cannot be recovered by Republish. The only way to keep the no-drop
-   promise locally is to stop the flow before the queue is full, which is
-   what suspension does. The server's monitored-item queues can still
-   overflow while a subscription is suspended. That loss is normative and
-   visible in the data (the Overflow bit, `EventQueueOverflowEventType`),
-   not a local drop. The promise therefore becomes "never drops locally".
-   If the server refuses suspension, the subscription fails explicitly.
+Revision 3 raised five qualifications. The maintainer decided on each
+(review of #174 at 8ff31e4, 2026-12-04). The decisions are quoted
+verbatim, followed by where this document applies them.
+
+1. **F04: "DeliveryBlock never drops".** With acknowledgements on
+   receipt, a received message that cannot be delivered cannot be
+   recovered by Republish. So "no drop" can hold only locally, by
+   suspending before the queue is full.
+
+   > "DeliveryBlock suspension approved. Account for all outstanding
+   > responses, notification counts and retained bytes. Preserve
+   > generation ownership. Promise no silent local loss, not lossless
+   > end-to-end delivery. Server-side overflow is not always signaled when
+   > monitored-item queue size is one."
+
+   Applied in §11.1 (the promise, headroom accounting in notifications
+   and bytes over outstanding Publish, Republish and held messages,
+   generation ownership, the queue-size-one note) and §12.3.
 2. **F06: "reserve native audit capacity before the operation starts".**
-   This is met for admitted operations and lifecycle events. Failures
-   before admission (failed OpenSecureChannel, invalid authentication
-   tokens) cannot be reserved for in advance: they are as many as peers
-   send. They are audited from a bounded pool and then counted and
-   summarised, as the review itself allows ("do not promise lossless
-   auditing of unlimited rejections").
-3. **F02: durable high-water mark.** v1.53.0 already persists one
-   (`LastTokenID`, `Since`) and implements the wraparound
-   (`pubsub/security/keyring.go:24-39`). The remaining gap is ids issued
-   by time-based rotation after the last write, under a clock set back
-   across a restart (`pubsub/security/store.go:104-106`). The reservation
-   window closes it. Part 14 §8.3.2 does not say what happens to token ids
-   when a SecurityGroup is re-created with the same id. The design starts
-   above the old reservation, which is a library choice.
-4. **F02: invalidation under store failure** changes v1.53.0 behaviour
-   (§9.3, §12.3) in the safe direction.
+   Failures before admission cannot be reserved for in advance.
+
+   > "Bounded audit capacity approved, but summarized failures are not
+   > normatively equivalent to mandatory individual AuditEvents. Prevent
+   > overload before invocation where possible. Explicitly expose degraded
+   > auditing and lost mandatory audit generation. Cover lifecycle
+   > reservations across auditing configuration changes. Resolve before
+   > WS2b."
+
+   Applied in §7.3: a summary is not an audit; prevention by the limits
+   that act before invocation; the `complete`/`degraded`/`lost` auditing
+   state and its exposure; closure slots independent of `SetAuditing`.
+   The detailed mechanisms are a precondition of WS2b.
+3. **F02: durable high-water mark.** v1.53.0 already persists one and
+   implements the wraparound (`pubsub/security/keyring.go:24-39`). The gap
+   is ids issued by rotation after the last write, under a clock set back
+   across a restart (`pubsub/security/store.go:104-106`).
+
+   > "Durable SecurityTokenId reservation windows approved in principle.
+   > CAS alone does not safely supersede every unfinished write. Require
+   > durable fencing or reconciliation. Establish migration, restart,
+   > removal/recreation and wraparound guarantees before WS6a."
+
+   Applied in §9.2 point 4 (durable fencing tokens checked at commit;
+   otherwise reconciliation after termination) and §9.3 (the table of
+   restart, uncertain restart, migration, removal/re-creation and
+   wraparound guarantees, to be established before WS6a).
+4. **F02: invalidation under store failure** changes v1.53.0 behaviour.
+
+   > "Immediate fail-closed withdrawal approved for InvalidateKeys and
+   > RemoveSecurityGroup. Correct ForceKeyRotation: Part 14 §8.4.3
+   > preserves future keys. Do not equate rotation with invalidation.
+   > Address failed invalidation across restart."
+
+   Applied in §9.3 (withdrawal for InvalidateKeys and RemoveSecurityGroup
+   only; ForceKeyRotation keeps the future keys and withdraws nothing;
+   failed invalidation and removal across a restart) and §12.3.
 5. **F09: an application clock** that accepts `AfterFunc` but never fires
-   cannot be detected as failed. The library documents this. It does not
-   time application timers with its own clock, which would be a silent
-   change of time basis.
+   cannot be detected as failed.
+
+   > "Application clock qualification approved. No silent fallback.
+   > Internal execution, resource accounting and shutdown bounds use
+   > library-owned monotonic timing."
+
+   Applied in §4.2.
+
+### 17.2 Conditions on WS3a
+
+> "Do not introduce goroutine identity as a new foundational reentrancy
+> mechanism. Establish bounded lifecycle semantics that also handle
+> indirect shutdown calls from callbacks."
+
+Applied in §5.2 rule 5: shutdown is a bounded state transition, with no
+goroutine identity.
+
+> "Ensure shutdown has a finite library-owned bound even when the caller
+> provides context.Background()."
+
+Applied in §5.2 rule 9.
+
+> "Preserve execution accounting across generations."
+
+Applied in §5.2 rule 10.
+
+> "Non-waiting admission alone does not establish independent progress.
+> Native event dispatch must not wait sequentially on application
+> authorization callbacks."
+
+Applied in §5.2 rule 13 and §6.3 point 4 (per-subscription
+authorization stages). §7.3 makes the audit journal's drain independent
+of them.
+
+Further decisions:
+
+- the complete v1.54.0 release gate is retained, with no partial policy
+  adoption, no v2, no module-path migration and no weakening of existing
+  quality gates (§12.2, §15);
+- WS3a and the adversarial test foundation (WS8b) may proceed without
+  another comprehensive design-review cycle.
 
 ## 18. Revision history
+
+**Revision 3.1** (after the maintainer approved the architecture at
+8ff31e4): the decisions on the qualified points, and the conditions on
+WS3a, are applied (§17.1, §17.2):
+
+- no goroutine identity;
+- shutdown as a bounded state transition with a finite library-owned
+  bound;
+- per-consumer stages for native event dispatch;
+- durable fencing beyond CAS, with the reservation-window guarantees;
+- ForceKeyRotation kept distinct from invalidation;
+- DeliveryBlock accounting and generation ownership;
+- degraded and lost auditing exposed;
+- monotonic library timing.
 
 **Revision 3** (after the maintainer's changes-requested review of #174,
 and the release of v1.53.0 without callback isolation):
