@@ -122,3 +122,76 @@ func TestPullerCallbacksFail(t *testing.T) {
 	require.GreaterOrEqual(t, dials.Load(), int32(2))
 	require.NoError(t, p.Close())
 }
+
+// TestPullerGoexitClosesKeySource: a KeySource of the Puller that the runtime
+// does not hold is closed also when application code ends the goroutine
+// (runtime.Goexit): a DefaultSecurityKeyServices that install calls before it
+// sets the KeySource, an OnError that the Sync dropping it calls.
+func TestPullerGoexitClosesKeySource(t *testing.T) {
+	ks := newKeyService(t, time.Hour, 1)
+	s := startSKS(t, ks)
+	d := testDialer(t)
+	newSource := func() *KeySource {
+		src, err := NewKeySource(context.Background(), Config{SecurityGroupID: "sg", Dial: func(ctx context.Context) (*opcua.Client, error) {
+			return d.Dial(ctx, pullEndpoint(s.url))
+		}})
+		require.NoError(t, err)
+		cleanup.Register(t, func() { _ = src.Close() })
+		return src
+	}
+	// goexit runs f in a goroutine that f ends, and waits for it.
+	goexit := func(f func()) {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			f()
+		}()
+		<-done
+	}
+	closed := func(src *KeySource) bool {
+		select {
+		case <-src.done:
+			return true
+		default:
+			return false
+		}
+	}
+
+	// install.
+	rt, err := pubsub.New(securedConfig(pullEndpoint(s.url)))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = rt.Close() })
+	p := &Puller{rt: rt, sources: map[string]*KeySource{}, pending: map[string]*pullFetch{}, conflicts: map[string]bool{},
+		opts: PullerOptions{DefaultSecurityKeyServices: func() []*ua.EndpointDescription {
+			runtime.Goexit()
+			return nil
+		}}}
+	src := newSource()
+	goexit(func() { p.install(context.Background(), "sg", &pullGroup{}, src) })
+	require.True(t, closed(src), "install")
+	require.Nil(t, rt.KeySource("sg"))
+
+	// Sync: the group "sg" conflicts, OnError is called after "gone" was dropped.
+	other := pullEndpoint(s.url)
+	other.Server.ApplicationURI = "urn:other"
+	explicit := pubsub.Secure(pubsub.WriterGroup("explicit", 1, time.Hour), encrypt, "sg")
+	explicit.SecurityKeyServices = []*ua.EndpointDescription{pullEndpoint(s.url)}
+	rt2, err := pubsub.New(pubsub.NewConfiguration(nil, pubsub.AttachWriterGroups(pubsub.UDPConnection("C", "opc.udp://127.0.0.1:4840", uint16(1)),
+		explicit, pubsub.Secure(pubsub.WriterGroup("default", 2, time.Hour), encrypt, "sg"))))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = rt2.Close() })
+	src = newSource()
+	var reported atomic.Int32
+	p = &Puller{rt: rt2, sources: map[string]*KeySource{"gone": src}, pending: map[string]*pullFetch{}, conflicts: map[string]bool{},
+		opts: PullerOptions{
+			DefaultSecurityKeyServices: func() []*ua.EndpointDescription { return []*ua.EndpointDescription{other} },
+			OnError: func(string, error) {
+				reported.Add(1)
+				runtime.Goexit()
+			},
+		}}
+	goexit(p.Sync)
+	require.Equal(t, int32(1), reported.Load())
+	require.True(t, closed(src), "Sync")
+	require.Empty(t, p.SecurityGroups())
+}

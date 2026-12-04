@@ -32,6 +32,11 @@ out. Closes GHSA-2c8f-v83g-2vh3. No API changes.
   identity expired and the application certificates that are checked again survives a
   panic of a step: it is logged, and what the step did not get to is taken up at the next
   tick.
+- pubsub/sks: a `Puller` closes a `KeySource` it started and does not hold also when
+  application code ends the goroutine (`runtime.Goexit`): a `DefaultSecurityKeyServices`
+  called while the first fetch sets the `KeySource`, and an `OnError` called by the `Sync`
+  that drops one. Before, that `KeySource` went on fetching keys from the SKS in a
+  goroutine that nothing closed.
 
 ### Tests
 
@@ -42,6 +47,8 @@ out. Closes GHSA-2c8f-v83g-2vh3. No API changes.
   holds a lock of a `SessionEndGuard`, and one that holds a UAFX Lock, which another
   client then gets; a Write, an AddNodes and a CreateSession, which are answered Good
   and applied once. Each with a control that the next event is recorded.
+- pubsub/sks: a `DefaultSecurityKeyServices` and an `OnError` of a `Puller` that end
+  their goroutine leave no `KeySource` running.
 
 ---
 

@@ -166,13 +166,14 @@ func (p *Puller) Sync() {
 	p.mu.Lock()
 	defer func() {
 		p.mu.Unlock()
+		// Before OnError, which may end the goroutine (runtime.Goexit).
+		for _, ks := range drop {
+			_ = ks.Close()
+		}
 		if p.opts.OnError != nil {
 			for _, g := range refused {
 				protect(func() { p.opts.OnError(g, want[g].conflict) })
 			}
-		}
-		for _, ks := range drop {
-			_ = ks.Close()
 		}
 	}()
 	if p.closed {
@@ -218,8 +219,9 @@ func (p *Puller) Sync() {
 // pg that answers, and tries again, at the SksPullRetryInterval or with
 // backoff, until one does or ctx ends.
 //
-// When the application code it calls (Dial, OnUpdate, OnError) ends the
-// goroutine (runtime.Goexit), the fetch is dropped: the next Sync starts it
+// When the application code it calls (Dial, OnUpdate, OnError,
+// DefaultSecurityKeyServices) ends the goroutine (runtime.Goexit), the fetch
+// is dropped and a KeySource it started is closed: the next Sync starts it
 // again.
 func (p *Puller) fetch(ctx context.Context, g string, pg *pullGroup) {
 	defer p.wg.Done()
@@ -282,18 +284,24 @@ func (p *Puller) fetchLoop(ctx context.Context, g string, pg *pullGroup) {
 
 // install sets ks as the KeySource of g, unless the fetch was cancelled, the
 // configuration names other SKSs than pg has, or the runtime has another
-// KeySource meanwhile.
+// KeySource meanwhile. A ks it does not set is closed, also when
+// DefaultSecurityKeyServices ends the goroutine (runtime.Goexit).
 func (p *Puller) install(ctx context.Context, g string, pg *pullGroup, ks *KeySource) {
+	set := false
+	defer func() {
+		if !set {
+			_ = ks.Close()
+		}
+	}()
 	same := pg.sameServices(p.wanted()[g])
 	p.mu.Lock()
 	if p.closed || ctx.Err() != nil {
 		p.mu.Unlock()
-		_ = ks.Close()
 		return
 	}
 	p.pending[g].cancel()
 	delete(p.pending, g)
-	set := same && p.rt.KeySource(g) == nil && p.rt.ReplaceKeySource(g, nil, ks)
+	set = same && p.rt.KeySource(g) == nil && p.rt.ReplaceKeySource(g, nil, ks)
 	if set {
 		p.sources[g] = ks
 	}

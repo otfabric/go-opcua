@@ -1422,7 +1422,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/sks/keysource.go:309 | `(*pubsub/sks.KeySource).install$1` | `pubsub/sks.Config.OnUpdate` | notification | R2 |  | SKS key source loop |
 | pubsub/sks/keysource.go:415 | `(*pubsub/sks.KeySource).refreshOnce$2` | `pubsub/sks.Config.OnError` | observational | R2 |  | SKS key source loop |
 | pubsub/sks/puller.go:154 | `(*pubsub/sks.Puller).wanted$1` | `pubsub/sks.PullerOptions.DefaultSecurityKeyServices` | transport | R2 |  | SKS key pull loop |
-| pubsub/sks/puller.go:171 | `(*pubsub/sks.Puller).Sync$1$1` | `pubsub/sks.PullerOptions.OnError` | observational | R2 |  | SKS key pull loop |
+| pubsub/sks/puller.go:175 | `(*pubsub/sks.Puller).Sync$1$1` | `pubsub/sks.PullerOptions.OnError` | observational | R2 |  | SKS key pull loop |
 | pubsub/transport/eth/eth.go:303 | `(*pubsub/transport/eth.Conn).receive` | `(*pubsub/transport/eth.Conn).Subscribe param 3`, `(*pubsub/transport/udp.Conn).Subscribe param 3` | notification | R2 |  | Ethernet transport receive loop |
 | pubsub/transport/udp/udp.go:649 | `(*pubsub/transport/udp.Conn).receive` | `(*pubsub/transport/eth.Conn).Subscribe param 3`, `(*pubsub/transport/udp.Conn).Subscribe param 3` | notification | R2 |  | UDP transport receive loop |
 | pubsub/transport_settings.go:283 | `pubsub.unicast` | `interface{Unicast() bool}.Unicast` | transport | R1 R2 | `pubsub.PubSub.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | PubSub broker link loop; PubSub connection loop; PubSub publish loop (WriterGroup); +5 |
