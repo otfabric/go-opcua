@@ -1,5 +1,54 @@
 # go-opcua Releases
 
+## v1.54.0
+
+**Date:** 2026-12-04
+**Previous release:** v1.53.0
+**Status:** draft
+
+The first step of callback isolation (engineering policy 1.8, rules CONC-R01 and
+CONC-R02; [design](docs/design/callback-isolation.md), workstream 3a): an internal
+execution foundation for application code that the library calls. Nothing calls it
+yet, so no behaviour of the client, the server or PubSub changes in this step; the
+components move onto it in the workstreams that follow, each with its own notes.
+
+### Internal
+
+- `internal/callback` (new): bounded execution of application code per long-lived
+  owner. Admission takes a reservation of a category (authorization, data,
+  persistence, transport), of a resource within it and of a session, and never waits:
+  without a free one it refuses at once. A reservation lasts until the application
+  code terminates, not until its caller stops waiting, so a callback that ignores
+  cancellation keeps it and no replacement goroutine is started: the goroutines that
+  run application code never exceed the budget. Workers start lazily; an owner that
+  configures no application code starts no goroutine. A panic is recovered and a
+  `runtime.Goexit` detected, the worker replaced once, and the report (the type of the
+  panic value, a stack of at most 4 KiB) goes to an observational lane, never to
+  application code on the failed worker. `Close` is a bounded state transition: it
+  stops admission and cancels running calls at once, then waits at most the earlier
+  of its context and a library-owned bound (10 s by default, monotonic), also with
+  `context.Background()` and when a callback calls it directly or through other
+  calls; no goroutine identity is used. Budgets and reservations belong to an account
+  that outlives each executor, so a recreated executor starts with the reservations
+  of the callbacks still running. A stage per consumer lets a shared loop hand work
+  on and continue: a blocked callback stalls only its own consumer's stage
+  (design §5.2 rule 13).
+
+### Tests
+
+- `internal/callback`, deterministic under `testing/synctest` (virtual time, no
+  sleeps), 100% of statements: saturation refuses at once while other resources and
+  categories continue (C4); repeated timeouts keep goroutines at the budget (C5);
+  `Close` from a callback, directly and from a goroutine it waits for, returns at
+  the bound with `context.Background()` (C8); recursion within and across categories
+  ends in a refusal, never a wait, and a context captured from a callback grants no
+  capacity (C2, C3); ten executor generations on one account keep the reservations
+  of abandoned callbacks; nothing starts until used (C11); panics, Goexit and a
+  blocking report handler; lanes bounded in items and bytes; stages that progress
+  independently of a blocked consumer, park without a goroutine, and keep order.
+
+---
+
 ## v1.53.0
 
 **Date:** 2026-12-04
