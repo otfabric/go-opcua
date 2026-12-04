@@ -156,6 +156,21 @@ func TestSessionClientApplicationURI(t *testing.T) {
 	assert.Equal(t, "urn:client", s.handle().ClientApplicationURI())
 }
 
+// TestSessionClientTrusted: ClientTrusted of a Session and of a MethodCaller is
+// whether the server validated the client certificate in CreateSession.
+func TestSessionClientTrusted(t *testing.T) {
+	assert.False(t, (*Session)(nil).ClientTrusted())
+	s := &session{}
+	assert.False(t, s.handle().ClientTrusted())
+	srv := &Server{}
+	c, _ := MethodCallerFromContext(srv.withMethodCaller(context.Background(), s, nil))
+	assert.False(t, c.ClientTrusted)
+	s.clientTrusted = true
+	assert.True(t, s.handle().ClientTrusted())
+	c, _ = MethodCallerFromContext(srv.withMethodCaller(context.Background(), s, nil))
+	assert.True(t, c.ClientTrusted)
+}
+
 // guardedHistorian records which operations of g are not over when it is called.
 type guardedHistorian struct {
 	*Historian

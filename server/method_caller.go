@@ -39,8 +39,15 @@ type MethodCaller struct {
 	ClientCertificate []byte
 	// ClientApplicationURI is the ApplicationUri of the ApplicationDescription
 	// the client sent with CreateSession (Part 4 §5.7.2), whether or not the
-	// server keeps diagnostics; "" without a session.
+	// server keeps diagnostics; "" without a session. It identifies the
+	// client application only when ClientTrusted is true: on a channel
+	// without security any client may send any ApplicationUri.
 	ClientApplicationURI string
+	// ClientTrusted is [Session.ClientTrusted] of the session: the client
+	// certificate, which carries ClientApplicationURI, was validated in
+	// CreateSession on a secure channel with a SecurityPolicy other than
+	// None.
+	ClientTrusted bool
 	// SpanContext is the SpanContextDataType the client passed in the
 	// AdditionalHeader of the request header (OPC 10000-26 §5.6.4, OPC
 	// 10000-4 §7.32): the trace the LogRecords of the call belong to. Nil
@@ -82,6 +89,7 @@ func (s *Server) withMethodCaller(ctx context.Context, sess *session, sc *uasc.S
 		c.userID = sess.clientUserID()
 		c.Roles = slices.Clone(sess.currentRoles())
 		c.ClientApplicationURI = sess.applicationURI
+		c.ClientTrusted = sess.clientTrusted
 	}
 	return context.WithValue(channelsec.NewContext(ctx, s.requestSecurity(sess, sc)), methodCallerKey{}, c)
 }

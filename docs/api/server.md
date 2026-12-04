@@ -3035,8 +3035,15 @@ type MethodCaller struct {
 	ClientCertificate []byte
 	// ClientApplicationURI is the ApplicationUri of the ApplicationDescription
 	// the client sent with CreateSession (Part 4 §5.7.2), whether or not the
-	// server keeps diagnostics; "" without a session.
+	// server keeps diagnostics; "" without a session. It identifies the
+	// client application only when ClientTrusted is true: on a channel
+	// without security any client may send any ApplicationUri.
 	ClientApplicationURI string
+	// ClientTrusted is [Session.ClientTrusted] of the session: the client
+	// certificate, which carries ClientApplicationURI, was validated in
+	// CreateSession on a secure channel with a SecurityPolicy other than
+	// None.
+	ClientTrusted bool
 	// SpanContext is the SpanContextDataType the client passed in the
 	// AdditionalHeader of the request header (OPC 10000-26 §5.6.4, OPC
 	// 10000-4 §7.32): the trace the LogRecords of the call belong to. Nil
@@ -7653,7 +7660,7 @@ Session is the session a request came in on, as an [AccessController](#type-acce
 func (h *Session) ClientApplicationURI() string
 ```
 
-ClientApplicationURI returns the ApplicationUri of the ApplicationDescription the client sent with CreateSession (Part 4 §5.7.2), whether or not the server keeps diagnostics; "" for a nil Session or a client that sent none.
+ClientApplicationURI returns the ApplicationUri of the ApplicationDescription the client sent with CreateSession (Part 4 §5.7.2), whether or not the server keeps diagnostics; "" for a nil Session or a client that sent none. Only when [Session.ClientTrusted](#func-session-clienttrusted) reports true does it identify the client application: on a channel without security any client may send any ApplicationUri.
 
 #### func (Session) ClientCertificate
 
@@ -7662,6 +7669,14 @@ func (h *Session) ClientCertificate() []byte
 ```
 
 ClientCertificate returns the application instance certificate (DER) the client sent in CreateSession; nil without one, and nil on a session with SecurityPolicy None, where the server ignores it (Part 4 §5.7.2.2).
+
+#### func (Session) ClientTrusted
+
+```go
+func (h *Session) ClientTrusted() bool
+```
+
+ClientTrusted reports whether the session was created on a secure channel with a SecurityPolicy other than None and the server's trust list or [ClientCertificateValidator](#type-clientcertificatevalidator) accepted the client certificate in CreateSession, which carries the ApplicationUri of the client (Part 4 §5.7.2.1). It is false for a nil Session, on SecurityPolicy None, and with [WithInsecureAcceptUntrustedClientCertificates](#func-withinsecureacceptuntrustedclientcertificates), which validates nothing.
 
 #### func (Session) ID
 

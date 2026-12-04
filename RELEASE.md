@@ -5,10 +5,13 @@
 **Date:** 2026-12-04
 **Previous release:** v1.53.1
 
-UAFX: InitLock of a Lock of a ControlGroup that is not controlled asks for the same Role
-as EstablishControl, which takes the same Locks: ConnectionAdmin, or what the
-`ControlAuthorizer` decides. Clients without ConnectionAdmin that took these Locks with
-InitLock are refused: check [docs/upgrading.md](docs/upgrading.md#to-v1540) before the
+UAFX ControlGroups: InitLock of a Lock of a ControlGroup that is not controlled asks for
+the same Role as EstablishControl, which takes the same Locks: ConnectionAdmin, or what
+the `ControlAuthorizer` decides. The owner of a client's Locks and control is its
+application only where the server validated the client certificate for its
+ApplicationUri, else its session. Clients without ConnectionAdmin that took these Locks
+with InitLock, and clients on SecurityPolicy None that used their Locks from more than one
+session, are refused: check [docs/upgrading.md](docs/upgrading.md#to-v1540) before the
 upgrade.
 
 ### Breaking
@@ -25,12 +28,34 @@ upgrade.
   its controller's, RenewLock and ExitLock the owner's, and BreakLock a ConnectionAdmin's.
   A `ControlAuthorizer` is now asked for InitLock too (`ControlInitLock`); one that
   allows it to every caller restores the earlier access. Closes GHSA-3f84-xfv2-9qv9.
+- uafx/fxserver: the owner of a Lock of a ControlGroup, and the controller of one, that is
+  a client is its application, known by its ApplicationUri, only on a session whose client
+  certificate the trust list or the `ClientCertificateValidator` accepted on a
+  SecurityPolicy other than None: every such session of that application acts as the
+  owner (OPC 10000-100 §7.6, §7.7: "the same Application which initiated the lock"). On
+  SecurityPolicy None, and with `WithInsecureAcceptUntrustedClientCertificates`, where the
+  server validated no certificate for the ApplicationUri, the owner is the session, and
+  another session with the same ApplicationUri gets `Bad_Locked` for the items of the
+  ListToRestrict and `Bad_UserAccessDenied` for RenewLock, ExitLock, InitLock of the
+  controlled group and ReleaseControl. Before, the ApplicationUri identified the owner on
+  every channel. A
+  LockContext of EstablishControl or ReassignControl that names another ApplicationUri
+  gives the Locks to the sessions with a validated certificate for it. When the session
+  of a controller that is a session ends, its Locks go as before and the group stays
+  controlled, by no session: a ConnectionAdmin's ReleaseControl, or one the
+  `ControlAuthorizer` allows, ends that control. There is no option for the earlier
+  matching ([docs/uafx.md](docs/uafx.md#controlgroups)).
 
 ### Added
 
 - uafx/fxserver: `ControlInitLock`, the `ControlOperation` of InitLock of a Lock of a
   ControlGroup that is not controlled, with the ControlGroup, the Lock and the caller in
   the `ControlRequest`.
+- server: `Session.ClientTrusted` and `MethodCaller.ClientTrusted` report a session whose
+  client certificate, which carries its ApplicationUri, the trust list or the
+  `ClientCertificateValidator` accepted in CreateSession on a SecurityPolicy other than
+  None. On SecurityPolicy None, and with `WithInsecureAcceptUntrustedClientCertificates`,
+  they are false, and `ClientApplicationURI` is only what the client sent.
 
 ---
 

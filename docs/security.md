@@ -1394,6 +1394,9 @@ ApplicationsExclude and EndpointsExclude. What it means for security:
   `WithClientCertificateValidator` or
   push management) on a signed channel: a certificate accepted only through
   `WithInsecureAcceptUntrustedClientCertificates` does not count as trusted.
+  `Session.ClientTrusted` and `MethodCaller.ClientTrusted` report such a
+  session; the owners of UAFX ControlGroup Locks follow the same rule
+  ([UAFX guide](uafx.md#controlgroups)).
 - Role and GroupId rules read the `roles` and `groups` claims of a JWT
   (Part 6 §6.5.2.3) the `IssuedTokenValidator` accepted; they are refused
   unless the server's issued token policy is `IssuedTokenTypeJWT`.

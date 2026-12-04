@@ -556,11 +556,30 @@ FunctionalEntities:
 
 The check applies to the Write service, `server.WriteValue` and the Call
 service, after the `AccessController` (a `server.Guard`, see below). An
-owner's write or call renews its Lock. The owner is a client application,
-known by the ApplicationUri it sent with CreateSession (the LockingClient;
-the LockingUser is the user name, the subject of an X.509 identity,
-`Issued` or `Anonymous`), or a ConnectionEndpoint, whose Locks have the
-LockingClient of its NodeId and the LockingUser `UAFX` (§6.5.2).
+owner's write or call renews its Lock. The owner is a client application
+or a ConnectionEndpoint, whose Locks have the LockingClient of its NodeId and
+the LockingUser `UAFX` (§6.5.2). A client's Locks show the ApplicationUri it
+sent with CreateSession (the LockingClient; the LockingUser is the user name,
+the subject of an X.509 identity, `Issued` or `Anonymous`). From v1.54.0 the
+server tells who that client is as follows:
+
+| The client's session | The owner is | Who acts as the owner |
+|---|---|---|
+| on a SecurityPolicy other than None, with a client certificate the trust list or the `ClientCertificateValidator` accepted (`server.Session.ClientTrusted`) | the application of that ApplicationUri | every such session whose certificate carries the ApplicationUri, whatever its user: "the same Application which initiated the lock" (OPC 10000-100 §7.6, §7.7) |
+| on SecurityPolicy None, or with a certificate accepted only through `WithInsecureAcceptUntrustedClientCertificates` | the session | that session only. Any client may send any ApplicationUri there, so another session with the same ApplicationUri, even of the same application, is not the owner |
+
+A LockContext of EstablishControl or ReassignControl that names another
+ApplicationUri makes the application of that ApplicationUri the owner: only
+its sessions with a validated certificate act as it. Before v1.54.0 every
+session that sent the ApplicationUri was the owner.
+
+When the session of a controller that is a session ends, its Locks go (OPC
+10000-100 §7.2) and IsControlled stays (§6.5.2), but no session is the
+controller any more: no one takes the Locks of the group with InitLock. A
+ConnectionAdmin, or whom the `ControlAuthorizer` allows, ends that control
+with ReleaseControl (or gives it to another owner with ReassignControl or
+EstablishControl); BreakLock releases Locks, and a Lock without activity
+still goes after the MaxInactiveLockTime.
 
 An Object in a list stands for its hierarchy: the Lock covers the Object,
 the Variables, Methods and Objects it reaches with HierarchicalReferences
@@ -590,8 +609,10 @@ The others get `Bad_UserAccessDenied`. A `server.RoleMapper`
 operation with the ControlGroup, the Lock of InitLock and BreakLock, the
 LockContext and the caller, so an application can, for example, let clients
 control groups for themselves (an empty LockContext or their own
-ApplicationUri) but not for others. One that allows `ControlInitLock` to
-every caller restores the InitLock of v1.53.0 and earlier. It is a delegated
+ApplicationUri) but not for others. The `ClientApplicationURI` of its
+`server.MethodCaller` is the client's claim: only with `ClientTrusted` did the
+server validate a certificate for it. One that allows `ControlInitLock` to every caller
+restores the InitLock of v1.53.0 and earlier. It is a delegated
 decision: it replaces the default Role ConnectionAdmin of these operations
 and nothing else. It is asked only for the
 calls that the native checks of the Call service allow, so it cannot open
@@ -612,7 +633,7 @@ too.
 | Method | What the server does |
 |---|---|
 | EstablishControl(LockContext) | Takes both Locks for the owner, all or none: the caller for a null LockContext, the client of that ApplicationUri otherwise, a ConnectionEndpoint of the server for its NodeId (§6.5.3). LockStatus -1 when a Lock, or a Lock of another ControlGroup on the same item, is held by another owner; -2 for a NodeId that is not a ConnectionEndpoint. Sets IsControlled |
-| ReleaseControl() | Releases both Locks and clears IsControlled (§6.5.4); the controller only, else `Bad_UserAccessDenied` |
+| ReleaseControl() | Releases both Locks and clears IsControlled (§6.5.4); the controller only, else `Bad_UserAccessDenied`. A controller that was a session whose session ended does not count |
 | ReassignControl(LockContext) | Gives the held Locks to another owner (§6.5.5); the controller only. LockStatus -1 when no Lock is held, -2 when the new owner holds another item of the group through another ControlGroup; a null LockContext or a NodeId that is not a ConnectionEndpoint is `Bad_InvalidArgument` (Table 70), with the inputArgumentResult `Bad_OutOfRange` |
 | InitLock, RenewLock, ExitLock, BreakLock of each Lock | As OPC 10000-100 §7.5 to §7.8: E_AlreadyLocked and E_NotLocked are -1. RenewLock and ExitLock are the owner's (`Bad_UserAccessDenied`); InitLock on the Lock of a group controlled by someone else is `Bad_UserAccessDenied`, and so is InitLock on the Lock of a group that is not controlled for a session without ConnectionAdmin (OPC 10000-100 §7.2), unless the `ControlAuthorizer` allows it. BreakLock releases any held Lock, for a ConnectionAdmin. ExitLock, BreakLock and a timeout leave IsControlled as it is |
 
