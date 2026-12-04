@@ -233,8 +233,8 @@ func TestControlGroupMethods(t *testing.T) {
 
 	// Without the Role ConnectionAdmin a client neither controls, for
 	// itself or another, nor releases, reassigns or breaks (Part 81
-	// §6.5.3 to §6.5.5, OPC 10000-100 §7.8); the LockingServices of a free
-	// Lock are its own.
+	// §6.5.3 to §6.5.5, OPC 10000-100 §7.8), nor takes a Lock of a
+	// ControlGroup that is not controlled (TestInitLockNeedsConnectionAdmin).
 	p := f.plainClient(t, appA)
 	for _, lc := range []string{"", appA, appB} {
 		_, sc = f.call(t, p, monitorID, monitorID+establishCtl, lc)
@@ -251,8 +251,10 @@ func TestControlGroupMethods(t *testing.T) {
 	assert.Equal(t, appB, client)
 	assert.Equal(t, false, f.value(t, monitorID+isControlled))
 	l := uint32(monitorID + blockLock)
-	assert.Equal(t, int32(0), f.lockStatus(t, p, l, l+lockInit, ""))
-	assert.Equal(t, int32(0), f.lockStatus(t, p, l, l+lockExit))
+	_, sc = f.call(t, p, l, l+lockInit, "")
+	assert.Equal(t, ua.StatusBadUserAccessDenied, sc)
+	locked, _, _ = f.lockProps(t, l)
+	assert.False(t, locked)
 }
 
 func TestControlOperation(t *testing.T) {
@@ -261,7 +263,7 @@ func TestControlOperation(t *testing.T) {
 		fxserver.ControlEstablish: "EstablishControl", fxserver.ControlRelease: "ReleaseControl",
 		fxserver.ControlReassign: "ReassignControl", fxserver.ControlBreakLock: "BreakLock",
 		fxserver.ControlCloseRemove: "CloseConnections", fxserver.ControlWriteAsEndpoint: "SetConfigurationDataCmd",
-		0: "ControlOperation(0)",
+		fxserver.ControlInitLock: "InitLock", 0: "ControlOperation(0)",
 	} {
 		assert.Equal(t, name, op.String())
 	}

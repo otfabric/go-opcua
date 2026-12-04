@@ -1,5 +1,39 @@
 # go-opcua Releases
 
+## v1.54.0
+
+**Date:** 2026-12-04
+**Previous release:** v1.53.1
+
+UAFX: InitLock of a Lock of a ControlGroup that is not controlled asks for the same Role
+as EstablishControl, which takes the same Locks: ConnectionAdmin, or what the
+`ControlAuthorizer` decides. Clients without ConnectionAdmin that took these Locks with
+InitLock are refused: check [docs/upgrading.md](docs/upgrading.md#to-v1540) before the
+upgrade.
+
+### Breaking
+
+- uafx/fxserver: InitLock of the Lock of a ListToBlock or ListToRestrict of a
+  ControlGroup that is not controlled (OPC 10000-100 §7.5, Part 81 §6.5.2) needs the
+  well-known Role ConnectionAdmin, the Role EstablishControl and EstablishControlCmd
+  already need (Part 81 §6.5.3 recommends it), or the allowance of the
+  `ConnectionOptions.ControlAuthorizer`. A session without it gets
+  `Bad_UserAccessDenied` (OPC 10000-100 §7.2) and the Lock stays free. Before, InitLock
+  of such a Lock was open to every session the `AccessController` admitted, so a session
+  without ConnectionAdmin could hold the Locks of a free ControlGroup and keep the
+  ConnectionManager from taking control of it. The Locks of a controlled ControlGroup stay
+  its controller's, RenewLock and ExitLock the owner's, and BreakLock a ConnectionAdmin's.
+  A `ControlAuthorizer` is now asked for InitLock too (`ControlInitLock`); one that
+  allows it to every caller restores the earlier access. Closes GHSA-3f84-xfv2-9qv9.
+
+### Added
+
+- uafx/fxserver: `ControlInitLock`, the `ControlOperation` of InitLock of a Lock of a
+  ControlGroup that is not controlled, with the ControlGroup, the Lock and the caller in
+  the `ControlRequest`.
+
+---
+
 ## v1.53.1
 
 **Date:** 2026-12-04

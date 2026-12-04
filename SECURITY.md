@@ -96,7 +96,7 @@ PubSub ids are chosen by the peer: correlate with them, do not trust them.
 | Methods | Default | Restore the earlier access | Kind of the Authorizer |
 |---|---|---|---|
 | UAFX EstablishConnections, CloseConnections (since v1.50.0) | RolePermissions: Call for ConnectionAdmin, Browse for every session, where none are configured | RolePermissions of the Methods or their namespace; `fxserver.ConnectionOptions.LegacyConnectionPermissions` | none: RolePermissions only |
-| UAFX control of a ControlGroup | ConnectionAdmin | `ControlAuthorizer` | delegated: replaces the default Role, after the native checks |
+| UAFX control of a ControlGroup; InitLock of a Lock of a ControlGroup that is not controlled (since v1.54.0) | ConnectionAdmin | `ControlAuthorizer` (`ControlInitLock` for InitLock) | delegated: replaces the default Role, after the native checks |
 | UAFX ConnectionManager | ConfigureAdmin | `CMAuthorizer` | delegated, as above |
 | Push certificate management, with GetCertificates, CreateSelfSignedCertificate and DeleteCertificate since v1.50.0 | RolePermissions of SecurityAdmin, encrypted channel | RolePermissions of the Methods; `PushManagement.LegacyMethodPermissions` | `PushManagement.Authorizer`: delegated, as above; the channel check stays |
 

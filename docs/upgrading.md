@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.54.0
+
+| Change | What to do |
+|---|---|
+| UAFX: InitLock of the Lock of a ListToBlock or ListToRestrict of a ControlGroup that is not controlled needs the Role ConnectionAdmin, as EstablishControl, which takes the same Locks; a session without it gets `Bad_UserAccessDenied` and the Lock stays free. Before, every session the `AccessController` admitted could take it. The Locks of a controlled ControlGroup stay its controller's, RenewLock and ExitLock the owner's | Give the clients that lock ControlGroups ConnectionAdmin in the RoleMapper: `roles = append(roles, ns.ConnectionAdmin())` ([UAFX guide](uafx.md#controlgroups)). Or decide with a `fxserver.ConnectionOptions.ControlAuthorizer`: it gets `ControlInitLock` with the ControlGroup, the Lock and the caller; one that returns `ua.StatusOK` for it restores the access of v1.53.0. A `ControlAuthorizer` you already have is now asked for InitLock too: allow `ControlInitLock` where it should be allowed |
+
 ## To v1.53.0
 
 | Change | What to do |

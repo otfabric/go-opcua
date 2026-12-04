@@ -580,17 +580,20 @@ Who may administer control:
 | BreakLock | sessions with ConnectionAdmin (OPC 10000-100 §7.8: users with administrator rights) |
 | CloseConnections with Remove of a ConnectionEndpoint that controls ControlGroups, which releases them (§6.2.5.2) | sessions with ConnectionAdmin; the others get `Bad_UserAccessDenied` for that endpoint, and nothing of it is closed |
 | SetConfigurationDataCmd writing, as an existing ConnectionEndpoint, a Variable of a Lock that endpoint holds | sessions with ConnectionAdmin; the others get `Bad_UserAccessDenied` for that value (Table 14) |
-| InitLock, RenewLock, ExitLock | anyone the `AccessController` allows; RenewLock and ExitLock only the owner |
+| InitLock of a Lock of a ControlGroup that is not controlled (from v1.54.0) | sessions with ConnectionAdmin, the Role of EstablishControl, which takes the same Locks (§6.5.3); before v1.54.0 anyone the `AccessController` allowed |
+| InitLock of a Lock of a controlled ControlGroup, RenewLock, ExitLock | InitLock only the controller (§6.5.2), RenewLock and ExitLock only the owner (OPC 10000-100 §7.6, §7.7); the `ControlAuthorizer` is not asked |
 
 The others get `Bad_UserAccessDenied`. A `server.RoleMapper`
 (`server.WithRoleMapper`) grants ConnectionAdmin, whose NodeId is
 `Namespaces.ConnectionAdmin()` (i=5019 of the Data namespace). A
 `ConnectionOptions.ControlAuthorizer` replaces the default: it gets each
-operation with the ControlGroup, the Lock of BreakLock, the LockContext
-and the caller, so an application can, for example, let clients control
-groups for themselves (an empty LockContext or their own ApplicationUri)
-but not for others. It is a delegated decision: it replaces the default Role
-ConnectionAdmin of these operations and nothing else. It is asked only for the
+operation with the ControlGroup, the Lock of InitLock and BreakLock, the
+LockContext and the caller, so an application can, for example, let clients
+control groups for themselves (an empty LockContext or their own
+ApplicationUri) but not for others. One that allows `ControlInitLock` to
+every caller restores the InitLock of v1.53.0 and earlier. It is a delegated
+decision: it replaces the default Role ConnectionAdmin of these operations
+and nothing else. It is asked only for the
 calls that the native checks of the Call service allow, so it cannot open
 EstablishConnections, CloseConnections or a ControlGroup Method to a session
 their RolePermissions refuse.
@@ -611,7 +614,7 @@ too.
 | EstablishControl(LockContext) | Takes both Locks for the owner, all or none: the caller for a null LockContext, the client of that ApplicationUri otherwise, a ConnectionEndpoint of the server for its NodeId (§6.5.3). LockStatus -1 when a Lock, or a Lock of another ControlGroup on the same item, is held by another owner; -2 for a NodeId that is not a ConnectionEndpoint. Sets IsControlled |
 | ReleaseControl() | Releases both Locks and clears IsControlled (§6.5.4); the controller only, else `Bad_UserAccessDenied` |
 | ReassignControl(LockContext) | Gives the held Locks to another owner (§6.5.5); the controller only. LockStatus -1 when no Lock is held, -2 when the new owner holds another item of the group through another ControlGroup; a null LockContext or a NodeId that is not a ConnectionEndpoint is `Bad_InvalidArgument` (Table 70), with the inputArgumentResult `Bad_OutOfRange` |
-| InitLock, RenewLock, ExitLock, BreakLock of each Lock | As OPC 10000-100 §7.5 to §7.8: E_AlreadyLocked and E_NotLocked are -1. RenewLock and ExitLock are the owner's (`Bad_UserAccessDenied`); InitLock on the Lock of a group controlled by someone else is `Bad_UserAccessDenied`. BreakLock releases any held Lock, for a ConnectionAdmin. ExitLock, BreakLock and a timeout leave IsControlled as it is |
+| InitLock, RenewLock, ExitLock, BreakLock of each Lock | As OPC 10000-100 §7.5 to §7.8: E_AlreadyLocked and E_NotLocked are -1. RenewLock and ExitLock are the owner's (`Bad_UserAccessDenied`); InitLock on the Lock of a group controlled by someone else is `Bad_UserAccessDenied`, and so is InitLock on the Lock of a group that is not controlled for a session without ConnectionAdmin (OPC 10000-100 §7.2), unless the `ControlAuthorizer` allows it. BreakLock releases any held Lock, for a ConnectionAdmin. ExitLock, BreakLock and a timeout leave IsControlled as it is |
 
 A Lock without activity of its owner goes after the MaxInactiveLockTime of
 its ControlItemFolder (§6.5.6), else that of the ServerCapabilities (OPC

@@ -47,10 +47,13 @@ import (
 // stands for more than 4096 nodes makes EnableConnections fail rather
 // than leave a part of it unprotected.
 //
-// Establishing, releasing and reassigning control and breaking a Lock need
-// the ControlAuthorizer of ConnectionOptions; without one, the well-known
-// Role ConnectionAdmin (§5.9), as §6.5.3 to §6.5.5 recommend for the
-// ControlGroup Methods and OPC 10000-100 §7.8 for BreakLock.
+// Establishing, releasing and reassigning control, taking a Lock of a
+// ControlGroup that is not controlled with InitLock, and breaking a Lock
+// need the ControlAuthorizer of ConnectionOptions; without one, the
+// well-known Role ConnectionAdmin (§5.9), as §6.5.3 to §6.5.5 recommend for
+// the ControlGroup Methods, whose EstablishControl takes the same Locks, and
+// OPC 10000-100 §7.8 for BreakLock. OPC 10000-100 §7.2 answers a caller
+// without the permission with Bad_UserAccessDenied.
 
 // ControlOperation is an operation of a ControlGroup a ControlAuthorizer
 // decides.
@@ -76,6 +79,11 @@ const (
 	// ConnectionEndpoint (§6.2.4.3.7), a Variable of a Lock that endpoint
 	// holds.
 	ControlWriteAsEndpoint
+	// ControlInitLock is InitLock (OPC 10000-100 §7.5) of a Lock of a
+	// ControlGroup that is not controlled. The Locks of a controlled
+	// ControlGroup are its controller's (Part 81 §6.5.2), whose InitLock
+	// is not asked about.
+	ControlInitLock
 )
 
 // String returns the name of the Method.
@@ -93,6 +101,8 @@ func (o ControlOperation) String() string {
 		return "CloseConnections"
 	case ControlWriteAsEndpoint:
 		return "SetConfigurationDataCmd"
+	case ControlInitLock:
+		return "InitLock"
 	}
 	return "ControlOperation(" + strconv.Itoa(int(o)) + ")"
 }
@@ -102,8 +112,8 @@ type ControlRequest struct {
 	Operation ControlOperation
 	// Group is the ControlGroup.
 	Group *ua.NodeID
-	// Lock is the Lock of BreakLock and ControlWriteAsEndpoint; nil for
-	// the other operations.
+	// Lock is the Lock of InitLock, BreakLock and ControlWriteAsEndpoint;
+	// nil for the other operations.
 	Lock *ua.NodeID
 	// Endpoint is the ConnectionEndpoint of ControlCloseRemove and
 	// ControlWriteAsEndpoint; nil for the other operations.
@@ -136,8 +146,9 @@ type ControlAuthorizer func(ctx context.Context, r ControlRequest) ua.StatusCode
 
 // ConnectionAdmin returns the NodeId of the well-known Role ConnectionAdmin
 // (Part 81 §5.9) in the Data namespace, which a [server.RoleMapper] grants
-// to the sessions that may establish, release and reassign control and
-// break Locks without a ControlAuthorizer; nil without a Data namespace.
+// to the sessions that may establish, release and reassign control, take
+// the Locks of a ControlGroup that is not controlled and break Locks
+// without a ControlAuthorizer; nil without a Data namespace.
 func (n Namespaces) ConnectionAdmin() *ua.NodeID {
 	if n.Data == 0 {
 		return nil
@@ -812,12 +823,24 @@ func callerOwner(ctx context.Context) *lockOwner {
 }
 
 // initLock is InitLock (OPC 10000-100 §7.5). The LockingServices of a
-// controlled ControlGroup are its controller's (Part 81 §6.5.2).
+// controlled ControlGroup are its controller's (Part 81 §6.5.2); those of
+// one that is not controlled are for whom authorize allows, as
+// EstablishControl, which takes the same Locks. authorize runs without
+// c.ctl.mu, as for BreakLock; a controller that changed meanwhile refuses,
+// since what was decided was about the other.
 func (c *Connections) initLock(ctx context.Context, l *itemLock) (int32, ua.StatusCode) {
 	o := callerOwner(ctx)
 	c.ctl.mu.Lock()
+	ctl := l.group.controller
+	c.ctl.mu.Unlock()
+	if ctl == nil {
+		if sc := c.authorize(ctx, ControlRequest{Operation: ControlInitLock, Group: l.group.id, Lock: l.id}); sc != ua.StatusOK {
+			return 0, sc
+		}
+	}
+	c.ctl.mu.Lock()
 	defer c.ctl.mu.Unlock()
-	if g := l.group.controller; g != nil && (g.endpoint != nil || !callerOwns(ctx, g)) {
+	if g := l.group.controller; g != ctl || (g != nil && (g.endpoint != nil || !callerOwns(ctx, g))) {
 		return 0, ua.StatusBadUserAccessDenied
 	}
 	if l.owner != nil || c.conflict(l, o) || l.prevented(o) {
