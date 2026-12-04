@@ -226,7 +226,9 @@ func (p *KeyPusher) notify(applicationURI string) {
 // AddPushTarget adds a push target, without SecurityGroups, and the folders
 // of its path that do not exist. Errors carry the status codes of the
 // Method (Part 14 §8.7.2): Bad_InvalidArgument (a *PushTargetError for an
-// argument of the Method), Bad_NodeIdExists for an ApplicationUri in use.
+// argument of the Method), Bad_NodeIdExists for an ApplicationUri in use,
+// ErrPushTargetLimit (Bad_ResourceUnavailable) above the limits of
+// WithMaxPushTargets and WithMaxPushTargetFolders of the KeyService.
 func (p *KeyPusher) AddPushTarget(t PushTarget) error {
 	if err := t.check(p.cfg.UserTokenTypes); err != nil {
 		return err
@@ -239,6 +241,9 @@ func (p *KeyPusher) AddPushTarget(t PushTarget) error {
 			return fmt.Errorf("pubsub/security: push target %q exists: %w", t.ApplicationURI, ua.StatusBadNodeIDExists)
 		}
 		folders := withFolders(p.folders, t.Folder)
+		if err := p.admitLocked(len(p.targets)+1, len(folders)); err != nil {
+			return err
+		}
 		pt := newPushTarget(&t)
 		if err := p.storeLocked(folders, func(m map[string]*StoredTarget) {
 			m[t.ApplicationURI] = &StoredTarget{PushTarget: pt.cfg.clone()}
@@ -253,6 +258,23 @@ func (p *KeyPusher) AddPushTarget(t PushTarget) error {
 		return err
 	}
 	p.notify(t.ApplicationURI)
+	return nil
+}
+
+// admitLocked refuses targets push targets and folders push target folders
+// that are more than the KeyPusher has and above the limits of its
+// KeyService. Every change of them is made under p.mu, which holds the place
+// while it is made.
+func (p *KeyPusher) admitLocked(targets, folders int) error {
+	lim := p.ks.limits
+	if targets > len(p.targets) && targets > lim.PushTargets {
+		p.ks.refused.Add(1)
+		return fmt.Errorf("pubsub/security: more than %d push targets: %w", lim.PushTargets, ErrPushTargetLimit)
+	}
+	if folders > len(p.folders) && folders > lim.PushTargetFolders {
+		p.ks.refused.Add(1)
+		return fmt.Errorf("pubsub/security: more than %d push target folders: %w", lim.PushTargetFolders, ErrPushTargetLimit)
+	}
 	return nil
 }
 
@@ -319,7 +341,8 @@ func (p *KeyPusher) targetLocked(applicationURI string) (*pushTarget, error) {
 // AddFolder adds a folder of push targets, and those of its path that do
 // not exist: Bad_InvalidArgument for an empty path or a name that is empty,
 // longer than 512 bytes or no UTF-8, Bad_BrowseNameDuplicated for a folder
-// that exists (Part 14 §8.7.4).
+// that exists (Part 14 §8.7.4), ErrPushTargetLimit (Bad_ResourceUnavailable)
+// above the limit of WithMaxPushTargetFolders of the KeyService.
 func (p *KeyPusher) AddFolder(path ...string) error {
 	if len(path) == 0 {
 		return fmt.Errorf("pubsub/security: no push target folder: %w", ua.StatusBadInvalidArgument)
@@ -335,6 +358,9 @@ func (p *KeyPusher) AddFolder(path ...string) error {
 			return fmt.Errorf("pubsub/security: push target folder %q exists: %w", path, ua.StatusBadBrowseNameDuplicated)
 		}
 		folders := withFolders(p.folders, path)
+		if err := p.admitLocked(len(p.targets), len(folders)); err != nil {
+			return err
+		}
 		err := p.storeLocked(folders, nil)
 		if err == nil {
 			p.folders = folders

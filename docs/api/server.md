@@ -6416,6 +6416,9 @@ type SecurityKeyService struct {
 	// limitLogged is when refusals at the limits of ks were logged last
 	// (UnixNano), see limitLog.
 
+	// folderRefusals are the AddSecurityGroupFolder refused at the limit
+	// of pubsubsec.WithMaxSecurityGroupFolders.
+
 	// SecurityGroupId -> SecurityGroup node
 	// escaped folder path -> SecurityGroupFolder node
 
@@ -6986,7 +6989,7 @@ EnableSecurityKeyService makes the server a Security Key Service (Part 14 §8) f
 
 Every SecurityGroup of ks gets a SecurityGroupType node below PublishSubscribe.SecurityGroups (or the SecurityGroupFolder of its SecurityGroupFolder path) with the properties SecurityGroupId, KeyLifetime, SecurityPolicyUri, MaxFutureKeyCount and MaxPastKeyCount; nodes follow groups added or removed later through ks. A folder stays when the last SecurityGroup in it is removed.
 
-AddSecurityGroup adjusts a MaxPastKeyCount + MaxFutureKeyCount above 65534 (see pubsubsec.SecurityGroupConfig) and a KeyLifetime below 100 ms or above 292 years to the limit, and takes a KeyLifetime of 0 as 1 hour, a MaxFutureKeyCount of 0 as 2 and a null or empty SecurityPolicyUri as that of PubSub-Aes256-CTR, the first of the SupportedSecurityPolicyUris of PublishSubscribe.SecurityGroups (§8.5.1). Above the limits of ks (pubsubsec.WithMaxSecurityGroups, pubsubsec.WithMaxKeyBytes) it is Bad\_ResourceUnavailable and adds nothing; the server logs such refusals at Warn, at most once a minute.
+AddSecurityGroup adjusts a MaxPastKeyCount + MaxFutureKeyCount above 65534 (see pubsubsec.SecurityGroupConfig) and a KeyLifetime below 100 ms or above 292 years to the limit, and takes a KeyLifetime of 0 as 1 hour, a MaxFutureKeyCount of 0 as 2 and a null or empty SecurityPolicyUri as that of PubSub-Aes256-CTR, the first of the SupportedSecurityPolicyUris of PublishSubscribe.SecurityGroups (§8.5.1). Above the limits of ks (pubsubsec.Limits) AddSecurityGroup, AddSecurityGroupFolder, AddPushTarget and AddPushTargetFolder are Bad\_ResourceUnavailable and add nothing; the server logs such refusals at Warn, at most once a minute.
 
 GetSecurityKeys and GetSecurityGroup only run over an encrypted channel (§8.3.2), the other methods, which carry no keys, over a Sign channel too ("at least a signed communication channel", §8.4.2, §8.4.3, §8.5.2, §8.5.3; Bad\_SecurityModeInsufficient); all of them only for callers the Authorizer of ks allows (Bad\_UserAccessDenied). Call it once, before Start.
 

@@ -49,10 +49,14 @@ type options struct {
 	authorizer  Authorizer
 	maxGroups   int
 	maxKeyBytes int64
+	maxFolders  int // SecurityGroupFolders
+	maxTargets  int
+	maxTFolders int // push target folders
 }
 
 func buildOptions(opts []Option) options {
-	o := options{now: time.Now, maxPastKeys: DefaultMaxPastKeys, maxGroups: DefaultMaxSecurityGroups, maxKeyBytes: DefaultMaxKeyBytes}
+	o := options{now: time.Now, maxPastKeys: DefaultMaxPastKeys, maxGroups: DefaultMaxSecurityGroups, maxKeyBytes: DefaultMaxKeyBytes,
+		maxFolders: DefaultMaxSecurityGroupFolders, maxTargets: DefaultMaxPushTargets, maxTFolders: DefaultMaxPushTargetFolders}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&o)
@@ -94,21 +98,18 @@ func WithAuthorizer(a Authorizer) Option {
 // with ErrSecurityGroupLimit. math.MaxInt sets no limit but that of
 // WithMaxKeyBytes.
 func WithMaxSecurityGroups(n int) Option {
-	return func(o *options) {
-		if n <= 0 {
-			n = DefaultMaxSecurityGroups
-		}
-		o.maxGroups = n
-	}
+	return func(o *options) { o.maxGroups = orDefault(n, DefaultMaxSecurityGroups) }
 }
 
-// WithMaxKeyBytes sets the key material, in bytes, the SecurityGroups of a
-// KeyService keep at most together (default DefaultMaxKeyBytes); n <= 0 is
-// the default. A SecurityGroup counts for the most keys it keeps,
-// MaxPastKeyCount + 1 + MaxFutureKeyCount, times the KeyLength of its
-// SecurityPolicy (68 bytes for PubSub-Aes256-CTR, 52 for PubSub-Aes128-CTR),
-// and for the future keys above a smaller MaxFutureKeyCount that a
-// modification left. The memory of the keys is about twice their key
+// WithMaxKeyBytes sets the key material and configuration, in bytes, the
+// SecurityGroups of a KeyService keep at most together (default
+// DefaultMaxKeyBytes); n <= 0 is the default. A SecurityGroup counts for the
+// most keys it keeps, MaxPastKeyCount + 1 + MaxFutureKeyCount, times the
+// KeyLength of its SecurityPolicy (68 bytes for PubSub-Aes256-CTR, 52 for
+// PubSub-Aes128-CTR), for the future keys above a smaller MaxFutureKeyCount
+// that a modification left, and for its configuration: the bytes of its
+// SecurityGroupId and SecurityGroupFolder names, and of its RolePermissions
+// and GroupProperties encoded. The memory of the keys is about twice their key
 // material. AddSecurityGroup and UpdateConfiguration refuse a SecurityGroup,
 // or a modification of one, above it with ErrSecurityGroupLimit.
 // math.MaxInt64 sets no limit but that of WithMaxSecurityGroups.
@@ -119,6 +120,41 @@ func WithMaxKeyBytes(n int64) Option {
 		}
 		o.maxKeyBytes = n
 	}
+}
+
+// WithMaxSecurityGroupFolders sets the number of SecurityGroupFolders the
+// server of a KeyService (server.Server.EnableSecurityKeyService) keeps at
+// most (default DefaultMaxSecurityGroupFolders); n <= 0 is the default.
+// Every folder counts, also those made for the SecurityGroupFolder of a
+// SecurityGroup, which are not refused; the Method AddSecurityGroupFolder
+// above it is Bad_ResourceUnavailable. math.MaxInt sets no limit.
+func WithMaxSecurityGroupFolders(n int) Option {
+	return func(o *options) { o.maxFolders = orDefault(n, DefaultMaxSecurityGroupFolders) }
+}
+
+// WithMaxPushTargets sets the number of push targets each KeyPusher of a
+// KeyService keeps at most (default DefaultMaxPushTargets); n <= 0 is the
+// default. AddPushTarget and UpdateConfiguration above it refuse with
+// ErrPushTargetLimit. math.MaxInt sets no limit.
+func WithMaxPushTargets(n int) Option {
+	return func(o *options) { o.maxTargets = orDefault(n, DefaultMaxPushTargets) }
+}
+
+// WithMaxPushTargetFolders sets the number of push target folders each
+// KeyPusher of a KeyService keeps at most (default
+// DefaultMaxPushTargetFolders); n <= 0 is the default. Every folder of a
+// path counts. AddFolder, and AddPushTarget and UpdateConfiguration with a
+// target in a new folder, above it refuse with ErrPushTargetLimit.
+// math.MaxInt sets no limit.
+func WithMaxPushTargetFolders(n int) Option {
+	return func(o *options) { o.maxTFolders = orDefault(n, DefaultMaxPushTargetFolders) }
+}
+
+func orDefault(n, def int) int {
+	if n <= 0 {
+		return def
+	}
+	return n
 }
 
 type ringEntry struct {

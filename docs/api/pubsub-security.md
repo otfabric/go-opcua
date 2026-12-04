@@ -12,6 +12,16 @@ Package security implements the message security of OPC UA PubSub (Part 14 §5.4
 
 ```go
 const (
+	DefaultMaxSecurityGroupFolders = 256
+	DefaultMaxPushTargets          = 256
+	DefaultMaxPushTargetFolders    = 256
+)
+```
+
+DefaultMaxSecurityGroupFolders, DefaultMaxPushTargets and DefaultMaxPushTargetFolders are the numbers of SecurityGroupFolders, push targets and push target folders a KeyService and each of its KeyPushers keep at most by default (WithMaxSecurityGroupFolders, WithMaxPushTargets, WithMaxPushTargetFolders). Folders organize the SecurityGroups and push targets, of which there are at most 256 by default; a push target is a Publisher or Subscriber the SKS pushes keys to, with a goroutine of its own, and a site has a few per application.
+
+```go
+const (
 	// SigningKeyLength is the length of the HMAC-SHA256 signing key of
 	// both policies.
 	SigningKeyLength = 32
@@ -115,6 +125,12 @@ var ErrPolicyMismatch = fmt.Errorf("pubsub/security: security policy mismatch: %
 ```
 
 ErrPolicyMismatch is returned when keys are offered for a SecurityGroup with another security policy (Bad\_SecurityPolicyRejected).
+
+```go
+var ErrPushTargetLimit = fmt.Errorf("pubsub/security: the push targets of the KeyPusher are at its limit: %w", ua.StatusBadResourceUnavailable)
+```
+
+ErrPushTargetLimit refuses a push target, or a push target folder, above the limits of a KeyPusher (WithMaxPushTargets, WithMaxPushTargetFolders of its KeyService). It wraps Bad\_ResourceUnavailable.
 
 ```go
 var ErrPusherClosed = fmt.Errorf("pubsub/security: the KeyPusher is closed: %w", ua.StatusBadInvalidState)
@@ -327,7 +343,7 @@ NewKeyPusher returns a KeyPusher for the SecurityGroups of ks, without push targ
 func (p *KeyPusher) AddFolder(path ...string) error
 ```
 
-AddFolder adds a folder of push targets, and those of its path that do not exist: Bad\_InvalidArgument for an empty path or a name that is empty, longer than 512 bytes or no UTF-8, Bad\_BrowseNameDuplicated for a folder that exists (Part 14 §8.7.4).
+AddFolder adds a folder of push targets, and those of its path that do not exist: Bad\_InvalidArgument for an empty path or a name that is empty, longer than 512 bytes or no UTF-8, Bad\_BrowseNameDuplicated for a folder that exists (Part 14 §8.7.4), ErrPushTargetLimit (Bad\_ResourceUnavailable) above the limit of WithMaxPushTargetFolders of the KeyService.
 
 #### func (KeyPusher) AddPushTarget
 
@@ -335,7 +351,7 @@ AddFolder adds a folder of push targets, and those of its path that do not exist
 func (p *KeyPusher) AddPushTarget(t PushTarget) error
 ```
 
-AddPushTarget adds a push target, without SecurityGroups, and the folders of its path that do not exist. Errors carry the status codes of the Method (Part 14 §8.7.2): Bad\_InvalidArgument (a \*PushTargetError for an argument of the Method), Bad\_NodeIdExists for an ApplicationUri in use.
+AddPushTarget adds a push target, without SecurityGroups, and the folders of its path that do not exist. Errors carry the status codes of the Method (Part 14 §8.7.2): Bad\_InvalidArgument (a \*PushTargetError for an argument of the Method), Bad\_NodeIdExists for an ApplicationUri in use, ErrPushTargetLimit (Bad\_ResourceUnavailable) above the limits of WithMaxPushTargets and WithMaxPushTargetFolders of the KeyService.
 
 #### func (KeyPusher) CheckPushTarget
 
@@ -648,7 +664,8 @@ Remove unregisters the ring of a SecurityGroupId.
 type KeyService struct {
 
 	// WithMaxSecurityGroups, WithMaxKeyBytes
-	// the SecurityGroups ErrSecurityGroupLimit refused
+
+	// refusals at limits, see LimitRefusals
 
 	// nil: the groups are in memory
 	// a write of the store did not return nil: it may not hold the groups
@@ -766,7 +783,15 @@ KeySource returns a KeySource with the keys of a SecurityGroup of the KeyService
 func (ks *KeyService) LimitRefusals() uint64
 ```
 
-LimitRefusals is the number of SecurityGroups, and modifications of them, that AddSecurityGroup, UpdateConfiguration and CheckUpdate refused with ErrSecurityGroupLimit since the KeyService was made.
+LimitRefusals is the number of SecurityGroups, modifications of them, push targets and push target folders that the KeyService and its KeyPushers refused with ErrSecurityGroupLimit or ErrPushTargetLimit since the KeyService was made (AddSecurityGroup, UpdateConfiguration, CheckUpdate, AddPushTarget, AddFolder).
+
+#### func (KeyService) Limits
+
+```go
+func (ks *KeyService) Limits() Limits
+```
+
+Limits returns the limits of the KeyService and its KeyPushers.
 
 #### func (KeyService) OnChange
 
@@ -851,6 +876,20 @@ type Keys struct {
 
 Keys is one generation of the symmetric keys of a SecurityGroup: the signing key, the encrypting key and the key nonce derived from one key of the SKS (Part 14 §8.3.2), identified by its security token id.
 
+### type Limits
+
+```go
+type Limits struct {
+	SecurityGroups       int
+	KeyBytes             int64
+	SecurityGroupFolders int
+	PushTargets          int
+	PushTargetFolders    int
+}
+```
+
+Limits are the limits of a KeyService and its KeyPushers, the values of WithMaxSecurityGroups, WithMaxKeyBytes, WithMaxSecurityGroupFolders, WithMaxPushTargets and WithMaxPushTargetFolders.
+
 ### type Operation
 
 ```go
@@ -930,7 +969,7 @@ WithClock sets the clock of the key rotation (tests use a fake clock).
 func WithMaxKeyBytes(n int64) Option
 ```
 
-WithMaxKeyBytes sets the key material, in bytes, the SecurityGroups of a KeyService keep at most together (default DefaultMaxKeyBytes); n \<= 0 is the default. A SecurityGroup counts for the most keys it keeps, MaxPastKeyCount + 1 + MaxFutureKeyCount, times the KeyLength of its SecurityPolicy (68 bytes for PubSub-Aes256-CTR, 52 for PubSub-Aes128-CTR), and for the future keys above a smaller MaxFutureKeyCount that a modification left. The memory of the keys is about twice their key material. AddSecurityGroup and UpdateConfiguration refuse a SecurityGroup, or a modification of one, above it with ErrSecurityGroupLimit. math.MaxInt64 sets no limit but that of WithMaxSecurityGroups.
+WithMaxKeyBytes sets the key material and configuration, in bytes, the SecurityGroups of a KeyService keep at most together (default DefaultMaxKeyBytes); n \<= 0 is the default. A SecurityGroup counts for the most keys it keeps, MaxPastKeyCount + 1 + MaxFutureKeyCount, times the KeyLength of its SecurityPolicy (68 bytes for PubSub-Aes256-CTR, 52 for PubSub-Aes128-CTR), for the future keys above a smaller MaxFutureKeyCount that a modification left, and for its configuration: the bytes of its SecurityGroupId and SecurityGroupFolder names, and of its RolePermissions and GroupProperties encoded. The memory of the keys is about twice their key material. AddSecurityGroup and UpdateConfiguration refuse a SecurityGroup, or a modification of one, above it with ErrSecurityGroupLimit. math.MaxInt64 sets no limit but that of WithMaxSecurityGroups.
 
 #### func WithMaxPastKeys
 
@@ -939,6 +978,30 @@ func WithMaxPastKeys(n int) Option
 ```
 
 WithMaxPastKeys sets how many keys before the current one a KeyRing keeps (default DefaultMaxPastKeys). Negative values are treated as 0.
+
+#### func WithMaxPushTargetFolders
+
+```go
+func WithMaxPushTargetFolders(n int) Option
+```
+
+WithMaxPushTargetFolders sets the number of push target folders each KeyPusher of a KeyService keeps at most (default DefaultMaxPushTargetFolders); n \<= 0 is the default. Every folder of a path counts. AddFolder, and AddPushTarget and UpdateConfiguration with a target in a new folder, above it refuse with ErrPushTargetLimit. math.MaxInt sets no limit.
+
+#### func WithMaxPushTargets
+
+```go
+func WithMaxPushTargets(n int) Option
+```
+
+WithMaxPushTargets sets the number of push targets each KeyPusher of a KeyService keeps at most (default DefaultMaxPushTargets); n \<= 0 is the default. AddPushTarget and UpdateConfiguration above it refuse with ErrPushTargetLimit. math.MaxInt sets no limit.
+
+#### func WithMaxSecurityGroupFolders
+
+```go
+func WithMaxSecurityGroupFolders(n int) Option
+```
+
+WithMaxSecurityGroupFolders sets the number of SecurityGroupFolders the server of a KeyService (server.Server.EnableSecurityKeyService) keeps at most (default DefaultMaxSecurityGroupFolders); n \<= 0 is the default. Every folder counts, also those made for the SecurityGroupFolder of a SecurityGroup, which are not refused; the Method AddSecurityGroupFolder above it is Bad\_ResourceUnavailable. math.MaxInt sets no limit.
 
 #### func WithMaxSecurityGroups
 
@@ -1061,7 +1124,7 @@ type PushTarget struct {
 	Folder []string
 	// Properties are the PushTargetProperties, "additional properties for the
 	// push target" (§6.2.12.3), which have no meaning here. They are not
-	// changed.
+	// changed. Encoded they take at most 64 KiB (Bad_InvalidArgument).
 	Properties []*ua.KeyValuePair
 }
 ```

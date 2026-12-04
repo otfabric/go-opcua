@@ -22,6 +22,10 @@ const (
 	// maxPushTargetString bounds the strings of a PushTarget and the names
 	// of its folders.
 	maxPushTargetString = 512
+	// maxPushTargetProperties bounds the PushTargetProperties of a PushTarget,
+	// encoded, which have no meaning here: with the limit of WithMaxPushTargets
+	// they bound the memory of push targets.
+	maxPushTargetProperties = 64 << 10
 	// minPushInterval is the smallest RetryInterval, and the smallest time
 	// between two scheduled pushes of a SecurityGroup to a target. The
 	// specification gives no bound; without one a target that cannot be
@@ -62,7 +66,7 @@ type PushTarget struct {
 	Folder []string
 	// Properties are the PushTargetProperties, "additional properties for the
 	// push target" (§6.2.12.3), which have no meaning here. They are not
-	// changed.
+	// changed. Encoded they take at most 64 KiB (Bad_InvalidArgument).
 	Properties []*ua.KeyValuePair
 }
 
@@ -123,6 +127,13 @@ func (t *PushTarget) check(tokens []ua.UserTokenType) error {
 	}
 	if err := checkProperties(t.Properties); err != nil {
 		return err
+	}
+	var size uint64
+	for _, p := range t.Properties {
+		size += encodedLen(p)
+	}
+	if size > maxPushTargetProperties {
+		return fmt.Errorf("pubsub/security: PushTargetProperties of %d bytes, more than %d: %w", size, maxPushTargetProperties, ua.StatusBadInvalidArgument)
 	}
 	return checkFolder(t.Folder)
 }

@@ -361,6 +361,7 @@ func (h *SecurityKeyService) notOfType(n *ua.NodeID) ua.StatusCode {
 
 // addPushTarget is AddPushTarget (Part 14 §8.7.2).
 func (h *SecurityKeyService) addPushTarget(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	defer h.limitLog()()
 	var in uamethod.PubSubKeyPushTargetFolderTypeAddPushTargetInput
 	c, st := signedCall(ctx, uamethod.PubSubKeyPushTargetFolderTypeAddPushTarget, args, &in, "UserTokenType")
 	if st != ua.StatusOK {
@@ -448,6 +449,7 @@ func pushStatus(err error) ua.StatusCode {
 
 // addPushTargetFolder is AddPushTargetFolder (Part 14 §8.7.4).
 func (h *SecurityKeyService) addPushTargetFolder(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	defer h.limitLog()()
 	var in uamethod.PubSubKeyPushTargetFolderTypeAddPushTargetFolderInput
 	c, st := signedCall(ctx, uamethod.PubSubKeyPushTargetFolderTypeAddPushTargetFolder, args, &in)
 	if st != ua.StatusOK {

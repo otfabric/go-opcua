@@ -24,8 +24,11 @@ upgrade.
   `Bad_UserAccessDenied` (OPC 10000-100 §7.2) and the Lock stays free. Before, InitLock
   of such a Lock was open to every session the `AccessController` admitted, so a session
   without ConnectionAdmin could hold the Locks of a free ControlGroup and keep the
-  ConnectionManager from taking control of it. The Locks of a controlled ControlGroup stay
-  its controller's, RenewLock and ExitLock the owner's, and BreakLock a ConnectionAdmin's.
+  ConnectionManager from taking control of it. That was the documented access
+  (docs/uafx.md of v1.53.1): clients that hold these Locks themselves without
+  ConnectionAdmin notice. RenewLock and ExitLock of a free Lock take nothing, as before.
+  The Locks of a controlled ControlGroup stay its controller's, RenewLock and ExitLock
+  the owner's, and BreakLock a ConnectionAdmin's.
   A `ControlAuthorizer` is now asked for InitLock too (`ControlInitLock`); one that
   allows it to every caller restores the earlier access. Closes GHSA-3f84-xfv2-9qv9.
 - uafx/fxserver: the owner of a Lock of a ControlGroup, and the controller of one, that is
@@ -38,13 +41,16 @@ upgrade.
   another session with the same ApplicationUri gets `Bad_Locked` for the items of the
   ListToRestrict and `Bad_UserAccessDenied` for RenewLock, ExitLock, InitLock of the
   controlled group and ReleaseControl. Before, the ApplicationUri identified the owner on
-  every channel. A
-  LockContext of EstablishControl or ReassignControl that names another ApplicationUri
-  gives the Locks to the sessions with a validated certificate for it. When the session
-  of a controller that is a session ends, its Locks go as before and the group stays
-  controlled, by no session: a ConnectionAdmin's ReleaseControl, or one the
-  `ControlAuthorizer` allows, ends that control. There is no option for the earlier
-  matching ([docs/uafx.md](docs/uafx.md#controlgroups)).
+  every channel. A LockContext of EstablishControl or ReassignControl that names another
+  ApplicationUri gives the Locks to the sessions with a validated certificate for it.
+  When the session of a controller that is a session ends, its Locks go as before and
+  the group stays controlled, by no session (orphaned control): a ConnectionAdmin's
+  ReleaseControl, or one the `ControlAuthorizer` allows, ends that control, and the
+  MaxInactiveLockTime still ends the Locks of an owner that is gone. A
+  `ControlAuthorizer` that grants by `Caller.ClientApplicationURI` checks
+  `Caller.ClientTrusted` as well: the ApplicationUri is otherwise what the client
+  sent. There is no option for the earlier matching
+  ([docs/uafx.md](docs/uafx.md#controlgroups)). Closes GHSA-qf38-4g88-374c.
 - server: `Server.RegisterHandler` does what its documentation says. Before Start it sets
   the handler of the service in place of the server's own one and of one registered
   before it: of two handlers registered for the same service, the last one answers.
@@ -55,22 +61,28 @@ upgrade.
   for a service before Start, or registered one after Start. A handler registered once
   before Start replaces the server's own one, as before. No option restores the earlier
   behaviour: register handlers once, before Start.
-- pubsub/security, server: a `KeyService` keeps at most 256 SecurityGroups with at
-  most 64 MiB of key material together, a SecurityGroup counting for
-  `MaxPastKeyCount` + 1 + `MaxFutureKeyCount` keys of the key length of its
-  SecurityPolicy. `KeyService.AddSecurityGroup`, the Method AddSecurityGroup of
-  `EnableSecurityKeyService`, and `UpdateConfiguration` and CloseAndUpdate of
-  the PubSub configuration refuse a SecurityGroup, or a modification of one,
-  above a limit with `Bad_ResourceUnavailable` (`security.ErrSecurityGroupLimit`)
-  before they generate keys, and change nothing. Before, a KeyService took
-  SecurityGroups until the memory of the process ran out. The SecurityGroups
-  there keep working, the ones `OpenKeyService` loads are not refused, and
-  RemoveSecurityGroup frees a place. Applications notice that keep more than 256
-  SecurityGroups, or SecurityGroups with more key material (more than fifteen
-  SecurityGroups of PubSub-Aes256-CTR with the 65535 keys a SecurityGroup keeps at
-  most). `security.WithMaxSecurityGroups` and
-  `security.WithMaxKeyBytes` raise the limits; `math.MaxInt` and `math.MaxInt64`
-  restore the earlier behaviour ([docs/pubsub.md](docs/pubsub.md#security)).
+- pubsub/security, server: the Security Key Service has limits. A `KeyService` keeps at
+  most 256 SecurityGroups with at most 64 MiB of key material and configuration
+  together: a SecurityGroup counts for `MaxPastKeyCount` + 1 + `MaxFutureKeyCount` keys
+  of the key length of its SecurityPolicy, and for its SecurityGroupId, folder names,
+  RolePermissions and GroupProperties. Its server keeps at most 256
+  SecurityGroupFolders, and each `KeyPusher` at most 256 push targets and 256 push
+  target folders; the PushTargetProperties of a push target take at most 64 KiB
+  (`Bad_InvalidArgument`). `KeyService.AddSecurityGroup`, `KeyPusher.AddPushTarget` and
+  `AddFolder`, the Methods AddSecurityGroup, AddSecurityGroupFolder, AddPushTarget and
+  AddPushTargetFolder of `EnableSecurityKeyService`, and `UpdateConfiguration` and
+  CloseAndUpdate of the PubSub configuration refuse more with `Bad_ResourceUnavailable`
+  (`security.ErrSecurityGroupLimit`, `security.ErrPushTargetLimit`) before they
+  generate keys or make a node, and change nothing. Before, they took SecurityGroups,
+  folders and push targets until the memory of the process ran out. What is there
+  keeps working, what `OpenKeyService` and `NewKeyPusher` load is not refused, and a
+  removal frees a place. Applications notice that keep more than 256 of one of them, or
+  SecurityGroups with more key material (more than fifteen SecurityGroups of
+  PubSub-Aes256-CTR with the 65535 keys a SecurityGroup keeps at most).
+  `security.WithMaxSecurityGroups`, `WithMaxKeyBytes`, `WithMaxSecurityGroupFolders`,
+  `WithMaxPushTargets` and `WithMaxPushTargetFolders` raise the limits; `math.MaxInt` and
+  `math.MaxInt64` restore the earlier behaviour
+  ([docs/pubsub.md](docs/pubsub.md#security)). Closes GHSA-6qqq-3r9f-9m68.
 
 ### Added
 
@@ -82,12 +94,15 @@ upgrade.
   `ClientCertificateValidator` accepted in CreateSession on a SecurityPolicy other than
   None. On SecurityPolicy None, and with `WithInsecureAcceptUntrustedClientCertificates`,
   they are false, and `ClientApplicationURI` is only what the client sent.
-- pubsub/security: `WithMaxSecurityGroups` and `WithMaxKeyBytes`, the limits of the
-  SecurityGroups of a `KeyService`, with `DefaultMaxSecurityGroups` (256) and
-  `DefaultMaxKeyBytes` (64 MiB); `ErrSecurityGroupLimit`, which wraps
-  `Bad_ResourceUnavailable`; `KeyService.LimitRefusals`, the number of refusals.
-  A server with `EnableSecurityKeyService` logs refusals at Warn, at most once a
-  minute.
+- pubsub/security: `WithMaxSecurityGroups`, `WithMaxKeyBytes`,
+  `WithMaxSecurityGroupFolders`, `WithMaxPushTargets` and `WithMaxPushTargetFolders`,
+  the limits of a `KeyService` and its `KeyPusher`s, with `DefaultMaxSecurityGroups`,
+  `DefaultMaxSecurityGroupFolders`, `DefaultMaxPushTargets`,
+  `DefaultMaxPushTargetFolders` (256 each) and `DefaultMaxKeyBytes` (64 MiB);
+  `KeyService.Limits` and the type `Limits`; `ErrSecurityGroupLimit` and
+  `ErrPushTargetLimit`, which wrap `Bad_ResourceUnavailable`;
+  `KeyService.LimitRefusals`, the number of refusals. A server with
+  `EnableSecurityKeyService` logs refusals at Warn, at most once a minute.
 
 ---
 

@@ -235,7 +235,7 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		if err != nil {
 			return nil, err
 		}
-		next := used.add(usage{groups: 1, bytes: keyBytes(cfg, policy, 0)})
+		next := used.add(cost(&cfg, policy, 0))
 		if err := ks.admitLocked(before, next); err != nil {
 			return nil, err
 		}
@@ -259,7 +259,7 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 			return nil, err
 		}
 		// At most: the future keys g has stay unless the keys are invalidated.
-		next := used.sub(g.usage()).add(usage{groups: 1, bytes: keyBytes(cfg, policy, g.future())})
+		next := used.sub(g.usage()).add(cost(&cfg, policy, g.future()))
 		if err := ks.admitLocked(before, next); err != nil {
 			return nil, err
 		}
@@ -322,6 +322,23 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 			return nil, err
 		}
 	}
+	// The push targets and folders the update leaves, against the limits.
+	targets, folders := len(p.targets), p.folders
+	for uri, t := range ch.targets {
+		_, had := p.targets[uri]
+		switch {
+		case t == nil && had:
+			targets--
+		case t != nil && !had:
+			targets++
+		}
+		if t != nil {
+			folders = withFolders(folders, t.Folder)
+		}
+	}
+	if err := p.admitLocked(targets, len(folders)); err != nil {
+		return nil, err
+	}
 	return ch, nil
 }
 
@@ -360,6 +377,7 @@ func (ks *KeyService) modifiedLocked(g *sksGroup, cfg SecurityGroupConfig, now t
 	}
 	n := *g
 	n.cfg = cloneConfig(cfg)
+	n.cfgBytes = configBytes(&n.cfg)
 	var fresh uint64
 	if want, have := uint64(cfg.MaxFutureKeyCount), n.future(); want > have {
 		fresh = want - have

@@ -88,6 +88,9 @@ type SecurityKeyService struct {
 	// limitLogged is when refusals at the limits of ks were logged last
 	// (UnixNano), see limitLog.
 	limitLogged atomic.Int64
+	// folderRefusals are the AddSecurityGroupFolder refused at the limit
+	// of pubsubsec.WithMaxSecurityGroupFolders.
+	folderRefusals atomic.Uint64
 
 	mu      sync.Mutex
 	groups  map[string]*Node // SecurityGroupId -> SecurityGroup node
@@ -134,9 +137,9 @@ type SecurityKeyService struct {
 // MaxFutureKeyCount of 0 as 2 and a null or empty SecurityPolicyUri as that of
 // PubSub-Aes256-CTR, the first of the SupportedSecurityPolicyUris of
 // PublishSubscribe.SecurityGroups (§8.5.1). Above the limits of ks
-// (pubsubsec.WithMaxSecurityGroups, pubsubsec.WithMaxKeyBytes) it is
-// Bad_ResourceUnavailable and adds nothing; the server logs such refusals at
-// Warn, at most once a minute.
+// (pubsubsec.Limits) AddSecurityGroup, AddSecurityGroupFolder, AddPushTarget
+// and AddPushTargetFolder are Bad_ResourceUnavailable and add nothing; the
+// server logs such refusals at Warn, at most once a minute.
 //
 // GetSecurityKeys and GetSecurityGroup only run over an encrypted
 // channel (§8.3.2), the other methods, which carry no keys, over a Sign channel too
@@ -614,18 +617,20 @@ const (
 // limits of the KeyService of a SecurityKeyService.
 const limitLogInterval = time.Minute
 
-// limitLog returns a function, for a Method that may add SecurityGroups, that
-// logs the SecurityGroups the KeyService refused at its limits
-// (pubsubsec.ErrSecurityGroupLimit) since, at most once per
-// limitLogInterval. The Method runs it after it released its locks. h may be
-// nil.
+// limitLog returns a function, for a Method that may add SecurityGroups,
+// SecurityGroupFolders, push targets or push target folders, that logs the
+// refusals at the limits of the KeyService (pubsubsec.ErrSecurityGroupLimit,
+// pubsubsec.ErrPushTargetLimit, pubsubsec.WithMaxSecurityGroupFolders) since,
+// at most once per limitLogInterval. The Method runs it after it released
+// its locks. h may be nil.
 func (h *SecurityKeyService) limitLog() func() {
 	if h == nil || h.ks == nil {
 		return func() {}
 	}
-	before := h.ks.LimitRefusals()
+	refusals := func() uint64 { return h.ks.LimitRefusals() + h.folderRefusals.Load() }
+	before := refusals()
 	return func() {
-		n := h.ks.LimitRefusals()
+		n := refusals()
 		if n == before {
 			return
 		}
@@ -633,7 +638,7 @@ func (h *SecurityKeyService) limitLog() func() {
 		if last != 0 && now-last < int64(limitLogInterval) || !h.limitLogged.CompareAndSwap(last, now) {
 			return
 		}
-		h.srv.cfg.logger.Warn("pubsub: SecurityGroups refused at the limits of the KeyService (pubsubsec.WithMaxSecurityGroups, pubsubsec.WithMaxKeyBytes)",
+		h.srv.cfg.logger.Warn("pubsub: SKS configuration refused at the limits of the KeyService (pubsubsec.Limits)",
 			"refused_total", n)
 	}
 }
