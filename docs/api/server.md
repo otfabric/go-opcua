@@ -4470,7 +4470,7 @@ WithDurableSubscriptions sets the limits of durable subscriptions, or with Disab
 func WithHandshakeRate(perSecond float64, burst int) Option
 ```
 
-WithHandshakeRate bounds the asymmetric cryptography the server does for clients that have not authenticated yet: the decryption and signatures of OpenSecureChannel requests that issue or renew a token, the signatures of CreateSession and ActivateSession, and the TLS handshakes of opc.https and opc.wss. Each of these takes a token from a bucket that perSecond tokens a second fill up to burst; one OpenSecureChannel takes a token per chunk. Operations with security policy None take none.
+WithHandshakeRate bounds the asymmetric cryptography the server does for clients that have not authenticated yet: the decryption and signatures of OpenSecureChannel requests that issue or renew a token, the signatures of CreateSession and ActivateSession, and the TLS handshakes of opc.https and opc.wss. Each of these takes a token from a bucket that perSecond tokens a second fill up to burst; one OpenSecureChannel takes a token per chunk. Operations with security policy None take none, except an OpenSecureChannel request that is refused: it takes one, as a new connection does, before the refusal is audited and reported to the RejectionObserver, and one that finds none in time is counted as LimitHandshakeRefused instead.
 
 What finds no token waits for one; nothing that was accepted is withdrawn:
 

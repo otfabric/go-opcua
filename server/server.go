@@ -1073,6 +1073,7 @@ func (s *Server) Start(ctx context.Context) error {
 		}
 	}
 	s.cb.admit = s.admitHandshake
+	s.cb.paceRefused = s.paceRefusedOpen
 	s.cb.writeTimeout = s.cfg.responseWriteTimeout
 	s.cb.maxPending = s.cfg.maxPendingResponses
 	s.cb.inflight = s.inflight

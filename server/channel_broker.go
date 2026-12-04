@@ -131,6 +131,9 @@ type channelBroker struct {
 	// admit paces the asymmetric work of OpenSecureChannel
 	// (WithHandshakeRate, Server.admitHandshake); nil admits all.
 	admit func(ctx context.Context, renewal bool, remote net.Addr, transport string, wait time.Duration) bool
+	// paceRefused paces the OpenSecureChannel requests without asymmetric
+	// work that are refused (Server.paceRefusedOpen); nil paces none.
+	paceRefused func(ctx context.Context, remote net.Addr, transport string) bool
 }
 
 // channelOpen reports whether the broker still serves the secure channel id.
@@ -253,6 +256,10 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 			if report := c.channelSecurity; report != nil {
 				report(conn.ID(), sc, secureChannelID, req, status)
 			}
+			if c.refusedUnpaced(ctx, conn.RemoteAddr(), sc, req, status) {
+				check = certCheck{}
+				return
+			}
 			hook(sc, secureChannelID, req, status, check)
 			check = certCheck{}
 		}
@@ -364,6 +371,25 @@ func (c *channelBroker) channelEnded(sc *uasc.SecureChannel, w *channelWriter, s
 	if *opened && c.channelClosed != nil {
 		c.channelClosed(secureChannelID)
 	}
+}
+
+// refusedUnpaced paces a refused request to open the channel sc that took no
+// token of WithHandshakeRate for asymmetric work: one with the security
+// policy None (or none yet). It waits for a token, as a new connection does,
+// before the refusal is audited and reported to the RejectionObserver, so
+// that a peer cannot have them made faster than the rate, whatever it sends.
+// It reports true if no token came in time: the refusal is then counted as
+// LimitHandshakeRefused and not audited or reported one by one.
+func (c *channelBroker) refusedUnpaced(ctx context.Context, remote net.Addr, sc *uasc.SecureChannel, req *ua.OpenSecureChannelRequest, status ua.StatusCode) bool {
+	if c.paceRefused == nil || !isBad(status) || req == nil || req.RequestType == ua.SecurityTokenRequestTypeRenew {
+		return false
+	}
+	if sc != nil {
+		if policy := sc.SecurityPolicyURI(); policy != "" && policy != ua.SecurityPolicyURINone {
+			return false
+		}
+	}
+	return !c.paceRefused(ctx, remote, transportOf(ctx))
 }
 
 // openAdmission returns the OpenSecureChannelAdmission of a channel to

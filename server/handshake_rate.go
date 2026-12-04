@@ -50,7 +50,10 @@ const (
 // CreateSession and ActivateSession, and the TLS handshakes of opc.https and
 // opc.wss. Each of these takes a token from a bucket that perSecond tokens a
 // second fill up to burst; one OpenSecureChannel takes a token per chunk.
-// Operations with security policy None take none.
+// Operations with security policy None take none, except an OpenSecureChannel
+// request that is refused: it takes one, as a new connection does, before the
+// refusal is audited and reported to the RejectionObserver, and one that finds
+// none in time is counted as LimitHandshakeRefused instead.
 //
 // What finds no token waits for one; nothing that was accepted is withdrawn:
 //
@@ -319,6 +322,29 @@ func (s *Server) admitHandshake(ctx context.Context, renewal bool, remote net.Ad
 		return true
 	}
 	s.cfg.logger.Warn("handshake refused: no token of WithHandshakeRate in time", "remote_addr", remote, "transport", transport)
+	s.limitHit(limHandshakeRefused, transport, 1)
+	return false
+}
+
+// paceRefusedOpen takes a token for a refused OpenSecureChannel request with
+// the security policy None, as admitHandshake does for a new connection, and
+// reports whether one came in time. A refusal that finds none is counted as
+// LimitHandshakeRefused, and logged at Debug only: under a flood of them a
+// line each would be the flood.
+func (s *Server) paceRefusedOpen(ctx context.Context, remote net.Addr, transport string) bool {
+	l := s.handshakes
+	if l == nil {
+		return true
+	}
+	switch l.acquire(ctx, false, hostOfAddr(remote), handshakeWait) {
+	case admitted:
+		return true
+	case delayed:
+		s.limitHit(limHandshakeDelayed, transport, 1)
+		return true
+	case refused:
+	}
+	s.cfg.logger.Debug("refused OpenSecureChannel not audited: no token of WithHandshakeRate in time", "remote_addr", remote, "transport", transport)
 	s.limitHit(limHandshakeRefused, transport, 1)
 	return false
 }
