@@ -125,14 +125,17 @@ func TestStageParks(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		base := runtime.NumGoroutine()
+		base := libraryGoroutines()
+		if base != 1 {
+			t.Fatalf("%d goroutines, want the blocked worker", base)
+		}
 		var r recorder
 		s := NewStage(e, Data, "r", "", 4, func(_ context.Context, v int) { r.add(v) })
 		s.Append(1)
 		s.Append(2)
 		synctest.Wait()
-		if st := s.Stats(); st.Parked != 1 || st.Queued != 2 || runtime.NumGoroutine() != base {
-			t.Fatalf("stats %+v, goroutines %d (base %d)", st, runtime.NumGoroutine(), base)
+		if st := s.Stats(); st.Parked != 1 || st.Queued != 2 || libraryGoroutines() != base {
+			t.Fatalf("stats %+v, goroutines %d (base %d)", st, libraryGoroutines(), base)
 		}
 		close(gate)
 		synctest.Wait()

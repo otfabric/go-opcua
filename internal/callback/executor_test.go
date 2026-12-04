@@ -19,6 +19,21 @@ import (
 
 func one(c Category, b Budget) *Account { return NewAccount(map[Category]Budget{c: b}) }
 
+// libraryGoroutines counts the live goroutines running code of this
+// package (workers, lanes, timers), the test goroutines excluded. Unlike
+// runtime.NumGoroutine it does not count a goroutine that is exiting.
+func libraryGoroutines() int {
+	buf := make([]byte, 1<<20)
+	buf = buf[:runtime.Stack(buf, true)]
+	n := 0
+	for g := range strings.SplitSeq(string(buf), "\n\n") {
+		if strings.Contains(g, "internal/callback.(*") && !strings.Contains(g, "internal/callback.Test") {
+			n++
+		}
+	}
+	return n
+}
+
 // blocker returns a callback that ignores cancellation until gate closes.
 func blocker(gate <-chan struct{}) func(context.Context) error {
 	return func(context.Context) error { <-gate; return nil }
@@ -29,11 +44,10 @@ func blocker(gate <-chan struct{}) func(context.Context) error {
 // Executor returns at once.
 func TestNothingStartedUntilUsed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		base := runtime.NumGoroutine()
 		e := New(NewAccount(DefaultBudgets()), Config{})
 		synctest.Wait()
-		if n := runtime.NumGoroutine(); n != base {
-			t.Fatalf("goroutines %d, want %d", n, base)
+		if n := libraryGoroutines(); n != 0 {
+			t.Fatalf("%d goroutines started", n)
 		}
 		for c := Category(0); c <= numCategories; c++ {
 			if e.Workers(c) != 0 {
@@ -48,8 +62,8 @@ func TestNothingStartedUntilUsed(t *testing.T) {
 			t.Fatal("Close of an unused Executor waited")
 		}
 		synctest.Wait()
-		if n := runtime.NumGoroutine(); n != base {
-			t.Fatalf("goroutines after Close %d, want %d", n, base)
+		if n := libraryGoroutines(); n != 0 {
+			t.Fatalf("%d goroutines after Close", n)
 		}
 	})
 }
@@ -188,7 +202,6 @@ func TestRepeatedTimeoutsBounded(t *testing.T) {
 		const workers = 4
 		acct := one(Data, Budget{Workers: workers, Limit: time.Second})
 		e := New(acct, Config{ShutdownBound: time.Second})
-		base := runtime.NumGoroutine()
 		gate := make(chan struct{})
 		kinds := map[Kind]int{}
 		for range 100 {
@@ -198,7 +211,7 @@ func TestRepeatedTimeoutsBounded(t *testing.T) {
 			t.Fatalf("outcomes %v", kinds)
 		}
 		synctest.Wait()
-		if n := runtime.NumGoroutine() - base; n > workers {
+		if n := libraryGoroutines(); n != workers {
 			t.Fatalf("%d goroutines for a budget of %d", n, workers)
 		}
 		if st := acct.Stats(Data); st.Abandoned != workers || st.Reserved != workers {
@@ -213,8 +226,8 @@ func TestRepeatedTimeoutsBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		if n := runtime.NumGoroutine(); n != base {
-			t.Fatalf("goroutines after Close %d, want %d", n, base)
+		if n := libraryGoroutines(); n != 0 {
+			t.Fatalf("%d goroutines after Close", n)
 		}
 	})
 }
@@ -553,7 +566,6 @@ func TestAccountingAcrossGenerations(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const workers = 3
 		acct := one(Data, Budget{Workers: workers})
-		base := runtime.NumGoroutine()
 		gate := make(chan struct{})
 		admitted := 0
 		for g := uint64(1); g <= 10; g++ {
@@ -573,7 +585,7 @@ func TestAccountingAcrossGenerations(t *testing.T) {
 			t.Fatalf("admitted %d over ten generations, want %d", admitted, workers)
 		}
 		synctest.Wait()
-		if n := runtime.NumGoroutine() - base; n > workers {
+		if n := libraryGoroutines(); n != workers {
 			t.Fatalf("%d goroutines for a budget of %d", n, workers)
 		}
 		if st := acct.Stats(Data); st.Reserved != workers || st.Abandoned != workers {
@@ -584,8 +596,8 @@ func TestAccountingAcrossGenerations(t *testing.T) {
 		if st := acct.Stats(Data); st.Reserved != 0 || st.Abandoned != 0 || st.Completed != workers {
 			t.Fatalf("stats after termination %+v", st)
 		}
-		if n := runtime.NumGoroutine(); n != base {
-			t.Fatalf("goroutines %d, want %d", n, base)
+		if n := libraryGoroutines(); n != 0 {
+			t.Fatalf("%d goroutines left", n)
 		}
 	})
 }

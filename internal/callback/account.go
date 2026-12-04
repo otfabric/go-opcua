@@ -199,6 +199,9 @@ func (a *Account) release(c Category, r, s string, abandoned bool, k Kind) []kic
 			delete(st.bySession, s)
 		}
 	}
+	// TimedOut is counted by abandon; Rejected and Closed hold no
+	// reservation.
+	//exhaustive:ignore
 	switch k {
 	case Panicked:
 		st.Panicked++
@@ -208,9 +211,6 @@ func (a *Account) release(c Category, r, s string, abandoned bool, k Kind) []kic
 		st.Completed++
 	case Cancelled:
 		st.Skipped++
-	default:
-		// TimedOut is counted by abandon; Rejected and Closed hold no
-		// reservation.
 	}
 	kick := a.parked[c]
 	a.parked[c] = nil

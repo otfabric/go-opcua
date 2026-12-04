@@ -362,7 +362,10 @@ func (e *Executor) finish(j *job, o Outcome) {
 	e.idle[j.c]++ // the worker, or its successor after a Goexit, is free again
 	abandoned := j.abandoned
 	if e.closed && len(e.running) == 0 {
-		closeOnce(e.done)
+		// The last execution after Close: closed here once, as nothing is
+		// admitted after Close and Close closes done itself only when
+		// nothing runs.
+		close(e.done)
 	}
 	e.mu.Unlock()
 	kick := e.acct.release(j.c, j.resource, j.session, abandoned, o.Kind)
@@ -405,7 +408,7 @@ func (e *Executor) Close(ctx context.Context) error {
 			}
 		}
 		if len(e.running) == 0 {
-			closeOnce(e.done)
+			close(e.done)
 		}
 		e.timer = time.AfterFunc(e.bound, func() { close(e.expired) })
 	}
@@ -456,12 +459,4 @@ func (e *Executor) Workers(c Category) int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.live[c]
-}
-
-func closeOnce(ch chan struct{}) {
-	select {
-	case <-ch:
-	default:
-		close(ch)
-	}
 }
