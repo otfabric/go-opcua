@@ -84,8 +84,11 @@ with `pubsub.ErrCallbackExited` for its RetryInterval.
 
 `Client.Subscribe` hands notifications to the application's channel. By
 default the client waits for the channel, and a consumer that does not keep up
-holds up the Publish responses of every subscription of the client; nothing is
-dropped, so there is nothing to count. A subscription created with
+holds up the Publish responses of every subscription of the client; no
+notification is dropped. The errors that Publish responses report for a
+subscription are handed to its channel one at a time, without holding up the
+client: an error that arrives while one waits replaces the one waiting after
+it, and `DeliveryStats().Dropped` counts those replaced. A subscription created with
 `SubscriptionParameters.Delivery` `DeliveryDropNewest` or `DeliveryDropOldest`
 and a positive `DeliveryQueueSize` has a bounded queue of its own, delivered by
 one goroutine, which the client never waits for. `Subscription.DeliveryStats`

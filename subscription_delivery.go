@@ -63,7 +63,9 @@ func (p DeliveryPolicy) String() string {
 // Subscription to its channel, see [Subscription.DeliveryStats]. The counters
 // are those of the delivery queue. With [DeliveryBlock] there is none: they
 // are 0, except Discarded, which counts the notifications that were not
-// delivered because the application closed the channel.
+// delivered because the application closed the channel, and Dropped, which
+// counts the error notifications that a later error replaced before the
+// channel took them: one error at a time waits for the channel.
 type DeliveryStats struct {
 	// Policy and QueueSize are the delivery the subscription was created with.
 	Policy    DeliveryPolicy
@@ -281,7 +283,7 @@ func (q *deliveryQueue) stats() DeliveryStats {
 // a delivery queue, its counters. See [DeliveryPolicy].
 func (s *Subscription) DeliveryStats() DeliveryStats {
 	if s.delivery == nil {
-		return DeliveryStats{Policy: DeliveryBlock, Discarded: s.discarded.Load()}
+		return DeliveryStats{Policy: DeliveryBlock, Discarded: s.discarded.Load(), Dropped: s.errDropped.Load()}
 	}
 	return s.delivery.stats()
 }

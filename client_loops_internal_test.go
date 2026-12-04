@@ -144,8 +144,29 @@ func TestPublishFaults(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, c.delayPublish(stopped), context.Canceled)
 	fault = false
+	c.subRecoveries.Store(7)
 	require.NoError(t, c.publish(ctx))
 	require.Zero(t, c.publishFaults.Load())
+	require.Zero(t, c.subRecoveries.Load(), "recoveries in a row")
+}
+
+// TestPaceSubscriptionRecovery: the recoveries in a row are counted; from the
+// fourth on they wait, at least as long as publishDelay says, or until the
+// context ends.
+func TestPaceSubscriptionRecovery(t *testing.T) {
+	t.Parallel()
+	c := newNotifyTestClient(t)
+	ctx := context.Background()
+	for range publishFreeFaults {
+		require.True(t, c.paceSubscriptionRecovery(ctx))
+	}
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	require.False(t, c.paceSubscriptionRecovery(stopped))
+	start := time.Now()
+	require.True(t, c.paceSubscriptionRecovery(ctx))
+	require.GreaterOrEqual(t, time.Since(start), publishDelay(5))
+	require.Equal(t, uint32(5), c.subRecoveries.Load())
 }
 
 // TestEndedAgain: a subscription that ends right after it was recreated is

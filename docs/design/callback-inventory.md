@@ -8,15 +8,15 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | | Sites |
 |---|---:|
-| Application execution points | 1557 |
+| Application execution points | 1558 |
 | Under an internal lock (static or dispatch path) | 593 |
-| On an essential worker (static or dispatch path) | 663 |
+| On an essential worker (static or dispatch path) | 664 |
 | Violating R1 | 556 |
 | Violating R2 | 912 |
 | R1? (lock only on a function-value path, or reach possible; review) | 440 |
-| R2? (reach possible; review) | 52 |
-| Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
-| Category hand classified (kinds.go) | 1557 |
+| R2? (reach possible; review) | 53 |
+| Reach possible: application code only through an interface or function-value call inside the standard library | 103 |
+| Category hand classified (kinds.go) | 1558 |
 
 ## By category
 
@@ -26,7 +26,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 417 | 191 | 233 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 45 | 11 | 22 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 698 | 266 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 699 | 266 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 218 | 29 | 99 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
@@ -43,7 +43,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | move out of lock; staged persistence | 31 |
 | move out of lock; transport deadlines | 44 |
 | none (construction time) | 1 |
-| observational lane | 432 |
+| observational lane | 433 |
 | post-commit dispatch | 34 |
 | staged persistence | 33 |
 | transport deadlines | 174 |
@@ -53,7 +53,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
 | 2 | 37 | 18 | 18 |
-| 3 | 618 | 218 | 431 |
+| 3 | 619 | 218 | 431 |
 | 4 | 314 | 125 | 134 |
 | 5 | 132 | 9 | 63 |
 | 6 | 142 | 82 | 87 |
@@ -69,7 +69,7 @@ Static or dispatch paths only.
 | `server.Server.importMu` | 115 | authorization, data provider, notification, observational |
 | `opcua.Client.deliverMu` | 112 | authorization, data provider, observational, transport |
 | `server.pubsubState.txn` | 109 | authorization, data provider, notification, observational, persistence, transport |
-| `opcua.Client.subMux` | 100 | authorization, data provider, observational, transport |
+| `opcua.Client.subMux` | 101 | authorization, data provider, observational, transport |
 | `monitor.Subscription.mu` | 84 | authorization, data provider, observational, transport |
 | `opcua.Session.activateMu` | 84 | authorization, data provider, observational, transport |
 | `gds.PullClient.mu` | 83 | authorization, data provider, observational, transport |
@@ -165,11 +165,11 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | Lock | Taken at | R1 sites | Workstreams |
 |---|---|---:|---|
 | `server.Server.importMu` | server/nodeset2_import.go:46 locked in (*server.Server).ImportNodeSetXML | 114 | 2 3 4 7 |
-| `opcua.Client.deliverMu` | client_sub.go:396 locked in (*opcua.Client).sendRepublishRequestsUpTo | 89 | 3 4 5 7 |
-| `opcua.Client.subMux` | client_sub.go:236 locked in (*opcua.Client).recreateSubscription | 84 | 3 4 5 7 |
+| `opcua.Client.deliverMu` | client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo | 89 | 3 4 5 7 |
+| `opcua.Client.subMux` | client_sub.go:240 locked in (*opcua.Client).recreateSubscription | 84 | 3 4 5 7 |
 | `gds.PullClient.mu` | gds/pull.go:53 locked in (*gds.PullClient).Namespace | 75 | 3 4 5 7 |
 | `opcua.dynamicTypes.mu` | client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic | 74 | 3 4 5 7 |
-| `opcua.Session.activateMu` | client.go:2121 locked in (*opcua.Client).sendActivateSession | 73 | 3 4 5 7 |
+| `opcua.Session.activateMu` | client.go:2128 locked in (*opcua.Client).sendActivateSession | 73 | 3 4 5 7 |
 | `server.Server.serviceMu` | server/service_handlers.go:140 locked in (*server.Server).serve | 73 | 2 3 4 7 |
 | `uafx/fxserver.ConnectionManager.amu` | uafx/fxserver/cm.go:677 locked in (*uafx/fxserver.ConnectionManager).drain | 66 | 2 3 4 7 |
 | `monitor.Subscription.mu` | monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems | 62 | 3 5 7 |
@@ -343,9 +343,10 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/directory.go:308 locked in (*gds/gdsserver.GDS).updateApplication | 1 | 7 |
 | `internal/mqtt.Client.mu` | internal/mqtt/client.go:1729 locked in (*internal/mqtt.Client).noteGrant | 1 | 3 |
 | `monitor.Subscription.mu` | monitor/subscription.go:531 locked in (*monitor.Subscription).ModifyMonitorItems | 1 | 3 |
-| `opcua.Client.subMux` | client_sub.go:574 locked in (*opcua.Client).markSilentSubscriptions | 1 | 3 |
+| `opcua.Client.subMux` | client_sub.go:578 locked in (*opcua.Client).markSilentSubscriptions | 1 | 3 |
+| `opcua.Client.subMux` | client_sub.go:652 locked in (*opcua.Client).notifyAllSubscriptionsOfError | 1 | 3 |
 | `opcua.Client.subMux` | client_sub_received.go:199 locked in (*opcua.Client).deliverInOrder | 1 | 3 |
-| `opcua.Client.trustMu` | client.go:1241 locked in (*opcua.Client).installDirectChannel | 1 | 3 |
+| `opcua.Client.trustMu` | client.go:1248 locked in (*opcua.Client).installDirectChannel | 1 | 3 |
 | `opcua.dynamicTypes.mu` | client_datatypes.go:360 locked in (*opcua.Client).jsonTypes | 1 | 3 |
 | `pubsub.PubSub.mu` | pubsub/action.go:1275 locked in (*pubsub.PubSub).actionDone | 1 | 3 |
 | `pubsub.PubSub.mu` | pubsub/action.go:1602 locked in (*pubsub.PubSub).sendAction | 1 | 3 |
@@ -491,8 +492,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `io.ReadCloser.Read` | 72 | transport |
 | `io.Reader.Read` | 116 | transport |
 | `io.Writer.Write` | 2 | transport |
-| `log/slog.Handler.Enabled` | 663 | observational |
-| `log/slog.Handler.Handle` | 660 | observational |
+| `log/slog.Handler.Enabled` | 664 | observational |
+| `log/slog.Handler.Handle` | 661 | observational |
 | `log/slog.Handler.WithAttrs` | 2 | observational |
 | `log/slog.Handler.WithGroup` | 1 | observational |
 | `net.Addr.Network` | 12 | transport |
@@ -817,61 +818,61 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
-| client.go:524 | `(*opcua.Client).monitor` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:525 | `(*opcua.Client).monitor` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:618 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:627 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:633 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:636 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:643 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:704 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:709 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:737 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:749 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:755 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:760 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:766 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:774 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:784 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:789 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:792 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:528 | `(*opcua.Client).monitor` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:529 | `(*opcua.Client).monitor` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:622 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:631 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:637 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:640 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:647 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:711 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:716 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:744 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:756 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:762 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:767 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:773 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:781 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:791 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
 | client.go:796 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:800 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:805 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:799 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:803 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
 | client.go:807 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:810 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:815 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:834 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:854 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:859 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:865 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:876 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:884 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:889 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:892 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:897 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:900 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:905 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:910 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:930 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:945 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:950 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:969 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:984 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:989 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:998 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1019 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1029 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1031 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1041 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1044 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1046 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1061 | `(*opcua.Client).Dial` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:2173 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
-| client.go:2184 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
-| client.go:2201 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
-| client.go:2220 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
-| client.go:2228 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
+| client.go:812 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:814 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:817 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:822 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:841 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:861 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:866 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:872 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:883 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:891 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:896 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:899 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:904 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:907 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:912 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:917 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:937 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:952 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:957 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:976 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:991 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:996 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:1005 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:1026 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:1036 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:1038 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:1048 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:1051 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:1053 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:1068 | `(*opcua.Client).Dial` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client.go:2180 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
+| client.go:2191 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
+| client.go:2208 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
+| client.go:2227 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
+| client.go:2235 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
 | client_callbacks.go:34 | `(*opcua.Client).logCallbackPanic` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Client.trustMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
 | client_callbacks.go:86 | `(*opcua.Client).goWorker$1$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client keep-alive, server-state and delivery workers |
 | client_callbacks.go:109 | `(*opcua.Client).monitorExited` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
@@ -885,51 +886,51 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | client_server_state.go:281 | `(*opcua.Client).leaveServer` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
 | client_server_state.go:303 | `(*opcua.Client).stillShutDown` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
 | client_server_state.go:380 | `(*opcua.Client).waitPause` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_sub.go:182 | `(*opcua.Client).deleteOrphanSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:189 | `(*opcua.Client).deleteOrphanSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:358 | `(*opcua.Client).republishSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_sub.go:363 | `(*opcua.Client).republishSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_sub.go:403 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:414 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
+| client_sub.go:186 | `(*opcua.Client).deleteOrphanSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:193 | `(*opcua.Client).deleteOrphanSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:362 | `(*opcua.Client).republishSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client_sub.go:367 | `(*opcua.Client).republishSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client_sub.go:407 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
 | client_sub.go:418 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:424 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:432 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
+| client_sub.go:422 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
+| client_sub.go:428 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
 | client_sub.go:436 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
 | client_sub.go:440 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:450 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:465 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:475 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:478 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:490 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:593 | `(*opcua.Client).markSilentSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:807 | `(*opcua.Client).monitorSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:819 | `(*opcua.Client).monitorSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:826 | `(*opcua.Client).monitorSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:854 | `(*opcua.Client).monitorSubscriptions$2` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:901 | `(*opcua.Client).lowerPublishLimit` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:917 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:956 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:444 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
+| client_sub.go:454 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
+| client_sub.go:469 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
+| client_sub.go:479 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
+| client_sub.go:482 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
+| client_sub.go:494 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
+| client_sub.go:597 | `(*opcua.Client).markSilentSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
+| client_sub.go:809 | `(*opcua.Client).monitorSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:821 | `(*opcua.Client).monitorSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:828 | `(*opcua.Client).monitorSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:856 | `(*opcua.Client).monitorSubscriptions$2` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:903 | `(*opcua.Client).lowerPublishLimit` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:919 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
 | client_sub.go:958 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:962 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:966 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:970 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:974 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:978 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:986 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:996 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:1011 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:1017 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:1238 | `(*opcua.Client).recoverBrokenSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_sub.go:1243 | `(*opcua.Client).recoverBrokenSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_sub.go:1273 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1289 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1291 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1297 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1302 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
+| client_sub.go:960 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:964 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:968 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:972 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:976 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:980 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:988 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:998 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:1013 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:1019 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:1273 | `(*opcua.Client).recoverBrokenSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
+| client_sub.go:1278 | `(*opcua.Client).recoverBrokenSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
 | client_sub.go:1308 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1328 | `(*opcua.Client).handleNotificationNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1368 | `(*opcua.Client).sendPublishRequestOnWire` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:1374 | `(*opcua.Client).sendPublishRequestOnWire` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:1324 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
+| client_sub.go:1326 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
+| client_sub.go:1332 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
+| client_sub.go:1337 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
+| client_sub.go:1343 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
+| client_sub.go:1363 | `(*opcua.Client).handleNotificationNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
+| client_sub.go:1403 | `(*opcua.Client).sendPublishRequestOnWire` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
+| client_sub.go:1409 | `(*opcua.Client).sendPublishRequestOnWire` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
 | client_sub_gap.go:192 | `(*opcua.Client).republishForGap` | `log/slog.Handler.WithAttrs` | observational | R2 |  | client publish loop; client delivery order (deliverMu, also needed by republish) |
 | client_sub_gap.go:193 | `(*opcua.Client).republishForGap` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop; client delivery order (deliverMu, also needed by republish) |
 | client_sub_gap.go:201 | `(*opcua.Client).republishForGap` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop; client delivery order (deliverMu, also needed by republish) |
@@ -1137,17 +1138,17 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/view_service.go:380 | `(*server.refFilter).suitable` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d*, `uafx/fxserver.persistence.mu` d* | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
 | server/wss_json.go:98 | `(*server.wssJSONServer).add` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.wssJSONServer.mu` s |  |
 | server/wss_json.go:319 | `(*server.wssJSONServer).handle` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 | `server.wssJSONConn.wmu` s | server WebSocket JSON receive loop |
-| subscription.go:830 | `(*opcua.Subscription).recreateDelete` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:832 | `(*opcua.Subscription).recreateDelete` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:857 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:865 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:879 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:904 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:921 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:954 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:1011 | `(*opcua.Subscription).restoreTriggering` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription_delivery.go:167 | `(*opcua.deliveryQueue).push` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery); client publish loop; client delivery order (deliverMu, also needed by republish) |
-| subscription_delivery.go:355 | `(*opcua.Subscription).notifsClosedStop` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery); client publish loop; client delivery order (deliverMu, also needed by republish) |
+| subscription.go:883 | `(*opcua.Subscription).recreateDelete` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
+| subscription.go:885 | `(*opcua.Subscription).recreateDelete` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
+| subscription.go:910 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
+| subscription.go:918 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
+| subscription.go:932 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
+| subscription.go:957 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
+| subscription.go:974 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
+| subscription.go:1007 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
+| subscription.go:1064 | `(*opcua.Subscription).restoreTriggering` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
+| subscription_delivery.go:169 | `(*opcua.deliveryQueue).push` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s, `opcua.Client.subMux` s | client connection monitor (reconnect, recovery); client publish loop; client delivery order (deliverMu, also needed by republish) |
+| subscription_delivery.go:357 | `(*opcua.Subscription).notifsClosedStop` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery); client publish loop; client delivery order (deliverMu, also needed by republish) |
 | ua/decode.go:43 | `ua.decode` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s, `pubsub/uadp.rawTypes.mu` s, `server.FileDirectory.mu` d, `server.Server.importMu` s, `server.TrustListObject.mu` s, `server.configFile.mu` s, `server.keyCredentials.change` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.pushManager.mu` s, `uafx/fxcm.Manager.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.persistence.owedMu` s*, `uafx/fxcm.set.mu` s*, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Log.mu` s, `uafx/fxserver.persistence.mu` s* | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +18 |
 | ua/decode.go:44 | `ua.decode` | `log/slog.Handler.Enabled` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s, `pubsub/uadp.rawTypes.mu` s, `server.FileDirectory.mu` d, `server.Server.importMu` s, `server.TrustListObject.mu` s, `server.configFile.mu` s, `server.keyCredentials.change` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.pushManager.mu` s, `uafx/fxcm.Manager.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.persistence.owedMu` s*, `uafx/fxcm.set.mu` s*, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Log.mu` s, `uafx/fxserver.persistence.mu` s* | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +18 |
 | ua/decode.go:46 | `ua.decode$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s, `pubsub/uadp.rawTypes.mu` s, `server.FileDirectory.mu` d, `server.Server.importMu` s, `server.TrustListObject.mu` s, `server.configFile.mu` s, `server.keyCredentials.change` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.pushManager.mu` s, `uafx/fxcm.Manager.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.persistence.owedMu` s*, `uafx/fxcm.set.mu` s*, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Log.mu` s, `uafx/fxserver.persistence.mu` s* | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +18 |
@@ -1552,7 +1553,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
-| client.go:2398 | `(*opcua.Client).sendRetry` | `opcua.RetryPolicy.ShouldRetry` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
+| client.go:2405 | `(*opcua.Client).sendRetry` | `opcua.RetryPolicy.ShouldRetry` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_alarms105.go:266 | `opcua.applyAuditEntryID` | `ua.Request.Header` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_alarms105.go:268 | `opcua.applyAuditEntryID` | `ua.Request.SetHeader` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_alarms105.go:274 | `opcua.applyAuditEntryID` | `ua.Request.SetHeader` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |

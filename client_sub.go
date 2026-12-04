@@ -28,8 +28,12 @@ import (
 // notification, and until then processes no other Publish response, of this
 // subscription or another one of the client: a consumer that does not keep
 // up holds up every subscription of the client, and the server keeps the
-// NotificationMessages it is not asked for. Nothing is dropped. The wait ends
-// when the subscription is cancelled or the client is closed. Give notifyCh a
+// NotificationMessages it is not asked for. No notification is dropped. The
+// wait ends when the subscription is cancelled or the client is closed. The
+// errors that Publish responses report for the subscription do not hold up
+// the client: they are handed to notifyCh one at a time, and an error that
+// arrives while one waits for notifyCh replaces the one waiting after it,
+// which is counted as dropped ([Subscription.DeliveryStats]). Give notifyCh a
 // buffer and read it promptly, or choose a delivery queue with
 // [SubscriptionParameters].Delivery and DeliveryQueueSize: one goroutine of
 // the subscription then hands the notifications to notifyCh, the client never
@@ -641,7 +645,7 @@ func (c *Client) notifySubscriptionOfError(ctx context.Context, subID uint32, er
 	if s == nil {
 		return
 	}
-	go s.notify(ctx, &PublishNotificationData{Error: err})
+	s.notifyError(ctx, &PublishNotificationData{Error: err})
 }
 
 func (c *Client) notifyAllSubscriptionsOfError(ctx context.Context, err error) {
@@ -649,9 +653,7 @@ func (c *Client) notifyAllSubscriptionsOfError(ctx context.Context, err error) {
 	defer c.subMux.RUnlock()
 
 	for _, s := range c.subs {
-		go func(s *Subscription) {
-			s.notify(ctx, &PublishNotificationData{Error: err})
-		}(s)
+		s.notifyError(ctx, &PublishNotificationData{Error: err})
 	}
 }
 
@@ -1022,6 +1024,7 @@ func (c *Client) publish(ctx context.Context) error {
 
 	default:
 		c.publishFaults.Store(0)
+		c.subRecoveries.Store(0)
 		c.noteActivity(p.res)
 		if orphan := c.deliverReceived(ctx, p); orphan != 0 {
 			c.deleteOrphanSubscription(ctx, orphan)
@@ -1049,9 +1052,41 @@ func (c *Client) delayPublish(ctx context.Context) error {
 	}
 }
 
+// paceSubscriptionRecovery waits before a recovery for Bad_SubscriptionIdInvalid,
+// the answer of the server to a Publish request, as delayPublish waits before
+// a Publish request: the first recoveries in a row are not held up, then the
+// wait doubles up to a second, until a Publish request succeeds. A server that
+// answers every Publish request after a recovery so makes the client recover
+// at most once a second. It reports false if ctx ended first.
+func (c *Client) paceSubscriptionRecovery(ctx context.Context) bool {
+	n := c.subRecoveries.Add(1)
+	d := publishDelay(n)
+	if d == 0 {
+		return true
+	}
+	log := c.cfg.logger.Debug
+	if n == publishFreeFaults+1 {
+		log = c.cfg.logger.Warn
+	}
+	log("monitor: the server rejects the subscriptions again before a Publish request succeeded, delaying the recovery",
+		"recoveries", n, "delay", d)
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// publishFreeFaults is how many failures in a row delayPublish and
+// paceSubscriptionRecovery do not hold up.
+const publishFreeFaults = 3
+
 // publishDelay is the delay after faults failed Publish requests in a row.
 func publishDelay(faults uint32) time.Duration {
-	const free, first = 3, 10 * time.Millisecond
+	const free, first = publishFreeFaults, 10 * time.Millisecond
 	if faults <= free {
 		return 0
 	}

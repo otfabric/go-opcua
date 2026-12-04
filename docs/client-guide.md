@@ -102,6 +102,12 @@ c, err := opcua.NewClient("opc.tcp://server:4840", append(opts, // as above
 )...)
 ```
 
+A server that answers a Publish request with `Bad_SubscriptionIdInvalid` makes
+the client recover its subscriptions (transfer, Republish, recreate). When the
+server does so again before a Publish request succeeds, the fourth recovery in
+a row waits 10 ms, and each further one twice as long, up to a second; the
+first wait is logged at Warn. A Publish request that succeeds ends the series.
+
 ### Endpoint Discovery
 
 Discover available endpoints before connecting:
@@ -1179,6 +1185,10 @@ st := sub.DeliveryStats() // Queued, Delivered, Dropped, Discarded
   `DeliveryStats` has the counters: `Dropped` by the policy, `Discarded` when
   the subscription was cancelled, the client closed or the channel closed
   before the channel took them, `Delivered` and `Queued`.
+- Without a queue (`DeliveryBlock`) the errors that Publish responses report
+  for a subscription are handed to the channel one at a time, without holding
+  up the client: an error that arrives while one waits replaces the one
+  waiting after it, and `DeliveryStats().Dropped` counts those replaced.
 - The goroutine of the queue runs from `Subscribe` until `Subscription.Cancel`
   or `Client.Close`, which wait for it; the context given to `Subscribe` does
   not end it. Without a queue there is none.

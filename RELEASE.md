@@ -1,5 +1,41 @@
 # go-opcua Releases
 
+## v1.53.1
+
+**Date:** 2026-12-04
+**Previous release:** v1.53.0
+
+A client whose server answers Publish requests with errors keeps a bounded number of
+goroutines for them and does not recover its subscriptions at the speed of the server.
+Closes GHSA-5wq6-g48q-498r. No API changes.
+
+### Fixed
+
+- client: the errors that Publish responses report for a subscription with the default
+  `DeliveryBlock` are handed to its channel by at most one goroutine of the subscription,
+  one at a time; the client started a goroutine for every error and subscription, each
+  waiting until the application read the channel. An error that arrives while one waits
+  for the channel replaces the one waiting after it, and is counted in
+  `DeliveryStats().Dropped`, which was always 0 with `DeliveryBlock`. The application
+  gets the first error and the latest one. Data notifications are delivered as before:
+  the client waits for the channel, and none is dropped. With a delivery queue errors
+  are queued as before.
+- client: a recovery of the subscriptions that the server asks for by answering a
+  Publish request with `Bad_SubscriptionIdInvalid` waits, from the fourth in a row on, 10
+  ms and then twice as long each time, up to a second, until a Publish request succeeds.
+  The first wait is logged at Warn. The client recovered at once every time, so a server
+  that answered every Publish request so kept the client reconnecting as fast as it
+  answered.
+
+### Tests
+
+- A server that answers every Publish request with `Bad_SubscriptionIdInvalid` and
+  every Republish with `Bad_MessageNotAvailable`, with subscriptions whose consumers do
+  not read: the goroutines of the client stay bounded, and the recoveries take at least
+  the time of their waits. Unit tests of the coalescing, the counter and the waits.
+
+---
+
 ## v1.53.0
 
 **Date:** 2026-12-04
