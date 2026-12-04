@@ -48,6 +48,7 @@ func auditInto(t *testing.T, s *Server, sink *failingSink) {
 // user identity expired closes such a session, with every step, when the
 // EventHistoryProvider fails on the audit event of its end, and goes on.
 func TestAuditSink_IdentityExpiry(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"panic", "goexit"} {
 		t.Run(how, func(t *testing.T) {
 			closed := make(chan SessionCloseReason, 1)

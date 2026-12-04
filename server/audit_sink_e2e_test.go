@@ -183,6 +183,7 @@ func (x *sinkFixture) unactivated(t *testing.T) *ua.NodeID {
 // step of the end of the session is taken, and the next session that times
 // out is audited.
 func TestAuditSink_SessionTimeout(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{sinkPanics, sinkExits} {
 		t.Run(how, func(t *testing.T) {
 			x := newSinkFixture(t)
@@ -210,6 +211,7 @@ func TestAuditSink_SessionTimeout(t *testing.T) {
 // session is removed, the lock is released, the SessionObserver is told, and
 // the next session that times out is audited.
 func TestAuditSink_ActivatedSessionTimeout(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{sinkPanics, sinkExits} {
 		t.Run(how, func(t *testing.T) {
 			x := newSinkFixture(t)
