@@ -57,13 +57,23 @@ func deniedInPublish(rv *ua.ReadValueID, st ua.StatusCode) bool {
 // itemAccess returns the status of reading what the data item monitors for
 // the session and the channel of its Subscription. The AccessController is
 // asked; it must not be called with a lock held. One that panics denies.
-func (s *MonitoredItemService) itemAccess(item *MonitoredItem) (st ua.StatusCode) {
+func (s *MonitoredItemService) itemAccess(item *MonitoredItem) ua.StatusCode {
+	st, _ := s.boundItemAccess(item)
+	return st
+}
+
+// boundItemAccess is itemAccess and what its decision is bound to: the value
+// of an item that it allows is read from that Node. A decision of the
+// application holds for the session, its Roles, the permissions and the Node
+// as they were when it was asked (decision_binding.go); the item is denied
+// with Bad_UserAccessDenied when one of them changed meanwhile.
+func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem) (st ua.StatusCode, bound decisionBinding) {
 	if s.SubService == nil || item.Sub == nil || item.Req == nil {
-		return ua.StatusOK // a Subscription has a service, its items have it and a request
+		return ua.StatusOK, bound // a Subscription has a service, its items have it and a request
 	}
 	srv := s.SubService.srv
 	if item.exited.Load() {
-		return ua.StatusBadInternalError
+		return ua.StatusBadInternalError, bound
 	}
 	returned := false
 	defer func() {
@@ -75,9 +85,16 @@ func (s *MonitoredItemService) itemAccess(item *MonitoredItem) (st ua.StatusCode
 		}
 	}()
 	sess, sc := item.Sub.access()
-	st = srv.monitorAccess(context.Background(), sc, sess, item.Req.ItemToMonitor)
+	rv := item.Req.ItemToMonitor
+	if srv.asksApplication() && rv != nil && rv.AttributeID != ua.AttributeIDEventNotifier {
+		bound = srv.bindDecision(srv.liveSession(sess), readPermission(rv.AttributeID), rv.NodeID)
+	}
+	st = srv.monitorAccess(context.Background(), sc, sess, rv)
+	if st == ua.StatusOK && bound.bound && srv.holds(&bound, bound.op) != ua.StatusOK {
+		st = ua.StatusBadUserAccessDenied
+	}
 	returned = true
-	return st
+	return st, bound
 }
 
 // itemExited records that application code asked about item ended the
@@ -362,6 +379,34 @@ func (s *Server) mayReceiveNow(item *MonitoredItem, event *BaseEvent) (ok bool) 
 	return ok
 }
 
+// eventSendable reports whether the queued or sent event may be sent for item
+// now (mayReceiveNow, mayStillSee) and with its values (maySeeNow). The
+// decision is bound to the session, its Roles, the permissions and the Nodes
+// of the notifier, the EventType and the SourceNode: one that a change of them
+// overtook is made again, with what holds then.
+func (s *Server) eventSendable(item *MonitoredItem, event *BaseEvent) (send, values bool) {
+	sess, _ := item.Sub.access()
+	var notifier *ua.NodeID
+	if item.Req != nil && item.Req.ItemToMonitor != nil {
+		notifier = item.Req.ItemToMonitor.NodeID
+	}
+	for range maxRedecisions {
+		b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeReceiveEvents, notifier, event.EventType, event.SourceNode)
+		if !s.mayReceiveNow(item, event) || !s.mayStillSee(item, event) {
+			return false, false
+		}
+		values = s.maySeeNow(item, event)
+		switch s.holds(&b, ua.PermissionTypeReceiveEvents) {
+		case ua.StatusOK:
+			return true, values
+		case ua.StatusBadSessionClosed:
+			return false, false
+		default: // overtaken: decided again
+		}
+	}
+	return false, false
+}
+
 // resendable returns the message with the sequence number seq of the
 // retransmission queue, nil if it is not there. A message with something
 // that the session may not receive any more is removed and not sent again.
@@ -376,7 +421,8 @@ func (s *Subscription) resendable(seq uint32) *ua.NotificationMessage {
 		ok := true
 		switch {
 		case x.event != nil:
-			ok = s.srv.srv.mayReceiveNow(x.item, x.event) && s.srv.srv.mayStillSee(x.item, x.event) && s.srv.srv.maySeeNow(x.item, x.event)
+			send, values := s.srv.srv.eventSendable(x.item, x.event)
+			ok = send && values
 		case !checked[x.item]:
 			checked[x.item] = true
 			ok = s.srv.srv.MonitoredItemService.itemAccess(x.item) == ua.StatusOK

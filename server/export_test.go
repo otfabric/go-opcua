@@ -41,3 +41,6 @@ func RecheckApplications(s *Server, now time.Time) { s.recheckApplications(now) 
 // EventsNotRecorded is how many events an EventHistoryProvider of s panicked
 // on or ended its goroutine for.
 func EventsNotRecorded(s *Server) uint64 { return s.eventsNotRecorded.Load() }
+
+// NodeReferences returns the References of n.
+func NodeReferences(n *Node) []*ua.ReferenceDescription { return n.allRefs() }

@@ -3477,6 +3477,12 @@ type Node struct {
 	// while semanticSeen is set: the one set with SetAttribute or seen at a
 	// ChangeNotification (sourceChange). Guarded by mu.
 
+	// incarnation is the number the NodeNameSpace gave n when it was added
+	// (nodeIncarnations), set with the lock of the namespace held.
+
+	// permGen is the generation of the attributes of n that decide about the
+	// access to it (accessAttribute): decisions about n are bound to it.
+
 	// attrMu guards the map attr; mu does not always. It is a leaf: nothing
 	// else is locked with it held.
 
@@ -6559,6 +6565,9 @@ type Server struct {
 
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
+
+	// permGen is the generation of the permissions that decisions are bound
+	// to (decision_binding.go).
 
 	// types are the subtypes of the types.
 

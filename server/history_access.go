@@ -32,6 +32,13 @@ import (
 // and the defaults of its namespace have allowed it. The [Historian] serves no
 // history of a node whose Node was deleted (Bad_NodeIdUnknown).
 func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType, over *operationsOver) ua.StatusCode {
+	var bound decisionBinding
+	return s.checkBoundHistory(ctx, sc, sess, nodeID, required, over, &bound)
+}
+
+// checkBoundHistory is checkDataHistory; bound is what its decision is bound
+// to, for the service to check again where it carries the operation out.
+func (s *Server) checkBoundHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType, over *operationsOver, bound *decisionBinding) ua.StatusCode {
 	if nodeID == nil {
 		return ua.StatusBadNodeIDInvalid
 	}
@@ -39,6 +46,7 @@ func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, s
 	var pre mandated
 	if s.asksApplication() {
 		pre = func() ua.StatusCode { return s.historyMandated(sc, nodeID, write) }
+		*bound = s.bindDecision(sess, required, nodeID)
 	}
 	if st := s.checkHistory(ctx, sess, nodeID, required, over, pre); st != ua.StatusOK {
 		return st
@@ -46,7 +54,15 @@ func (s *Server) checkDataHistory(ctx context.Context, sc *uasc.SecureChannel, s
 	if st := s.stillAsked(ctx, sess); st != ua.StatusOK {
 		return st
 	}
+	// The decision was about the Node that had the NodeId when it was asked,
+	// with the Roles and the permissions of then.
+	if st := s.holds(bound, required); st != ua.StatusOK {
+		return st
+	}
 	n := s.Node(nodeID)
+	if bn, ok := bound.node(0); ok {
+		n = bn
+	}
 	if n == nil {
 		return s.checkProviderNode(sc, sess, nodeID, required)
 	}

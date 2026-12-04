@@ -1,5 +1,51 @@
 # go-opcua Releases
 
+## v1.54.2
+
+**Date:** 2026-12-04
+**Previous release:** v1.54.1
+
+Access decisions are bound to what they were made for. A decision of the server or of
+the application holds for the session, its effective Roles, the permissions and the
+incarnation of each Node as they are when it is made, and the operation is carried out
+only while they still hold and only on that Node. Closes GHSA-m348-v53m-4679. No API
+changes.
+
+### Fixed
+
+- server: an operation whose decision no longer holds when it is carried out is refused
+  with `Bad_UserAccessDenied` (`Bad_SessionClosed` for a closed session), or, for Browse,
+  TranslateBrowsePathsToNodeIds and Call before the Method is called, decided again for
+  what holds then; a change of another Node does not count. This applies with and
+  without an AccessController of the application: Read, Write (also of an index range),
+  Server.ReadValue, Server.WriteValue and Server.UpdateValue, deferred ValueWriter calls,
+  Call, HistoryRead and HistoryUpdate of values and events, the data and event
+  notifications of a Publish response and of Republish, Browse, BrowseNext,
+  TranslateBrowsePathsToNodeIds, QueryFirst, AddNodes, DeleteNodes, AddReferences and
+  DeleteReferences. What was carried out before stays done; no application code runs
+  under a lock of the server, and requests are not serialized.
+- server: a Reference returned by Browse and BrowseNext describes its target as the Node
+  that has the target NodeId now (BrowseName, DisplayName, NodeClass, TypeDefinition), and
+  TranslateBrowsePathsToNodeIds matches the BrowseName of that Node.
+- server: AddNodes, DeleteNodes, AddReferences and DeleteReferences change the Nodes they
+  were authorized for.
+- server: the Variables ServerStatus, NamespaceArray and ServerStatus/BuildInfo/ProductUri
+  of the Server Object have the BrowseNames of OPC 10000-5; they had Status, Namespaces and
+  ProductURI, while the References to them had the right ones.
+
+### Changed
+
+- server: a Node is looked up by a numeric NodeId without an allocation. Read, Write and
+  Call allocate less than before.
+
+### Tests
+
+- Deterministic tests for each of these operations, with and without an AccessController
+  of the application; each fails before this release. The allocations of Read, Write and
+  Call stay pinned.
+
+---
+
 ## v1.54.1
 
 **Date:** 2026-12-04

@@ -47,7 +47,7 @@ func TestAttribute_CommonAttributesPerNodeClass(t *testing.T) {
 		{"VariableType", f.CustomVarType, ua.NodeClassVariableType, "CustomVarType"},
 		{"ObjectType", f.CustomEventType, ua.NodeClassObjectType, "CustomEventType"},
 		{"StdObject", ua.NewNumericNodeID(0, id.Server), ua.NodeClassObject, "Server"},
-		{"StdVariable", ua.NewNumericNodeID(0, id.ServerNamespaceArray), ua.NodeClassVariable, "Namespaces"},
+		{"StdVariable", ua.NewNumericNodeID(0, id.ServerNamespaceArray), ua.NodeClassVariable, "NamespaceArray"},
 		{"StdStatusState", ua.NewNumericNodeID(0, id.ServerServerStatusState), ua.NodeClassVariable, "State"},
 		{"StdManufacturerName", ua.NewNumericNodeID(0, id.ServerServerStatusBuildInfoManufacturerName), ua.NodeClassVariable, "ManufacturerName"},
 		{"StdMethod", ua.NewNumericNodeID(0, id.ServerGetMonitoredItems), ua.NodeClassMethod, "GetMonitoredItems"},

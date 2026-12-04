@@ -282,7 +282,7 @@ func TestNodeManagement_OtherEndDiagnostics(t *testing.T) {
 	flag := ua.NewNumericNodeID(0, id.ServerServerDiagnosticsEnabledFlag)
 	want := f.srv.diag.checkWrite(nil, flag)
 	require.NotEqual(t, ua.StatusOK, want)
-	st, done := f.svc.checkEnd(context.Background(), nil, nil, flag)
+	st, done := f.svc.checkEnd(context.Background(), nil, nil, f.srv.Node(flag))
 	done()
 	require.Equal(t, want, st)
 	resp, err := f.svc.AddReferences(context.Background(), nil, &ua.AddReferencesRequest{RequestHeader: f.hdr, ReferencesToAdd: []*ua.AddReferencesItem{{
@@ -303,7 +303,7 @@ func TestNodeManagement_SessionDiagnostics(t *testing.T) {
 	require.Equal(t, denied, f.del(n))
 	require.Equal(t, denied, f.addNode(n))
 	require.NotNil(t, f.srv.Node(nid))
-	st, done := f.svc.checkEnd(context.Background(), nil, nil, nid)
+	st, done := f.svc.checkEnd(context.Background(), nil, nil, n)
 	done()
 	require.Equal(t, denied, st)
 	resp, err := f.svc.AddReferences(context.Background(), nil, &ua.AddReferencesRequest{RequestHeader: f.hdr, ReferencesToAdd: []*ua.AddReferencesItem{{
@@ -324,7 +324,7 @@ func TestDeleteReference_Invalid(t *testing.T) {
 		ua.StatusBadTargetNodeIDInvalid:    {SourceNodeID: obj.ID(), ReferenceTypeID: typ},
 		ua.StatusBadSourceNodeIDInvalid:    {SourceNodeID: ua.NewStringNodeID(ns.ID(), "absent"), ReferenceTypeID: typ, TargetNodeID: target},
 	} {
-		require.Equal(t, want, svc.deleteReference(item, nil))
+		require.Equal(t, want, svc.deleteReference(item, nil, nil))
 	}
 }
 

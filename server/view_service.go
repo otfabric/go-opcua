@@ -36,10 +36,14 @@ type ViewService struct {
 // holds for every BrowseNext too (Part 4 §5.9.3.1).
 type browseContinuation struct {
 	node *ua.NodeID
+	// of is the Node that was browsed: refs are its References.
+	of nodeRef
 	// view is the View of the Browse, nil for the entire AddressSpace.
 	view *ua.NodeID
 	refs []*ua.ReferenceDescription
 	max  uint32
+	// mask is the ResultMask of the Browse: what refs say of their targets.
+	mask uint32
 }
 
 // Browse implements the OPC UA Browse service.
@@ -85,31 +89,17 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		br := req.NodesToBrowse[i]
 		s.srv.cfg.logger.Debug("browse", "node_id", br.NodeID)
 
-		if st := s.browseNodeAccess(ctx, sc, sess, br.NodeID); st != ua.StatusOK {
+		result, of, st := s.browseBound(ctx, sc, sess, br)
+		if st != ua.StatusOK {
 			resp.Results[i] = &ua.BrowseResult{StatusCode: st}
 			continue
 		}
-
-		ns, err := s.srv.Namespace(int(br.NodeID.Namespace()))
-		if err != nil {
-			// A node of a namespace the server does not have is unknown
-			// (Part 4 §5.9.2.4: Bad_NodeIdUnknown).
-			resp.Results[i] = &ua.BrowseResult{StatusCode: ua.StatusBadNodeIDUnknown}
-			continue
-		}
-
-		if st := s.checkBrowseDescription(br); st != ua.StatusOK {
-			resp.Results[i] = &ua.BrowseResult{StatusCode: st}
-			continue
-		}
-
-		result := ns.Browse(br)
 		if result.StatusCode == ua.StatusGood && !in.of(view).hasNode(br.NodeID) {
 			// "If a view is provided, it shall include this Node" (Part 4
 			// §5.9.2.2).
 			result = &ua.BrowseResult{StatusCode: ua.StatusBadNodeNotInView}
 		}
-		cp, refs, ok := s.page(ctx, cps, sc, sess, in.of(view), browseContinuation{node: br.NodeID, view: view, refs: result.References, max: maxRefs}, false)
+		cp, refs, ok := s.page(ctx, cps, sc, sess, in.of(view), browseContinuation{node: br.NodeID, of: of, view: view, refs: result.References, max: maxRefs, mask: br.ResultMask}, false)
 		if !ok {
 			// No room for the References left: "The operation could not
 			// be processed because all continuation points have been
@@ -122,6 +112,41 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 	}
 
 	return resp, nil
+}
+
+// browseBound reads the References of br while the decision to browse its
+// Node holds, of the Node it was made for. A decision that a change overtook
+// is made again for what is now, at most maxRedecisions times. of is the Node
+// the References are of.
+func (s *ViewService) browseBound(ctx context.Context, sc *uasc.SecureChannel, sess *session, br *ua.BrowseDescription) (*ua.BrowseResult, nodeRef, ua.StatusCode) {
+	for attempt := 1; ; attempt++ {
+		st, bound, again := s.boundBrowseNodeAccess(ctx, sc, sess, br.NodeID)
+		if again && attempt < maxRedecisions {
+			continue
+		}
+		if st != ua.StatusOK {
+			return nil, nodeRef{}, st
+		}
+		ns, err := s.srv.Namespace(int(br.NodeID.Namespace()))
+		if err != nil {
+			// A node of a namespace the server does not have is unknown
+			// (Part 4 §5.9.2.4: Bad_NodeIdUnknown).
+			return nil, nodeRef{}, ua.StatusBadNodeIDUnknown
+		}
+		if st := s.checkBrowseDescription(br); st != ua.StatusOK {
+			return nil, nodeRef{}, st
+		}
+		// The References are those of the Node the decision was about,
+		// read while the decision was to hold.
+		result := bound.boundTo(ns, 0).Browse(br)
+		st = s.srv.holds(&bound, ua.PermissionTypeBrowse)
+		if st == ua.StatusOK {
+			return result, bound.nodes[0], ua.StatusOK
+		}
+		if !overtaken(st) || attempt == maxRedecisions {
+			return nil, nodeRef{}, st
+		}
+	}
 }
 
 // checkBrowseDescription checks the browseDirection and the referenceTypeId of
@@ -158,8 +183,26 @@ func (s *Server) isReferenceType(n *ua.NodeID) bool {
 // the AccessController is asked, and Bad_SessionClosed or Bad_Shutdown when
 // the session was closed or the server is closing once it answered.
 func (s *ViewService) browseNodeAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
+	st, _, _ := s.boundBrowseNodeAccess(ctx, sc, sess, node)
+	return st
+}
+
+// boundBrowseNodeAccess is browseNodeAccess and what the decision of the
+// application is bound to (decision_binding.go): one that was made for
+// another Node, user, Roles or permissions than those of now refuses the
+// operation with Bad_UserAccessDenied.
+//
+// The decision is bound also without application code in it: the application
+// changes the AddressSpace and the Roles without the lock of the requests.
+func (s *ViewService) boundBrowseNodeAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) (ua.StatusCode, decisionBinding, bool) {
+	bound := s.srv.bindDecision(sess, ua.PermissionTypeBrowse, node)
 	if !s.srv.asksApplication() {
-		return s.srv.browseAccess(ctx, sc, sess, node)
+		st := s.srv.browseAccess(ctx, sc, sess, node)
+		if st != ua.StatusOK {
+			return st, bound, false
+		}
+		st = s.srv.holds(&bound, ua.PermissionTypeBrowse)
+		return st, bound, overtaken(st)
 	}
 	st := s.srv.checkBrowse(ctx, sess, node, func() ua.StatusCode {
 		n, st := s.srv.mandatedNode(node)
@@ -168,10 +211,20 @@ func (s *ViewService) browseNodeAccess(ctx context.Context, sc *uasc.SecureChann
 		}
 		return s.srv.checkAccessRestrictionsForBrowse(sc, n)
 	})
-	if st != ua.StatusOK {
-		return st
+	if st == ua.StatusOK {
+		st = s.srv.stillAsked(ctx, sess)
 	}
-	return s.srv.stillAsked(ctx, sess)
+	if st != ua.StatusOK {
+		return st, bound, false
+	}
+	st = s.srv.holds(&bound, ua.PermissionTypeBrowse)
+	return st, bound, overtaken(st)
+}
+
+// overtaken tells whether st, of holds, is that of a decision that a change
+// overtook, which may be made again; a closed session is not.
+func overtaken(st ua.StatusCode) bool {
+	return st != ua.StatusOK && st != ua.StatusBadSessionClosed
 }
 
 // browseAccess returns the status of browsing the node of a request of the
@@ -208,10 +261,71 @@ func (s *Server) browseRestricted(sc *uasc.SecureChannel, node *ua.NodeID) ua.St
 // Reference to target: the Browse permission is that "to see the references to
 // and from the Node" (Part 3 §8.55). A Node of another server has none here.
 func (s *Server) seesReference(ctx context.Context, sc *uasc.SecureChannel, sess *session, target *ua.ExpandedNodeID) bool {
+	seen, _ := s.seesTarget(ctx, sc, sess, target)
+	return seen
+}
+
+// seesTarget is seesReference and the Node of this server that the decision
+// was about, nil for one of another server or a namespace without Nodes, or
+// for none: the target as the session may see it now.
+func (s *Server) seesTarget(ctx context.Context, sc *uasc.SecureChannel, sess *session, target *ua.ExpandedNodeID) (bool, *Node) {
 	if target == nil || target.NodeID == nil || target.ServerIndex != 0 {
-		return true
+		return true, nil
 	}
-	return s.browseAccess(ctx, sc, sess, target.NodeID) == ua.StatusOK
+	// Not to a session that is not open, as of a Subscription (liveSession).
+	// A decision that a change overtook is made again for what is now.
+	for range maxRedecisions {
+		b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeBrowse, target.NodeID)
+		if s.browseAccess(ctx, sc, sess, target.NodeID) != ua.StatusOK {
+			return false, nil
+		}
+		if s.holds(&b, ua.PermissionTypeBrowse) == ua.StatusOK {
+			n, _ := b.node(0)
+			return true, n
+		}
+	}
+	return false, nil
+}
+
+// describedAs returns r with what the ResultMask mask asks of its target
+// taken from n, the target that the session was found to see: a Node put in
+// place of the one the Reference was made to, with its NodeId, has its own
+// BrowseName, DisplayName, NodeClass and TypeDefinition. r is not changed: it
+// may be in use.
+func describedAs(r *ua.ReferenceDescription, n *Node, mask uint32) *ua.ReferenceDescription {
+	if r == nil || n == nil {
+		return r
+	}
+	var out *ua.ReferenceDescription
+	edit := func() *ua.ReferenceDescription {
+		if out == nil {
+			c := *r
+			out = &c
+		}
+		return out
+	}
+	if mask&uint32(ua.BrowseResultMaskBrowseName) != 0 {
+		if bn := n.BrowseName(); bn != nil && bn.Name != "" && (r.BrowseName == nil || *r.BrowseName != *bn) {
+			edit().BrowseName = bn
+		}
+	}
+	if mask&uint32(ua.BrowseResultMaskDisplayName) != 0 {
+		if dn := n.DisplayName(); dn != nil && (r.DisplayName == nil || r.DisplayName.Text != dn.Text || r.DisplayName.Locale != dn.Locale) {
+			edit().DisplayName = dn
+		}
+	}
+	if mask&uint32(ua.BrowseResultMaskNodeClass) != 0 && r.NodeClass != n.NodeClass() {
+		edit().NodeClass = n.NodeClass()
+	}
+	if mask&uint32(ua.BrowseResultMaskTypeDefinition) != 0 {
+		if td := browseTypeDefinition(n); r.TypeDefinition == nil || !sameNodeID(r.TypeDefinition.NodeID, td.NodeID) {
+			edit().TypeDefinition = td
+		}
+	}
+	if out == nil {
+		return r
+	}
+	return out
 }
 
 // page returns the first references of cont that the session and the channel
@@ -223,8 +337,17 @@ func (s *Server) seesReference(ctx context.Context, sc *uasc.SecureChannel, sess
 func (s *ViewService) page(ctx context.Context, cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, in *viewContent, cont browseContinuation, next bool) ([]byte, []*ua.ReferenceDescription, bool) {
 	refs := make([]*ua.ReferenceDescription, 0, len(cont.refs))
 	for i, r := range cont.refs {
-		if r != nil && (!in.has(r.NodeID) || !s.srv.seesReference(ctx, sc, sess, r.NodeID)) {
-			continue
+		if r != nil {
+			if !in.has(r.NodeID) {
+				continue
+			}
+			seen, target := s.srv.seesTarget(ctx, sc, sess, r.NodeID)
+			if !seen {
+				continue
+			}
+			// What the Reference says of its target is of the target that
+			// was checked.
+			r = describedAs(r, target, cont.mask)
 		}
 		if cont.max > 0 && uint32(len(refs)) == cont.max {
 			cont.refs = slices.Clone(cont.refs[i:])
@@ -272,11 +395,20 @@ func (c browseContinuation) memory() int64 {
 // the channel of the session may be others than those of the Browse: the
 // rights are those of this request.
 func (s *ViewService) next(ctx context.Context, cps *cpRequest[browseContinuation], sc *uasc.SecureChannel, sess *session, in *viewContent, cont browseContinuation) *ua.BrowseResult {
+	bound := s.srv.bindDecision(sess, ua.PermissionTypeBrowse, cont.node)
 	if st := s.browseAccess(ctx, sc, sess, cont.node); st != ua.StatusOK {
 		return &ua.BrowseResult{StatusCode: st}
 	}
 	if st := s.srv.stillAsked(ctx, sess); st != ua.StatusOK {
 		return &ua.BrowseResult{StatusCode: st}
+	}
+	if st := s.srv.holds(&bound, ua.PermissionTypeBrowse); st != ua.StatusOK {
+		return &ua.BrowseResult{StatusCode: st}
+	}
+	// The References left are those of the Node that was browsed: the
+	// decision about another with its NodeId does not cover them.
+	if cont.of.tracked && s.srv.nodeRefOf(cont.node) != cont.of {
+		return &ua.BrowseResult{StatusCode: ua.StatusBadUserAccessDenied}
 	}
 	if !in.hasNode(cont.node) {
 		// The View or the Node in it is gone since (Part 4 §5.9.3.4).
@@ -492,24 +624,59 @@ func (s *ViewService) TranslateBrowsePathsToNodeIDs(ctx context.Context, sc *uas
 // translatePath follows a browse path along the References that the session
 // and the channel may see: what Browse of the starting Node answers when it is
 // refused is the result, and a Reference that Browse leaves out leads nowhere.
+// A decision about the starting Node that a change overtook is made again for
+// what is now, at most maxRedecisions times.
 func (s *ViewService) translatePath(ctx context.Context, sc *uasc.SecureChannel, sess *session, bp *ua.BrowsePath) *ua.BrowsePathResult {
-	if bp == nil || bp.StartingNode == nil {
-		return &ua.BrowsePathResult{StatusCode: ua.StatusBadBrowseNameInvalid}
+	for attempt := 1; ; attempt++ {
+		res, overtaken := s.translatePathOnce(ctx, sc, sess, bp)
+		if !overtaken || attempt == maxRedecisions {
+			return res
+		}
 	}
-	if st := s.browseNodeAccess(ctx, sc, sess, bp.StartingNode); st != ua.StatusOK {
-		return &ua.BrowsePathResult{StatusCode: st}
+}
+
+// translatePathOnce is translatePath with one decision about the starting
+// Node; overtaken tells that a change overtook it.
+func (s *ViewService) translatePathOnce(ctx context.Context, sc *uasc.SecureChannel, sess *session, bp *ua.BrowsePath) (*ua.BrowsePathResult, bool) {
+	if bp == nil || bp.StartingNode == nil {
+		return &ua.BrowsePathResult{StatusCode: ua.StatusBadBrowseNameInvalid}, false
+	}
+	st, bound, again := s.boundBrowseNodeAccess(ctx, sc, sess, bp.StartingNode)
+	if st != ua.StatusOK {
+		return &ua.BrowsePathResult{StatusCode: st}, again
 	}
 
 	// "The last element in the relativePath shall always have a targetName
 	// specified" (Part 4 §5.9.4.2), as the others (§7.30), and "the relativePath
 	// contained an empty list" is Bad_NothingToDo (Table 42).
 	if bp.RelativePath == nil || len(bp.RelativePath.Elements) == 0 {
-		return &ua.BrowsePathResult{StatusCode: ua.StatusBadNothingToDo}
+		return &ua.BrowsePathResult{StatusCode: ua.StatusBadNothingToDo}, false
 	}
-	targets, st := s.srv.relativePathTargets(bp.StartingNode, bp.RelativePath, func(n *ua.NodeID) bool {
-		return s.browseAccess(ctx, sc, sess, n) == ua.StatusOK
-	})
-	return &ua.BrowsePathResult{StatusCode: st, Targets: targets}
+	// The path is followed from the Node the decision was about, and through
+	// the Nodes the decisions about them were.
+	w := s.srv.newPathWalk(nil)
+	w.start, _ = bound.node(0)
+	w.seen = func(id *ua.NodeID, n *Node) bool {
+		for range maxRedecisions {
+			b := s.srv.bindDecision(sess, ua.PermissionTypeBrowse, id)
+			if bn, tracked := b.node(0); tracked && bn != n {
+				return false
+			}
+			if s.browseAccess(ctx, sc, sess, id) != ua.StatusOK {
+				return false
+			}
+			if s.srv.holds(&b, ua.PermissionTypeBrowse) == ua.StatusOK {
+				return true
+			}
+		}
+		return false
+	}
+	targets, st := w.targets(bp.StartingNode, bp.RelativePath)
+	// The path was followed while the decision about its start was to hold.
+	if hst := s.srv.holds(&bound, ua.PermissionTypeBrowse); hst != ua.StatusOK {
+		return &ua.BrowsePathResult{StatusCode: hst}, overtaken(hst)
+	}
+	return &ua.BrowsePathResult{StatusCode: st, Targets: targets}, false
 }
 
 // RegisterNodes implements the OPC UA RegisterNodes service.

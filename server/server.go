@@ -85,6 +85,9 @@ type Server struct {
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
 	nsView atomic.Pointer[[]NameSpace]
+	// permGen is the generation of the permissions that decisions are bound
+	// to (decision_binding.go).
+	permGen atomic.Uint64
 	// types are the subtypes of the types.
 	types typeIndex
 
@@ -1637,6 +1640,7 @@ func (s *Server) certificateTokenPolicy() string {
 func (s *Server) publishNamespaces() {
 	view := s.namespaces
 	s.nsView.Store(&view)
+	nodeIncarnations.Add(1) // the Nodes of a NodeId may be others now
 	s.noteTypes()
 }
 

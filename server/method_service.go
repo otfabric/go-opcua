@@ -83,11 +83,20 @@ func (s *MethodService) callOne(ctx context.Context, sess *session, sc *uasc.Sec
 		}
 	}()
 	m = s.srv.instanceMethod(m)
-	mctx, done, st := s.authorizeCall(ctx, sess, sc, hdr, m)
-	if st != ua.StatusOK {
-		return s.srv.refuseCall(mctx, m, &ua.CallMethodResult{StatusCode: st})
+	// A decision that a change overtook before the handler was called is
+	// made again for what is now.
+	for attempt := 1; ; attempt++ {
+		var done func()
+		var bound decisionBinding
+		var st ua.StatusCode
+		mctx, done, bound, st = s.authorizeCall(ctx, sess, sc, hdr, m)
+		if st != ua.StatusOK {
+			return s.srv.refuseCall(mctx, m, &ua.CallMethodResult{StatusCode: st})
+		}
+		if res, again := s.callMethodDone(mctx, m, done, &bound, attempt < maxCallChecks); !again {
+			return res
+		}
 	}
-	return s.callMethodDone(mctx, m, done)
 }
 
 // callResponse is the response to a Call request with its results.
@@ -115,16 +124,19 @@ const maxCallChecks = 4
 // which tells the OperationGuards that the call is over. The AccessController is
 // asked while other requests are handled: a call by a session that was closed
 // meanwhile is refused, and one whose Roles changed is authorized again.
-func (s *MethodService) authorizeCall(ctx context.Context, sess *session, sc *uasc.SecureChannel, hdr *ua.RequestHeader, m *ua.CallMethodRequest) (context.Context, func(), ua.StatusCode) {
+func (s *MethodService) authorizeCall(ctx context.Context, sess *session, sc *uasc.SecureChannel, hdr *ua.RequestHeader, m *ua.CallMethodRequest) (context.Context, func(), decisionBinding, ua.StatusCode) {
 	var mctx context.Context
 	for range maxCallChecks {
+		// The decisions hold for the session, its user and Roles, the
+		// permissions and the Object and Method Nodes as they are now.
+		bound := s.srv.bindCall(sess, m.ObjectID, m.MethodID)
 		mctx = s.srv.withMethodCaller(ctx, sess, sc)
 		caller, _ := callerOf(mctx)
 		if hdr != nil {
 			caller.AuditEntryID, caller.SpanContext = hdr.AuditEntryID, spanContextOf(hdr)
 		}
 		if m.MethodID == nil {
-			return mctx, noDone, ua.StatusOK // refused by callMethod
+			return mctx, noDone, decisionBinding{}, ua.StatusOK // refused by callMethod
 		}
 		var st ua.StatusCode
 		ch := s.srv.requestSecurity(sess, sc)
@@ -145,19 +157,53 @@ func (s *MethodService) authorizeCall(ctx context.Context, sess *session, sc *ua
 		if st == ua.StatusOK {
 			st, done = s.srv.guardCall(ctx, sess, m.ObjectID, m.MethodID)
 		}
-		switch {
-		case st != ua.StatusOK || sess == nil:
-			return mctx, done, st
-		case !s.srv.sb.has(sess):
-			done()
-			return mctx, noDone, ua.StatusBadSessionClosed
-		case sameRoles(sess.currentRoles(), caller.Roles):
-			s.srv.reportAllowed(ctx, m.MethodID, 0)
-			return mctx, done, ua.StatusOK
+		if st != ua.StatusOK {
+			return mctx, done, bound, st
 		}
+		switch s.srv.holds(&bound, ua.PermissionTypeCall) {
+		case ua.StatusOK:
+			if sess == nil {
+				return mctx, done, bound, ua.StatusOK
+			}
+			if sameRoles(sess.currentRoles(), caller.Roles) {
+				s.srv.reportAllowed(ctx, m.MethodID, 0)
+				return mctx, done, bound, ua.StatusOK
+			}
+		case ua.StatusBadSessionClosed:
+			done()
+			return mctx, noDone, bound, ua.StatusBadSessionClosed
+		default:
+		}
+		// Something the decisions were made for changed meanwhile: they are
+		// made again for what is now.
 		done()
 	}
-	return mctx, noDone, ua.StatusBadUserAccessDenied
+	return mctx, noDone, decisionBinding{}, ua.StatusBadUserAccessDenied
+}
+
+// hasCallPrivileges reports whether a CallPrivilege of the application may be
+// asked for a call.
+func (s *Server) hasCallPrivileges() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.callPrivileges) > 0
+}
+
+// bindCall is bindDecision for a call of methodID on objectID: the Object and
+// the Method, and those of the call it stands for (callsOf).
+func (s *Server) bindCall(sess *session, objectID, methodID *ua.NodeID) decisionBinding {
+	if !s.asksApplication() && !s.hasCallPrivileges() {
+		// Nothing of the application is asked, but application code (the
+		// value of the InputArguments) may run before the handler: the call
+		// is bound to the Object and the Method it was checked for.
+		return s.bindDecision(sess, ua.PermissionTypeCall, objectID, methodID)
+	}
+	// callsOf gives the call and at most one it stands for.
+	var nids []*ua.NodeID
+	for _, c := range s.callsOf(objectID, methodID) {
+		nids = append(nids, c.objectID, c.methodID)
+	}
+	return s.bindDecision(sess, ua.PermissionTypeCall, nids...)
 }
 
 // sameRoles reports whether a and b are the same Roles.
@@ -165,21 +211,28 @@ func sameRoles(a, b []*ua.NodeID) bool {
 	return slices.EqualFunc(a, b, func(x, y *ua.NodeID) bool { return x.Equal(y) })
 }
 
-// callMethodDone is callMethod, then done.
-func (s *MethodService) callMethodDone(ctx context.Context, m *ua.CallMethodRequest, done func()) *ua.CallMethodResult {
+// callMethodDone is callBound, then done.
+func (s *MethodService) callMethodDone(ctx context.Context, m *ua.CallMethodRequest, done func(), bound *decisionBinding, again bool) (*ua.CallMethodResult, bool) {
 	defer done()
-	return s.callMethod(ctx, m)
+	return s.callBound(ctx, m, bound, again)
 }
 
 func (s *MethodService) callMethod(ctx context.Context, m *ua.CallMethodRequest) *ua.CallMethodResult {
+	res, _ := s.callBound(ctx, m, &decisionBinding{}, false)
+	return res
+}
+
+// callBound is callMethod of a call that bound authorized: the handler is
+// called only while it holds.
+func (s *MethodService) callBound(ctx context.Context, m *ua.CallMethodRequest, bound *decisionBinding, again bool) (*ua.CallMethodResult, bool) {
 	if m.ObjectID == nil || m.MethodID == nil {
-		return &ua.CallMethodResult{StatusCode: ua.StatusBadMethodInvalid}
+		return &ua.CallMethodResult{StatusCode: ua.StatusBadMethodInvalid}, false
 	}
 
 	// Check that the object node exists.
 	objNode := s.srv.Node(m.ObjectID)
 	if objNode == nil {
-		return &ua.CallMethodResult{StatusCode: ua.StatusBadNodeIDUnknown}
+		return &ua.CallMethodResult{StatusCode: ua.StatusBadNodeIDUnknown}, false
 	}
 
 	// Look up the registered handler.
@@ -188,15 +241,21 @@ func (s *MethodService) callMethod(ctx context.Context, m *ua.CallMethodRequest)
 	s.srv.mu.Unlock()
 
 	if !ok {
-		return &ua.CallMethodResult{StatusCode: ua.StatusBadMethodInvalid}
+		return &ua.CallMethodResult{StatusCode: ua.StatusBadMethodInvalid}, false
 	}
 
 	// Validate input arguments against the method's InputArguments property
 	// when declared (IEC 62541-4 Call Service).
 	if result := validateMethodInputs(s.srv, m.MethodID, m.InputArguments); result != nil {
-		return s.srv.refuseCall(ctx, m, result)
+		return s.srv.refuseCall(ctx, m, result), false
 	}
 
+	if st := s.srv.holds(bound, ua.PermissionTypeCall); st != ua.StatusOK {
+		if again && st != ua.StatusBadSessionClosed {
+			return nil, true
+		}
+		return s.srv.refuseCall(ctx, m, &ua.CallMethodResult{StatusCode: st}), false
+	}
 	ar := &methodargs.Results{N: len(m.InputArguments)}
 	outputs, status := h(methodargs.With(ctx, ar), m.ObjectID, m.MethodID, m.InputArguments)
 	// "The list shall be empty if the statusCode Severity is Bad" (OPC
@@ -217,7 +276,7 @@ func (s *MethodService) callMethod(ctx context.Context, m *ua.CallMethodRequest)
 		InputArgumentResults:         inputResults,
 		InputArgumentDiagnosticInfos: []*ua.DiagnosticInfo{},
 		OutputArguments:              outputs,
-	}
+	}, false
 }
 
 // InvalidArguments is the result of a MethodHandler that refuses one or

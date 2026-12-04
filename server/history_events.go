@@ -481,10 +481,25 @@ func checkReadEventDetails(d *ua.ReadEventDetails) ua.StatusCode {
 // permission than ReadHistory required, change. The status of a refusal is the result of the
 // operation.
 func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType, over *operationsOver) (*Node, ua.StatusCode) {
+	return s.eventHistoryNodeBound(ctx, sc, sess, nodeID, required, over, nil)
+}
+
+// eventHistoryNodeBound is eventHistoryNode; bound, if not nil, gets what its
+// decision is bound to, for the service to check again where it carries the
+// operation out.
+func (s *Server) eventHistoryNodeBound(ctx context.Context, sc *uasc.SecureChannel, sess *session, nodeID *ua.NodeID, required ua.PermissionType, over *operationsOver, bound *decisionBinding) (*Node, ua.StatusCode) {
 	if nodeID == nil {
 		return nil, ua.StatusBadNodeIDInvalid
 	}
-	n := s.Node(nodeID)
+	if bound == nil {
+		bound = &decisionBinding{}
+	}
+	// The decision is about the Node n, as it is now.
+	*bound = s.bindDecision(sess, required, nodeID)
+	n, tracked := bound.node(0)
+	if !tracked {
+		n = s.Node(nodeID)
+	}
 	if n == nil {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
@@ -496,6 +511,9 @@ func (s *Server) eventHistoryNode(ctx context.Context, sc *uasc.SecureChannel, s
 		return nil, st
 	}
 	if st := s.stillAsked(ctx, sess); st != ua.StatusOK {
+		return nil, st
+	}
+	if st := s.holds(bound, required); st != ua.StatusOK {
 		return nil, st
 	}
 	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
@@ -542,7 +560,8 @@ const maxHistoryRangeBytes = 16 << 20
 // (Part 11 §5.4.1). TimestampsToReturn applies to fields of type DataValue
 // only (Part 11 §6.5.2.2); the history holds none, so it is ignored.
 func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.SecureChannel, sess *session, p EventHistoryProvider, release func(cp []byte), d *ua.ReadEventDetails, nodeID *ua.NodeID, nodes int, continuationPoint []byte) *ua.HistoryReadResult {
-	n, st := s.srv.eventHistoryNode(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory, nil)
+	var bound decisionBinding
+	n, st := s.srv.eventHistoryNodeBound(ctx, sc, sess, nodeID, ua.PermissionTypeReadHistory, nil, &bound)
 	if st != ua.StatusOK {
 		return &ua.HistoryReadResult{StatusCode: st}
 	}
@@ -587,6 +606,15 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 		// A provider that does not ask match, or rights that have changed since.
 		return s.srv.seenBy(ctx, sess, &changesView{eventView: e}, x)
 	})
+	// The events were read, and checked one by one, while the decision about
+	// the notifier was to hold: a change of the session, its Roles, the
+	// permissions or the notifier meanwhile refuses them all.
+	if st := s.srv.holds(&bound, ua.PermissionTypeReadHistory); st != ua.StatusOK {
+		if len(cp) > 0 {
+			release(cp)
+		}
+		return &ua.HistoryReadResult{StatusCode: st}
+	}
 	return &ua.HistoryReadResult{
 		StatusCode:        st,
 		ContinuationPoint: cp,
@@ -654,7 +682,9 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 	if !ok {
 		return &ua.HistoryUpdateResult{StatusCode: ua.StatusBadHistoryOperationUnsupported}
 	}
-	n, st := s.srv.eventHistoryNode(ctx, sc, sess, d.NodeID, historyUpdatePermission(d.PerformInsertReplace), over)
+	var bound decisionBinding
+	required := historyUpdatePermission(d.PerformInsertReplace)
+	n, st := s.srv.eventHistoryNodeBound(ctx, sc, sess, d.NodeID, required, over, &bound)
 	if st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
@@ -715,6 +745,10 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 	}
 	if perform != ua.PerformUpdateTypeInsert && s.srv.auditsChanges() {
 		a.oldEvents = s.srv.oldEvents(h, d, stored, events)
+	}
+	// The decision still holds after the events to replace were read.
+	if st := s.srv.holds(&bound, required); st != ua.StatusOK {
+		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
 	res := up.UpdateEvents(d.NodeID, perform, events)
 	if res == nil {

@@ -57,6 +57,11 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 
 		var allowed ua.StatusCode
 		var pre mandated
+		// The decision holds for the session, its Roles, the permissions and
+		// the Node as they are when it is made. Also without a decision point
+		// of the application: the application changes the address space and
+		// the RoleSet without the lock of the request.
+		bound := s.srv.bindDecision(sess, readPermission(n.AttributeID), n.NodeID)
 		if s.srv.asksApplication() {
 			pre = func() ua.StatusCode { return s.srv.readMandated(sc, n) }
 		}
@@ -65,6 +70,9 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		})
 		if allowed == ua.StatusOK {
 			allowed = s.srv.stillAsked(ctx, sess)
+		}
+		if allowed == ua.StatusOK {
+			allowed = s.srv.holds(&bound, readPermission(n.AttributeID))
 		}
 		if allowed != ua.StatusOK {
 			// Error DataValues must not receive fabricated timestamps.
@@ -86,6 +94,8 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 			continue
 		}
 
+		// The Node the decision was about, not another that took its NodeId.
+		ns = bound.boundTo(ns, 0)
 		if node := ns.Node(n.NodeID); node != nil {
 			if st := s.srv.checkAccessRestrictions(sc, node); st != ua.StatusOK {
 				results[i] = &ua.DataValue{
@@ -196,7 +206,7 @@ func readAttribute(ctx context.Context, ns NameSpace, nid *ua.NodeID, attr ua.At
 	switch ns := ns.(type) {
 	case *MapNamespace:
 		app = false // it has no value functions
-	case *NodeNameSpace:
+	case *NodeNameSpace, *boundNode, boundNamespace:
 		n := ns.Node(nid)
 		app = app && n != nil && n.appValue()
 	}
@@ -308,6 +318,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 
 		// The HistoryProvider may take as long as its store needs.
 		var result *ua.HistoryReadResult
+		var bound decisionBinding
 		next := 0
 		outside(ctx, func(ctx context.Context) {
 			if isEvent {
@@ -315,7 +326,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 				if p, ok := historian.(EventHistoryProvider); ok && eventSupported {
 					result = s.readEventHistory(ctx, sc, sess, p, historian.ReleaseContinuation, eventDetails, n.NodeID, len(req.NodesToRead), providerCP)
 				}
-			} else if st := s.srv.checkDataHistory(ctx, sc, sess, n.NodeID, ua.PermissionTypeReadHistory, nil); st != ua.StatusOK {
+			} else if st := s.srv.checkBoundHistory(ctx, sc, sess, n.NodeID, ua.PermissionTypeReadHistory, nil, &bound); st != ua.StatusOK {
 				result = &ua.HistoryReadResult{StatusCode: st}
 			} else if n.IndexRange != "" {
 				// "If the Historian does not support index ranges, but an
@@ -330,6 +341,13 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 					result = &ua.HistoryReadResult{StatusCode: ua.StatusBadInternalError}
 				}
 				result = returnTimestamps(historian, result, req.TimestampsToReturn, processedDetails(details) == nil)
+				// The values were read while the decision was to hold.
+				if st := s.srv.holds(&bound, ua.PermissionTypeReadHistory); st != ua.StatusOK {
+					if result != nil && len(result.ContinuationPoint) > 0 {
+						historian.ReleaseContinuation(result.ContinuationPoint)
+					}
+					result, next = &ua.HistoryReadResult{StatusCode: st}, 0
+				}
 			}
 		})
 		if result == nil {
@@ -575,6 +593,8 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		s.srv.cfg.logger.Debug("write", "node_id", n.NodeID, "attribute", n.AttributeID)
 
 		var pre mandated
+		// See Read: bound also without a decision point of the application.
+		bound := s.srv.bindDecision(sess, writePermission(n.AttributeID), n.NodeID)
 		if s.srv.asksApplication() {
 			pre = func() ua.StatusCode { return s.srv.writeMandated(sc, n) }
 		}
@@ -582,6 +602,9 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		dones = append(dones, done)
 		if st == ua.StatusOK {
 			st = s.srv.stillAsked(ctx, sess)
+		}
+		if st == ua.StatusOK {
+			st = s.srv.holds(&bound, writePermission(n.AttributeID))
 		}
 		if st != ua.StatusOK {
 			return st
@@ -591,6 +614,9 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		if err != nil {
 			return ua.StatusBadNodeIDUnknown // Part 4 §5.11.4.4
 		}
+		// The write goes to the Node the decision was about, not to another
+		// that took its NodeId.
+		ns = bound.boundTo(ns, 0)
 		remember := func() {
 			if audit {
 				old[i] = writeOldValue(ns, n)
@@ -623,7 +649,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			writer = node.ValueWriter()
 		}
 		deferWrite := func(dv *ua.DataValue) {
-			jobs = append(jobs, valueWriteJob{index: i, writer: writer, write: &ValueWrite{Session: sess.handle(), NodeID: n.NodeID, Value: dv}})
+			jobs = append(jobs, valueWriteJob{index: i, writer: writer, node: s.srv.writtenNode(&bound, n.NodeID, node), write: &ValueWrite{Session: sess.handle(), NodeID: n.NodeID, Value: dv}})
 		}
 		// The server stores no StatusCode or timestamps a client writes
 		// (Part 4 §5.11.4: Bad_WriteNotSupported); a writer gets them and
@@ -644,7 +670,17 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			if n.Value != nil {
 				v = n.Value.Value
 			}
-			merged, st := writeValueRange(ns, node, n.NodeID, n.AttributeID, n.IndexRange, v, remember, writer == nil)
+			// The current value is read to merge v into it, which may run
+			// application code: the decision still holds after it.
+			still := func() ua.StatusCode {
+				remember()
+				st := s.srv.holds(&bound, writePermission(n.AttributeID))
+				if st != ua.StatusOK && audit {
+					old[i] = nil // nothing was written
+				}
+				return st
+			}
+			merged, st := writeValueRange(ns, node, n.NodeID, n.AttributeID, n.IndexRange, v, still, writer == nil)
 			if writer != nil && st == ua.StatusOK {
 				deferWrite(&ua.DataValue{EncodingMask: ua.DataValueValue, Value: merged})
 				return ua.StatusOK
@@ -697,8 +733,8 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 	if len(jobs) > 0 {
 		if reply := answerLater(ctx); reply != nil {
 			for i := range jobs {
-				nid := jobs[i].write.NodeID
-				jobs[i].check = func(ctx context.Context) ua.StatusCode { return s.srv.mayStillWrite(ctx, sc, sess, nid) }
+				j := jobs[i]
+				jobs[i].check = func(ctx context.Context) (ua.StatusCode, func()) { return s.srv.mayStillWrite(ctx, sc, sess, j) }
 			}
 			answeredLater = true
 			s.srv.runValueWriters(ctx, sess, req.RequestHeader, jobs, status, func(results []ua.StatusCode) {
@@ -1054,10 +1090,21 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 	// The OperationGuards learn that the update is over when it is.
 	over := &operationsOver{}
 	defer over.done()
-	if nodeID, required, ok := historyUpdateNodeID(detailEO.Value); ok {
-		if st := s.srv.checkDataHistory(ctx, sc, sess, nodeID, required, over); st != ua.StatusOK {
+	var bound decisionBinding
+	var required ua.PermissionType
+	if nodeID, perm, ok := historyUpdateNodeID(detailEO.Value); ok {
+		required = perm
+		if st := s.srv.checkBoundHistory(ctx, sc, sess, nodeID, required, over, &bound); st != ua.StatusOK {
 			return &ua.HistoryUpdateResult{StatusCode: st}
 		}
+	}
+	// still is checked where the update is handed to the HistoryProvider,
+	// after the values for the audit were read: the decision still holds.
+	still := func() *ua.HistoryUpdateResult {
+		if st := s.srv.holds(&bound, required); st != ua.StatusOK {
+			return &ua.HistoryUpdateResult{StatusCode: st}
+		}
+		return nil
 	}
 	h = historyForUser(h, historyUser(sess))
 	audit := s.srv.auditsChanges()
@@ -1077,6 +1124,9 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 		if audit && v.PerformInsertReplace != ua.PerformUpdateTypeInsert {
 			a.oldValues = oldRawValues(h, v.NodeID, valueTimes(v.UpdateValues))
 		}
+		if res := still(); res != nil {
+			return res
+		}
 		return updater.UpdateData(v.NodeID, v.PerformInsertReplace, v.UpdateValues)
 	case *ua.UpdateStructureDataDetails:
 		var res *ua.HistoryUpdateResult
@@ -1093,6 +1143,9 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 		if audit {
 			a.oldValues = oldRange(h, v)
 		}
+		if res := still(); res != nil {
+			return res
+		}
 		return deleter.DeleteRawModified(v.NodeID, v.IsDeleteModified, v.StartTime, v.EndTime)
 	case *ua.DeleteAtTimeDetails:
 		deleter, ok := h.(AtTimeHistoryDeleter)
@@ -1101,6 +1154,9 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 		}
 		if audit {
 			a.oldValues = s.srv.oldAtTimes(h, v.NodeID, v.ReqTimes)
+		}
+		if res := still(); res != nil {
+			return res
 		}
 		return deleter.DeleteAtTime(v.NodeID, v.ReqTimes)
 	case *ua.UpdateEventDetails:

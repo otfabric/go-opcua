@@ -34,7 +34,7 @@ func NamespacesNode(s *Server) *Node {
 	return NewNode(
 		ua.NewNumericNodeID(0, id.ServerNamespaceArray),
 		map[ua.AttributeID]*ua.DataValue{
-			ua.AttributeIDBrowseName:      DataValueFromValue(attrs.BrowseName("Namespaces")),
+			ua.AttributeIDBrowseName:      DataValueFromValue(attrs.BrowseName("NamespaceArray")),
 			ua.AttributeIDNodeClass:       DataValueFromValue(uint32(ua.NodeClassVariable)), // NamespaceArray is a Variable
 			ua.AttributeIDAccessLevel:     DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 			ua.AttributeIDUserAccessLevel: DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
@@ -143,7 +143,7 @@ func ServerStatusNodes(s *Server, ServerNode *Node) []*Node {
 	sStatus := NewNode(
 		ua.NewNumericNodeID(0, id.ServerServerStatus),
 		map[ua.AttributeID]*ua.DataValue{
-			ua.AttributeIDBrowseName:      DataValueFromValue(attrs.BrowseName("Status")),
+			ua.AttributeIDBrowseName:      DataValueFromValue(attrs.BrowseName("ServerStatus")),
 			ua.AttributeIDNodeClass:       DataValueFromValue(uint32(ua.NodeClassVariable)),
 			ua.AttributeIDAccessLevel:     DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 			ua.AttributeIDUserAccessLevel: DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
@@ -189,7 +189,7 @@ func ServerStatusNodes(s *Server, ServerNode *Node) []*Node {
 	pURI := NewNode(
 		ua.NewNumericNodeID(0, id.ServerServerStatusBuildInfoProductURI),
 		map[ua.AttributeID]*ua.DataValue{
-			ua.AttributeIDBrowseName:      DataValueFromValue(attrs.BrowseName("ProductURI")),
+			ua.AttributeIDBrowseName:      DataValueFromValue(attrs.BrowseName("ProductUri")),
 			ua.AttributeIDNodeClass:       DataValueFromValue(uint32(ua.NodeClassVariable)),
 			ua.AttributeIDAccessLevel:     DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
 			ua.AttributeIDUserAccessLevel: DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead)),
