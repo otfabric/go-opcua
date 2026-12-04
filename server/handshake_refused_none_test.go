@@ -18,6 +18,7 @@ import (
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 )
@@ -147,6 +148,43 @@ func TestHandshakeRate_RefusedOpenNoneRenew(t *testing.T) {
 	require.Eventually(t, func() bool { return srv.ResourceUsage().Rejected[LimitHandshakeRefused] == 1 }, 10*time.Second, time.Millisecond)
 	requireLimit(t, srv, r, LimitHandshakeRefused, transportTCP, 1)
 	require.Zero(t, len(audits(id.AuditOpenSecureChannelEventType)), "not audited")
+}
+
+// TestHandshakeRate_RefusedOpenSecured: a refused OpenSecureChannel request
+// with security took its token before its asymmetric work and takes no
+// second one for its refusal. Of a burst of two, the refusal of an untrusted
+// client certificate leaves one, which a refusal with None then takes: both
+// are audited without waiting.
+func TestHandshakeRate_RefusedOpenSecured(t *testing.T) {
+	srv, clk, _ := pacedServer(t, WithHandshakeRate(10, 2), InsecureNoSecurity()) // no reserve
+	_, audits := auditHistory(t, srv)
+	pki, err := testpki.Get()
+	require.NoError(t, err)
+	var ep *ua.EndpointDescription
+	for _, e := range srv.Endpoints() {
+		if e.SecurityPolicyURI == ua.SecurityPolicyURIBasic256Sha256 {
+			ep = e
+		}
+	}
+	require.NotNil(t, ep)
+	c, err := opcua.NewClient(ep.EndpointURL, opcua.AutoReconnect(false), opcua.AuthAnonymous(),
+		opcua.SecurityFromEndpoint(ep, ua.UserTokenTypeAnonymous),
+		opcua.Certificate(pki.StrangerCert), opcua.PrivateKey(pki.StrangerKey), opcua.TrustedCertificates(pki.ServerCertX509))
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = c.Close(context.Background()) })
+	require.Error(t, c.Connect(context.Background()), "an untrusted client certificate")
+
+	refusedOpen(t, srv)
+	opens := 0
+	require.Eventually(t, func() bool {
+		opens += len(audits(id.AuditOpenSecureChannelEventType))
+		return opens == 2
+	}, 10*time.Second, time.Millisecond, "both refusals audited without a wait")
+	select {
+	case d := <-clk.armed:
+		t.Fatalf("a refusal waited for a token (%v)", d)
+	default:
+	}
 }
 
 // stallingSink is an EventHistoryProvider of the application that holds the
