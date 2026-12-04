@@ -45,6 +45,16 @@ upgrade.
   controlled, by no session: a ConnectionAdmin's ReleaseControl, or one the
   `ControlAuthorizer` allows, ends that control. There is no option for the earlier
   matching ([docs/uafx.md](docs/uafx.md#controlgroups)).
+- server: `Server.RegisterHandler` does what its documentation says. Before Start it sets
+  the handler of the service in place of the server's own one and of one registered
+  before it: of two handlers registered for the same service, the last one answers.
+  Before, the first one did, and a later one was dropped without a message. After Start
+  it changes nothing and logs a warning; before, it added a handler for a service that
+  had none while requests were being served, and ignored one for a service that had a
+  handler, without a message. Applications notice that registered more than one handler
+  for a service before Start, or registered one after Start. A handler registered once
+  before Start replaces the server's own one, as before. No option restores the earlier
+  behaviour: register handlers once, before Start.
 
 ### Added
 

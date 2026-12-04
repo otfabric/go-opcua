@@ -7194,7 +7194,7 @@ RegisterAuditedMethod is RegisterSerialMethod for a Method that modifies the Add
 func (s *Server) RegisterHandler(typeID uint16, h Handler)
 ```
 
-RegisterHandler allows you to overwrite a handler before you call start.
+RegisterHandler sets h as the handler of the service whose request has the binary encoding NodeId typeID in namespace 0, in place of the handler of the server or one registered before. It is for a server that has not started: Start registers the server's own handlers only for the services that have none. After Start the server keeps its handlers for as long as it exists, started again included, and RegisterHandler logs a warning and changes nothing: the requests are served concurrently with it.
 
 #### func (Server) RegisterMethod
 

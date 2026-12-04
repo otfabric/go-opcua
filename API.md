@@ -1929,6 +1929,9 @@ type Handler func(ctx context.Context, sc *uasc.SecureChannel, req ua.Request, r
 func (s *Server) RegisterHandler(typeID uint16, h Handler)
 ```
 
+Register handlers before `Start`: the one registered last for a service answers in place of
+the server's own handler. After `Start`, `RegisterHandler` changes nothing and logs a warning.
+
 #### NodeSet import
 
 ```go

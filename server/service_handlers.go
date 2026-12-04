@@ -28,53 +28,53 @@ func (s *Server) initHandlers() {
 	// s.registerHandlerFunc(id.ServiceFaultEncodingDefaultBinary, handleServiceFault)
 
 	discovery := &DiscoveryService{s}
-	s.RegisterHandler(id.FindServersRequestEncodingDefaultBinary, discovery.FindServers)
-	s.RegisterHandler(id.FindServersOnNetworkRequestEncodingDefaultBinary, discovery.FindServersOnNetwork)
-	s.RegisterHandler(id.GetEndpointsRequestEncodingDefaultBinary, discovery.GetEndpoints)
-	s.RegisterHandler(id.RegisterServerRequestEncodingDefaultBinary, discovery.RegisterServer)
-	s.RegisterHandler(id.RegisterServer2RequestEncodingDefaultBinary, discovery.RegisterServer2)
+	s.builtin(id.FindServersRequestEncodingDefaultBinary, discovery.FindServers)
+	s.builtin(id.FindServersOnNetworkRequestEncodingDefaultBinary, discovery.FindServersOnNetwork)
+	s.builtin(id.GetEndpointsRequestEncodingDefaultBinary, discovery.GetEndpoints)
+	s.builtin(id.RegisterServerRequestEncodingDefaultBinary, discovery.RegisterServer)
+	s.builtin(id.RegisterServer2RequestEncodingDefaultBinary, discovery.RegisterServer2)
 
 	// SecureChannel service (handled in the uasc stack)
 	// s.registerHandlerFunc(id.OpenSecureChannelRequestEncodingDefaultBinary, handleOpenSecureChannel)
 	// s.registerHandlerFunc(id.CloseSecureChannelRequestEncodingDefaultBinary, handleCloseSecureChannel)
 
 	session := &SessionService{s}
-	s.RegisterHandler(id.CreateSessionRequestEncodingDefaultBinary, session.CreateSession)
-	s.RegisterHandler(id.ActivateSessionRequestEncodingDefaultBinary, session.ActivateSession)
-	s.RegisterHandler(id.CloseSessionRequestEncodingDefaultBinary, session.CloseSession)
-	s.RegisterHandler(id.CancelRequestEncodingDefaultBinary, session.Cancel)
+	s.builtin(id.CreateSessionRequestEncodingDefaultBinary, session.CreateSession)
+	s.builtin(id.ActivateSessionRequestEncodingDefaultBinary, session.ActivateSession)
+	s.builtin(id.CloseSessionRequestEncodingDefaultBinary, session.CloseSession)
+	s.builtin(id.CancelRequestEncodingDefaultBinary, session.Cancel)
 
 	node := &NodeManagementService{s}
-	s.RegisterHandler(id.AddNodesRequestEncodingDefaultBinary, node.AddNodes)
-	s.RegisterHandler(id.AddReferencesRequestEncodingDefaultBinary, node.AddReferences)
-	s.RegisterHandler(id.DeleteNodesRequestEncodingDefaultBinary, node.DeleteNodes)
-	s.RegisterHandler(id.DeleteReferencesRequestEncodingDefaultBinary, node.DeleteReferences)
+	s.builtin(id.AddNodesRequestEncodingDefaultBinary, node.AddNodes)
+	s.builtin(id.AddReferencesRequestEncodingDefaultBinary, node.AddReferences)
+	s.builtin(id.DeleteNodesRequestEncodingDefaultBinary, node.DeleteNodes)
+	s.builtin(id.DeleteReferencesRequestEncodingDefaultBinary, node.DeleteReferences)
 
 	view := &ViewService{srv: s, cps: newCPStore[browseContinuation]()}
 	view.cps.evicted = s.cpEvicted
 	s.view = view
-	s.RegisterHandler(id.BrowseRequestEncodingDefaultBinary, view.Browse)
-	s.RegisterHandler(id.BrowseNextRequestEncodingDefaultBinary, view.BrowseNext)
-	s.RegisterHandler(id.TranslateBrowsePathsToNodeIDsRequestEncodingDefaultBinary, view.TranslateBrowsePathsToNodeIDs)
-	s.RegisterHandler(id.RegisterNodesRequestEncodingDefaultBinary, view.RegisterNodes)
-	s.RegisterHandler(id.UnregisterNodesRequestEncodingDefaultBinary, view.UnregisterNodes)
+	s.builtin(id.BrowseRequestEncodingDefaultBinary, view.Browse)
+	s.builtin(id.BrowseNextRequestEncodingDefaultBinary, view.BrowseNext)
+	s.builtin(id.TranslateBrowsePathsToNodeIDsRequestEncodingDefaultBinary, view.TranslateBrowsePathsToNodeIDs)
+	s.builtin(id.RegisterNodesRequestEncodingDefaultBinary, view.RegisterNodes)
+	s.builtin(id.UnregisterNodesRequestEncodingDefaultBinary, view.UnregisterNodes)
 
 	query := &QueryService{srv: s, cps: newCPStore[queryContinuation]()}
 	query.cps.evicted = s.cpEvicted
 	s.query = query
-	s.RegisterHandler(id.QueryFirstRequestEncodingDefaultBinary, query.QueryFirst)
-	s.RegisterHandler(id.QueryNextRequestEncodingDefaultBinary, query.QueryNext)
+	s.builtin(id.QueryFirstRequestEncodingDefaultBinary, query.QueryFirst)
+	s.builtin(id.QueryNextRequestEncodingDefaultBinary, query.QueryNext)
 
 	attr := &AttributeService{s}
-	s.RegisterHandler(id.ReadRequestEncodingDefaultBinary, attr.Read)
-	s.RegisterHandler(id.HistoryReadRequestEncodingDefaultBinary, attr.HistoryRead)
-	s.RegisterHandler(id.WriteRequestEncodingDefaultBinary, attr.Write)
-	s.RegisterHandler(id.HistoryUpdateRequestEncodingDefaultBinary, attr.HistoryUpdate)
+	s.builtin(id.ReadRequestEncodingDefaultBinary, attr.Read)
+	s.builtin(id.HistoryReadRequestEncodingDefaultBinary, attr.HistoryRead)
+	s.builtin(id.WriteRequestEncodingDefaultBinary, attr.Write)
+	s.builtin(id.HistoryUpdateRequestEncodingDefaultBinary, attr.HistoryUpdate)
 
 	method := &MethodService{s}
 	// CallRequest is the correct service-level handler per Part 4 §5.12.2.
 	// CallMethodRequest is the per-method detail within a CallRequest, not a service message.
-	s.RegisterHandler(id.CallRequestEncodingDefaultBinary, method.Call)
+	s.builtin(id.CallRequestEncodingDefaultBinary, method.Call)
 
 	sub := &SubscriptionService{
 		srv:  s,
@@ -88,13 +88,13 @@ func (s *Server) initHandlers() {
 		lastID: mrand.Uint32() >> 1,
 	}
 	s.SubscriptionService = sub
-	s.RegisterHandler(id.CreateSubscriptionRequestEncodingDefaultBinary, sub.CreateSubscription)
-	s.RegisterHandler(id.ModifySubscriptionRequestEncodingDefaultBinary, sub.ModifySubscription)
-	s.RegisterHandler(id.SetPublishingModeRequestEncodingDefaultBinary, sub.SetPublishingMode)
-	s.RegisterHandler(id.PublishRequestEncodingDefaultBinary, sub.Publish)
-	s.RegisterHandler(id.RepublishRequestEncodingDefaultBinary, sub.Republish)
-	s.RegisterHandler(id.TransferSubscriptionsRequestEncodingDefaultBinary, sub.TransferSubscriptions)
-	s.RegisterHandler(id.DeleteSubscriptionsRequestEncodingDefaultBinary, sub.DeleteSubscriptions)
+	s.builtin(id.CreateSubscriptionRequestEncodingDefaultBinary, sub.CreateSubscription)
+	s.builtin(id.ModifySubscriptionRequestEncodingDefaultBinary, sub.ModifySubscription)
+	s.builtin(id.SetPublishingModeRequestEncodingDefaultBinary, sub.SetPublishingMode)
+	s.builtin(id.PublishRequestEncodingDefaultBinary, sub.Publish)
+	s.builtin(id.RepublishRequestEncodingDefaultBinary, sub.Republish)
+	s.builtin(id.TransferSubscriptionsRequestEncodingDefaultBinary, sub.TransferSubscriptions)
+	s.builtin(id.DeleteSubscriptionsRequestEncodingDefaultBinary, sub.DeleteSubscriptions)
 
 	item := &MonitoredItemService{
 		SubService: sub,
@@ -104,20 +104,35 @@ func (s *Server) initHandlers() {
 	}
 	s.MonitoredItemService = item
 	// s.registerHandler(id.MonitoredItemCreateRequestEncodingDefaultBinary, item.MonitoredItemCreate)
-	s.RegisterHandler(id.CreateMonitoredItemsRequestEncodingDefaultBinary, item.CreateMonitoredItems)
+	s.builtin(id.CreateMonitoredItemsRequestEncodingDefaultBinary, item.CreateMonitoredItems)
 	//s.RegisterHandler(id.CreateMonitoredItemsRequestEncodingDefaultBinary, s.CreateMonitoredItems)
 	// s.registerHandler(id.MonitoredItemModifyRequestEncodingDefaultBinary, item.MonitoredItemModify)
-	s.RegisterHandler(id.ModifyMonitoredItemsRequestEncodingDefaultBinary, item.ModifyMonitoredItems)
-	s.RegisterHandler(id.SetMonitoringModeRequestEncodingDefaultBinary, item.SetMonitoringMode)
-	s.RegisterHandler(id.SetTriggeringRequestEncodingDefaultBinary, item.SetTriggering)
-	s.RegisterHandler(id.DeleteMonitoredItemsRequestEncodingDefaultBinary, item.DeleteMonitoredItems)
+	s.builtin(id.ModifyMonitoredItemsRequestEncodingDefaultBinary, item.ModifyMonitoredItems)
+	s.builtin(id.SetMonitoringModeRequestEncodingDefaultBinary, item.SetMonitoringMode)
+	s.builtin(id.SetTriggeringRequestEncodingDefaultBinary, item.SetTriggering)
+	s.builtin(id.DeleteMonitoredItemsRequestEncodingDefaultBinary, item.DeleteMonitoredItems)
 	s.unstarted.Store(false)
 }
 
-// RegisterHandler allows you to overwrite a handler before you call start.
+// RegisterHandler sets h as the handler of the service whose request has the
+// binary encoding NodeId typeID in namespace 0, in place of the handler of the
+// server or one registered before. It is for a server that has not started:
+// Start registers the server's own handlers only for the services that have
+// none. After Start the server keeps its handlers for as long as it exists,
+// started again included, and RegisterHandler logs a warning and changes
+// nothing: the requests are served concurrently with it.
 func (s *Server) RegisterHandler(typeID uint16, h Handler) {
-	_, ok := s.handlers[typeID]
-	if !ok {
+	if !s.unstarted.Load() {
+		s.cfg.logger.Warn("server: RegisterHandler after Start changes nothing: register handlers before Start", "type_id", typeID)
+		return
+	}
+	s.handlers[typeID] = h
+}
+
+// builtin registers h, a handler of the server, for typeID unless the
+// application registered one before Start.
+func (s *Server) builtin(typeID uint16, h Handler) {
+	if _, ok := s.handlers[typeID]; !ok {
 		s.handlers[typeID] = h
 	}
 }
