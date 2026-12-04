@@ -37,3 +37,7 @@ func RecheckChannels(s *Server) { s.recheckChannels() }
 // RecheckApplications has s validate the application certificates that are
 // due at now.
 func RecheckApplications(s *Server, now time.Time) { s.recheckApplications(now) }
+
+// EventsNotRecorded is how many events an EventHistoryProvider of s panicked
+// on or ended its goroutine for.
+func EventsNotRecorded(s *Server) uint64 { return s.eventsNotRecorded.Load() }

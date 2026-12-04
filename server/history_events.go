@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -384,7 +385,43 @@ func (s *Server) recordEventHistory(notifier *ua.NodeID, event *BaseEvent) {
 			}
 		}
 	}
-	p.RecordEvent(notifier, he)
+	s.recordEvent(p, notifier, he)
+}
+
+// recordEvent hands he to p. The library's Historian is called at once.
+// Another provider is application code that the event, an audit event among
+// them, must not depend on: it is called on a goroutine of its own, which the
+// caller waits for, so that a provider that panics or ends its goroutine
+// (runtime.Goexit) loses that event only. The goroutine that reported it, a
+// request that has carried out what it audits or the goroutine that ends
+// sessions, goes on as if the event was recorded. The loss is logged at Error
+// with the provider and counted (eventsNotRecorded).
+func (s *Server) recordEvent(p EventHistoryProvider, notifier *ua.NodeID, he *HistoricalEvent) {
+	if _, own := p.(*Historian); own {
+		p.RecordEvent(notifier, he)
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		returned := false
+		defer close(done)
+		defer func() {
+			r := recover()
+			switch {
+			case r != nil:
+				s.eventsNotRecorded.Add(1)
+				logPanic(s.cfg.logger, "recording an event in the event history", r,
+					"provider", fmt.Sprintf("%T", p), "notifier", notifier, "event_type", he.EventType())
+			case !returned:
+				s.eventsNotRecorded.Add(1)
+				s.cfg.logger.Error("the EventHistoryProvider ended its goroutine (runtime.Goexit) recording an event: the event is not recorded",
+					"provider", fmt.Sprintf("%T", p), "notifier", notifier, "event_type", he.EventType())
+			}
+		}()
+		p.RecordEvent(notifier, he)
+		returned = true
+	}()
+	<-done
 }
 
 // eventReadDetails returns the ReadEventDetails of HistoryRead details:

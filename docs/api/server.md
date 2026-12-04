@@ -6613,6 +6613,9 @@ type Server struct {
 	// auditing tells whether the server reports audit events
 	// (WithAuditing, SetAuditing).
 
+	// eventsNotRecorded counts the events an EventHistoryProvider panicked
+	// on or ended its goroutine for (recordEvent).
+
 	// secq delivers the events of the SecurityObserver; nil without one.
 
 	// histMu guards historian and historyCPs, which SetHistorian replaces

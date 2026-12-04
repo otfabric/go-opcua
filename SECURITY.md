@@ -58,6 +58,16 @@ with `runtime.Goexit`, which `recover` does not see. Whichever way it fails:
   subscription (it is deleted), a server connection (it is closed), a
   MonitoredItem (it reports `Bad_InternalError`).
 - An observer or a metric that fails changes no outcome.
+- An `EventHistoryProvider` other than the library's `Historian` is called on a
+  goroutine of its own, which the server waits for. One that panics or ends its
+  goroutine loses that event only, which is logged at Error with the provider
+  and not recorded; the goroutine that reported the event goes on. An audit
+  event is no exception: the operation it audits is answered as it was carried
+  out, and a session whose end it audits is ended with every step (the
+  `SessionEndGuard`s, which release the Locks of OPC 10000-100, the
+  `SessionObserver`, and the deletion of its subscriptions when CloseSession
+  asks for it). The goroutine that ends sessions that timed out or whose user
+  identity expired goes on after a panic of one of its steps.
 
 `ResourceMetrics.OnLimit` is called after the fact, on a goroutine of its own and
 with no lock of the server held: one that blocks, panics or ends its goroutine

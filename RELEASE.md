@@ -1,5 +1,50 @@
 # go-opcua Releases
 
+## v1.54.1
+
+**Date:** 2026-12-04
+**Previous release:** v1.54.0
+
+An `EventHistoryProvider` of the application that fails while it records an event, an
+audit event among them, loses that event only: the goroutines of the server go on, a
+session is ended with every step, and what a request carried out is reported as carried
+out. Closes GHSA-2c8f-v83g-2vh3. No API changes.
+
+### Fixed
+
+- server: an `EventHistoryProvider` other than the library's `Historian` is called on a
+  goroutine of its own, which the server waits for. One that panics or ends its goroutine
+  (`runtime.Goexit`) loses that event, which is logged at Error with the provider and the
+  notifier and is not recorded. Before, the failure went up the goroutine that reported
+  the event: the goroutine that ends sessions that timed out or whose user identity
+  expired ended the program, and a request answered `Bad_InternalError` for a Write,
+  AddNodes or CreateSession it had carried out, which a retry then found done
+  (`Bad_BrowseNameDuplicated` for AddNodes). The library's `Historian` is called as
+  before.
+- server: the end of a session takes every step, also when one before it panics or ends
+  its goroutine: the continuation points, the diagnostics, the push transaction, the
+  audit event, the security event, the files, the `SessionEndGuard`s (which release the
+  Locks of OPC 10000-100 and OPC 10000-81 that the session held) and the
+  `SessionObserver`. A panic of a step is logged and ends that step only. A CloseSession
+  whose audit event failed left the Locks of the session held and its subscriptions in
+  place.
+- server: the goroutine that ends sessions that timed out, the sessions whose user
+  identity expired and the application certificates that are checked again survives a
+  panic of a step: it is logged, and what the step did not get to is taken up at the next
+  tick.
+
+### Tests
+
+- An `EventHistoryProvider` that panics once, or ends its goroutine once, on the audit
+  event of: a session that timed out without being activated; an activated session with a
+  subscription and a lock of a `SessionEndGuard` that timed out; a session closed because
+  its user identity expired; a CloseSession with DeleteSubscriptions of a session that
+  holds a lock of a `SessionEndGuard`, and one that holds a UAFX Lock, which another
+  client then gets; a Write, an AddNodes and a CreateSession, which are answered Good
+  and applied once. Each with a control that the next event is recorded.
+
+---
+
 ## v1.54.0
 
 **Date:** 2026-12-04
