@@ -11,7 +11,8 @@ section that resolves it.
 Nothing in this document is implemented. It is the inventory and the plan
 that workstreams 2 to 8 implement, each in its own pull request.
 
-Target release: **v1.54.0**, which this work gates (§15). v1.53.0 shipped
+Target release: **v1.55.0**, which this work gates (§15). v1.54.0 to
+v1.54.2 were released independently of it (§12.2). v1.53.0 shipped
 without callback isolation. Its RELEASE.md lists as a known limitation
 that the SKS stores still run under the KeyService/KeyPusher lock.
 
@@ -168,8 +169,8 @@ Further decisions of the maintainer (2026-12-03 and the review of
 - **SKS.** The store-under-lock execution of the SKS correction is not the
   final design. It shipped in v1.53.0 (#173) with the known limitation in
   RELEASE.md, and workstream 6a removes it (§9.3).
-- **Independent patches.** The v1.52.x and v1.53.x security and
-  correctness patches stay independent of this architectural release.
+- **Independent patches.** The v1.52.x, v1.53.x and v1.54.x security and
+  correctness releases stay independent of this architectural release.
 
 Two exceptions keep their locks by design. They are listed as exceptions,
 not as violations:
@@ -1666,16 +1667,16 @@ where one is safe.
 - No weakening of the gorelease, coverage (merged 94 % and Codecov
   patch), race or interop gates. No gate is lowered to land a workstream.
 - The inventory job (§2.3) and the race job are both required.
-- **Every confirmed isolation violation blocks v1.54.0.** A confirmed
+- **Every confirmed isolation violation blocks v1.55.0.** A confirmed
   callback-under-lock path documented in LIMITATIONS.md is never
   compliant (§15).
 - The complete release gate of §15 is retained. There is no partial
   adoption of policy 1.8, no v2 and no module-path migration.
-- The v1.52.x and v1.53.x security and correctness patches are released
+- The v1.52.x, v1.53.x and v1.54.x security and correctness releases ship
   independently of this work. None waits for it, and none carries part
   of it.
 
-### 12.3 Migration (docs/upgrading.md, "v1.54.0: callback isolation")
+### 12.3 Migration (docs/upgrading.md, "v1.55.0: callback isolation")
 
 Each PR that changes runtime behaviour adds its entry here and to
 `### Breaking` of its RELEASE.md section:
@@ -1718,7 +1719,7 @@ as patterns.
      transport isolation).
 4. Then **WS4** (server requests) and **WS5** (PubSub).
 5. Then **WS6b**: the remaining persistence and UAFX.
-6. **WS8**: integration and adversarial verification, the v1.54.0 gate
+6. **WS8**: integration and adversarial verification, the v1.55.0 gate
    (§15).
 
 ### 13.2 Pull requests
@@ -1821,9 +1822,9 @@ Additional tests of this design:
 - formatters (`Error`, `String`, `LogValue`) that block under each lock
   region of §3.2.
 
-## 15. Release gate (v1.54.0)
+## 15. Release gate (v1.55.0)
 
-A recorded deadline is not proof. v1.54.0 is released only when all of
+A recorded deadline is not proof. v1.55.0 is released only when all of
 the following hold:
 
 1. Every R1 site of static or dispatch confidence is resolved, or shown
@@ -1845,11 +1846,11 @@ the following hold:
 11. There is allocation and performance evidence for disabled hooks
     (§5.4).
 12. There is public API and downstream compatibility evidence: gorelease
-    zero incompatible changes against v1.53.0, and the downstream
-    repositories (opcuactl, opcua-interop) build and pass.
+    zero incompatible changes against the release before v1.55.0, and the
+    downstream repositories (opcuactl, opcua-interop) build and pass.
 
 **A confirmed callback-under-lock path documented in LIMITATIONS.md is
-never compliant.** Every confirmed isolation violation blocks v1.54.0.
+never compliant.** Every confirmed isolation violation blocks v1.55.0.
 UAFX is included (Q10). The release does not claim policy 1.8 with any
 confirmed violation left.
 
@@ -1983,13 +1984,17 @@ of them.
 
 Further decisions:
 
-- the complete v1.54.0 release gate is retained, with no partial policy
+- the complete v1.55.0 release gate is retained, with no partial policy
   adoption, no v2, no module-path migration and no weakening of existing
   quality gates (§12.2, §15);
 - WS3a and the adversarial test foundation (WS8b) may proceed without
   another comprehensive design-review cycle.
 
 ## 18. Revision history
+
+**Revision 3.2** (2026-12-05, with workstream 3a): the target moved to
+v1.55.0. v1.54.0 became a security release and v1.54.1 and v1.54.2
+followed, all independent of this work (§12.2); nothing else changes.
 
 **Revision 3.1** (after the maintainer approved the architecture at
 8ff31e4): the decisions on the qualified points, and the conditions on
