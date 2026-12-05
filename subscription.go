@@ -116,6 +116,16 @@ type Subscription struct {
 	// discarded counts, with DeliveryBlock, the notifications that were not
 	// delivered because the application closed Notifs.
 	discarded atomic.Uint64
+
+	// errMu guards errSending and errPending: with DeliveryBlock, the errors
+	// of the subscription are handed to Notifs one at a time by one goroutine
+	// (notifyError), and an error that arrives meanwhile waits in
+	// errPending, in place of the one waiting there, which is counted in
+	// errDropped.
+	errMu      sync.Mutex
+	errSending bool
+	errPending *PublishNotificationData
+	errDropped atomic.Uint64
 }
 
 // SubscriptionParameters configures a subscription's behavior.
@@ -745,6 +755,49 @@ func (s *Subscription) notify(ctx context.Context, data *PublishNotificationData
 		}
 		return
 	case s.Notifs <- data:
+	}
+}
+
+// notifyError hands the error notification data to the consumer without
+// blocking the caller. With a delivery queue it is queued like any
+// notification. With DeliveryBlock one goroutine at a time hands the errors of
+// the subscription to Notifs: an error that arrives while one is being handed
+// over takes the place of the one waiting after it, which is dropped and
+// counted (DeliveryStats.Dropped). However often errors arrive, the
+// subscription keeps at most one goroutine and one error waiting.
+func (s *Subscription) notifyError(ctx context.Context, data *PublishNotificationData) {
+	if s.delivery != nil {
+		s.delivery.push(data)
+		return
+	}
+	s.errMu.Lock()
+	if s.errSending {
+		if s.errPending != nil {
+			s.errDropped.Add(1)
+		}
+		s.errPending = data
+		s.errMu.Unlock()
+		return
+	}
+	s.errSending = true
+	s.errMu.Unlock()
+	go s.sendErrors(ctx, data)
+}
+
+// sendErrors hands data, then the errors that wait in errPending, to Notifs.
+func (s *Subscription) sendErrors(ctx context.Context, data *PublishNotificationData) {
+	// notify runs no application code; a send on a closed channel is
+	// recovered there, and any other panic ends the process.
+	for {
+		s.notify(ctx, data)
+		s.errMu.Lock()
+		data, s.errPending = s.errPending, nil
+		if data == nil {
+			s.errSending = false
+			s.errMu.Unlock()
+			return
+		}
+		s.errMu.Unlock()
 	}
 }
 

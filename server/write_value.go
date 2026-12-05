@@ -47,13 +47,24 @@ func (s *Server) updateValue(ctx context.Context, nodeID *ua.NodeID, update func
 	if st != ua.StatusOK {
 		return st
 	}
+	// The write goes to node, the Variable the checks were made for, or
+	// nowhere: not to another that took its NodeId meanwhile.
+	bound := s.bindDecision(sess, ua.PermissionTypeWrite, nodeID)
+	if n, ok := bound.node(0); ok && n != nil {
+		node = n
+	}
 	st, done := s.checkWriteOf(ctx, caller, sess, node, nodeID)
 	defer done()
+	if st == ua.StatusOK {
+		st = s.holds(&bound, ua.PermissionTypeWrite)
+	}
 	if st != ua.StatusOK {
 		return st
 	}
+	ns = bound.boundTo(ns, 0)
 	w := node.ValueWriter()
-	dv, st := s.updateNodeValue(ns, node, nodeID, update, w == nil)
+	still := func() ua.StatusCode { return s.holds(&bound, ua.PermissionTypeWrite) }
+	dv, st := s.updateNodeValue(ns, node, nodeID, update, still, w == nil)
 	if w == nil || st != ua.StatusOK {
 		return st
 	}
@@ -61,8 +72,9 @@ func (s *Server) updateValue(ctx context.Context, nodeID *ua.NodeID, update func
 }
 
 // updateNodeValue returns the value update gives for that of node, and writes
-// it when write is set.
-func (s *Server) updateNodeValue(ns NameSpace, node *Node, nodeID *ua.NodeID, update func(func() *ua.Variant) (*ua.Variant, ua.StatusCode), write bool) (*ua.DataValue, ua.StatusCode) {
+// it when write is set. still tells whether the decision to write holds after
+// update, which is application code.
+func (s *Server) updateNodeValue(ns NameSpace, node *Node, nodeID *ua.NodeID, update func(func() *ua.Variant) (*ua.Variant, ua.StatusCode), still func() ua.StatusCode, write bool) (*ua.DataValue, ua.StatusCode) {
 	node.valueMu.Lock()
 	defer node.valueMu.Unlock()
 	value, st := update(func() *ua.Variant {
@@ -71,6 +83,9 @@ func (s *Server) updateNodeValue(ns NameSpace, node *Node, nodeID *ua.NodeID, up
 		}
 		return nil
 	})
+	if st == ua.StatusOK {
+		st = still()
+	}
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -97,8 +112,8 @@ func writeNodeValue(ns NameSpace, node *Node, nodeID *ua.NodeID, attr ua.Attribu
 
 // writeValueRange merges v into the range rng of the attribute attr of node
 // (nil for a node the namespace does not have), calls merged, and writes the
-// result when write is set.
-func writeValueRange(ns NameSpace, node *Node, nodeID *ua.NodeID, attr ua.AttributeID, rng string, v *ua.Variant, merged func(), write bool) (*ua.Variant, ua.StatusCode) {
+// result when write is set and merged returns Good.
+func writeValueRange(ns NameSpace, node *Node, nodeID *ua.NodeID, attr ua.AttributeID, rng string, v *ua.Variant, merged func() ua.StatusCode, write bool) (*ua.Variant, ua.StatusCode) {
 	if node != nil {
 		node.valueMu.Lock()
 		defer node.valueMu.Unlock()
@@ -107,7 +122,9 @@ func writeValueRange(ns NameSpace, node *Node, nodeID *ua.NodeID, attr ua.Attrib
 	if st != ua.StatusOK {
 		return nil, st
 	}
-	merged()
+	if st := merged(); st != ua.StatusOK {
+		return nil, st
+	}
 	if write {
 		st = ns.SetAttribute(nodeID, attr, stampWritten(&ua.DataValue{EncodingMask: ua.DataValueValue, Value: m}, time.Now()))
 	}
@@ -160,13 +177,21 @@ func (s *Server) ReadValue(ctx context.Context, nodeID *ua.NodeID) (*ua.DataValu
 	if st != ua.StatusOK {
 		return nil, st
 	}
+	// The value is that of node, the Variable the checks were made for.
+	bound := s.bindDecision(sess, ua.PermissionTypeRead, nodeID)
+	if n, ok := bound.node(0); ok && n != nil {
+		node = n
+	}
 	if st := s.checkRead(ctx, sess, nodeID); st != ua.StatusOK {
+		return nil, st
+	}
+	if st := s.holds(&bound, ua.PermissionTypeRead); st != ua.StatusOK {
 		return nil, st
 	}
 	if st := accessRestrictionsFor(channelsec.FromContext(ctx, caller.SecurityMode), node); st != ua.StatusOK {
 		return nil, st
 	}
-	dv := ns.Attribute(nodeID, ua.AttributeIDValue)
+	dv := bound.boundTo(ns, 0).Attribute(nodeID, ua.AttributeIDValue)
 	if dv == nil {
 		return nil, ua.StatusBadAttributeIDInvalid
 	}

@@ -1,9 +1,9 @@
 # go-opcua Releases
 
-## v1.54.0
+## v1.55.0
 
-**Date:** 2026-12-04
-**Previous release:** v1.53.0
+**Date:** 2026-12-05
+**Previous release:** v1.54.2
 **Status:** draft
 
 The first step of callback isolation (engineering policy 1.8, rules CONC-R01 and
@@ -46,6 +46,246 @@ components move onto it in the workstreams that follow, each with its own notes.
   of abandoned callbacks; nothing starts until used (C11); panics, Goexit and a
   blocking report handler; lanes bounded in items and bytes; stages that progress
   independently of a blocked consumer, park without a goroutine, and keep order.
+
+---
+
+## v1.54.2
+
+**Date:** 2026-12-04
+**Previous release:** v1.54.1
+
+Access decisions are bound to what they were made for. A decision of the server or of
+the application holds for the session, its effective Roles, the permissions and the
+incarnation of each Node as they are when it is made, and the operation is carried out
+only while they still hold and only on that Node. Closes GHSA-m348-v53m-4679. No API
+changes.
+
+### Fixed
+
+- server: an operation whose decision no longer holds when it is carried out is refused
+  with `Bad_UserAccessDenied` (`Bad_SessionClosed` for a closed session), or, for Browse,
+  TranslateBrowsePathsToNodeIds and Call before the Method is called, decided again for
+  what holds then; a change of another Node does not count. This applies with and
+  without an AccessController of the application: Read, Write (also of an index range),
+  Server.ReadValue, Server.WriteValue and Server.UpdateValue, deferred ValueWriter calls,
+  Call, HistoryRead and HistoryUpdate of values and events, the data and event
+  notifications of a Publish response and of Republish, Browse, BrowseNext,
+  TranslateBrowsePathsToNodeIds, QueryFirst, AddNodes, DeleteNodes, AddReferences and
+  DeleteReferences. What was carried out before stays done; no application code runs
+  under a lock of the server, and requests are not serialized.
+- server: a Reference returned by Browse and BrowseNext describes its target as the Node
+  that has the target NodeId now (BrowseName, DisplayName, NodeClass, TypeDefinition), and
+  TranslateBrowsePathsToNodeIds matches the BrowseName of that Node.
+- server: AddNodes, DeleteNodes, AddReferences and DeleteReferences change the Nodes they
+  were authorized for.
+- server: the Variables ServerStatus, NamespaceArray and ServerStatus/BuildInfo/ProductUri
+  of the Server Object have the BrowseNames of OPC 10000-5; they had Status, Namespaces and
+  ProductURI, while the References to them had the right ones.
+
+### Changed
+
+- server: a Node is looked up by a numeric NodeId without an allocation. Read, Write and
+  Call allocate less than before.
+
+### Tests
+
+- Deterministic tests for each of these operations, with and without an AccessController
+  of the application; each fails before this release. The allocations of Read, Write and
+  Call stay pinned.
+
+---
+
+## v1.54.1
+
+**Date:** 2026-12-04
+**Previous release:** v1.54.0
+
+An `EventHistoryProvider` of the application that fails while it records an event, an
+audit event among them, loses that event only: the goroutines of the server go on, a
+session is ended with every step, and what a request carried out is reported as carried
+out. Closes GHSA-2c8f-v83g-2vh3. No API changes.
+
+### Fixed
+
+- server: an `EventHistoryProvider` other than the library's `Historian` is called on a
+  goroutine of its own, which the server waits for. One that panics or ends its goroutine
+  (`runtime.Goexit`) loses that event, which is logged at Error with the provider and the
+  notifier and is not recorded. Before, the failure went up the goroutine that reported
+  the event: the goroutine that ends sessions that timed out or whose user identity
+  expired ended the program, and a request answered `Bad_InternalError` for a Write,
+  AddNodes or CreateSession it had carried out, which a retry then found done
+  (`Bad_BrowseNameDuplicated` for AddNodes). The library's `Historian` is called as
+  before.
+- server: the end of a session takes every step, also when one before it panics or ends
+  its goroutine: the continuation points, the diagnostics, the push transaction, the
+  audit event, the security event, the files, the `SessionEndGuard`s (which release the
+  Locks of OPC 10000-100 and OPC 10000-81 that the session held) and the
+  `SessionObserver`. A panic of a step is logged and ends that step only. A CloseSession
+  whose audit event failed left the Locks of the session held and its subscriptions in
+  place.
+- server: the goroutine that ends sessions that timed out, the sessions whose user
+  identity expired and the application certificates that are checked again survives a
+  panic of a step: it is logged, and what the step did not get to is taken up at the next
+  tick.
+- pubsub/sks: a `Puller` closes a `KeySource` it started and does not hold also when
+  application code ends the goroutine (`runtime.Goexit`): a `DefaultSecurityKeyServices`
+  called while the first fetch sets the `KeySource`, and an `OnError` called by the `Sync`
+  that drops one. Before, that `KeySource` went on fetching keys from the SKS in a
+  goroutine that nothing closed.
+
+### Tests
+
+- An `EventHistoryProvider` that panics once, or ends its goroutine once, on the audit
+  event of: a session that timed out without being activated; an activated session with a
+  subscription and a lock of a `SessionEndGuard` that timed out; a session closed because
+  its user identity expired; a CloseSession with DeleteSubscriptions of a session that
+  holds a lock of a `SessionEndGuard`, and one that holds a UAFX Lock, which another
+  client then gets; a Write, an AddNodes and a CreateSession, which are answered Good
+  and applied once. Each with a control that the next event is recorded.
+- pubsub/sks: a `DefaultSecurityKeyServices` and an `OnError` of a `Puller` that end
+  their goroutine leave no `KeySource` running.
+
+---
+
+## v1.54.0
+
+**Date:** 2026-12-04
+**Previous release:** v1.53.1
+
+UAFX ControlGroups: InitLock of a Lock of a ControlGroup that is not controlled asks for
+the same Role as EstablishControl, which takes the same Locks: ConnectionAdmin, or what
+the `ControlAuthorizer` decides. The owner of a client's Locks and control is its
+application only where the server validated the client certificate for its
+ApplicationUri, else its session. Clients without ConnectionAdmin that took these Locks
+with InitLock, and clients on SecurityPolicy None that used their Locks from more than one
+session, are refused: check [docs/upgrading.md](docs/upgrading.md#to-v1540) before the
+upgrade.
+
+### Breaking
+
+- uafx/fxserver: InitLock of the Lock of a ListToBlock or ListToRestrict of a
+  ControlGroup that is not controlled (OPC 10000-100 §7.5, Part 81 §6.5.2) needs the
+  well-known Role ConnectionAdmin, the Role EstablishControl and EstablishControlCmd
+  already need (Part 81 §6.5.3 recommends it), or the allowance of the
+  `ConnectionOptions.ControlAuthorizer`. A session without it gets
+  `Bad_UserAccessDenied` (OPC 10000-100 §7.2) and the Lock stays free. Before, InitLock
+  of such a Lock was open to every session the `AccessController` admitted, so a session
+  without ConnectionAdmin could hold the Locks of a free ControlGroup and keep the
+  ConnectionManager from taking control of it. That was the documented access
+  (docs/uafx.md of v1.53.1): clients that hold these Locks themselves without
+  ConnectionAdmin notice. RenewLock and ExitLock of a free Lock take nothing, as before.
+  The Locks of a controlled ControlGroup stay its controller's, RenewLock and ExitLock
+  the owner's, and BreakLock a ConnectionAdmin's.
+  A `ControlAuthorizer` is now asked for InitLock too (`ControlInitLock`); one that
+  allows it to every caller restores the earlier access. Closes GHSA-3f84-xfv2-9qv9.
+- uafx/fxserver: the owner of a Lock of a ControlGroup, and the controller of one, that is
+  a client is its application, known by its ApplicationUri, only on a session whose client
+  certificate the trust list or the `ClientCertificateValidator` accepted on a
+  SecurityPolicy other than None: every such session of that application acts as the
+  owner (OPC 10000-100 §7.6, §7.7: "the same Application which initiated the lock"). On
+  SecurityPolicy None, and with `WithInsecureAcceptUntrustedClientCertificates`, where the
+  server validated no certificate for the ApplicationUri, the owner is the session, and
+  another session with the same ApplicationUri gets `Bad_Locked` for the items of the
+  ListToRestrict and `Bad_UserAccessDenied` for RenewLock, ExitLock, InitLock of the
+  controlled group and ReleaseControl. Before, the ApplicationUri identified the owner on
+  every channel. A LockContext of EstablishControl or ReassignControl that names another
+  ApplicationUri gives the Locks to the sessions with a validated certificate for it.
+  When the session of a controller that is a session ends, its Locks go as before and
+  the group stays controlled, by no session (orphaned control): a ConnectionAdmin's
+  ReleaseControl, or one the `ControlAuthorizer` allows, ends that control, and the
+  MaxInactiveLockTime still ends the Locks of an owner that is gone. A
+  `ControlAuthorizer` that grants by `Caller.ClientApplicationURI` checks
+  `Caller.ClientTrusted` as well: the ApplicationUri is otherwise what the client
+  sent. There is no option for the earlier matching
+  ([docs/uafx.md](docs/uafx.md#controlgroups)). Closes GHSA-qf38-4g88-374c.
+- server: `Server.RegisterHandler` does what its documentation says. Before Start it sets
+  the handler of the service in place of the server's own one and of one registered
+  before it: of two handlers registered for the same service, the last one answers.
+  Before, the first one did, and a later one was dropped without a message. After Start
+  it changes nothing and logs a warning; before, it added a handler for a service that
+  had none while requests were being served, and ignored one for a service that had a
+  handler, without a message. Applications notice that registered more than one handler
+  for a service before Start, or registered one after Start. A handler registered once
+  before Start replaces the server's own one, as before. No option restores the earlier
+  behaviour: register handlers once, before Start.
+- pubsub/security, server: the Security Key Service has limits. A `KeyService` keeps at
+  most 256 SecurityGroups with at most 64 MiB of key material and configuration
+  together: a SecurityGroup counts for `MaxPastKeyCount` + 1 + `MaxFutureKeyCount` keys
+  of the key length of its SecurityPolicy, and for its SecurityGroupId, folder names,
+  RolePermissions and GroupProperties. Its server keeps at most 256
+  SecurityGroupFolders, and each `KeyPusher` at most 256 push targets and 256 push
+  target folders; the PushTargetProperties of a push target take at most 64 KiB
+  (`Bad_InvalidArgument`). `KeyService.AddSecurityGroup`, `KeyPusher.AddPushTarget` and
+  `AddFolder`, the Methods AddSecurityGroup, AddSecurityGroupFolder, AddPushTarget and
+  AddPushTargetFolder of `EnableSecurityKeyService`, and `UpdateConfiguration` and
+  CloseAndUpdate of the PubSub configuration refuse more with `Bad_ResourceUnavailable`
+  (`security.ErrSecurityGroupLimit`, `security.ErrPushTargetLimit`) before they
+  generate keys or make a node, and change nothing. Before, they took SecurityGroups,
+  folders and push targets until the memory of the process ran out. What is there
+  keeps working, what `OpenKeyService` and `NewKeyPusher` load is not refused, and a
+  removal frees a place. Applications notice that keep more than 256 of one of them, or
+  SecurityGroups with more key material (more than fifteen SecurityGroups of
+  PubSub-Aes256-CTR with the 65535 keys a SecurityGroup keeps at most).
+  `security.WithMaxSecurityGroups`, `WithMaxKeyBytes`, `WithMaxSecurityGroupFolders`,
+  `WithMaxPushTargets` and `WithMaxPushTargetFolders` raise the limits; `math.MaxInt` and
+  `math.MaxInt64` restore the earlier behaviour
+  ([docs/pubsub.md](docs/pubsub.md#security)). Closes GHSA-6qqq-3r9f-9m68.
+
+### Added
+
+- uafx/fxserver: `ControlInitLock`, the `ControlOperation` of InitLock of a Lock of a
+  ControlGroup that is not controlled, with the ControlGroup, the Lock and the caller in
+  the `ControlRequest`.
+- server: `Session.ClientTrusted` and `MethodCaller.ClientTrusted` report a session whose
+  client certificate, which carries its ApplicationUri, the trust list or the
+  `ClientCertificateValidator` accepted in CreateSession on a SecurityPolicy other than
+  None. On SecurityPolicy None, and with `WithInsecureAcceptUntrustedClientCertificates`,
+  they are false, and `ClientApplicationURI` is only what the client sent.
+- pubsub/security: `WithMaxSecurityGroups`, `WithMaxKeyBytes`,
+  `WithMaxSecurityGroupFolders`, `WithMaxPushTargets` and `WithMaxPushTargetFolders`,
+  the limits of a `KeyService` and its `KeyPusher`s, with `DefaultMaxSecurityGroups`,
+  `DefaultMaxSecurityGroupFolders`, `DefaultMaxPushTargets`,
+  `DefaultMaxPushTargetFolders` (256 each) and `DefaultMaxKeyBytes` (64 MiB);
+  `KeyService.Limits` and the type `Limits`; `ErrSecurityGroupLimit` and
+  `ErrPushTargetLimit`, which wrap `Bad_ResourceUnavailable`;
+  `KeyService.LimitRefusals`, the number of refusals. A server with
+  `EnableSecurityKeyService` logs refusals at Warn, at most once a minute.
+
+---
+
+## v1.53.1
+
+**Date:** 2026-12-04
+**Previous release:** v1.53.0
+
+A client whose server answers Publish requests with errors keeps a bounded number of
+goroutines for them and does not recover its subscriptions at the speed of the server.
+Closes GHSA-5wq6-g48q-498r. No API changes.
+
+### Fixed
+
+- client: the errors that Publish responses report for a subscription with the default
+  `DeliveryBlock` are handed to its channel by at most one goroutine of the subscription,
+  one at a time; the client started a goroutine for every error and subscription, each
+  waiting until the application read the channel. An error that arrives while one waits
+  for the channel replaces the one waiting after it, and is counted in
+  `DeliveryStats().Dropped`, which was always 0 with `DeliveryBlock`. The application
+  gets the first error and the latest one. Data notifications are delivered as before:
+  the client waits for the channel, and none is dropped. With a delivery queue errors
+  are queued as before.
+- client: a recovery of the subscriptions that the server asks for by answering a
+  Publish request with `Bad_SubscriptionIdInvalid` waits, from the fourth in a row on, 10
+  ms and then twice as long each time, up to a second, until a Publish request succeeds.
+  The first wait is logged at Warn. The client recovered at once every time, so a server
+  that answered every Publish request so kept the client reconnecting as fast as it
+  answered.
+
+### Tests
+
+- A server that answers every Publish request with `Bad_SubscriptionIdInvalid` and
+  every Republish with `Bad_MessageNotAvailable`, with subscriptions whose consumers do
+  not read: the goroutines of the client stay bounded, and the recoveries take at least
+  the time of their waits. Unit tests of the coalescing, the counter and the waits.
 
 ---
 

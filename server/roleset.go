@@ -928,6 +928,7 @@ func copyAccess(n, template *Node) {
 	if ar != nil {
 		n.setAttr(ua.AttributeIDAccessRestrictions, ar)
 	}
+	n.permissionsChanged()
 }
 
 // roleProperties are the Properties of an added role: those of RoleType
@@ -1133,6 +1134,8 @@ func (rs *RoleSet) removeRoleLocked(role *ua.NodeID) error {
 // is removed all Permissions associated with the Role shall be deleted"
 // (OPC 10000-18 §4.2.3).
 func (s *Server) deleteRolePermissions(role *ua.NodeID) {
+	// The decisions made before go with the Permissions of the role.
+	defer s.permissionsChanged()
 	other := func(rp *ua.RolePermissionType) bool { return rp == nil || !rp.RoleID.Equal(role) }
 	// A node that had no RolePermissions for another Role is not one without
 	// RolePermissions now: it stays closed.

@@ -65,15 +65,21 @@ type ConnectionOptions struct {
 	MaxInactiveLockTime time.Duration
 	// ControlAuthorizer decides who establishes, releases and reassigns
 	// the control of a ControlGroup, with its Methods or the commands of
-	// EstablishConnections, who breaks a Lock of one, who removes a
+	// EstablishConnections, who takes a Lock of one that is not controlled
+	// with InitLock, who breaks a Lock of one, who removes a
 	// ConnectionEndpoint that controls one with CloseConnections, and who
 	// writes through the Lock of a ConnectionEndpoint with
 	// SetConfigurationDataCmd (see ControlOperation). nil allows the
 	// sessions with the well-known Role ConnectionAdmin
 	// ([Namespaces.ConnectionAdmin]) only, as Part 81 §6.5.3 to §6.5.5
-	// recommend; the others get Bad_UserAccessDenied. InitLock, RenewLock
-	// and ExitLock are the owner's (OPC 10000-100 §7.5 to §7.7) and the
-	// AccessController's.
+	// recommend; the others get Bad_UserAccessDenied. InitLock of a Lock of
+	// a controlled ControlGroup is its controller's (Part 81 §6.5.2), and
+	// RenewLock and ExitLock are the owner's (OPC 10000-100 §7.6, §7.7):
+	// it is not asked about them. A ControlAuthorizer that allows
+	// ControlInitLock to every caller restores the InitLock of v1.53.0 and
+	// earlier, which only the AccessController decided. The
+	// ClientApplicationURI of the Caller is what the client sent: only with
+	// ClientTrusted did the server validate a certificate for it.
 	//
 	// It is a delegated decision: it replaces that default, the Role
 	// ConnectionAdmin, and nothing else. It is asked only for the calls the

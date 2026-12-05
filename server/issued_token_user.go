@@ -110,6 +110,7 @@ func (s *session) setIdentity(tok ua.IdentityToken, issued issuedUser, expires t
 	s.rolesMu.Lock()
 	defer s.rolesMu.Unlock()
 	s.identityToken, s.issued, s.identityExpires = tok, issued, expires
+	s.lifeGen.Add(1)
 	grant()
 }
 

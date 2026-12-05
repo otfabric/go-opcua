@@ -101,6 +101,7 @@ func (m *pubsubModel) serveCredentials() error {
 				n.setAttr(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(def.AccessRestrictions)))
 			}
 			n.setMinimum()
+			n.permissionsChanged()
 			n.mu.Unlock()
 		}
 	}

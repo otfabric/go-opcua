@@ -52,6 +52,7 @@ func (h *SecurityKeyService) addFolderMethods(n *Node) {
 // clause names no channel; SecurityGroups has the AccessRestrictions
 // SigningRequired in the NodeSet.
 func (h *SecurityKeyService) addSecurityGroupFolder(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	defer h.limitLog()()
 	var in uamethod.SecurityGroupFolderTypeAddSecurityGroupFolderInput
 	c, st := signedCall(ctx, uamethod.SecurityGroupFolderTypeAddSecurityGroupFolder, args, &in)
 	if st != ua.StatusOK {
@@ -72,6 +73,12 @@ func (h *SecurityKeyService) addSecurityGroupFolder(ctx context.Context, folder,
 	defer h.mu.Unlock()
 	if _, ok := h.folders[folderKey(path)]; ok {
 		return nil, ua.StatusBadBrowseNameDuplicated
+	}
+	// Under h.mu, which holds the place while the folder is made. The root
+	// is not one.
+	if limit := h.ks.Limits().SecurityGroupFolders; len(h.folders)-1 >= limit {
+		h.folderRefusals.Add(1)
+		return nil, ua.StatusBadResourceUnavailable
 	}
 	out := uamethod.SecurityGroupFolderTypeAddSecurityGroupFolderOutput{SecurityGroupFolderNodeID: h.folderLocked(path).ID()}
 	return out.Pack(), ua.StatusOK

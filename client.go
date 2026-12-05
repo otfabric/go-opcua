@@ -217,6 +217,10 @@ type Client struct {
 	// publishFaults counts the Publish requests in a row that failed
 	// without a pause of the publish loop.
 	publishFaults atomic.Uint32
+	// subRecoveries counts the recoveries in a row that the server asked for
+	// by answering a Publish request with Bad_SubscriptionIdInvalid, without
+	// a Publish request that succeeded in between. See paceSubscriptionRecovery.
+	subRecoveries atomic.Uint32
 
 	// subRecoverCh wakes the connection monitor when a subscription was
 	// found to have ended on the server while the connection is fine. See
@@ -667,6 +671,9 @@ func (c *Client) monitorConnection(ctx context.Context) {
 			case errors.Is(err, ua.StatusBadSubscriptionIDInvalid):
 				// the subscription has been rejected by the server
 				action = transferSubscriptions
+				if !c.paceSubscriptionRecovery(ctx) {
+					return
+				}
 
 			default:
 				// Unknown error has occurred, or a security failure: the

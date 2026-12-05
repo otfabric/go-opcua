@@ -15,9 +15,11 @@ func (s *Server) grantRoles(sc *uasc.SecureChannel, sess *session, identity ua.I
 	grant()
 }
 
-// setRoles replaces the roles granted to s.
+// setRoles replaces the roles granted to s, as a change of its identity or of
+// the RoleSet does.
 func (s *session) setRoles(roles []*ua.NodeID) {
 	s.rolesMu.Lock()
 	s.roles = roles
 	s.rolesMu.Unlock()
+	s.rolesGen.Add(1)
 }

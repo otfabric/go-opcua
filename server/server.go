@@ -85,6 +85,9 @@ type Server struct {
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
 	nsView atomic.Pointer[[]NameSpace]
+	// permGen is the generation of the permissions that decisions are bound
+	// to (decision_binding.go).
+	permGen atomic.Uint64
 	// types are the subtypes of the types.
 	types typeIndex
 
@@ -153,6 +156,9 @@ type Server struct {
 	// auditing tells whether the server reports audit events
 	// (WithAuditing, SetAuditing).
 	auditing atomic.Bool
+	// eventsNotRecorded counts the events an EventHistoryProvider panicked
+	// on or ended its goroutine for (recordEvent).
+	eventsNotRecorded atomic.Uint64
 	// secq delivers the events of the SecurityObserver; nil without one.
 	secq *secobs.Queue[SecurityEvent]
 
@@ -1184,18 +1190,35 @@ func (s *Server) Close() error {
 // What ends with the session is ended before application code is told, and
 // each piece of application code is called also when one before it ended
 // the goroutine (runtime.Goexit): the deferred calls run then too.
+//
+// Every step is taken, also when one before it panics or ends the goroutine
+// (runtime.Goexit): they are deferred, in the reverse order of the order in
+// which they run, and a panic of one is logged and ends that step only. The
+// SessionEndGuards so release what the session held (the locks of OPC 10000-81)
+// whatever happened before them.
 func (s *Server) sessionRemoved(sess *session, reason SessionCloseReason) {
-	s.releaseContinuationPoints(sess)
-	s.diag.sessionRemoved(sess, reason == SessionTimedOut)
+	defer s.sessionStep("telling the SessionObserver", func() { s.observeSessionClosed(sess, reason) })
+	defer s.sessionStep("telling the SessionEndGuards", func() { s.guardSessionEnded(sess) })
+	// OPC 10000-20 §4.2.2: so is a fileHandle.
+	defer s.sessionStep("closing the files", func() { s.files.sessionEnded(sess.ID) })
+	defer s.sessionStep("reporting the security event", func() { s.securitySessionClosed(sess, reason) })
+	defer s.sessionStep("auditing the end", func() { s.auditSessionEnd(sess, reason) })
 	// OPC 10000-12 §7.10.2: the push transaction is valid in its session
 	// only.
-	s.push.sessionEnded(sess.ID)
-	s.auditSessionEnd(sess, reason)
-	s.securitySessionClosed(sess, reason)
-	defer s.observeSessionClosed(sess, reason)
-	defer s.guardSessionEnded(sess)
-	// OPC 10000-20 §4.2.2: so is a fileHandle.
-	s.files.sessionEnded(sess.ID)
+	defer s.sessionStep("ending the push transaction", func() { s.push.sessionEnded(sess.ID) })
+	defer s.sessionStep("updating the diagnostics", func() { s.diag.sessionRemoved(sess, reason == SessionTimedOut) })
+	defer s.sessionStep("releasing the continuation points", func() { s.releaseContinuationPoints(sess) })
+}
+
+// sessionStep is a step of sessionRemoved: a panic of f is logged and ends f
+// only.
+func (s *Server) sessionStep(what string, f func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.cfg.logger, "ending a session: "+what, r)
+		}
+	}()
+	f()
 }
 
 // releaseContinuationPoints frees the continuation points of a session, which
@@ -1251,13 +1274,27 @@ func (s *Server) reapSessions(ctx context.Context) {
 			returned = true
 			return
 		case now := <-t.C:
-			for _, sess := range s.sb.reapExpired(now) {
-				s.cfg.logger.Info("session timed out", "session_id", sess.ID)
-			}
-			s.expireIdentities(time.Now())
-			s.recheckApplications(time.Now())
+			s.reapStep("reaping the sessions that timed out", func() {
+				for _, sess := range s.sb.reapExpired(now) {
+					s.cfg.logger.Info("session timed out", "session_id", sess.ID)
+				}
+			})
+			s.reapStep("ending the user identities that expired", func() { s.expireIdentities(time.Now()) })
+			s.reapStep("checking the application certificates again", func() { s.recheckApplications(time.Now()) })
 		}
 	}
+}
+
+// reapStep is a step of reapSessions: a panic of f is logged and ends f only.
+// The goroutine goes on; what f did not get to is taken up at the next tick
+// (the sessions that sessionBroker.reapExpired took out wait in its reaped).
+func (s *Server) reapStep(what string, f func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.cfg.logger, what, r)
+		}
+	}()
+	f()
 }
 
 func (s *Server) acceptAndRegister(ctx context.Context, l *uacp.Listener) {
@@ -1603,6 +1640,7 @@ func (s *Server) certificateTokenPolicy() string {
 func (s *Server) publishNamespaces() {
 	view := s.namespaces
 	s.nsView.Store(&view)
+	nodeIncarnations.Add(1) // the Nodes of a NodeId may be others now
 	s.noteTypes()
 }
 

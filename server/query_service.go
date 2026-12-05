@@ -358,7 +358,20 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 		attr = ua.AttributeIDValue
 	}
 
+	// The value is read from the Node the decision was about, and only while
+	// the decision holds: the application changes the AddressSpace and the
+	// Roles without the lock of the requests.
+	bound := s.srv.bindDecision(scope.sess, readPermission(attr), target)
+	if sameNodeID(target, node.ID()) {
+		if n, tracked := bound.node(0); tracked && n != node {
+			// The candidate is not the Node at its NodeId any more.
+			return ua.MustVariant(ua.StatusBadUserAccessDenied)
+		}
+	}
 	if st := scope.readStatus(s.srv, target, attr); st != ua.StatusOK {
+		return ua.MustVariant(st)
+	}
+	if st := s.srv.holds(&bound, readPermission(attr)); st != ua.StatusOK {
 		return ua.MustVariant(st)
 	}
 
@@ -366,7 +379,11 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 	if err != nil {
 		return &ua.Variant{}
 	}
+	ns = bound.boundTo(ns, 0)
 	dv := s.srv.forSession(scope.ctx, scope.sess, ns, target, attr, ns.Attribute(target, attr))
+	if st := s.srv.holds(&bound, readPermission(attr)); st != ua.StatusOK {
+		return ua.MustVariant(st)
+	}
 	if dv == nil || dv.Value == nil {
 		return &ua.Variant{}
 	}

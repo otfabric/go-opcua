@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -26,6 +27,58 @@ const MaxSecurityGroupIDLength = 512
 // takes an array of at most 65535 elements (the default of
 // ua.MaxVariantArrayLength).
 const maxGroupKeys = 0xffff
+
+// DefaultMaxSecurityGroups is the number of SecurityGroups a KeyService keeps
+// at most by default (WithMaxSecurityGroups). A SecurityGroup is the key
+// domain of the Publishers and Subscribers that share its keys, a few per
+// application or ConnectionConfigurationSet: 256 leaves room for the
+// deployments of a site, and bounds the SecurityGroups and the nodes of them
+// a server publishes.
+const DefaultMaxSecurityGroups = 256
+
+// DefaultMaxKeyBytes is the key material, in bytes, the SecurityGroups of a
+// KeyService keep at most together by default (WithMaxKeyBytes): 64 MiB. 256
+// SecurityGroups of PubSub-Aes256-CTR with 10 past and 10 future keys take
+// 357 KiB; it is room for 256 SecurityGroups of 3855 keys, or 15 of the 65535
+// keys a SecurityGroup keeps at most.
+const DefaultMaxKeyBytes = 64 << 20
+
+// DefaultMaxSecurityGroupFolders, DefaultMaxPushTargets and
+// DefaultMaxPushTargetFolders are the numbers of SecurityGroupFolders, push
+// targets and push target folders a KeyService and each of its KeyPushers
+// keep at most by default (WithMaxSecurityGroupFolders, WithMaxPushTargets,
+// WithMaxPushTargetFolders). Folders organize the SecurityGroups and push
+// targets, of which there are at most 256 by default; a push target is a
+// Publisher or Subscriber the SKS pushes keys to, with a goroutine of its
+// own, and a site has a few per application.
+const (
+	DefaultMaxSecurityGroupFolders = 256
+	DefaultMaxPushTargets          = 256
+	DefaultMaxPushTargetFolders    = 256
+)
+
+// Limits are the limits of a KeyService and its KeyPushers, the values of
+// WithMaxSecurityGroups, WithMaxKeyBytes, WithMaxSecurityGroupFolders,
+// WithMaxPushTargets and WithMaxPushTargetFolders.
+type Limits struct {
+	SecurityGroups       int
+	KeyBytes             int64
+	SecurityGroupFolders int
+	PushTargets          int
+	PushTargetFolders    int
+}
+
+// ErrSecurityGroupLimit refuses a SecurityGroup, or a modification of one,
+// above the number of SecurityGroups or the key material of a KeyService
+// (WithMaxSecurityGroups, WithMaxKeyBytes). It wraps Bad_ResourceUnavailable:
+// "The operation could not be processed because all resources were in use"
+// (OPC 10000-4 §7.38.2).
+var ErrSecurityGroupLimit = fmt.Errorf("pubsub/security: the SecurityGroups of the KeyService are at its limit: %w", ua.StatusBadResourceUnavailable)
+
+// ErrPushTargetLimit refuses a push target, or a push target folder, above
+// the limits of a KeyPusher (WithMaxPushTargets, WithMaxPushTargetFolders of
+// its KeyService). It wraps Bad_ResourceUnavailable.
+var ErrPushTargetLimit = fmt.Errorf("pubsub/security: the push targets of the KeyPusher are at its limit: %w", ua.StatusBadResourceUnavailable)
 
 // SecurityGroupConfig configures a SecurityGroup of a KeyService
 // (SecurityGroupType, Part 14 §9.1.5.3; AddSecurityGroup arguments).
@@ -101,11 +154,15 @@ type KeyService struct {
 	now        func() time.Time
 	rand       io.Reader
 	authorizer Authorizer
+	limit      usage // WithMaxSecurityGroups, WithMaxKeyBytes
+	limits     Limits
+	refused    atomic.Uint64 // refusals at limits, see LimitRefusals
 
 	mu        sync.Mutex
 	store     SecurityGroupStore // nil: the groups are in memory
 	behind    bool               // a write of the store did not return nil: it may not hold the groups
 	groups    map[string]*sksGroup
+	pending   usage // of the SecurityGroups AddSecurityGroup generates keys for
 	listeners map[int]func(GroupEvent)
 	rekeyed   map[int]func(securityGroupID string)
 	nextL     int
@@ -118,6 +175,7 @@ type sksGroup struct {
 	cur      int
 	curStart time.Time // when the current key became current
 	instance string    // StoredGroup.Instance
+	cfgBytes uint64    // configBytes of cfg
 	added    *bool     // tells the group from one added later with its id
 }
 
@@ -134,9 +192,12 @@ func NewKeyService(opts ...Option) *KeyService {
 		now:        o.now,
 		rand:       orRand(o.rand),
 		authorizer: o.authorizer,
-		groups:     make(map[string]*sksGroup),
-		listeners:  make(map[int]func(GroupEvent)),
-		rekeyed:    make(map[int]func(string)),
+		limit:      usage{groups: uint64(o.maxGroups), bytes: uint64(o.maxKeyBytes)},
+		limits: Limits{SecurityGroups: o.maxGroups, KeyBytes: o.maxKeyBytes, SecurityGroupFolders: o.maxFolders,
+			PushTargets: o.maxTargets, PushTargetFolders: o.maxTFolders},
+		groups:    make(map[string]*sksGroup),
+		listeners: make(map[int]func(GroupEvent)),
+		rekeyed:   make(map[int]func(string)),
 	}
 }
 
@@ -245,15 +306,46 @@ func (ks *KeyService) notify(ev GroupEvent) {
 // status codes of AddSecurityGroup: Bad_InvalidArgument for an empty or
 // too long id, a non-positive KeyLifetime or a MaxPastKeyCount +
 // MaxFutureKeyCount above 65534, Bad_NodeIdExists for an id in use,
-// Bad_SecurityPolicyRejected for an unknown policy, Bad_InternalError when
-// the store of OpenKeyService refuses it.
+// Bad_SecurityPolicyRejected for an unknown policy, ErrSecurityGroupLimit
+// (Bad_ResourceUnavailable) above the limits of WithMaxSecurityGroups and
+// WithMaxKeyBytes, Bad_InternalError when the store of OpenKeyService
+// refuses it. The checks come before a key is generated.
 func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error {
+	policy, err := cfg.check()
+	if err != nil {
+		return err
+	}
+	// The place of the group is held while its keys are generated.
+	need := cost(&cfg, policy, 0)
+	if err := ks.locked(func() error {
+		if _, ok := ks.groups[cfg.SecurityGroupID]; ok {
+			return fmt.Errorf("pubsub/security: SecurityGroup %q exists: %w", cfg.SecurityGroupID, ua.StatusBadNodeIDExists)
+		}
+		used := ks.usageLocked()
+		if err := ks.admitLocked(used, used.add(need)); err != nil {
+			return err
+		}
+		ks.pending = ks.pending.add(need)
+		return nil
+	}); err != nil {
+		return err
+	}
+	held := true
+	defer func() {
+		if held {
+			ks.mu.Lock()
+			ks.pending = ks.pending.sub(need)
+			ks.mu.Unlock()
+		}
+	}()
 	g, err := ks.newGroup(cfg, 1, ks.now())
 	if err != nil {
 		return err
 	}
 	g.instance = ks.newInstance()
 	if err := ks.locked(func() error {
+		held = false
+		ks.pending = ks.pending.sub(need)
 		if _, ok := ks.groups[cfg.SecurityGroupID]; ok {
 			return fmt.Errorf("pubsub/security: SecurityGroup %q exists: %w", cfg.SecurityGroupID, ua.StatusBadNodeIDExists)
 		}
@@ -264,6 +356,92 @@ func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error {
 	ks.notify(GroupEvent{Added: true, Config: cloneConfig(cfg)})
 	return nil
 }
+
+// usage is the number of SecurityGroups and their key material, see
+// WithMaxKeyBytes.
+type usage struct{ groups, bytes uint64 }
+
+func (u usage) add(v usage) usage { return usage{u.groups + v.groups, u.bytes + v.bytes} }
+func (u usage) sub(v usage) usage { return usage{u.groups - v.groups, u.bytes - v.bytes} }
+
+// keyBytes is the key material a SecurityGroup with cfg and policy keeps at
+// most: MaxPastKeyCount past keys, the current key and MaxFutureKeyCount
+// future keys, or the future keys it has above them, which a smaller
+// MaxFutureKeyCount leaves. Rotation does not make more of them.
+func keyBytes(cfg SecurityGroupConfig, policy Policy, future uint64) uint64 {
+	return (uint64(cfg.MaxPastKeyCount) + 1 + max(uint64(cfg.MaxFutureKeyCount), future)) * uint64(policy.KeyLength())
+}
+
+// configBytes is what the configuration of a SecurityGroup counts for: its
+// SecurityGroupId and SecurityGroupFolder names, and its RolePermissions and
+// GroupProperties encoded.
+func configBytes(cfg *SecurityGroupConfig) uint64 {
+	n := uint64(len(cfg.SecurityGroupID))
+	for _, f := range cfg.SecurityGroupFolder {
+		n += uint64(len(f))
+	}
+	for _, p := range cfg.RolePermissions {
+		n += encodedLen(p)
+	}
+	for _, p := range cfg.GroupProperties {
+		n += encodedLen(p)
+	}
+	return n
+}
+
+// encodedLen is the length of v encoded, 0 for one that does not encode
+// (check refuses those).
+func encodedLen(v any) uint64 {
+	b, _ := ua.Encode(v)
+	return uint64(len(b))
+}
+
+// cost is what a SecurityGroup with cfg and policy counts for, with future
+// keys above MaxFutureKeyCount.
+func cost(cfg *SecurityGroupConfig, policy Policy, future uint64) usage {
+	return usage{groups: 1, bytes: keyBytes(*cfg, policy, future) + configBytes(cfg)}
+}
+
+// usage is what g counts for.
+func (g *sksGroup) usage() usage {
+	return usage{groups: 1, bytes: keyBytes(g.cfg, g.policy, g.future()) + g.cfgBytes}
+}
+
+// usageLocked is what the SecurityGroups count for, with those of
+// AddSecurityGroup that are being generated.
+func (ks *KeyService) usageLocked() usage {
+	u := ks.pending
+	for _, g := range ks.groups {
+		u = u.add(g.usage())
+	}
+	return u
+}
+
+// admitLocked refuses a change of the SecurityGroups from before to after
+// that makes more of them, or more key material, above the limit of the
+// KeyService. One that makes less is admitted, also above the limit (such
+// as SecurityGroups of OpenKeyService loaded with a smaller limit).
+func (ks *KeyService) admitLocked(before, after usage) error {
+	if after.groups > before.groups && after.groups > ks.limit.groups {
+		ks.refused.Add(1)
+		return fmt.Errorf("pubsub/security: more than %d SecurityGroups: %w", ks.limit.groups, ErrSecurityGroupLimit)
+	}
+	if after.bytes > before.bytes && after.bytes > ks.limit.bytes {
+		ks.refused.Add(1)
+		return fmt.Errorf("pubsub/security: SecurityGroups with more than %d bytes of keys and configuration: %w", ks.limit.bytes, ErrSecurityGroupLimit)
+	}
+	return nil
+}
+
+// LimitRefusals is the number of SecurityGroups, modifications of them, push
+// targets and push target folders that the KeyService and its KeyPushers
+// refused with ErrSecurityGroupLimit or ErrPushTargetLimit since the
+// KeyService was made (AddSecurityGroup, UpdateConfiguration, CheckUpdate,
+// AddPushTarget, AddFolder).
+func (ks *KeyService) LimitRefusals() uint64 { return ks.refused.Load() }
+
+// Limits returns the limits of the KeyService and its KeyPushers.
+func (ks *KeyService) Limits() Limits { return ks.limits }
 
 // check returns the policy of a SecurityGroup with a valid configuration.
 func (cfg *SecurityGroupConfig) check() (Policy, error) {
@@ -302,7 +480,7 @@ func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.T
 		return nil, err
 	}
 	cfg = cloneConfig(cfg)
-	g := &sksGroup{cfg: cfg, policy: policy, curStart: now, added: new(bool)}
+	g := &sksGroup{cfg: cfg, policy: policy, curStart: now, added: new(bool), cfgBytes: configBytes(&cfg)}
 	if g.entries, err = ks.generate(policy, first, uint64(cfg.MaxFutureKeyCount)+1); err != nil {
 		return nil, err
 	}

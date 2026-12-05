@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
@@ -143,6 +144,13 @@ type Node struct {
 	semanticSeen  bool
 
 	ns NameSpace
+
+	// incarnation is the number the NodeNameSpace gave n when it was added
+	// (nodeIncarnations), set with the lock of the namespace held.
+	incarnation atomic.Uint64
+	// permGen is the generation of the attributes of n that decide about the
+	// access to it (accessAttribute): decisions about n are bound to it.
+	permGen atomic.Uint64
 
 	// attrMu guards the map attr; mu does not always. It is a leaf: nothing
 	// else is locked with it held.
@@ -411,6 +419,9 @@ func (n *Node) Attribute(id ua.AttributeID) (*AttrValue, error) {
 // §5.2.11): another type is Bad_TypeMismatch.
 func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error {
 	change, err := n.setAttribute(id, val)
+	if err == nil && accessAttribute(id) {
+		n.permissionsChanged()
+	}
 	if err == nil && change != nil {
 		change.report()
 	}
@@ -1179,4 +1190,12 @@ func (n *Node) AccessStatus(flag ua.AccessLevelType) ua.StatusCode {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	return n.accessStatus(flag)
+}
+
+// permissionsChanged starts a new generation of the access attributes of n
+// (permGen).
+func (n *Node) permissionsChanged() {
+	if n != nil {
+		n.permGen.Add(1)
+	}
 }

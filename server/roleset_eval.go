@@ -394,6 +394,9 @@ func (rs *RoleSet) reevaluate() {
 			continue
 		}
 		roles := rs.s.grantedRoles(sess.mappedRoles, sess.roleFacts)
+		if !sameRoles(sess.roles, roles) {
+			sess.rolesGen.Add(1)
+		}
 		sess.roles = roles
 		sess.rolesMu.Unlock()
 		sd := &sess.diag

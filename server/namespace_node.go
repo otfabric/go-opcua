@@ -4,6 +4,7 @@ package server
 
 import (
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -146,6 +147,7 @@ func (as *NodeNameSpace) addNode(n *Node) *Node {
 
 	as.m[k] = n
 	n.ns = as
+	n.incarnation.Store(nodeIncarnations.Add(1))
 	as.srv.noteView(n)
 	if n.hasSubtypes() || old.hasSubtypes() {
 		as.srv.noteTypes()
@@ -167,7 +169,7 @@ func (as *NodeNameSpace) DeleteNode(nid *ua.NodeID) ua.StatusCode {
 	if as.srv != nil {
 		keys = as.srv.methodKeysOf(as.Node(nid))
 	}
-	st := as.deleteNode(nid, mc)
+	st := as.deleteNode(nid, nil, mc)
 	if st == ua.StatusGood && as.srv != nil {
 		as.srv.unregisterMethodsOf(nid, keys)
 	}
@@ -175,19 +177,19 @@ func (as *NodeNameSpace) DeleteNode(nid *ua.NodeID) ua.StatusCode {
 	return st
 }
 
-// deleteNode is DeleteNode; it notes the changes in mc.
-func (as *NodeNameSpace) deleteNode(nid *ua.NodeID, mc *modelChanges) ua.StatusCode {
-	if as.Node(nid) != nil {
-		as.srv.historyNodeDeleted(nid)
-	}
+// deleteNode is DeleteNode; it notes the changes in mc. Unless want is nil, it
+// deletes the node nid only if it is want, not another put in its place, and
+// returns Bad_NodeIdUnknown otherwise.
+func (as *NodeNameSpace) deleteNode(nid *ua.NodeID, want *Node, mc *modelChanges) ua.StatusCode {
 	as.mu.Lock()
 	k := nid.String()
 	n, ok := as.m[k]
-	if !ok {
+	if !ok || want != nil && n != want {
 		as.mu.Unlock()
 		return ua.StatusBadNodeIDUnknown
 	}
 	delete(as.m, k)
+	nodeIncarnations.Add(1) // the NodeId has no incarnation now
 
 	// Remove from slice.
 	for i, node := range slices.Backward(as.nodes) {
@@ -197,6 +199,7 @@ func (as *NodeNameSpace) deleteNode(nid *ua.NodeID, mc *modelChanges) ua.StatusC
 		}
 	}
 	as.mu.Unlock()
+	as.srv.historyNodeDeleted(nid)
 	if n.hasSubtypes() {
 		as.srv.noteTypes()
 	}
@@ -238,7 +241,12 @@ func (as *NodeNameSpace) AddNewVariableStringNode(name string, value any) *Node 
 }
 
 func (as *NodeNameSpace) Attribute(id *ua.NodeID, attr ua.AttributeID) *ua.DataValue {
-	n := as.Node(id)
+	return as.attributeOf(as.Node(id), id, attr)
+}
+
+// attributeOf is Attribute of the node n, which an operation found for id
+// (nil for none).
+func (as *NodeNameSpace) attributeOf(n *Node, id *ua.NodeID, attr ua.AttributeID) *ua.DataValue {
 	if n == nil {
 		return &ua.DataValue{
 			EncodingMask:    ua.DataValueServerTimestamp | ua.DataValueStatusCode,
@@ -374,13 +382,42 @@ func (as *NodeNameSpace) Node(id *ua.NodeID) *Node {
 	if id == nil {
 		return nil
 	}
-	k := id.String()
+	return as.lookup(id)
+}
 
-	n := as.m[k]
-	if n == nil {
-		return nil
+// lookup returns the node id, nil if there is none; as.mu must be held. The
+// key of a numeric NodeId is put together without an allocation.
+func (as *NodeNameSpace) lookup(id *ua.NodeID) *Node {
+	switch id.Type() {
+	case ua.NodeIDTypeTwoByte, ua.NodeIDTypeFourByte, ua.NodeIDTypeNumeric:
+		var buf [32]byte
+		return as.m[string(numericKey(buf[:0], id))]
+	default:
+		return as.m[id.String()]
 	}
-	return n
+}
+
+// numericKey appends the key of the numeric NodeId id, id.String(), to b.
+func numericKey(b []byte, id *ua.NodeID) []byte {
+	if ns := id.Namespace(); ns != 0 {
+		b = append(b, "ns="...)
+		b = strconv.AppendUint(b, uint64(ns), 10)
+		b = append(b, ';')
+	}
+	b = append(b, "i="...)
+	return strconv.AppendUint(b, uint64(id.IntID()), 10)
+}
+
+// incarnation returns the node id and the number of its incarnation
+// (decision_binding.go), read together; nil and 0 if there is none.
+func (as *NodeNameSpace) incarnation(id *ua.NodeID) (*Node, uint64) {
+	as.mu.RLock()
+	defer as.mu.RUnlock()
+	n := as.lookup(id)
+	if n == nil {
+		return nil, 0
+	}
+	return n, n.incarnation.Load()
 }
 
 func (as *NodeNameSpace) Objects() *Node {
@@ -397,8 +434,12 @@ func (as *NodeNameSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 	// definitions below) take the read lock themselves, and a recursive
 	// RLock deadlocks as soon as a writer (AddNode/DeleteNode) is waiting.
 	as.srv.cfg.logger.Debug("browse request", "node_id", bd.NodeID, "result_mask", bd.ResultMask)
+	return as.browseOf(as.Node(bd.NodeID), bd)
+}
 
-	n := as.Node(bd.NodeID)
+// browseOf is Browse of the node n, which an operation found for bd.NodeID
+// (nil for none).
+func (as *NodeNameSpace) browseOf(n *Node, bd *ua.BrowseDescription) *ua.BrowseResult {
 	if n == nil {
 		return &ua.BrowseResult{StatusCode: ua.StatusBadNodeIDUnknown}
 	}
@@ -474,7 +515,12 @@ func (as *NodeNameSpace) SetID(id uint16) {
 	as.id = id
 }
 func (as *NodeNameSpace) SetAttribute(id *ua.NodeID, attr ua.AttributeID, val *ua.DataValue) ua.StatusCode {
-	n := as.Node(id)
+	return as.setAttributeOf(as.Node(id), id, attr, val)
+}
+
+// setAttributeOf is SetAttribute of the node n, which an operation found for
+// id (nil for none).
+func (as *NodeNameSpace) setAttributeOf(n *Node, id *ua.NodeID, attr ua.AttributeID, val *ua.DataValue) ua.StatusCode {
 	if n == nil {
 		return ua.StatusBadNodeIDUnknown
 	}

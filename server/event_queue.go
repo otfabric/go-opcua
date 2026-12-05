@@ -279,10 +279,11 @@ func (s *Subscription) takeEvents(limit int, l messageLimits, used int) (out []*
 	taken, more := s.takeQueued(limit, l, used)
 	for _, e := range taken {
 		if e.event != nil {
-			if !s.srv.srv.mayReceiveNow(e.item, e.event) || !s.srv.srv.mayStillSee(e.item, e.event) {
+			send, values := s.srv.srv.eventSendable(e.item, e.event)
+			if !send {
 				continue
 			}
-			if !s.srv.srv.maySeeNow(e.item, e.event) {
+			if !values {
 				e = e.withoutValues()
 			}
 			sent = append(sent, sentItem{item: e.item, event: e.event})

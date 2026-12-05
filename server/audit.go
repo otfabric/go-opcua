@@ -145,7 +145,29 @@ func (s *Server) mayReceive(item *MonitoredItem, event *BaseEvent) bool {
 // permissions but Browse (§8.56), and "Operations can only be performed on a Node
 // if the Client has the necessary Permissions and has satisfied all of the
 // AccessRestrictions" (Part 2 §3.1.1). A null SourceNode restricts nothing.
+//
+// The decision is bound to the session, its Roles, the permissions and the
+// Nodes of eventType and sourceNode (decisionBinding): one that a change of
+// them overtook is made again, with what holds then.
 func (s *Server) mayReceiveEvent(ctx context.Context, sess *session, ch channelsec.Security, eventType, sourceNode *ua.NodeID, audit bool) bool {
+	for range maxRedecisions {
+		b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeReceiveEvents, eventType, sourceNode)
+		if !s.decideReceiveEvent(ctx, sess, ch, eventType, sourceNode, audit) {
+			return false
+		}
+		switch s.holds(&b, ua.PermissionTypeReceiveEvents) {
+		case ua.StatusOK:
+			return true
+		case ua.StatusBadSessionClosed:
+			return false
+		default: // overtaken: decided again
+		}
+	}
+	return false
+}
+
+// decideReceiveEvent is the decision of mayReceiveEvent.
+func (s *Server) decideReceiveEvent(ctx context.Context, sess *session, ch channelsec.Security, eventType, sourceNode *ua.NodeID, audit bool) bool {
 	for _, nid := range []*ua.NodeID{eventType, sourceNode} {
 		if n := s.Node(nid); n != nil && accessRestrictionsFor(ch, n) != ua.StatusOK {
 			return false

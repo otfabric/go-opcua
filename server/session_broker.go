@@ -80,6 +80,11 @@ type session struct {
 	// them with sessionRoles or Roles.
 	rolesMu sync.RWMutex
 	roles   []*ua.NodeID
+	// lifeGen counts the activations and the changes of the user identity
+	// of the session, rolesGen the changes of its Roles: the decisions about
+	// its operations are bound to them (decision_binding.go). Both change
+	// with rolesMu held.
+	lifeGen, rolesGen atomic.Uint64
 	// mappedRoles are the roles of the RoleMapper at the last activation,
 	// and roleFacts what the mandatory roles and the rules of the managed
 	// RoleSet are evaluated against; both nil before it.

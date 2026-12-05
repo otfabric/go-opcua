@@ -280,6 +280,7 @@ func (m *pubsubModel) addCredential(kc *credential) {
 			{RoleID: ua.RoleConfigureAdmin.NodeID(), Permissions: read},
 		}
 		n.setMinimum()
+		n.permissionsChanged()
 		n.mu.Unlock()
 	}
 	if k.save != nil {

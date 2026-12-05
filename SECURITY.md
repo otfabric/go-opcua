@@ -58,6 +58,16 @@ with `runtime.Goexit`, which `recover` does not see. Whichever way it fails:
   subscription (it is deleted), a server connection (it is closed), a
   MonitoredItem (it reports `Bad_InternalError`).
 - An observer or a metric that fails changes no outcome.
+- An `EventHistoryProvider` other than the library's `Historian` is called on a
+  goroutine of its own, which the server waits for. One that panics or ends its
+  goroutine loses that event only, which is logged at Error with the provider
+  and not recorded; the goroutine that reported the event goes on. An audit
+  event is no exception: the operation it audits is answered as it was carried
+  out, and a session whose end it audits is ended with every step (the
+  `SessionEndGuard`s, which release the Locks of OPC 10000-100, the
+  `SessionObserver`, and the deletion of its subscriptions when CloseSession
+  asks for it). The goroutine that ends sessions that timed out or whose user
+  identity expired goes on after a panic of one of its steps.
 
 `ResourceMetrics.OnLimit` is called after the fact, on a goroutine of its own and
 with no lock of the server held: one that blocks, panics or ends its goroutine
@@ -96,7 +106,7 @@ PubSub ids are chosen by the peer: correlate with them, do not trust them.
 | Methods | Default | Restore the earlier access | Kind of the Authorizer |
 |---|---|---|---|
 | UAFX EstablishConnections, CloseConnections (since v1.50.0) | RolePermissions: Call for ConnectionAdmin, Browse for every session, where none are configured | RolePermissions of the Methods or their namespace; `fxserver.ConnectionOptions.LegacyConnectionPermissions` | none: RolePermissions only |
-| UAFX control of a ControlGroup | ConnectionAdmin | `ControlAuthorizer` | delegated: replaces the default Role, after the native checks |
+| UAFX control of a ControlGroup; InitLock of a Lock of a ControlGroup that is not controlled (since v1.54.0) | ConnectionAdmin | `ControlAuthorizer` (`ControlInitLock` for InitLock) | delegated: replaces the default Role, after the native checks |
 | UAFX ConnectionManager | ConfigureAdmin | `CMAuthorizer` | delegated, as above |
 | Push certificate management, with GetCertificates, CreateSelfSignedCertificate and DeleteCertificate since v1.50.0 | RolePermissions of SecurityAdmin, encrypted channel | RolePermissions of the Methods; `PushManagement.LegacyMethodPermissions` | `PushManagement.Authorizer`: delegated, as above; the channel check stays |
 

@@ -488,6 +488,10 @@ type Client struct {
 	// publishFaults counts the Publish requests in a row that failed
 	// without a pause of the publish loop.
 
+	// subRecoveries counts the recoveries in a row that the server asked for
+	// by answering a Publish request with Bad_SubscriptionIdInvalid, without
+	// a Publish request that succeeded in between. See paceSubscriptionRecovery.
+
 	// subRecoverCh wakes the connection monitor when a subscription was
 	// found to have ended on the server while the connection is fine. See
 	// recoverBrokenSubscriptions.
@@ -1598,7 +1602,7 @@ Subscribe creates a new OPC-UA subscription with the given parameters.
 
 The subscription receives data change and event notifications from the server. Notifications are delivered to notifyCh, each NotificationData of a NotificationMessage in the order received, and so are errors of the subscription.
 
-By default (DeliveryBlock) the client waits until notifyCh takes each notification, and until then processes no other Publish response, of this subscription or another one of the client: a consumer that does not keep up holds up every subscription of the client, and the server keeps the NotificationMessages it is not asked for. Nothing is dropped. The wait ends when the subscription is cancelled or the client is closed. Give notifyCh a buffer and read it promptly, or choose a delivery queue with [SubscriptionParameters](#type-subscriptionparameters).Delivery and DeliveryQueueSize: one goroutine of the subscription then hands the notifications to notifyCh, the client never waits for it, and what does not fit in the queue is dropped by the chosen policy and counted ([Subscription.DeliveryStats](#func-subscription-deliverystats)). The goroutine ends with [Subscription.Cancel](#func-subscription-cancel) and [Client.Close](#func-client-close). Do not close notifyCh while the subscription is in use. The client never closes it. If the application closes it anyway, the send that fails does not panic: the client logs an error, discards that notification and the later ones (counted in [Subscription.DeliveryStats](#func-subscription-deliverystats)) and cancels the subscription as [Subscription.Cancel](#func-subscription-cancel) does, deleting it on the server. A later Cancel by the application then returns the error the server answers for a subscription it does not know. The other subscriptions are not affected.
+By default (DeliveryBlock) the client waits until notifyCh takes each notification, and until then processes no other Publish response, of this subscription or another one of the client: a consumer that does not keep up holds up every subscription of the client, and the server keeps the NotificationMessages it is not asked for. No notification is dropped. The wait ends when the subscription is cancelled or the client is closed. The errors that Publish responses report for the subscription do not hold up the client: they are handed to notifyCh one at a time, and an error that arrives while one waits for notifyCh replaces the one waiting after it, which is counted as dropped ([Subscription.DeliveryStats](#func-subscription-deliverystats)). Give notifyCh a buffer and read it promptly, or choose a delivery queue with [SubscriptionParameters](#type-subscriptionparameters).Delivery and DeliveryQueueSize: one goroutine of the subscription then hands the notifications to notifyCh, the client never waits for it, and what does not fit in the queue is dropped by the chosen policy and counted ([Subscription.DeliveryStats](#func-subscription-deliverystats)). The goroutine ends with [Subscription.Cancel](#func-subscription-cancel) and [Client.Close](#func-client-close). Do not close notifyCh while the subscription is in use. The client never closes it. If the application closes it anyway, the send that fails does not panic: the client logs an error, discards that notification and the later ones (counted in [Subscription.DeliveryStats](#func-subscription-deliverystats)) and cancels the subscription as [Subscription.Cancel](#func-subscription-cancel) does, deleting it on the server. A later Cancel by the application then returns the error the server answers for a subscription it does not know. The other subscriptions are not affected.
 
 Parameters that have not been set use their defaults:
 
@@ -2220,7 +2224,7 @@ type DeliveryStats struct {
 }
 ```
 
-DeliveryStats describes the delivery of the notifications of a Subscription to its channel, see [Subscription.DeliveryStats](#func-subscription-deliverystats). The counters are those of the delivery queue. With DeliveryBlock there is none: they are 0, except Discarded, which counts the notifications that were not delivered because the application closed the channel.
+DeliveryStats describes the delivery of the notifications of a Subscription to its channel, see [Subscription.DeliveryStats](#func-subscription-deliverystats). The counters are those of the delivery queue. With DeliveryBlock there is none: they are 0, except Discarded, which counts the notifications that were not delivered because the application closed the channel, and Dropped, which counts the error notifications that a later error replaced before the channel took them: one error at a time waits for the channel.
 
 ### type DiscoveryResult
 
@@ -3700,6 +3704,12 @@ type Subscription struct {
 
 	// discarded counts, with DeliveryBlock, the notifications that were not
 	// delivered because the application closed Notifs.
+
+	// errMu guards errSending and errPending: with DeliveryBlock, the errors
+	// of the subscription are handed to Notifs one at a time by one goroutine
+	// (notifyError), and an error that arrives meanwhile waits in
+	// errPending, in place of the one waiting there, which is counted in
+	// errDropped.
 
 }
 ```

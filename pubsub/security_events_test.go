@@ -330,27 +330,37 @@ func TestSecurityObserverActionWriterSecurity(t *testing.T) {
 }
 
 // TestSecurityObserverMetaDataTooLarge: a DataSetMetaData announced in a
-// discovery response with more fields than a subscriber accepts is dropped
-// as undecodable, counted as a decode error and reported with the ids the
-// message claims.
+// discovery response with more than a subscriber accepts is dropped as
+// undecodable, counted as a decode error and reported with the ids the
+// message claims. It describes more namespaces than are accepted: one over
+// maxNetworkMetaDataFields fields takes megabytes and seconds to encode and
+// decode, under the race detector beyond the deadline of the event on a
+// loaded runner (TestNetworkMetaDataFieldCountIsBounded bounds the fields).
 func TestSecurityObserverMetaDataTooLarge(t *testing.T) {
 	t.Parallel()
 	rec := &secRecorder{}
 	f := subscriberOnly(t, nil, fastObserver(rec))
 	before := counters(t, f.p).DecodeErrors
-	md := &ua.DataSetMetaDataType{Name: "big", Fields: make([]*ua.FieldMetaData, maxNetworkMetaDataFields+1)}
-	for i := range md.Fields {
-		md.Fields[i] = &ua.FieldMetaData{Name: fmt.Sprintf("f%d", i), BuiltInType: uint8(ua.TypeIDInt32), ValueRank: -1}
+	md := &ua.DataSetMetaDataType{Name: "big", Namespaces: make([]string, maxNetworkMetaDataNamespaces+1),
+		Fields: []*ua.FieldMetaData{{Name: "f", BuiltInType: uint8(ua.TypeIDInt32), ValueRank: -1}}}
+	for i := range md.Namespaces {
+		md.Namespaces[i] = fmt.Sprint("urn:", i)
 	}
+	require.ErrorIs(t, checkNetworkMetaData(md), errMetaDataTooLarge)
 	f.send(&message.NetworkMessage{
 		Type: message.NetworkMessageDiscoveryResponse, UADPMask: ua.UADPNetworkMessageContentMaskPublisherID,
 		PublisherID: pub16(7),
 		Discovery:   &message.Discovery{Type: message.DiscoveryDataSetMetaData, DataSetWriterID: 20, MetaData: md, StatusCode: ua.StatusGood},
 	})
+	// The subscriber counts the drop for the observer before the decode
+	// error: from then on the next report has it.
+	require.Eventually(t, func() bool { return counters(t, f.p).DecodeErrors == before+1 }, 5*time.Second, time.Millisecond,
+		"the announcement is not a decode error")
 	e := rec.wait(t, SecurityMessagesDropped, DropDecode)
 	require.Equal(t, pub16(7), e.Keys.PublisherID)
 	require.True(t, e.Keys.HasPublisherID)
 	require.NotZero(t, e.Keys.Connection)
+	require.Equal(t, uint64(1), e.Count)
 	require.Equal(t, before+1, counters(t, f.p).DecodeErrors)
 }
 

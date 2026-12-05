@@ -37,6 +37,11 @@ type pathWalk struct {
 	srv *Server
 	// visible, if set, tells the Nodes that may be followed and returned.
 	visible func(*ua.NodeID) bool
+	// seen, if set, does so for a Node of this server as the walk found it:
+	// one that another Node took the NodeId of meanwhile is not followed.
+	seen func(*ua.NodeID, *Node) bool
+	// start, if set, is the starting Node as the decision about it found it.
+	start *Node
 	// left is the number of References that may still be looked at, typesLeft
 	// that of the References of types and InstanceDeclarations.
 	left, typesLeft int
@@ -131,6 +136,9 @@ func (w *pathWalk) targets(start *ua.NodeID, rp *ua.RelativePath) ([]*ua.BrowseP
 		}
 	}
 	first := w.srv.pathNode(start)
+	if w.start != nil && sameNodeID(start, w.start.ID()) {
+		first = &pathNode{id: w.start.ID(), node: w.start}
+	}
 	if first == nil {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
@@ -286,10 +294,40 @@ func (w *pathWalk) nodeMatches(n *Node, e pathElement, left *int) []*ua.Referenc
 		n.mu.RUnlock()
 		return nil
 	}
-	refs := append(matching(n.refs, e), matching(n.remoteRefs, e)...)
+	refs := slices.Concat(n.refs, n.remoteRefs)
 	n.mu.RUnlock()
-	// Without n.mu: the ReferenceTypes are Nodes too, as n may be.
-	return w.directed(refs, e)
+	// Without n.mu: the ReferenceTypes are Nodes too, as n may be, and the
+	// targets. A Reference is followed by the BrowseName of its target as it
+	// is now: a Node put in place of the one the Reference was made to has
+	// its own.
+	return w.directed(matchingNow(w.srv, refs, e), e)
+}
+
+// matchingNow is matching by the BrowseName that the Nodes of this server the
+// References lead to have now.
+func matchingNow(s *Server, refs References, e pathElement) []*ua.ReferenceDescription {
+	var out []*ua.ReferenceDescription
+	for _, r := range refs {
+		if r == nil || r.NodeID == nil || r.NodeID.NodeID == nil || r.BrowseName == nil {
+			continue
+		}
+		name := r.BrowseName
+		if r.NodeID.ServerIndex == 0 {
+			if t := s.Node(r.NodeID.NodeID); t != nil {
+				if bn := t.BrowseName(); bn != nil && bn.Name != "" {
+					name = bn
+				}
+			}
+		}
+		if name.Name != e.TargetName.Name || name.NamespaceIndex != e.TargetName.NamespaceIndex {
+			continue
+		}
+		if e.types != nil && (r.ReferenceTypeID == nil || !e.types[r.ReferenceTypeID.String()]) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // matching returns those of refs with the BrowseName and a ReferenceType of an
@@ -334,6 +372,9 @@ func (w *pathWalk) target(r *ua.ReferenceDescription) *pathNode {
 	}
 	n := w.srv.pathNode(e.NodeID)
 	if n == nil || w.visible != nil && !w.visible(n.id) {
+		return nil
+	}
+	if w.seen != nil && !w.seen(n.id, n.node) {
 		return nil
 	}
 	return n

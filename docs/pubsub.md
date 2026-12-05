@@ -1038,6 +1038,42 @@ MaxPastKeyCount, folder) returns its SecurityGroupId and NodeId with
 §8.5.2). GetSecurityGroup of an unknown SecurityGroupId is `Bad_NoMatch`
 (§8.3.3).
 
+A KeyService keeps at most 256 SecurityGroups (`security.WithMaxSecurityGroups`,
+`security.DefaultMaxSecurityGroups`) with at most 64 MiB of key material and
+configuration together (`security.WithMaxKeyBytes`, `security.DefaultMaxKeyBytes`). A
+SecurityGroup counts for the most keys it keeps, `MaxPastKeyCount` + 1 +
+`MaxFutureKeyCount`, times the key length of its SecurityPolicy (68 bytes for
+PubSub-Aes256-CTR, 52 for PubSub-Aes128-CTR), for the future keys above a
+smaller `MaxFutureKeyCount` that a modification left, and for its SecurityGroupId,
+SecurityGroupFolder names, RolePermissions and GroupProperties; the memory of the
+keys is about twice their key material. The server keeps at most 256
+SecurityGroupFolders (`security.WithMaxSecurityGroupFolders`; every folder counts,
+those made for the folder of a SecurityGroup too, which are not refused), and each
+`KeyPusher` at most 256 push targets and 256 push target folders
+(`security.WithMaxPushTargets`, `security.WithMaxPushTargetFolders`, options of its
+KeyService; every folder of a path counts). The PushTargetProperties of a push
+target take at most 64 KiB encoded (`Bad_InvalidArgument`). AddSecurityGroupFolder,
+AddPushTarget, AddPushTargetFolder, `KeyPusher.AddPushTarget`, `KeyPusher.AddFolder`
+and the push targets of a CloseAndUpdate or `UpdateConfiguration` above a limit are
+`Bad_ResourceUnavailable` (`security.ErrPushTargetLimit`) before a node is made. Ten past and ten future keys of 256
+SecurityGroups of PubSub-Aes256-CTR take 357 KiB. The Method AddSecurityGroup,
+`KeyService.AddSecurityGroup` and a CloseAndUpdate or `UpdateConfiguration` that
+would go above a limit are `Bad_ResourceUnavailable` ("all resources were in
+use", OPC 10000-4 §7.38.2; Part 14 §8.5.2 names no code for it,
+`security.ErrSecurityGroupLimit`) before keys are generated, and change nothing;
+an id in use stays `Bad_NodeIdExists` or `Good_DataIgnored`. RemoveSecurityGroup
+frees a place. The SecurityGroups there keep their keys: what `OpenKeyService`
+loads is not refused, and a change that makes no more SecurityGroups or key
+material is made above a limit too. `KeyService.LimitRefusals` counts the
+refusals of the KeyService and its KeyPushers (`KeyService.Limits` has the
+limits); a server with `EnableSecurityKeyService` logs them, and those of
+AddSecurityGroupFolder, at Warn, at most once a minute, after the Method released
+its locks. `math.MaxInt` and
+`math.MaxInt64` set no limit, as before v1.54.0: the SecurityGroups, folders, push
+targets and their nodes are then bounded only by the memory of the process, and
+every caller the Authorizer allows to add them (`security.DefaultAuthorizer`:
+every one with a user identity) can use it up.
+
 SecurityGroups are in SecurityGroupFolders (`SecurityGroupFolder` of the
 `SecurityGroupConfig`, or AddSecurityGroupFolder), which their parent folder
 organizes (§8.5.1). RemoveSecurityGroupFolder removes the SecurityGroups and

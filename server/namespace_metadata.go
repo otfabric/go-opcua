@@ -239,6 +239,7 @@ func (s *Server) storeDefaults(idx uint16, d NamespaceDefaults, fromModel bool) 
 		m[idx] = &nsDefaults{NamespaceDefaults: d, fromModel: fromModel}
 	}
 	s.nsMeta.defaults.Store(&m)
+	s.permissionsChanged()
 }
 
 // namespaceDefaults returns the defaults of the namespace idx, nil if it has

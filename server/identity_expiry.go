@@ -226,6 +226,7 @@ func (s *session) expireIdentity(anonymous ua.IdentityToken, now time.Time, gran
 		return false
 	}
 	s.identityToken, s.issued, s.identityExpires = anonymous, issuedUser{}, time.Time{}
+	s.lifeGen.Add(1)
 	grant()
 	return true
 }

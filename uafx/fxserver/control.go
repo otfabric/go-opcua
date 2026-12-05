@@ -47,10 +47,13 @@ import (
 // stands for more than 4096 nodes makes EnableConnections fail rather
 // than leave a part of it unprotected.
 //
-// Establishing, releasing and reassigning control and breaking a Lock need
-// the ControlAuthorizer of ConnectionOptions; without one, the well-known
-// Role ConnectionAdmin (§5.9), as §6.5.3 to §6.5.5 recommend for the
-// ControlGroup Methods and OPC 10000-100 §7.8 for BreakLock.
+// Establishing, releasing and reassigning control, taking a Lock of a
+// ControlGroup that is not controlled with InitLock, and breaking a Lock
+// need the ControlAuthorizer of ConnectionOptions; without one, the
+// well-known Role ConnectionAdmin (§5.9), as §6.5.3 to §6.5.5 recommend for
+// the ControlGroup Methods, whose EstablishControl takes the same Locks, and
+// OPC 10000-100 §7.8 for BreakLock. OPC 10000-100 §7.2 answers a caller
+// without the permission with Bad_UserAccessDenied.
 
 // ControlOperation is an operation of a ControlGroup a ControlAuthorizer
 // decides.
@@ -76,6 +79,11 @@ const (
 	// ConnectionEndpoint (§6.2.4.3.7), a Variable of a Lock that endpoint
 	// holds.
 	ControlWriteAsEndpoint
+	// ControlInitLock is InitLock (OPC 10000-100 §7.5) of a Lock of a
+	// ControlGroup that is not controlled. The Locks of a controlled
+	// ControlGroup are its controller's (Part 81 §6.5.2), whose InitLock
+	// is not asked about.
+	ControlInitLock
 )
 
 // String returns the name of the Method.
@@ -93,6 +101,8 @@ func (o ControlOperation) String() string {
 		return "CloseConnections"
 	case ControlWriteAsEndpoint:
 		return "SetConfigurationDataCmd"
+	case ControlInitLock:
+		return "InitLock"
 	}
 	return "ControlOperation(" + strconv.Itoa(int(o)) + ")"
 }
@@ -102,8 +112,8 @@ type ControlRequest struct {
 	Operation ControlOperation
 	// Group is the ControlGroup.
 	Group *ua.NodeID
-	// Lock is the Lock of BreakLock and ControlWriteAsEndpoint; nil for
-	// the other operations.
+	// Lock is the Lock of InitLock, BreakLock and ControlWriteAsEndpoint;
+	// nil for the other operations.
 	Lock *ua.NodeID
 	// Endpoint is the ConnectionEndpoint of ControlCloseRemove and
 	// ControlWriteAsEndpoint; nil for the other operations.
@@ -136,8 +146,9 @@ type ControlAuthorizer func(ctx context.Context, r ControlRequest) ua.StatusCode
 
 // ConnectionAdmin returns the NodeId of the well-known Role ConnectionAdmin
 // (Part 81 §5.9) in the Data namespace, which a [server.RoleMapper] grants
-// to the sessions that may establish, release and reassign control and
-// break Locks without a ControlAuthorizer; nil without a Data namespace.
+// to the sessions that may establish, release and reassign control, take
+// the Locks of a ControlGroup that is not controlled and break Locks
+// without a ControlAuthorizer; nil without a Data namespace.
 func (n Namespaces) ConnectionAdmin() *ua.NodeID {
 	if n.Data == 0 {
 		return nil
@@ -195,6 +206,16 @@ type lockOwner struct {
 	// session is the session that took it for a client: the Lock goes
 	// when the session ends (OPC 10000-100 §7.2).
 	session *ua.NodeID
+	// bound: the client is its ApplicationUri, and the sessions whose
+	// client certificate the server validated for that ApplicationUri
+	// (server.Session.ClientTrusted) are the client. Otherwise the client
+	// is the session alone: without an authenticated certificate any
+	// client may send any ApplicationUri in CreateSession.
+	bound bool
+	// ended: the session of a controller that is not bound has ended. No
+	// request is the controller any more; ReleaseControl and
+	// ReassignControl are for whom authorize allows (mayChange).
+	ended bool
 }
 
 // same reports whether o and p are the same owner.
@@ -204,10 +225,20 @@ func (o *lockOwner) same(p *lockOwner) bool {
 		return o == p
 	case o.endpoint != nil || p.endpoint != nil:
 		return o.endpoint == p.endpoint
-	case o.client != "" || p.client != "":
-		return o.client == p.client
+	case o.bound || p.bound:
+		return o.bound && p.bound && o.client == p.client
 	}
 	return o.session != nil && o.session.Equal(p.session)
+}
+
+// isClient reports whether a request of the session sid, whose client sent
+// the ApplicationUri uri and whose certificate the server validated when
+// trusted, comes from the client owner o.
+func (o *lockOwner) isClient(sid, uri string, trusted bool) bool {
+	if o.bound {
+		return trusted && uri == o.client
+	}
+	return o.session != nil && o.session.String() == sid
 }
 
 // itemLock is the Lock of a ControlItemFolder (Part 81 §6.5.6).
@@ -501,6 +532,7 @@ type actor struct {
 	endpoint *endpoint
 	client   string
 	session  string
+	trusted  bool // server.Session.ClientTrusted
 }
 
 func actorOf(ctx context.Context, sess *server.Session) actor {
@@ -509,10 +541,7 @@ func actorOf(ctx context.Context, sess *server.Session) actor {
 		a.endpoint = actingEndpoint(ctx)
 	}
 	if sess != nil {
-		a.client = sess.ClientApplicationURI()
-		if id := sess.ID(); id != nil {
-			a.session = id.String()
-		}
+		a.client, a.session, a.trusted = sess.ClientApplicationURI(), sess.ID().String(), sess.ClientTrusted()
 	}
 	return a
 }
@@ -520,13 +549,10 @@ func actorOf(ctx context.Context, sess *server.Session) actor {
 // permits reports whether the Lock of ListToRestrict owned by o lets a
 // write or call of a, as isOwner does for a request.
 func (o *lockOwner) permits(a actor) bool {
-	switch {
-	case o.endpoint != nil:
+	if o.endpoint != nil {
 		return a.endpoint == o.endpoint
-	case o.client != "":
-		return a.endpoint == nil && a.client == o.client
 	}
-	return a.endpoint == nil && o.session != nil && o.session.String() == a.session
+	return a.endpoint == nil && o.isClient(a.session, a.client, a.trusted)
 }
 
 // prevented reports whether l, held by o, would prevent a write or call
@@ -648,6 +674,11 @@ func (g lockGuard) SessionEnded(sess *server.Session) {
 			changed = append(changed, l)
 		}
 	}
+	for _, g := range c.ctl.groups {
+		if o := g.controller; o != nil && o.endpoint == nil && !o.bound && sid.Equal(o.session) {
+			o.ended = true
+		}
+	}
 	c.ctl.mu.Unlock()
 	c.showLock(changed...)
 }
@@ -661,10 +692,7 @@ func isOwner(ctx context.Context, sess *server.Session, o *lockOwner) bool {
 	if sess == nil {
 		return false
 	}
-	if o.client != "" {
-		return sess.ClientApplicationURI() == o.client
-	}
-	return o.session != nil && o.session.Equal(sess.ID())
+	return o.isClient(sess.ID().String(), sess.ClientApplicationURI(), sess.ClientTrusted())
 }
 
 // callerOwns reports whether the caller of a Method is o.
@@ -676,10 +704,7 @@ func callerOwns(ctx context.Context, o *lockOwner) bool {
 	if !ok {
 		return false
 	}
-	if o.client != "" {
-		return mc.ClientApplicationURI == o.client
-	}
-	return o.session != nil && o.session.Equal(mc.SessionID)
+	return o.isClient(mc.SessionID.String(), mc.ClientApplicationURI, mc.ClientTrusted)
 }
 
 // --- Locks ------------------------------------------------------------------
@@ -802,22 +827,37 @@ func (c *Connections) lockHandler(l *itemLock, f func(ctx context.Context, l *it
 	}
 }
 
-// callerOwner is the owner the caller of a Method becomes: its client.
+// callerOwner is the owner the caller of a Method becomes: its client,
+// which is its application where the server validated the certificate
+// for its ApplicationUri, else its session.
 func callerOwner(ctx context.Context) *lockOwner {
 	o := &lockOwner{}
 	if mc, ok := server.MethodCallerFromContext(ctx); ok {
 		o.client, o.session, o.user = mc.ClientApplicationURI, mc.SessionID, userOf(mc.Identity)
+		o.bound = mc.ClientTrusted && mc.ClientApplicationURI != ""
 	}
 	return o
 }
 
 // initLock is InitLock (OPC 10000-100 §7.5). The LockingServices of a
-// controlled ControlGroup are its controller's (Part 81 §6.5.2).
+// controlled ControlGroup are its controller's (Part 81 §6.5.2); those of
+// one that is not controlled are for whom authorize allows, as
+// EstablishControl, which takes the same Locks. authorize runs without
+// c.ctl.mu, as for BreakLock; a controller that changed meanwhile refuses,
+// since what was decided was about the other.
 func (c *Connections) initLock(ctx context.Context, l *itemLock) (int32, ua.StatusCode) {
 	o := callerOwner(ctx)
 	c.ctl.mu.Lock()
+	ctl := l.group.controller
+	c.ctl.mu.Unlock()
+	if ctl == nil {
+		if sc := c.authorize(ctx, ControlRequest{Operation: ControlInitLock, Group: l.group.id, Lock: l.id}); sc != ua.StatusOK {
+			return 0, sc
+		}
+	}
+	c.ctl.mu.Lock()
 	defer c.ctl.mu.Unlock()
-	if g := l.group.controller; g != nil && (g.endpoint != nil || !callerOwns(ctx, g)) {
+	if g := l.group.controller; g != ctl || (g != nil && (g.endpoint != nil || !callerOwns(ctx, g))) {
 		return 0, ua.StatusBadUserAccessDenied
 	}
 	if l.owner != nil || c.conflict(l, o) || l.prevented(o) {
@@ -884,9 +924,11 @@ func (c *Connections) groupHandler(g *controlGroup, f func(ctx context.Context, 
 
 // ownerOf returns the owner a LockContext names (Part 81 Table 64): the
 // ConnectionEndpoint whose NodeId it is in string form, or the client of
-// that ApplicationUri; the caller's client for a null or empty one. It is
-// nil for the NodeId of a node that is not a ConnectionEndpoint of the
-// server.
+// that ApplicationUri; the caller's client for a null or empty one, or for
+// its own ApplicationUri. The client of another ApplicationUri is bound:
+// only the sessions whose certificate the server validated for it are that
+// client. It is nil for the NodeId of a node that is not a
+// ConnectionEndpoint of the server.
 func (c *Connections) ownerOf(ctx context.Context, lc string) *lockOwner {
 	o := callerOwner(ctx)
 	if lc == "" {
@@ -901,7 +943,9 @@ func (c *Connections) ownerOf(ctx context.Context, lc string) *lockOwner {
 		}
 		return &lockOwner{client: lc, user: endpointLockingUser, endpoint: e}
 	}
-	o.client = lc
+	if lc != o.client {
+		o.client, o.bound = lc, true
+	}
 	return o
 }
 
@@ -967,7 +1011,9 @@ func (c *Connections) releaseControl(ctx context.Context, g *controlGroup, args 
 // mayChange reports whether the caller may release or reassign the control
 // of g: its controller, or the owner of its Locks when it has none. A
 // ConnectionEndpoint's are changed only by EstablishConnections and
-// CloseConnections acting as it (Part 81 §6.5.2).
+// CloseConnections acting as it (Part 81 §6.5.2). A controller whose session
+// ended and that no other session is (lockOwner.ended) does not count: the
+// caller authorize allowed ends its control.
 func (c *Connections) mayChange(ctx context.Context, g *controlGroup) ua.StatusCode {
 	c.ctl.mu.Lock()
 	defer c.ctl.mu.Unlock()
@@ -976,7 +1022,7 @@ func (c *Connections) mayChange(ctx context.Context, g *controlGroup) ua.StatusC
 		owners = append(owners, l.owner)
 	}
 	for _, o := range owners {
-		if o != nil && !callerOwns(ctx, o) {
+		if o != nil && !o.ended && !callerOwns(ctx, o) {
 			return ua.StatusBadUserAccessDenied
 		}
 	}

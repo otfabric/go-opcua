@@ -85,6 +85,12 @@ type SecurityKeyService struct {
 	closing bool
 	calls   int
 	kept    atomic.Pointer[sksContent] // of a closed service, see Close
+	// limitLogged is when refusals at the limits of ks were logged last
+	// (UnixNano), see limitLog.
+	limitLogged atomic.Int64
+	// folderRefusals are the AddSecurityGroupFolder refused at the limit
+	// of pubsubsec.WithMaxSecurityGroupFolders.
+	folderRefusals atomic.Uint64
 
 	mu      sync.Mutex
 	groups  map[string]*Node // SecurityGroupId -> SecurityGroup node
@@ -130,7 +136,10 @@ type SecurityKeyService struct {
 // 292 years to the limit, and takes a KeyLifetime of 0 as 1 hour, a
 // MaxFutureKeyCount of 0 as 2 and a null or empty SecurityPolicyUri as that of
 // PubSub-Aes256-CTR, the first of the SupportedSecurityPolicyUris of
-// PublishSubscribe.SecurityGroups (§8.5.1).
+// PublishSubscribe.SecurityGroups (§8.5.1). Above the limits of ks
+// (pubsubsec.Limits) AddSecurityGroup, AddSecurityGroupFolder, AddPushTarget
+// and AddPushTargetFolder are Bad_ResourceUnavailable and add nothing; the
+// server logs such refusals at Warn, at most once a minute.
 //
 // GetSecurityKeys and GetSecurityGroup only run over an encrypted
 // channel (§8.3.2), the other methods, which carry no keys, over a Sign channel too
@@ -604,11 +613,42 @@ const (
 	maxSecurityGroupKeys = 0xfffe
 )
 
+// limitLogInterval is the least time between two logs of refusals at the
+// limits of the KeyService of a SecurityKeyService.
+const limitLogInterval = time.Minute
+
+// limitLog returns a function, for a Method that may add SecurityGroups,
+// SecurityGroupFolders, push targets or push target folders, that logs the
+// refusals at the limits of the KeyService (pubsubsec.ErrSecurityGroupLimit,
+// pubsubsec.ErrPushTargetLimit, pubsubsec.WithMaxSecurityGroupFolders) since,
+// at most once per limitLogInterval. The Method runs it after it released
+// its locks. h may be nil.
+func (h *SecurityKeyService) limitLog() func() {
+	if h == nil || h.ks == nil {
+		return func() {}
+	}
+	refusals := func() uint64 { return h.ks.LimitRefusals() + h.folderRefusals.Load() }
+	before := refusals()
+	return func() {
+		n := refusals()
+		if n == before {
+			return
+		}
+		now, last := time.Now().UnixNano(), h.limitLogged.Load()
+		if last != 0 && now-last < int64(limitLogInterval) || !h.limitLogged.CompareAndSwap(last, now) {
+			return
+		}
+		h.srv.cfg.logger.Warn("pubsub: SKS configuration refused at the limits of the KeyService (pubsubsec.Limits)",
+			"refused_total", n)
+	}
+}
+
 // addSecurityGroup is AddSecurityGroup (Part 14 §8.5.2): "If a null or empty
 // String is passed in, the SKS sets the default SecurityPolicyUri", that of
 // PubSub-Aes256-CTR. A SecurityPolicyUri that "is not supported by the SKS" is
 // Bad_InvalidArgument.
 func (h *SecurityKeyService) addSecurityGroup(ctx context.Context, folder, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	defer h.limitLog()()
 	var in uamethod.SecurityGroupFolderTypeAddSecurityGroupInput
 	c, st := signedCall(ctx, uamethod.SecurityGroupFolderTypeAddSecurityGroup, args, &in)
 	if st != ua.StatusOK {

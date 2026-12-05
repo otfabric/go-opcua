@@ -119,27 +119,65 @@ type valueWriteJob struct {
 	index  int
 	writer ValueWriter
 	write  *ValueWrite
-	// check checks a Write that may have waited again, nil for none.
-	check func(ctx context.Context) ua.StatusCode
+	// node is the Variable whose writer the Write service took, as it was
+	// when the Write was authorized.
+	node nodeRef
+	// check checks a Write that may have waited again, nil for none. When
+	// it allows it, done tells the OperationGuards that the write is over.
+	check func(ctx context.Context) (st ua.StatusCode, done func())
 }
 
-// mayStillWrite checks whether sess may write the Value of nid over sc, as the
-// Write service did before. The Guards were told of the Write, which is not over.
-func (s *Server) mayStillWrite(ctx context.Context, sc *uasc.SecureChannel, sess *session, nid *ua.NodeID) ua.StatusCode {
+// writtenNode returns the Variable node of a Write of nid that b authorized
+// (b may bind nothing): the one b is bound to, else the one the address space
+// holds now if it is node, the Node the Write service found.
+func (s *Server) writtenNode(b *decisionBinding, nid *ua.NodeID, node *Node) nodeRef {
+	if b.bound && b.nodes[0].tracked {
+		return b.nodes[0]
+	}
+	if ref := s.nodeRefOf(nid); ref.n == node {
+		return ref
+	}
+	return nodeRef{n: node, tracked: true} // replaced already: matches nothing
+}
+
+// mayStillWrite checks whether sess may write the Value of the Variable of j
+// over sc, as the Write service did before: the AccessController and the Guards
+// are asked again, and the Variable must still be the one whose writer j has.
+// The Guards were told of the Write, which is not over; done tells those that
+// allowed it again that the write is over.
+func (s *Server) mayStillWrite(ctx context.Context, sc *uasc.SecureChannel, sess *session, j valueWriteJob) (ua.StatusCode, func()) {
+	nid := j.write.NodeID
 	if !s.sb.has(sess) {
-		return ua.StatusBadSessionClosed
+		return ua.StatusBadSessionClosed, noDone
 	}
 	n := s.Node(nid)
 	if n == nil {
-		return ua.StatusBadNodeIDUnknown
+		return ua.StatusBadNodeIDUnknown, noDone
+	}
+	// The checks are made again for the Variable whose writer j has, and
+	// bound to it.
+	bound := s.bindDecision(sess, ua.PermissionTypeWrite, nid)
+	if j.node.tracked && bound.nodes[0] != j.node {
+		return ua.StatusBadUserAccessDenied, noDone
 	}
 	if st := s.mayWriteAttribute(ctx, sess, nid, ua.AttributeIDValue); st != ua.StatusOK {
-		return st
+		return st, noDone
 	}
-	if st := s.checkAccessRestrictions(sc, n); st != ua.StatusOK {
-		return st
+	st, done := s.guardWrite(ctx, sess, nid)
+	if st == ua.StatusOK {
+		st = s.holds(&bound, ua.PermissionTypeWrite)
 	}
-	return n.AccessStatus(ua.AccessLevelTypeCurrentWrite)
+	if st == ua.StatusOK {
+		st = s.checkAccessRestrictions(sc, n)
+	}
+	if st == ua.StatusOK {
+		st = n.AccessStatus(ua.AccessLevelTypeCurrentWrite)
+	}
+	if st != ua.StatusOK {
+		done()
+		return st, noDone
+	}
+	return ua.StatusOK, done
 }
 
 // writeQueue orders the deferred Writes of one session.
@@ -221,9 +259,11 @@ func (s *Server) callValueWriter(ctx context.Context, j valueWriteJob) (st ua.St
 		}
 	}()
 	if j.check != nil {
-		if st := j.check(ctx); st != ua.StatusOK {
+		st, done := j.check(ctx)
+		if st != ua.StatusOK {
 			return st
 		}
+		defer done()
 	}
 	return j.writer(ctx, j.write)
 }

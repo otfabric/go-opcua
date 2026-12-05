@@ -135,9 +135,10 @@ func TestSetHistorianAggregateFunctionsFail(t *testing.T) {
 	}
 }
 
-// TestSetHistorianEventFails: an event history that panics or ends the
-// goroutine while the AggregateFunctions folder changes leaves the new
-// provider set and no lock held; the next call completes the folder.
+// TestSetHistorianEventFails: an event history that panics or ends its
+// goroutine while the AggregateFunctions folder changes loses that event only
+// (recordEvent): the new provider is set, no lock is held, and the next call
+// completes the folder.
 func TestSetHistorianEventFails(t *testing.T) {
 	for _, how := range bothFailures {
 		t.Run(string(how), func(t *testing.T) {
@@ -146,7 +147,8 @@ func TestSetHistorianEventFails(t *testing.T) {
 			folder := organized(s)
 			s.ns0().(*NodeNameSpace).AddNodeVersion(s.Node(ua.NewNumericNodeID(0, aggregateFunctionsFolder)))
 			h.arm(how)
-			require.False(t, callReturns(t, func() { s.SetHistorian(exitingAggregatesNone{h}) }))
+			require.True(t, callReturns(t, func() { s.SetHistorian(exitingAggregatesNone{h}) }))
+			require.Nil(t, h.how.Load(), "the event history failed on the event")
 			got, _ := s.history()
 			require.Same(t, h, got.(exitingAggregatesNone).exitingEvents)
 			require.True(t, callReturns(t, func() { s.SetHistorian(h) }))
@@ -160,16 +162,17 @@ type exitingAggregatesNone struct{ *exitingEvents }
 
 func (exitingAggregatesNone) AggregateFunctions() []*ua.NodeID { return nil }
 
-// TestAddConditionFirstEventFails: a consumer of the first event of a
-// condition that panics or ends the goroutine leaves the condition added and
-// usable.
+// TestAddConditionFirstEventFails: an event history that panics or ends its
+// goroutine on the first event of a condition loses that event only: the
+// condition is added and usable.
 func TestAddConditionFirstEventFails(t *testing.T) {
 	for _, how := range bothFailures {
 		t.Run(string(how), func(t *testing.T) {
 			s, _, src := alarmTestServer(t)
 			h := eventHistoryOf(t, s, src.ID())
 			h.arm(how)
-			require.False(t, callReturns(t, func() { _, _ = s.AddCondition(ConditionConfig{Name: "A", Source: src.ID()}) }))
+			require.True(t, callReturns(t, func() { _, _ = s.AddCondition(ConditionConfig{Name: "A", Source: src.ID()}) }))
+			require.Nil(t, h.how.Load(), "the event history failed on the event")
 			conds := s.Conditions()
 			require.Len(t, conds, 1)
 			c := conds[0]
@@ -245,9 +248,10 @@ func TestConfigurationVersionValueFails(t *testing.T) {
 	}
 }
 
-// TestMirrorEventFails: an event history that panics or ends the goroutine
-// while the mirror of a reader is made leaves no lock held, and the next
-// DataSet completes the mirror with the nodes made before: none twice.
+// TestMirrorEventFails: an event history that panics or ends its goroutine
+// while the mirror of a reader is made loses that event only: no lock is held,
+// and the next DataSet completes the mirror with the nodes made before: none
+// twice.
 func TestMirrorEventFails(t *testing.T) {
 	for _, how := range bothFailures {
 		t.Run(string(how), func(t *testing.T) {
@@ -265,7 +269,8 @@ func TestMirrorEventFails(t *testing.T) {
 				Fields: []pubsub.ReceivedField{{Name: "x", Value: DataValueFromValue(int32(1))}}}
 
 			h.arm(how)
-			require.False(t, callReturns(t, func() { _ = s.writeMirror(mw) }))
+			require.True(t, callReturns(t, func() { _ = s.writeMirror(mw) }))
+			require.Nil(t, h.how.Load(), "the event history failed on the event")
 			var err error
 			require.True(t, callReturns(t, func() { err = s.writeMirror(mw) }))
 			require.NoError(t, err)
@@ -285,9 +290,10 @@ func TestMirrorEventFails(t *testing.T) {
 	}
 }
 
-// TestSKSGroupMoveEventFails: an event history that panics or ends the
-// goroutine while the node of a SecurityGroup moves to another folder leaves
-// no lock held; the node is in its new folder, and the next move completes.
+// TestSKSGroupMoveEventFails: an event history that panics or ends its
+// goroutine while the node of a SecurityGroup moves to another folder loses
+// that event only: no lock is held, the node is in its new folder, and the
+// next move completes.
 func TestSKSGroupMoveEventFails(t *testing.T) {
 	for _, how := range bothFailures {
 		t.Run(string(how), func(t *testing.T) {
@@ -311,7 +317,8 @@ func TestSKSGroupMoveEventFails(t *testing.T) {
 			}
 
 			ev.arm(how)
-			require.False(t, callReturns(t, func() { move("b") }))
+			require.True(t, callReturns(t, func() { move("b") }))
+			require.Nil(t, ev.how.Load(), "the event history failed on the event")
 			require.True(t, hasForwardRef(folderOf("b"), g.ID(), id.HasComponent))
 			require.True(t, callReturns(t, func() { move("c") }))
 			for name, in := range map[string]bool{"a": false, "b": false, "c": true} {
@@ -321,9 +328,10 @@ func TestSKSGroupMoveEventFails(t *testing.T) {
 	}
 }
 
-// TestSKSPushTargetEventFails: an event history that panics or ends the
-// goroutine while the node of a push target is added leaves no lock held,
-// and the next change completes the node: one node, in its folder.
+// TestSKSPushTargetEventFails: an event history that panics or ends its
+// goroutine while the node of a push target is added loses that event only:
+// no lock is held, and the next change completes the node: one node, in its
+// folder.
 func TestSKSPushTargetEventFails(t *testing.T) {
 	for _, how := range bothFailures {
 		t.Run(string(how), func(t *testing.T) {
@@ -334,7 +342,8 @@ func TestSKSPushTargetEventFails(t *testing.T) {
 				RequestedKeyCount: 3, RetryInterval: time.Hour}
 
 			ev.arm(how)
-			require.False(t, callReturns(t, func() { _ = p.AddPushTarget(tgt) }))
+			require.True(t, callReturns(t, func() { _ = p.AddPushTarget(tgt) }))
+			require.Nil(t, ev.how.Load(), "the event history failed on the event")
 			other := tgt
 			other.ApplicationURI = "urn:b"
 			var err error
@@ -358,9 +367,9 @@ func TestSKSPushTargetEventFails(t *testing.T) {
 	}
 }
 
-// TestSKSPushTargetRemoveEventFails: an event history that panics or ends the
-// goroutine while the node of a removed push target is deleted leaves no
-// lock held; the next sync deletes it.
+// TestSKSPushTargetRemoveEventFails: an event history that panics or ends its
+// goroutine while the node of a removed push target is deleted loses that
+// event only: no lock is held, and the next sync completes the deletion.
 func TestSKSPushTargetRemoveEventFails(t *testing.T) {
 	for _, how := range bothFailures {
 		t.Run(string(how), func(t *testing.T) {
@@ -376,7 +385,8 @@ func TestSKSPushTargetRemoveEventFails(t *testing.T) {
 			h.ns.AddNodeVersion(h.push.root)
 
 			ev.arm(how)
-			require.False(t, callReturns(t, func() { _ = p.RemovePushTarget("urn:a") }))
+			require.True(t, callReturns(t, func() { _ = p.RemovePushTarget("urn:a") }))
+			require.Nil(t, ev.how.Load(), "the event history failed on the event")
 			require.True(t, callReturns(t, func() { _ = p.RemoveFolder("f") }))
 			h.mu.Lock()
 			defer h.mu.Unlock()

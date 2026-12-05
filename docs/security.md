@@ -1394,6 +1394,9 @@ ApplicationsExclude and EndpointsExclude. What it means for security:
   `WithClientCertificateValidator` or
   push management) on a signed channel: a certificate accepted only through
   `WithInsecureAcceptUntrustedClientCertificates` does not count as trusted.
+  `Session.ClientTrusted` and `MethodCaller.ClientTrusted` report such a
+  session; the owners of UAFX ControlGroup Locks follow the same rule
+  ([UAFX guide](uafx.md#controlgroups)).
 - Role and GroupId rules read the `roles` and `groups` claims of a JWT
   (Part 6 §6.5.2.3) the `IssuedTokenValidator` accepted; they are refused
   unless the server's issued token policy is `IssuedTokenTypeJWT`.
@@ -1455,7 +1458,7 @@ What needs a Role, with the NodeSets that the library ships:
 |---|---|
 | PubSub configuration Methods and changes through the PubSubConfiguration file, and the UAFX connections that configure PubSub for the client | ConfigureAdmin |
 | UAFX EstablishConnections and CloseConnections, from v1.50.0 and unless the NodeSet, the application or the DefaultRolePermissions of their namespace give them RolePermissions ([UAFX guide](uafx.md#who-may-call-them)) | ConnectionAdmin (of the UAFX Data namespace) |
-| UAFX control of a ControlGroup and BreakLock, unless a `ControlAuthorizer` decides | ConnectionAdmin |
+| UAFX control of a ControlGroup, InitLock of a Lock of a ControlGroup that is not controlled (from v1.54.0) and BreakLock, unless a `ControlAuthorizer` decides | ConnectionAdmin |
 | UAFX ConnectionManager: Edit, Process, the writes of a set, the configuration file, BreakLock, unless a `CMAuthorizer` decides | ConfigureAdmin |
 | SKS: the Methods of SecurityGroups, PubSubKeyPushTargets and their folders | SecurityKeyServerAdmin |
 | SKS: SetSecurityKeys | SecurityKeyServerPush or SecurityKeyServerAdmin |
@@ -1516,7 +1519,7 @@ An application with an Authorizer of its own does both: the RoleMapper gives its
 | GetSecurityKeys | Call in the RolePermissions of the SecurityGroup (`SecurityGroupConfig.RolePermissions`), and of its Object if that has any: access to the SKS gives the keys of no such group. The decision is about the SecurityGroup whose keys are handed out: one that is removed, replaced or modified while the Authorizer decides gives none (`KeyService.AuthorizedSecurityKeys`) |
 | Push management, role management | Call in the RolePermissions of the Methods, and `PushManagement.Authorizer`, `RoleManagement.Authorizer`; without an Authorizer it is SecurityAdmin alone |
 | UAFX EstablishConnections and CloseConnections | Call in the RolePermissions of the Methods, set before `fxserver.EnableConnections` |
-| UAFX control, ConnectionManager | `ControlAuthorizer`, `CMAuthorizer` |
+| UAFX control and the Locks of ControlGroups, ConnectionManager | `ControlAuthorizer` (`ControlInitLock` for InitLock), `CMAuthorizer` |
 | RequestServerStateChange, the KeyCredential Methods | Call in the RolePermissions of the Method, beyond those of the NodeSet |
 | SessionSecurityDiagnosticsArray and the security diagnostics of other sessions; TransactionDiagnostics | Read in the RolePermissions of the Variable |
 | EnabledFlag of the diagnostics | Write in its RolePermissions |

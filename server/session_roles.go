@@ -182,6 +182,7 @@ func (s *Server) rolesFor(sc *uasc.SecureChannel, sess *session, identity ua.Ide
 	return func() {
 		sess.mappedRoles, sess.roleFacts = mapped, facts
 		sess.roles = s.grantedRoles(mapped, facts)
+		sess.rolesGen.Add(1)
 	}
 }
 

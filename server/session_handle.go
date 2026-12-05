@@ -82,9 +82,25 @@ func (h *Session) ClientCertificate() []byte {
 // ClientApplicationURI returns the ApplicationUri of the ApplicationDescription
 // the client sent with CreateSession (Part 4 §5.7.2), whether or not the
 // server keeps diagnostics; "" for a nil Session or a client that sent none.
+// Only when [Session.ClientTrusted] reports true does it identify the client
+// application: on a channel without security any client may send any
+// ApplicationUri.
 func (h *Session) ClientApplicationURI() string {
 	if h == nil {
 		return ""
 	}
 	return h.s.applicationURI
+}
+
+// ClientTrusted reports whether the session was created on a secure channel
+// with a SecurityPolicy other than None and the server's trust list or
+// [ClientCertificateValidator] accepted the client certificate in
+// CreateSession, which carries the ApplicationUri of the client (Part 4
+// §5.7.2.1). It is false for a nil Session, on SecurityPolicy None, and with
+// [WithInsecureAcceptUntrustedClientCertificates], which validates nothing.
+func (h *Session) ClientTrusted() bool {
+	if h == nil {
+		return false
+	}
+	return h.s.clientTrusted
 }

@@ -395,12 +395,19 @@ func (s *MonitoredItemService) euRange(nodeid *ua.NodeID) *ua.Range {
 // readSample reads the monitored attribute of an item, reduced to the item's
 // IndexRange. The result is a private copy.
 func (s *MonitoredItemService) readSample(item *MonitoredItem) *ua.DataValue {
+	return s.readBoundSample(item, &decisionBinding{})
+}
+
+// readBoundSample is readSample of the Node that the decision bound allowed
+// the read of, not of another that took its NodeId meanwhile.
+func (s *MonitoredItemService) readBoundSample(item *MonitoredItem, bound *decisionBinding) *ua.DataValue {
 	rv := item.Req.ItemToMonitor
 	ns, err := s.SubService.srv.Namespace(int(rv.NodeID.Namespace()))
 	if err != nil {
 		s.SubService.srv.cfg.logger.Warn("error getting namespace", "namespace", rv.NodeID.Namespace(), "error", err)
 		return &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: ua.StatusBad}
 	}
+	ns = bound.boundTo(ns, 0)
 	dv := ns.Attribute(rv.NodeID, rv.AttributeID)
 	if dv == nil {
 		return nil
@@ -461,12 +468,13 @@ func (s *MonitoredItemService) takeSample(p itemSample) {
 		defer s.Mu.Unlock()
 		s.endRead(p)
 	}()
-	switch p.access = s.itemAccess(p.item); {
+	var bound decisionBinding
+	switch p.access, bound = s.boundItemAccess(p.item); {
 	case p.access != ua.StatusOK:
 		p.dv = deniedValue(p.access)
 	case !s.resolveFilter(&p):
 	default:
-		p.dv = s.readSample(p.item)
+		p.dv = s.readBoundSample(p.item, &bound)
 	}
 	p.readEnd = time.Now()
 }

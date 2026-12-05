@@ -20,6 +20,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
+	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -140,6 +141,12 @@ func TestControlGroupMethods(t *testing.T) {
 	f.srv.RegisterMethod(f.id(motionID), f.id(resetID), ok)
 	f.srv.RegisterMethod(f.id(axisID), f.id(homeID), ok)
 	a, b := f.client(t, appA), f.client(t, appB)
+	// s is an application whose certificate the server validated for its
+	// ApplicationUri: a LockContext of that ApplicationUri gives it the
+	// control. a and b are on SecurityPolicy None, where only their
+	// sessions are themselves.
+	s := testutil.NewEncryptedClient(t, fmt.Sprintf("opc.tcp://localhost:%d", f.srv.Port()))
+	const appS = testpki.ClientAppURI
 	callOn := func(c *opcua.Client, obj, method uint32) ua.StatusCode {
 		res, err := c.Call(context.Background(), &ua.CallMethodRequest{ObjectID: f.id(obj), MethodID: f.id(method)})
 		require.NoError(t, err)
@@ -191,31 +198,31 @@ func TestControlGroupMethods(t *testing.T) {
 	_, sc = f.call(t, b, controlID, controlID+reassignCtl, appB)
 	assert.Equal(t, ua.StatusBadUserAccessDenied, sc)
 
-	// Reassigning Control to B would put Gain under two owners.
-	assert.Equal(t, int32(-2), f.lockStatus(t, a, controlID, controlID+reassignCtl, appB))
+	// Reassigning Control to S would put Gain under two owners.
+	assert.Equal(t, int32(-2), f.lockStatus(t, a, controlID, controlID+reassignCtl, appS))
 	_, sc = f.call(t, a, monitorID, monitorID+releaseCtl)
 	require.Equal(t, ua.StatusOK, sc)
 	assert.Equal(t, false, f.value(t, monitorID+isControlled))
-	assert.Equal(t, int32(0), f.lockStatus(t, a, controlID, controlID+reassignCtl, appB))
+	assert.Equal(t, int32(0), f.lockStatus(t, a, controlID, controlID+reassignCtl, appS))
 	_, client, _ := f.lockProps(t, controlID+restrictLock)
-	assert.Equal(t, appB, client)
-	assert.Equal(t, ua.StatusOK, f.writeValue(t, b, gainID, 4.0))
+	assert.Equal(t, appS, client)
+	assert.Equal(t, ua.StatusOK, f.writeValue(t, s, gainID, 4.0))
 	assert.Equal(t, ua.StatusBadLocked, f.writeValue(t, a, gainID, 5.0))
 
 	// The arguments of ReassignControl (Table 70).
-	_, sc = f.call(t, b, controlID, controlID+reassignCtl, "")
+	_, sc = f.call(t, s, controlID, controlID+reassignCtl, "")
 	assert.Equal(t, ua.StatusBadInvalidArgument, sc, "null LockContext")
-	_, sc = f.call(t, b, controlID, controlID+reassignCtl, unknownNodeID)
+	_, sc = f.call(t, s, controlID, controlID+reassignCtl, unknownNodeID)
 	assert.Equal(t, ua.StatusBadInvalidArgument, sc, "not a ConnectionEndpoint")
-	_, sc = f.call(t, b, controlID, controlID+reassignCtl, int32(1))
+	_, sc = f.call(t, s, controlID, controlID+reassignCtl, int32(1))
 	assert.Equal(t, ua.StatusBadInvalidArgument, sc, "not a String")
-	_, sc = f.call(t, b, controlID, controlID+establishCtl, int32(1))
+	_, sc = f.call(t, s, controlID, controlID+establishCtl, int32(1))
 	assert.Equal(t, ua.StatusBadInvalidArgument, sc, "not a String")
-	_, sc = f.call(t, b, controlID, controlID+releaseCtl, "x")
+	_, sc = f.call(t, s, controlID, controlID+releaseCtl, "x")
 	assert.Equal(t, ua.StatusBadTooManyArguments, sc, "Part 4 §5.12.2")
 
-	// B releases: everything is free again.
-	_, sc = f.call(t, b, controlID, controlID+releaseCtl)
+	// S releases: everything is free again.
+	_, sc = f.call(t, s, controlID, controlID+releaseCtl)
 	require.Equal(t, ua.StatusOK, sc)
 	assert.Equal(t, false, f.value(t, controlID+isControlled))
 	locked, client, user := f.lockProps(t, controlID+blockLock)
@@ -227,14 +234,15 @@ func TestControlGroupMethods(t *testing.T) {
 
 	// A LockContext names the owner; the NodeId of another node is E_Invalid.
 	assert.Equal(t, int32(-2), f.lockStatus(t, a, controlID, controlID+establishCtl, unknownNodeID))
-	assert.Equal(t, int32(0), f.lockStatus(t, a, controlID, controlID+establishCtl, appB))
-	assert.Equal(t, ua.StatusOK, f.writeValue(t, b, gainID, 6.0))
+	assert.Equal(t, int32(0), f.lockStatus(t, a, controlID, controlID+establishCtl, appS))
+	assert.Equal(t, ua.StatusOK, f.writeValue(t, s, gainID, 6.0))
 	assert.Equal(t, ua.StatusBadLocked, f.writeValue(t, a, gainID, 6.0))
+	assert.Equal(t, ua.StatusBadLocked, f.writeValue(t, b, gainID, 6.0), "B on None is not S")
 
 	// Without the Role ConnectionAdmin a client neither controls, for
 	// itself or another, nor releases, reassigns or breaks (Part 81
-	// §6.5.3 to §6.5.5, OPC 10000-100 §7.8); the LockingServices of a free
-	// Lock are its own.
+	// §6.5.3 to §6.5.5, OPC 10000-100 §7.8), nor takes a Lock of a
+	// ControlGroup that is not controlled (TestInitLockNeedsConnectionAdmin).
 	p := f.plainClient(t, appA)
 	for _, lc := range []string{"", appA, appB} {
 		_, sc = f.call(t, p, monitorID, monitorID+establishCtl, lc)
@@ -248,11 +256,13 @@ func TestControlGroupMethods(t *testing.T) {
 	assert.Equal(t, ua.StatusBadUserAccessDenied, sc)
 	locked, client, _ = f.lockProps(t, controlID+blockLock)
 	assert.True(t, locked)
-	assert.Equal(t, appB, client)
+	assert.Equal(t, appS, client)
 	assert.Equal(t, false, f.value(t, monitorID+isControlled))
 	l := uint32(monitorID + blockLock)
-	assert.Equal(t, int32(0), f.lockStatus(t, p, l, l+lockInit, ""))
-	assert.Equal(t, int32(0), f.lockStatus(t, p, l, l+lockExit))
+	_, sc = f.call(t, p, l, l+lockInit, "")
+	assert.Equal(t, ua.StatusBadUserAccessDenied, sc)
+	locked, _, _ = f.lockProps(t, l)
+	assert.False(t, locked)
 }
 
 func TestControlOperation(t *testing.T) {
@@ -261,7 +271,7 @@ func TestControlOperation(t *testing.T) {
 		fxserver.ControlEstablish: "EstablishControl", fxserver.ControlRelease: "ReleaseControl",
 		fxserver.ControlReassign: "ReassignControl", fxserver.ControlBreakLock: "BreakLock",
 		fxserver.ControlCloseRemove: "CloseConnections", fxserver.ControlWriteAsEndpoint: "SetConfigurationDataCmd",
-		0: "ControlOperation(0)",
+		fxserver.ControlInitLock: "InitLock", 0: "ControlOperation(0)",
 	} {
 		assert.Equal(t, name, op.String())
 	}
@@ -364,7 +374,60 @@ func TestLockingServices(t *testing.T) {
 	assert.Equal(t, ua.StatusOK, f.writeValue(t, b, gainID, 1.0))
 }
 
-// TestLockTime: when Locks go and when they are renewed, on a clock the
+// TestEstablishControlForEndpointWhileWriteRuns: EstablishControl with the
+// NodeId of a ConnectionEndpoint as LockContext takes the Locks for the
+// endpoint, and is refused while a client's write that the Lock of
+// ListToRestrict would prevent runs (OPC 10000-100 §7.2, Part 81 §6.5.3).
+func TestEstablishControlForEndpointWhileWriteRuns(t *testing.T) {
+	t.Parallel()
+	f := newControlFX(t, fxserver.ConnectionOptions{})
+	res := f.establish(t, f.fullRequest("Owner"))
+	require.Equal(t, ua.StatusOK, res.Status, "%+v", res.ConnectionEndpointConfigurationResults)
+	ep := res.ConnectionEndpointConfigurationResults[0].ConnectionEndpointID
+	a, b := f.client(t, appA), f.client(t, appB)
+
+	// B's write of AxisIn, which ListToRestrict of Control covers, waits
+	// in its ValueWriter (see TestLockingServices).
+	started, release := make(chan struct{}), make(chan struct{})
+	axisIn := f.srv.Node(f.id(axisInID))
+	require.NotNil(t, axisIn)
+	axisIn.SetValueWriter(func(context.Context, *server.ValueWrite) ua.StatusCode {
+		close(started)
+		<-release
+		return ua.StatusOK
+	})
+	result := make(chan ua.StatusCode, 1)
+	go func() {
+		res, err := b.Write(context.Background(), &ua.WriteRequest{NodesToWrite: []*ua.WriteValue{{
+			NodeID: f.id(axisInID), AttributeID: ua.AttributeIDValue,
+			Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(1.0)},
+		}}})
+		if err != nil {
+			result <- ua.StatusBadUnexpectedError
+			return
+		}
+		result <- res.Results[0]
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the ValueWriter was not called")
+	}
+	assert.Equal(t, int32(-1), f.lockStatus(t, a, controlID, controlID+establishCtl, ep.String()), "B's write runs and is not the endpoint's")
+	assert.Equal(t, false, f.value(t, controlID+isControlled))
+	close(release)
+	assert.Equal(t, ua.StatusOK, <-result)
+	axisIn.SetValueWriter(nil)
+
+	assert.Equal(t, int32(0), f.lockStatus(t, a, controlID, controlID+establishCtl, ep.String()), "the write is over")
+	assert.Equal(t, true, f.value(t, controlID+isControlled))
+	locked, client, _ := f.lockProps(t, controlID+restrictLock)
+	assert.True(t, locked)
+	assert.Equal(t, ep.String(), client, "the endpoint holds the Lock")
+	assert.Equal(t, ua.StatusBadLocked, f.writeValue(t, b, axisInID, 1.0), "B is not the endpoint")
+}
+
+// TestLockTime:when Locks go and when they are renewed, on a clock the
 // test moves (the monitor runs too, but time stands still for it):
 //   - a Lock without activity goes after the MaxInactiveLockTime of its
 //     folder, else of the server (Part 81 §6.5.6, OPC 10000-100 §7.4);

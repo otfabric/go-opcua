@@ -214,10 +214,16 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		}
 		return ks.groups[id]
 	}
+	// used is what the SecurityGroups count for after each step, checked
+	// against the limits before keys are generated.
+	before := ks.usageLocked()
+	used := before
 	for _, id := range u.RemoveGroups {
-		if group(id) == nil {
+		g := group(id)
+		if g == nil {
 			return nil, errGroup(id, ua.StatusBadNotFound)
 		}
+		used = used.sub(g.usage())
 		ch.groups[id] = nil
 	}
 	for _, cfg := range u.AddGroups {
@@ -225,6 +231,15 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		if group(id) != nil {
 			return nil, errGroup(id, ua.StatusBadNodeIDExists)
 		}
+		policy, err := cfg.check()
+		if err != nil {
+			return nil, err
+		}
+		next := used.add(cost(&cfg, policy, 0))
+		if err := ks.admitLocked(before, next); err != nil {
+			return nil, err
+		}
+		used = next
 		g, err := ks.newGroup(cfg, 1, now)
 		if err != nil {
 			return nil, err
@@ -239,6 +254,16 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		if g == nil {
 			return nil, errGroup(id, ua.StatusBadNotFound)
 		}
+		policy, err := cfg.check()
+		if err != nil {
+			return nil, err
+		}
+		// At most: the future keys g has stay unless the keys are invalidated.
+		next := used.sub(g.usage()).add(cost(&cfg, policy, g.future()))
+		if err := ks.admitLocked(before, next); err != nil {
+			return nil, err
+		}
+		used = next
 		n, rekeyed, err := ks.modifiedLocked(g, cfg, now)
 		if err != nil {
 			return nil, err
@@ -297,6 +322,23 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 			return nil, err
 		}
 	}
+	// The push targets and folders the update leaves, against the limits.
+	targets, folders := len(p.targets), p.folders
+	for uri, t := range ch.targets {
+		_, had := p.targets[uri]
+		switch {
+		case t == nil && had:
+			targets--
+		case t != nil && !had:
+			targets++
+		}
+		if t != nil {
+			folders = withFolders(folders, t.Folder)
+		}
+	}
+	if err := p.admitLocked(targets, len(folders)); err != nil {
+		return nil, err
+	}
 	return ch, nil
 }
 
@@ -335,6 +377,7 @@ func (ks *KeyService) modifiedLocked(g *sksGroup, cfg SecurityGroupConfig, now t
 	}
 	n := *g
 	n.cfg = cloneConfig(cfg)
+	n.cfgBytes = configBytes(&n.cfg)
 	var fresh uint64
 	if want, have := uint64(cfg.MaxFutureKeyCount), n.future(); want > have {
 		fresh = want - have
