@@ -33,6 +33,9 @@ func newEnforcement(t *testing.T, setup func(*enforcement), opts ...server.Optio
 		server.EndPoint("localhost", 0), server.Certificate(p.ServerCert), server.PrivateKey(p.ServerKey),
 		server.InsecureNoSecurity(), server.AllowUsernameOnNone(),
 		server.EnableSecurity(basic256Sha256, ua.MessageSecurityModeSign), server.EnableSecurity(basic256Sha256, signAndEncrypt),
+		// The clients all connect from 127.0.0.1, one source: the share of a
+		// source has tests of its own in server/.
+		server.WithMaxSessionsPerSource(99), server.WithMaxConnectionsPerSource(999),
 		testutil.TrustTestClients(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous), server.EnableAuthMode(ua.UserTokenTypeUserName),
 		server.WithUsernameValidator(func(user, pass string) error {

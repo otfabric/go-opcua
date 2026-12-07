@@ -143,6 +143,7 @@ func TestCreateSession_CertificateAudit(t *testing.T) {
 		ClientNonce:             []byte("n"),
 	})
 	require.Equal(t, ua.StatusBadSecurityChecksFailed, resp.Header().ServiceResult)
+	settle(srv)
 	require.Len(t, rec.got, 1)
 	require.Equal(t, ua.StatusBadCertificateRevocationUnknown, rec.got[0].Status)
 	cert := audits(id.AuditCertificateRevokedEventType)

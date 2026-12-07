@@ -47,6 +47,20 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 		return nil, err
 	}
 
+	// A CreateSession on a channel with the security policy None is made by
+	// a client that has not authenticated: with auditing on it takes a place
+	// of WithUnauthenticatedAuditRate before anything else, and without one
+	// its audit is in a summary. The session it may create counts in the
+	// share of its source (WithMaxSessionsPerSource); one that is refused
+	// counts towards the refusals that close the channel.
+	if isNoneChannel(sc) && s.srv.auditing.Load() {
+		if s.srv.unauthAudit(unauthSession, requestSource(ctx, sc)) {
+			reportUnauth(ctx, unauthOneByOne)
+		} else {
+			reportUnauth(ctx, unauthSummarized)
+		}
+	}
+
 	// A session may only be created over a SecureChannel whose security
 	// policy and mode match one of the endpoints this server exposes
 	// (Part 4 §5.7.2). Without this check a client could simply pick a weaker
@@ -121,13 +135,20 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	// Bad_TooManySessions). The oldest session that is not activated, and
 	// else the session whose secure channel has been gone longest, makes
 	// room (newSessionWithin).
-	sess, _ := s.srv.sb.newSessionWithin(sessionAdmission{
+	sess, _, err := s.srv.sb.newSessionOf(sessionAdmission{
 		limit:                 s.srv.cfg.sessionLimit(),
 		unactivatedPerChannel: s.srv.cfg.unactivatedSessionsPerChannelLimit(),
 		channelOpen:           s.srv.cb.channelOpen,
 		sc:                    sc,
 		channelID:             requestChannelID(ctx),
+		source:                requestSource(ctx, sc),
+		share:                 s.srv.cfg.sessionSourceShare(),
 	})
+	if errors.Is(err, errSessionSourceFull) {
+		s.srv.cfg.logger.Warn("CreateSession rejected: too many sessions from its source", "max_sessions_per_source", s.srv.cfg.sessionSourceShare())
+		s.srv.limitHit(limSessionSourceRefused, "", 1)
+		return nil, ua.StatusBadTooManySessions
+	}
 	if sess == nil {
 		s.srv.cfg.logger.Warn("CreateSession rejected: too many sessions", "max_sessions", s.srv.cfg.sessionLimit())
 		s.srv.limitHit(limSessionRejected, "", 1)

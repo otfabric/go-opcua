@@ -171,6 +171,7 @@ func (d *ReverseDialer) Dial(ctx context.Context, clientURL string, rhe *Reverse
 	if err != nil {
 		return nil, err
 	}
+	DetectDeadPeer(c)
 	ack := d.ACK
 	if ack == nil {
 		ack = DefaultServerACK
@@ -444,6 +445,9 @@ func (l *ReverseListener) acceptLoop() {
 	defer l.wg.Done()
 	for {
 		nc, err := l.l.Accept()
+		if err == nil {
+			DetectDeadPeer(nc)
+		}
 		if err != nil {
 			if l.isClosed() {
 				return

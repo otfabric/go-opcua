@@ -333,15 +333,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 1569 |
-| Under an internal lock (static or dispatch path) | 592 |
-| On an essential worker (static or dispatch path) | 664 |
-| Violating R1 | 555 |
+| Application execution points | 1570 |
+| Under an internal lock (static or dispatch path) | 590 |
+| On an essential worker (static or dispatch path) | 663 |
+| Violating R1 | 553 |
 | Violating R2 | 911 |
-| R1? (lock only on a function-value path, or reach possible; review) | 447 |
+| R1? (lock only on a function-value path, or reach possible; review) | 449 |
 | R2? (reach possible; review) | 53 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 103 |
-| Category hand classified (kinds.go) | 1569 |
+| Category hand classified (kinds.go) | 1570 |
 
 ### By category
 
@@ -350,10 +350,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | authorization | 114 | 28 | 39 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 420 | 190 | 232 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
-| notification | 46 | 11 | 22 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 706 | 266 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| notification | 45 | 10 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
+| observational | 707 | 264 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 218 | 29 | 99 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| transport | 219 | 30 | 100 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
 
@@ -363,12 +363,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | isolated execution with deadline | 222 |
 | move out of lock; isolated decision + revalidation | 39 |
 | move out of lock; isolated execution with deadline | 198 |
-| move out of lock; observational lane | 266 |
-| move out of lock; post-commit dispatch | 11 |
+| move out of lock; observational lane | 264 |
+| move out of lock; post-commit dispatch | 10 |
 | move out of lock; staged persistence | 31 |
-| move out of lock; transport deadlines | 44 |
+| move out of lock; transport deadlines | 45 |
 | none (construction time) | 1 |
-| observational lane | 440 |
+| observational lane | 443 |
 | post-commit dispatch | 35 |
 | staged persistence | 33 |
 | transport deadlines | 174 |
@@ -378,8 +378,8 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
 | 2 | 37 | 18 | 18 |
-| 3 | 626 | 218 | 431 |
-| 4 | 318 | 124 | 133 |
+| 3 | 627 | 217 | 432 |
+| 4 | 318 | 123 | 132 |
 | 5 | 132 | 9 | 63 |
 | 6 | 142 | 82 | 87 |
 | 7 | 314 | 104 | 179 |

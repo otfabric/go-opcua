@@ -501,7 +501,8 @@ func TestUserNameTokenPolicy_PolicyID(t *testing.T) {
 	_, url := newServer(t, secureServerOpts(t,
 		server.ApplicationIdentity(own.Cert, own.Key),
 		server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, sign), server.EnableSecurity(ua.SecurityPolicyURIECCNistP256, encrypt),
-		server.EnableAuthMode(ua.UserTokenTypeUserName), server.WithUsernameValidator(userValidator), server.AllowUsernameOnNone())...)
+		server.EnableAuthMode(ua.UserTokenTypeUserName), server.WithUsernameValidator(userValidator), server.AllowUsernameOnNone(),
+		server.WithMaxSessionsPerSource(99))...) // all clients are of one source
 	ids := []string{"", "username_none", "username_basic256sha256", "username_aes256_sha256_rsapss", "username_ecc_nistp256"}
 	for _, mode := range secureModes {
 		for _, policyID := range ids {

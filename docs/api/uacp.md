@@ -41,6 +41,23 @@ const (
 
 ```go
 const (
+	// KeepAliveIdle is how long a connection is idle before the first
+	// keep-alive probe, KeepAliveInterval the time between probes, and
+	// KeepAliveCount how many go unanswered before the connection is closed:
+	// about 30 s in all.
+	KeepAliveIdle     = 15 * time.Second
+	KeepAliveInterval = 5 * time.Second
+	KeepAliveCount    = 3
+	// UserTimeout is how long data may stay unacknowledged before the
+	// connection is closed (TCP_USER_TIMEOUT, Linux).
+	UserTimeout = KeepAliveIdle + KeepAliveCount*KeepAliveInterval
+)
+```
+
+A peer that is gone without closing its connection (a power loss, a cable pulled, a NAT that forgot the connection) is detected within a bound, so that what its connection holds is freed: TCP keep-alive probes find it on an idle connection, and TCP\_USER\_TIMEOUT, where the platform has it, on one with data that the peer does not acknowledge. These are limits of this library.
+
+```go
+const (
 	// MaxReverseHelloURILength is the largest ServerUri and EndpointUrl a
 	// ReverseHello message may carry, in bytes (Part 6 §7.1.2.6).
 	MaxReverseHelloURILength = 4096
@@ -114,6 +131,12 @@ The WebSocket transport of the OPC UA Connection Protocol (Part 6 §7.5): the UA
 
 The sub-protocol opcua+uajson (transport profile wss-uajson) carries no UACP: each WebSocket message is one service request or response in the JSON encoding (Part 6 §7.5.2, §5.4.9), there is neither a HEL/ACK nor a secure conversation, and TLS alone protects the messages. Such connections are MessageConns.
 
+```go
+const SourceUnknown = "unknown"
+```
+
+SourceUnknown is the source of every peer without a usable address (SourceOf).
+
 ## Variables
 
 ```go
@@ -139,6 +162,14 @@ var (
 ```
 
 ## Functions
+
+### func DetectDeadPeer
+
+```go
+func DetectDeadPeer(c net.Conn)
+```
+
+DetectDeadPeer sets the keep-alive and the user timeout of this library on c, a TCP connection or a connection over one (TLS). It does nothing for other connections. Errors of the platform are ignored: the connection is usable without.
 
 ### func DialTCP
 
@@ -181,6 +212,14 @@ func ParseWebSocketEndpoint(endpoint string) (*url.URL, error)
 ```
 
 ParseWebSocketEndpoint parses and validates an opc.wss endpoint URL like ParseEndpoint does for opc.tcp. The Host of the returned URL is in host:port form; the port defaults to 443.
+
+### func SourceOf
+
+```go
+func SourceOf(a net.Addr) string
+```
+
+SourceOf returns where a peer at a connects from, for the limits of each source: an IPv4 address (also one mapped into IPv6), the /64 prefix of an IPv6 address, and SourceUnknown for an address that is missing or not an IP address.
 
 ## Types
 
@@ -598,7 +637,7 @@ type Listener struct {
 	// so that a peer which connects but does not (or only slowly) send its
 	// HEL cannot keep other peers from being accepted.
 
-	// connections in handshake, and since when
+	// connections in handshake
 
 	// maxPending is how many connections may be in the handshake.
 

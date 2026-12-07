@@ -4,6 +4,7 @@ package server
 
 import (
 	"crypto/rand"
+	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -17,7 +18,10 @@ import (
 )
 
 type session struct {
-	cfg sessionConfig
+	// source is the source of the client that created the session
+	// (requestSource): the share of WithMaxSessionsPerSource it counts in.
+	source string
+	cfg    sessionConfig
 
 	ID          *ua.NodeID
 	AuthTokenID *ua.NodeID
@@ -361,6 +365,11 @@ type sessionAdmission struct {
 	// unactivatedPerChannel does not apply to.
 	sc        *uasc.SecureChannel
 	channelID uint32
+	// source is the source of the client (requestSource), share how many
+	// sessions its clients may have together (WithMaxSessionsPerSource), 0
+	// for no share.
+	source string
+	share  int
 }
 
 // reclaimRule is why the broker closed a session to admit a new one.
@@ -378,6 +387,10 @@ const (
 	// channel is gone, or an idle one of a virtual channel, went.
 	reclaimAbandoned
 )
+
+// errSessionSourceFull is the refusal of newSessionWithin of a CreateSession
+// whose source had its share and could make no room.
+var errSessionSourceFull = errors.New("server: the source has as many sessions as WithMaxSessionsPerSource allows")
 
 // newSessionWithin creates a session and keeps it, if the limits of a allow.
 // The checks and the insertion are one step, so concurrent CreateSession
@@ -412,6 +425,13 @@ const (
 // sessions of closed channels. It returns a nil session when the broker is
 // full and none of these can go.
 func (sb *sessionBroker) newSessionWithin(a sessionAdmission) (created, reclaimed *session) {
+	created, reclaimed, _ = sb.newSessionOf(a)
+	return created, reclaimed
+}
+
+// newSessionOf is newSessionWithin, and reports errSessionSourceFull when the
+// share of the source of a refused the session.
+func (sb *sessionBroker) newSessionOf(a sessionAdmission) (created, reclaimed *session, err error) {
 	ns := uint16(1)
 	if sb.idNamespace != nil {
 		ns = sb.idNamespace()
@@ -433,25 +453,38 @@ func (sb *sessionBroker) newSessionWithin(a sessionAdmission) (created, reclaime
 		s.channel.Store(a.sc)
 	}
 	s.channelID.Store(a.channelID)
+	s.source = a.source
 
 	sb.mu.Lock()
 	if sb.closed {
 		sb.mu.Unlock()
-		return s, nil
+		return s, nil, nil
 	}
 	var rule reclaimRule
 	key := sb.unactivatedOfChannelLocked(a)
 	switch {
 	case key != "":
+		// The channel's: of the same source.
 		rule = reclaimUnactivatedOfChannel
-	case a.limit > 0 && len(sb.s) >= a.limit:
-		if key = sb.oldestUnactivatedLocked(); key != "" {
+	case a.share > 0 && (a.limit <= 0 || a.share < a.limit) && sb.ofSourceLocked(a.source) >= a.share:
+		// A share as large as the limit (a limit of 1) is the limit.
+		// The source makes room for itself, from its own sessions only.
+		if key = sb.oldestUnactivatedLocked(a.source, s.diag.created, false); key != "" {
 			rule = reclaimOldestUnactivated
-		} else if key = sb.abandonedLocked(a.channelOpen); key != "" {
+		} else if key = sb.abandonedLocked(a.channelOpen, a.source); key != "" {
 			rule = reclaimAbandoned
 		} else {
 			sb.mu.Unlock()
-			return nil, nil
+			return nil, nil, errSessionSourceFull
+		}
+	case a.limit > 0 && len(sb.s) >= a.limit:
+		if key = sb.oldestUnactivatedLocked(a.source, s.diag.created, true); key != "" {
+			rule = reclaimOldestUnactivated
+		} else if key = sb.abandonedLocked(a.channelOpen, ""); key != "" {
+			rule = reclaimAbandoned
+		} else {
+			sb.mu.Unlock()
+			return nil, nil, nil
 		}
 	}
 	if key != "" {
@@ -467,7 +500,19 @@ func (sb *sessionBroker) newSessionWithin(a sessionAdmission) (created, reclaime
 	if reclaimed != nil {
 		sb.reclaimed(reclaimed, rule, a)
 	}
-	return s, reclaimed
+	return s, reclaimed, nil
+}
+
+// ofSourceLocked returns how many sessions the clients of source have.
+// sb.mu is held.
+func (sb *sessionBroker) ofSourceLocked(source string) int {
+	n := 0
+	for _, s := range sb.s {
+		if s.source == source {
+			n++
+		}
+	}
+	return n
 }
 
 // unactivatedOfChannelLocked returns the key of the oldest session that is
@@ -497,12 +542,19 @@ func (sb *sessionBroker) unactivatedOfChannelLocked(a sessionAdmission) string {
 }
 
 // oldestUnactivatedLocked returns the key of the session created first of
-// those that are not activated, of any channel, "" for none. sb.mu is held.
-func (sb *sessionBroker) oldestUnactivatedLocked() string {
+// those that are not activated and that a CreateSession from source at now
+// may close, "" for none: those of source, and, with others, those of other
+// sources that have waited for their ActivateSession for pendingReclaimAge,
+// so that the clients of one source cannot close the sessions of others
+// before they could be activated. sb.mu is held.
+func (sb *sessionBroker) oldestUnactivatedLocked(source string, now time.Time, others bool) string {
 	var oldestKey string
 	var oldest uint64
 	for k, s := range sb.s {
-		if !s.activated.Load() && (oldestKey == "" || s.created < oldest) {
+		if s.activated.Load() || (s.source != source && (!others || now.Sub(s.diag.created) < pendingReclaimAge)) {
+			continue
+		}
+		if oldestKey == "" || s.created < oldest {
 			oldestKey, oldest = k, s.created
 		}
 	}
@@ -556,8 +608,9 @@ const virtualIdleReclaim = 30 * time.Second
 // abandonedLocked returns the key of the session to reclaim, "" for none:
 // the least recently used one whose secure channel is closed, or else the
 // least recently used one on a virtual channel (channelID 0) that has been
-// idle for virtualIdleReclaim. sb.mu is held.
-func (sb *sessionBroker) abandonedLocked(channelOpen func(id uint32) bool) string {
+// idle for virtualIdleReclaim; of source only, unless it is "". sb.mu is
+// held.
+func (sb *sessionBroker) abandonedLocked(channelOpen func(id uint32) bool, source string) string {
 	if channelOpen == nil {
 		return ""
 	}
@@ -565,6 +618,9 @@ func (sb *sessionBroker) abandonedLocked(channelOpen func(id uint32) bool) strin
 	var closedKey, idleKey string
 	var closedAt, idleAt int64
 	for k, s := range sb.s {
+		if source != "" && s.source != source {
+			continue
+		}
 		at := s.lastActivity.Load()
 		id := s.channelID.Load()
 		switch {

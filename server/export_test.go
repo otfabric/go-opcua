@@ -42,5 +42,9 @@ func RecheckApplications(s *Server, now time.Time) { s.recheckApplications(now) 
 // on or ended its goroutine for.
 func EventsNotRecorded(s *Server) uint64 { return s.eventsNotRecorded.Load() }
 
+// Settle waits until what s reported reached the event history and the
+// SessionObserver.
+func Settle(s *Server) { settle(s) }
+
 // NodeReferences returns the References of n.
 func NodeReferences(n *Node) []*ua.ReferenceDescription { return n.allRefs() }

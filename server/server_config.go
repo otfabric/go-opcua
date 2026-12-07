@@ -678,15 +678,22 @@ func EnableAuthMode(tokenType ua.UserTokenType) Option {
 // own timeouts unless the client reconnects. Other channels are not
 // affected.
 //
-// The default is 15 seconds. Choose a larger value for clients on very slow
-// links that fetch large responses. Zero or a negative value selects the
-// default.
+// The default is 15 seconds. Choose a larger value, up to 60 seconds, for
+// clients on very slow links that fetch large responses; a larger one is an
+// error, as the time a peer that is gone holds its connection is bounded.
+// Zero or a negative value selects the default.
 func WithResponseWriteTimeout(d time.Duration) Option {
 	return func(s *serverConfig) error {
+		if d > maxResponseWriteTimeout {
+			return fmt.Errorf("server: WithResponseWriteTimeout: %v, want at most %v", d, maxResponseWriteTimeout)
+		}
 		s.responseWriteTimeout = d
 		return nil
 	}
 }
+
+// maxResponseWriteTimeout is the largest WithResponseWriteTimeout.
+const maxResponseWriteTimeout = 60 * time.Second
 
 // WithMaxPendingResponses sets how many requests of one secure channel may
 // be in flight, that is received but not yet answered on the wire, at a

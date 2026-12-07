@@ -47,7 +47,10 @@ type eventContinuation struct {
 
 // EnableEvents keeps the event history of notifier, at most maxEvents
 // events (default 1000) and the bytes of SetMaxBytes; a full history drops its
-// oldest events. Events reach
+// oldest events. The audit events that the server reports for requests of
+// clients that have not authenticated take at most a quarter of it, and
+// their summaries an eighth: they make room among themselves and never drop
+// another event. Events reach
 // the history when the notifier is a HistoricalEventNode of the server
 // ([Server.EnableEventHistory]) or through RecordEvent.
 func (h *Historian) EnableEvents(notifier *ua.NodeID, maxEvents int) {
@@ -74,17 +77,22 @@ func (h *Historian) EventsEnabled(notifier *ua.NodeID) bool {
 // RecordEvent implements EventHistoryProvider. The event needs a Time to be
 // stored; events of a notifier whose history is not kept are ignored.
 func (h *Historian) RecordEvent(notifier *ua.NodeID, ev *HistoricalEvent) {
+	_ = h.recordEvent(notifier, ev)
+}
+
+// recordEvent is RecordEvent, and reports false when the history of the
+// notifier is kept and had no place for ev (eventHistory.makeRoomFor).
+func (h *Historian) recordEvent(notifier *ua.NodeID, ev *HistoricalEvent) bool {
 	if ev == nil {
-		return
+		return true
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	eh, ok := h.events[notifier.String()]
 	if !ok {
-		return
+		return true
 	}
-	// Nobody asks whether the event has a place.
-	_ = h.insertEventLocked(eh, ev)
+	return h.insertEventLocked(eh, ev) == ua.StatusOK
 }
 
 // insertEventLocked stores ev in eh in time order, behind every event of the
@@ -92,8 +100,8 @@ func (h *Historian) RecordEvent(notifier *ua.NodeID, ev *HistoricalEvent) {
 // store ev (eventHistory.makeRoom).
 func (h *Historian) insertEventLocked(eh *eventHistory, ev *HistoricalEvent) ua.StatusCode {
 	h.eventSeq++
-	se := &storedEvent{ev: ev, time: ev.Time(), seq: h.eventSeq, id: string(ev.EventID()), size: eventMemory(ev)}
-	st := eh.makeRoom(se, h.byteLimitLocked(eh.maxSize))
+	se := &storedEvent{ev: ev, time: ev.Time(), seq: h.eventSeq, id: string(ev.EventID()), size: eventMemory(ev), class: ev.class}
+	st := eh.makeRoomFor(se, h.byteLimitLocked(eh.maxSize))
 	if st == ua.StatusOK {
 		eh.insert(se)
 	}

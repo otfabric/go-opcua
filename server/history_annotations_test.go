@@ -294,6 +294,7 @@ func TestAnnotationsProvider(t *testing.T) {
 	require.Equal(t, ua.StatusOK, updateAnn(t, svc, v.ID(), ua.PerformUpdateTypeRemove, &ua.DataValue{SourceTimestamp: annAt(1)}).OperationResults[0])
 	p.readErr = errors.New("down")
 	require.Equal(t, ua.StatusBadNoEntryExists, updateAnn(t, svc, v.ID(), ua.PerformUpdateTypeRemove, &ua.DataValue{SourceTimestamp: annAt(1)}).OperationResults[0])
+	settle(s)
 	evs, _, _ := h.ReadEvents(serverObj, annBase.Add(-time.Hour*24*365), time.Now().Add(time.Hour), 0, func(e *HistoricalEvent) bool {
 		return e.EventType().IntID() == id.AuditHistoryAnnotationUpdateEventType
 	}, nil)

@@ -145,6 +145,10 @@ type BaseEvent struct {
 	values *auditValues
 	// gone are the Nodes of the Changes that the update deleted.
 	gone []*Node
+	// class is what the event is to the event history and the event queues:
+	// whose events displace whose (eventClass). Zero is classOrdinary, or
+	// classAudit for an audit event.
+	class eventClass
 }
 
 // fieldReceiveTime is the BrowseName of the ReceiveTime of BaseEventType.

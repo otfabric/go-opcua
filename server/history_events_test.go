@@ -39,6 +39,19 @@ func emitAt(s *Server, notifier *ua.NodeID, name string, i int, extra map[string
 		Severity:   uint16(100 * (i + 1)),
 		Fields:     extra,
 	})
+	settle(s)
+}
+
+// settle waits until what s reported reached the event history and the
+// SessionObserver: the server records events and calls OnRejected on
+// goroutines of its own.
+func settle(s *Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if !s.recorder().wait(ctx) {
+		panic("the events were not recorded in 30 s")
+	}
+	s.closeRejections()
 }
 
 func historyReadEvents(t *testing.T, svc *AttributeService, d *ua.ReadEventDetails, release bool, nodes ...*ua.HistoryReadValueID) *ua.HistoryReadResponse {
@@ -179,6 +192,7 @@ func TestRecordEventHistory(t *testing.T) {
 
 	// No EventId and no Time: the history gives them.
 	_ = s.EmitBaseEvent(src.ID(), &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType)})
+	settle(s)
 	events, _, st := h.ReadEvents(src.ID(), evAt(0), time.Time{}, 10, nil, nil)
 	require.Equal(t, ua.StatusOK, st)
 	require.Len(t, events, 2)
@@ -256,6 +270,7 @@ func TestRecordConditionEventHistory(t *testing.T) {
 	defer s.alarms.close()
 	require.NotZero(t, eventNotifierOf(src)&byte(ua.EventNotifierTypeHistoryRead), "AddCondition keeps the history bits")
 	require.NoError(t, c.SetActive(true))
+	settle(s)
 
 	for _, n := range []*ua.NodeID{src.ID(), srvID} {
 		// Only EndTime (and NumValuesPerNode): newest first.
@@ -789,6 +804,7 @@ func TestHistoryReadAuditEvents_Reported(t *testing.T) {
 	unknown := ua.NewNumericNodeID(src.ID().Namespace(), 9999)
 	for name, typ := range map[string]*ua.NodeID{"unset": nil, "unknown": unknown} {
 		require.True(t, s.ReportAuditEvent(context.Background(), &BaseEvent{EventID: []byte(name), EventType: typ, Time: evAt(1)}, src.ID()))
+		settle(s)
 	}
 	d := &ua.ReadEventDetails{StartTime: evAt(0), EndTime: evAt(100), Filter: ua.NewEventFilter().Select("EventId").Build()}
 	node := &ua.HistoryReadValueID{NodeID: src.ID()}
@@ -830,6 +846,7 @@ func TestHistoryReadEvents_Restrictions(t *testing.T) {
 	emitAt(s, src.ID(), "own", 1, nil)
 	require.NoError(t, s.EmitBaseEvent(src.ID(), &BaseEvent{EventID: []byte("part"), EventType: ua.NewNumericNodeID(0, id.BaseEventType), SourceNode: part.ID(), Time: evAt(2)}))
 	require.NoError(t, s.EmitBaseEvent(src.ID(), &BaseEvent{EventID: []byte("none"), EventType: ua.NewNumericNodeID(0, id.BaseEventType), Time: evAt(3)}))
+	settle(s)
 	d := &ua.ReadEventDetails{StartTime: evAt(0), EndTime: evAt(100), Filter: ua.NewEventFilter().Select("EventId").Build()}
 	read := func(mode ua.MessageSecurityMode) []string {
 		t.Helper()

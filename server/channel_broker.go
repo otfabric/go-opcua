@@ -102,13 +102,13 @@ type channelBroker struct {
 	// maxChannels is how many channels the broker keeps (0: no limit), and
 	// assigned returns those that have a session.
 	maxChannels int
+	// sourceShare is how many channels the connections of one source may
+	// have (WithMaxConnectionsPerSource), 0 for no share.
+	sourceShare int
 	assigned    func() map[*uasc.SecureChannel]bool
 
 	// refusing is how many refused connections wait for their client to read why.
 	refusing atomic.Int32
-	// reporting is how many refused OpenSecureChannel requests are being
-	// audited and reported to the RejectionObserver (maxRefusalsReported).
-	reporting atomic.Int32
 
 	// checkTLSPeer validates the TLS client certificate of a connection.
 	checkTLSPeer func(*uacp.Conn) error
@@ -121,8 +121,8 @@ type channelBroker struct {
 	// channel, its result and that of the validation of the client
 	// certificate, channelClosed about the end of a channel that was opened
 	// (session_audit.go).
-	channelOpened func(sc *uasc.SecureChannel, id uint32, req *ua.OpenSecureChannelRequest, status ua.StatusCode, check certCheck)
-	channelClosed func(id uint32)
+	channelOpened func(sc *uasc.SecureChannel, id uint32, req *ua.OpenSecureChannelRequest, status ua.StatusCode, check certCheck) (closeChannel bool)
+	channelClosed func(id uint32, none bool)
 	// channelSecurity and channelEndedSecurity report the same to the
 	// SecurityObserver with the id of the connection; nil without one.
 	channelSecurity      func(conn uint32, sc *uasc.SecureChannel, id uint32, req *ua.OpenSecureChannelRequest, status ua.StatusCode)
@@ -134,9 +134,6 @@ type channelBroker struct {
 	// admit paces the asymmetric work of OpenSecureChannel
 	// (WithHandshakeRate, Server.admitHandshake); nil admits all.
 	admit func(ctx context.Context, renewal bool, remote net.Addr, transport string, wait time.Duration) bool
-	// paceRefused paces the OpenSecureChannel requests without asymmetric
-	// work that are refused (Server.paceRefusedOpen); nil paces none.
-	paceRefused func(ctx context.Context, remote net.Addr, transport string) bool
 }
 
 // channelOpen reports whether the broker still serves the secure channel id.
@@ -251,6 +248,8 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	// The hook runs on the goroutine that reads the channel, after sc is set.
 	var sc *uasc.SecureChannel
 	var opened bool
+	// end is how the end of the channel is audited.
+	end := channelEnd{}
 	if hook := c.channelOpened; hook != nil {
 		cfg.OpenSecureChannelHook = func(req *ua.OpenSecureChannelRequest, status ua.StatusCode) {
 			if status == ua.StatusOK {
@@ -259,15 +258,18 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 			if report := c.channelSecurity; report != nil {
 				report(conn.ID(), sc, secureChannelID, req, status)
 			}
-			if isBad(status) {
-				if c.refusedUnpaced(ctx, conn.RemoteAddr(), sc, req) || !c.reportRefusal(ctx, conn.RemoteAddr()) {
-					check = certCheck{}
-					return
-				}
-				defer c.reporting.Add(-1)
-			}
-			hook(sc, secureChannelID, req, status, check)
+			closeChannel := hook(sc, secureChannelID, req, status, check)
 			check = certCheck{}
+			if status == ua.StatusOK && req != nil && req.RequestType != ua.SecurityTokenRequestTypeRenew {
+				end.none = isNoneChannel(sc)
+			}
+			if closeChannel {
+				// A channel with None beyond WithUnauthenticatedAuditRate:
+				// its OpenSecureChannel and its end are in a summary.
+				end.quiet = true
+				c.limits.hit(limUnauthenticatedRefused, transportOf(ctx), 1)
+				w.close()
+			}
 		}
 	}
 
@@ -289,6 +291,7 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	w = newChannelWriter(sc, conn, c.logger, c.writeTimeout, c.maxPending)
 	w.sent = c.responseSent
 	w.transport = transportOf(ctx)
+	w.source, w.opened = auditSource(conn.RemoteAddr()), time.Now()
 	if c.inflight != nil {
 		w.inflight = &inflightRequests{lim: c.inflight}
 	}
@@ -303,11 +306,16 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 		_ = conn.Close()
 		return io.EOF
 	}
-	victim, victimID, room := c.makeRoomLocked(assigned)
+	victim, victimID, room, ofSource := c.makeRoomLocked(assigned, w.source, w.opened)
 	if !room {
 		c.mu.Unlock()
-		c.logger.Warn("connection refused: too many channels", "remote_addr", conn.RemoteAddr(), "max_connections", c.maxChannels)
-		c.limits.hit(limConnectionRefused, transportOf(ctx), 1)
+		if ofSource {
+			c.logger.Warn("connection refused: too many channels from its source", "remote_addr", conn.RemoteAddr(), "max_connections_per_source", c.sourceShare)
+			c.limits.hit(limConnectionSourceRefused, transportOf(ctx), 1)
+		} else {
+			c.logger.Warn("connection refused: too many channels", "remote_addr", conn.RemoteAddr(), "max_connections", c.maxChannels)
+			c.limits.hit(limConnectionRefused, transportOf(ctx), 1)
+		}
 		c.refuseBusy(ctx, conn)
 		return ua.StatusBadTCPServerTooBusy
 	}
@@ -336,7 +344,7 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 			}
 		}()
 	}
-	defer c.channelEnded(sc, w, secureChannelID, &opened)
+	defer c.channelEnded(sc, w, secureChannelID, &opened, &end)
 	if victim != nil {
 		c.limits.hit(limConnectionEvicted, victim.transport, 1)
 	}
@@ -354,9 +362,16 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	return ctx.Err()
 }
 
+// channelEnd is how the end of a channel is audited: none is whether it was
+// opened with the security policy None, quiet whether its end is in a
+// summary rather than audited (channelOpened).
+type channelEnd struct {
+	none, quiet bool
+}
+
 // channelEnded forgets a channel of RegisterConn that ended. opened reports
 // whether it was opened.
-func (c *channelBroker) channelEnded(sc *uasc.SecureChannel, w *channelWriter, secureChannelID uint32, opened *bool) {
+func (c *channelBroker) channelEnded(sc *uasc.SecureChannel, w *channelWriter, secureChannelID uint32, opened *bool, end *channelEnd) {
 	defer c.wg.Done()
 	sc.ReleaseTokens()
 
@@ -374,51 +389,9 @@ func (c *channelBroker) channelEnded(sc *uasc.SecureChannel, w *channelWriter, s
 	w.close()
 	<-w.exited
 	_ = sc.Close()
-	if *opened && c.channelClosed != nil {
-		c.channelClosed(secureChannelID)
+	if *opened && !end.quiet && c.channelClosed != nil {
+		c.channelClosed(secureChannelID, end.none)
 	}
-}
-
-// refusedUnpaced paces a refused request to open the channel sc that took no
-// token of WithHandshakeRate for asymmetric work: one with the security
-// policy None (or none yet), whatever RequestType it claims, a renewal of a
-// channel opened with None too. It waits for a token, as a new connection
-// does, before the refusal is audited and reported to the RejectionObserver,
-// so that a peer cannot have them made faster than the rate, whatever it
-// sends. It reports true if no token came in time: the refusal is then
-// counted as LimitHandshakeRefused and not audited or reported one by one.
-func (c *channelBroker) refusedUnpaced(ctx context.Context, remote net.Addr, sc *uasc.SecureChannel, req *ua.OpenSecureChannelRequest) bool {
-	if c.paceRefused == nil || req == nil {
-		return false
-	}
-	if sc != nil {
-		if policy := sc.SecurityPolicyURI(); policy != "" && policy != ua.SecurityPolicyURINone {
-			return false
-		}
-	}
-	return !c.paceRefused(ctx, remote, transportOf(ctx))
-}
-
-// maxRefusalsReported is how many refused OpenSecureChannel requests are
-// audited and reported to the RejectionObserver at the same time.
-const maxRefusalsReported = 64
-
-// reportRefusal reports whether a refused OpenSecureChannel request is
-// audited and reported to the RejectionObserver one by one. The audit event
-// goes to the event history and the observer to application code, which can
-// be slow: a refusal that finds maxRefusalsReported others being reported is
-// counted as LimitHandshakeRefused instead, so that refusals cannot pile up
-// in front of the audit events of other clients, or hold a goroutine each,
-// faster than they are reported. When it reports true the caller releases
-// c.reporting.
-func (c *channelBroker) reportRefusal(ctx context.Context, remote net.Addr) bool {
-	if c.reporting.Add(1) <= maxRefusalsReported {
-		return true
-	}
-	c.reporting.Add(-1)
-	c.logger.Debug("refused OpenSecureChannel not audited: too many refusals are being reported", "remote_addr", remote, "max", maxRefusalsReported)
-	c.limits.hit(limHandshakeRefused, transportOf(ctx), 1)
-	return false
 }
 
 // openAdmission returns the OpenSecureChannelAdmission of a channel to

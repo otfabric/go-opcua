@@ -33,7 +33,10 @@ var bridgeMethod = ua.NewStringNodeID(0, "bridge-test")
 func newBridgeServer(t *testing.T, opts ...server.Option) *bridgeServer {
 	t.Helper()
 	b := &bridgeServer{}
-	b.srv, b.url = testutil.NewTestServer(t, append([]server.Option{testutil.AdminRoles()}, opts...)...)
+	b.srv, b.url = testutil.NewTestServer(t, append([]server.Option{testutil.AdminRoles(),
+		// The clients all connect from 127.0.0.1, one source: the share of a
+		// source has tests of its own in server/.
+		server.WithMaxSessionsPerSource(99), server.WithMaxConnectionsPerSource(999)}, opts...)...)
 	b.srv.RegisterMethod(nid(id.Server), bridgeMethod, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		return nil, b.fn(ctx)
 	})

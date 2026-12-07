@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -43,6 +42,10 @@ type HistoricalEvent struct {
 	// EventType is an AuditEventType: who may read it, and which of its values,
 	// depends on that. A provider stores it with the Fields.
 	Audit bool
+
+	// class is what the event is to the Historian: whose events displace
+	// whose (Historian.RecordEvent).
+	class eventClass
 }
 
 // historicalConditionIDKey is the key of the ConditionId in
@@ -361,7 +364,8 @@ func eventNotifierBits(dv *ua.DataValue) byte {
 // history provider when notifier is a HistoricalEventNode. The
 // HistoricalEventFilter decides whether, and with which fields, the event is
 // stored. The event has its EventId, Time and ReceiveTime (completeEvent): the
-// stored event is the one the event items receive.
+// stored event is the one the event items receive. The event is recorded
+// later, on a goroutine of the recorder (eventRecorder).
 func (s *Server) recordEventHistory(notifier *ua.NodeID, event *BaseEvent) {
 	h, _ := s.history()
 	p, ok := h.(EventHistoryProvider)
@@ -385,43 +389,8 @@ func (s *Server) recordEventHistory(notifier *ua.NodeID, event *BaseEvent) {
 			}
 		}
 	}
-	s.recordEvent(p, notifier, he)
-}
-
-// recordEvent hands he to p. The library's Historian is called at once.
-// Another provider is application code that the event, an audit event among
-// them, must not depend on: it is called on a goroutine of its own, which the
-// caller waits for, so that a provider that panics or ends its goroutine
-// (runtime.Goexit) loses that event only. The goroutine that reported it, a
-// request that has carried out what it audits or the goroutine that ends
-// sessions, goes on as if the event was recorded. The loss is logged at Error
-// with the provider and counted (eventsNotRecorded).
-func (s *Server) recordEvent(p EventHistoryProvider, notifier *ua.NodeID, he *HistoricalEvent) {
-	if _, own := p.(*Historian); own {
-		p.RecordEvent(notifier, he)
-		return
-	}
-	done := make(chan struct{})
-	go func() {
-		returned := false
-		defer close(done)
-		defer func() {
-			r := recover()
-			switch {
-			case r != nil:
-				s.eventsNotRecorded.Add(1)
-				logPanic(s.cfg.logger, "recording an event in the event history", r,
-					"provider", fmt.Sprintf("%T", p), "notifier", notifier, "event_type", he.EventType())
-			case !returned:
-				s.eventsNotRecorded.Add(1)
-				s.cfg.logger.Error("the EventHistoryProvider ended its goroutine (runtime.Goexit) recording an event: the event is not recorded",
-					"provider", fmt.Sprintf("%T", p), "notifier", notifier, "event_type", he.EventType())
-			}
-		}()
-		p.RecordEvent(notifier, he)
-		returned = true
-	}()
-	<-done
+	he.class = classOf(event, he)
+	s.recorder().add(pendingEvent{p: p, notifier: notifier, he: he, class: he.class})
 }
 
 // eventReadDetails returns the ReadEventDetails of HistoryRead details:

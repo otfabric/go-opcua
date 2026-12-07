@@ -219,7 +219,7 @@ func TestSecurityEventsNoneAllocs(t *testing.T) {
 		{ua.StatusBadIdentityTokenRejected, createSessionDoneRefusedAllocsV150, activateSessionRefusedAllocsV150},
 	} {
 		require.LessOrEqual(t, testing.AllocsPerRun(100, func() {
-			s.createSessionDone(sc, createReq, createResp, tc.st, certCheck{})
+			s.createSessionDone(sc, createReq, createResp, tc.st, certCheck{}, unauthUndecided, auditSourceUnknown)
 		}), tc.create, "CreateSession, %v", tc.st)
 		require.LessOrEqual(t, testing.AllocsPerRun(100, func() {
 			s.activateSessionDone(sc, activateReq, tc.st, report)

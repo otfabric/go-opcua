@@ -157,7 +157,7 @@ func TestSessionAudit_Paths(t *testing.T) {
 	s.channelOpened(sc, 3, &ua.OpenSecureChannelRequest{RequestType: ua.SecurityTokenRequestTypeRenew}, ua.StatusOK, certCheck{})
 	s.channelOpened(sc, 3, &ua.OpenSecureChannelRequest{RequestType: ua.SecurityTokenRequestTypeRenew,
 		SecurityMode: ua.MessageSecurityModeSign}, ua.StatusBadSecurityModeRejected, certCheck{})
-	s.channelClosed(3)
+	s.channelClosed(3, false)
 	require.NotNil(t, s.auditCertificate(selfSignedCert(t), ua.StatusBadCertificateURIInvalid, ua.StatusBadCertificateURIInvalid, "urn:x"))
 	require.Nil(t, s.auditCertificate(nil, ua.StatusBadCertificateUntrusted, ua.StatusBadCertificateUntrusted, ""))
 	require.Nil(t, s.auditCertificate([]byte{1}, ua.StatusBadUserAccessDenied, ua.StatusBadUserAccessDenied, ""))
@@ -170,6 +170,7 @@ func TestSessionAudit_Paths(t *testing.T) {
 		UserIdentityToken: ua.NewExtensionObject(&ua.X509IdentityToken{CertificateData: selfSignedCert(t)})}, nil, ua.StatusBadCertificateRevoked, &certReport{})
 	s.sessionServiceDone(sc, nil, &ua.ReadRequest{}, nil, nil, nil)
 
+	s.closeRejections() // the calls of OnRejected are made
 	got := rec.all()
 	require.Len(t, got, 3)
 	require.Equal(t, RejectedOpenSecureChannel, got[0].Service)

@@ -258,6 +258,7 @@ func TestDecisionBinding_EventHistoryUpdate(t *testing.T) {
 // the Historian.
 func (x *decisionFix) historyOf(t *testing.T, src *server.Node) [][]byte {
 	t.Helper()
+	server.Settle(x.f.srv)
 	events, _, st := x.h.ReadEvents(src.ID(), x.t0.Add(-time.Hour), time.Now().Add(time.Hour), 100, nil, nil)
 	require.Equal(t, ua.StatusOK, st)
 	var out [][]byte

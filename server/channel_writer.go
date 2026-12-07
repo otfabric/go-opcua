@@ -99,6 +99,17 @@ type channelWriter struct {
 	// used is when the channel was made or last sent a request, since
 	// monoEpoch.
 	used atomic.Int64
+	// source is the source of the connection (auditSource), opened when
+	// it was registered: the share of WithMaxConnectionsPerSource it counts
+	// in, and whether a connection of another source may close it
+	// (channelReclaimAge). Set before the writer is kept.
+	source string
+	opened time.Time
+
+	// unauthRefusals counts the refused CreateSession and ActivateSession
+	// requests of a channel with the security policy None
+	// (refusedOnNoneChannel).
+	unauthRefusals atomic.Int32
 
 	// opening is set while an OpenSecureChannel request is validated. It stays
 	// set when the request is refused, until the channel has ended: the Error

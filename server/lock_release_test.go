@@ -148,7 +148,7 @@ func TestSetHistorianEventFails(t *testing.T) {
 			s.ns0().(*NodeNameSpace).AddNodeVersion(s.Node(ua.NewNumericNodeID(0, aggregateFunctionsFolder)))
 			h.arm(how)
 			require.True(t, callReturns(t, func() { s.SetHistorian(exitingAggregatesNone{h}) }))
-			require.Nil(t, h.how.Load(), "the event history failed on the event")
+			require.Eventually(t, func() bool { return h.how.Load() == nil }, 30*time.Second, time.Millisecond, "the event history failed on the event")
 			got, _ := s.history()
 			require.Same(t, h, got.(exitingAggregatesNone).exitingEvents)
 			require.True(t, callReturns(t, func() { s.SetHistorian(h) }))
@@ -172,7 +172,7 @@ func TestAddConditionFirstEventFails(t *testing.T) {
 			h := eventHistoryOf(t, s, src.ID())
 			h.arm(how)
 			require.True(t, callReturns(t, func() { _, _ = s.AddCondition(ConditionConfig{Name: "A", Source: src.ID()}) }))
-			require.Nil(t, h.how.Load(), "the event history failed on the event")
+			require.Eventually(t, func() bool { return h.how.Load() == nil }, 30*time.Second, time.Millisecond, "the event history failed on the event")
 			conds := s.Conditions()
 			require.Len(t, conds, 1)
 			c := conds[0]
@@ -270,7 +270,7 @@ func TestMirrorEventFails(t *testing.T) {
 
 			h.arm(how)
 			require.True(t, callReturns(t, func() { _ = s.writeMirror(mw) }))
-			require.Nil(t, h.how.Load(), "the event history failed on the event")
+			require.Eventually(t, func() bool { return h.how.Load() == nil }, 30*time.Second, time.Millisecond, "the event history failed on the event")
 			var err error
 			require.True(t, callReturns(t, func() { err = s.writeMirror(mw) }))
 			require.NoError(t, err)
@@ -318,7 +318,7 @@ func TestSKSGroupMoveEventFails(t *testing.T) {
 
 			ev.arm(how)
 			require.True(t, callReturns(t, func() { move("b") }))
-			require.Nil(t, ev.how.Load(), "the event history failed on the event")
+			require.Eventually(t, func() bool { return ev.how.Load() == nil }, 30*time.Second, time.Millisecond, "the event history failed on the event")
 			require.True(t, hasForwardRef(folderOf("b"), g.ID(), id.HasComponent))
 			require.True(t, callReturns(t, func() { move("c") }))
 			for name, in := range map[string]bool{"a": false, "b": false, "c": true} {
@@ -343,7 +343,7 @@ func TestSKSPushTargetEventFails(t *testing.T) {
 
 			ev.arm(how)
 			require.True(t, callReturns(t, func() { _ = p.AddPushTarget(tgt) }))
-			require.Nil(t, ev.how.Load(), "the event history failed on the event")
+			require.Eventually(t, func() bool { return ev.how.Load() == nil }, 30*time.Second, time.Millisecond, "the event history failed on the event")
 			other := tgt
 			other.ApplicationURI = "urn:b"
 			var err error
@@ -386,7 +386,7 @@ func TestSKSPushTargetRemoveEventFails(t *testing.T) {
 
 			ev.arm(how)
 			require.True(t, callReturns(t, func() { _ = p.RemovePushTarget("urn:a") }))
-			require.Nil(t, ev.how.Load(), "the event history failed on the event")
+			require.Eventually(t, func() bool { return ev.how.Load() == nil }, 30*time.Second, time.Millisecond, "the event history failed on the event")
 			require.True(t, callReturns(t, func() { _ = p.RemoveFolder("f") }))
 			h.mu.Lock()
 			defer h.mu.Unlock()

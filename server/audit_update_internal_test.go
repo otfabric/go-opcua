@@ -39,6 +39,7 @@ func auditHistory(t *testing.T, s *Server) (*Historian, func(typ uint32) []*Hist
 	seen := map[string]bool{}
 	return h, func(typ uint32) []*HistoricalEvent {
 		t.Helper()
+		require.True(t, s.recorder().wait(t.Context()), "the events are recorded")
 		evs, _, st := h.ReadEvents(serverObj, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), 0,
 			func(*HistoricalEvent) bool { return true }, nil)
 		require.False(t, isBad(st), st.Error())

@@ -110,6 +110,7 @@ func TestEventCompletedInHistory(t *testing.T) {
 	next := watchNode(s, src.ID(), 1, nil)
 	require.NoError(t, s.EmitBaseEvent(src.ID(), &BaseEvent{}))
 	f, _ := next()
+	settle(s)
 	events, _, st := h.ReadEvents(src.ID(), time.Time{}, s.now().Add(time.Hour), 1, nil, nil)
 	require.Equal(t, ua.StatusOK, st)
 	require.Len(t, events, 1)

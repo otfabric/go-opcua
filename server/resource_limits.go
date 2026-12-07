@@ -28,6 +28,16 @@ const (
 	LimitConnectionEvicted LimitKind = "connection_evicted"
 	// LimitSessionRejected: CreateSession failed with Bad_TooManySessions.
 	LimitSessionRejected LimitKind = "session_rejected"
+	// LimitSessionSourceRefused: CreateSession failed with
+	// Bad_TooManySessions because the clients of its source had as many
+	// sessions as WithMaxSessionsPerSource allows and none of them could make
+	// room. Not counted as LimitSessionRejected.
+	LimitSessionSourceRefused LimitKind = "session_source_refused"
+	// LimitConnectionSourceRefused: a new connection was refused because the
+	// clients of its source had as many as WithMaxConnectionsPerSource allows
+	// and none of them could make room (opc.tcp and opc.wss:
+	// Bad_TcpServerTooBusy). Not counted as LimitConnectionRefused.
+	LimitConnectionSourceRefused LimitKind = "connection_source_refused"
 	// LimitSessionReclaimed: an activated session whose secure channel was
 	// gone was closed to make room for a new one (WithMaxSessions).
 	LimitSessionReclaimed LimitKind = "session_reclaimed"
@@ -91,11 +101,48 @@ const (
 	// LimitHandshakeRefused: one of them found no token of WithHandshakeRate
 	// in time and was refused: OpenSecureChannel with Bad_TcpServerTooBusy,
 	// the TLS handshake failed, CreateSession or ActivateSession with
-	// Bad_ResourceUnavailable. Also a refused OpenSecureChannel request that
-	// is not audited and reported to the RejectionObserver one by one: one
-	// with the security policy None that found no token in time, or one that
-	// found 64 refusals being reported already.
+	// Bad_ResourceUnavailable.
 	LimitHandshakeRefused LimitKind = "handshake_refused"
+	// LimitAuditAggregated: a request that a client made before it
+	// authenticated was not audited and reported to the SessionObserver
+	// (OnRejected) one by one, because its source or the server had used
+	// the places of WithUnauthenticatedAuditRate of the second: a refused
+	// OpenSecureChannel of any security policy (with the audit event of its
+	// certificate), an OpenSecureChannel with the security policy None that
+	// opened the channel (with the audit event of its end), a CreateSession on
+	// a channel with None, or an ActivateSession refused there for a session
+	// that was never activated. A summary audit event counts it: an
+	// AuditSecurityEventType with the fields AggregatedKind, AggregatedSource,
+	// AggregatedCount, AggregatedSources, WindowStart and WindowEnd, reported
+	// up to 10 s later.
+	LimitAuditAggregated LimitKind = "audit_aggregated"
+	// LimitUnauthenticatedRefused: a channel with the security policy None
+	// whose OpenSecureChannel was beyond WithUnauthenticatedAuditRate was
+	// closed after its response; or a channel with None was closed because 4
+	// of its CreateSession and ActivateSession requests were refused.
+	LimitUnauthenticatedRefused LimitKind = "unauthenticated_refused"
+	// LimitEventNotRecorded: an event that is not an audit event did not reach
+	// the event history: 1024 such events waited for it already, the
+	// Historian had no place for it, or the EventHistoryProvider panicked or
+	// ended its goroutine (runtime.Goexit) recording it.
+	LimitEventNotRecorded LimitKind = "event_not_recorded"
+	// LimitSecurityEventLost: an audit event did not reach the event
+	// history, or was discarded by the full event queue of a monitored item:
+	// 1024 audit events (256 of requests before authentication, 64
+	// summaries) waited for the event history already, the Historian had no
+	// place for it in the part of its class, or the provider panicked or
+	// ended its goroutine recording it. Counted apart from the
+	// other events.
+	LimitSecurityEventLost LimitKind = "security_event_lost"
+	// LimitEventHistoryAbandoned: a call of the EventHistoryProvider of the
+	// application did not return within 5 s. The server stops waiting for
+	// it, and makes no other call until it returns; its event may still be
+	// recorded.
+	LimitEventHistoryAbandoned LimitKind = "event_history_abandoned"
+	// LimitRejectionNotReported: a call of SessionObserver.OnRejected was not
+	// made because 64 calls already waited for an OnRejected that did not
+	// return.
+	LimitRejectionNotReported LimitKind = "rejection_not_reported"
 )
 
 // The transports OnLimit names for the connection limits.
@@ -129,6 +176,14 @@ const (
 	limRequestBackpressure
 	limHandshakeDelayed
 	limHandshakeRefused
+	limAuditAggregated
+	limUnauthenticatedRefused
+	limEventNotRecorded
+	limSecurityEventLost
+	limEventHistoryAbandoned
+	limRejectionNotReported
+	limSessionSourceRefused
+	limConnectionSourceRefused
 	numLimits
 )
 
@@ -152,6 +207,14 @@ var limitKinds = [numLimits]LimitKind{
 	LimitRequestBackpressure,
 	LimitHandshakeDelayed,
 	LimitHandshakeRefused,
+	LimitAuditAggregated,
+	LimitUnauthenticatedRefused,
+	LimitEventNotRecorded,
+	LimitSecurityEventLost,
+	LimitEventHistoryAbandoned,
+	LimitRejectionNotReported,
+	LimitSessionSourceRefused,
+	LimitConnectionSourceRefused,
 }
 
 // ResourceMetrics is told every time a limit of the server is reached. The

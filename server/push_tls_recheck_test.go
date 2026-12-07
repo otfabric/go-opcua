@@ -308,7 +308,7 @@ func TestHTTPS_untrustedRequest(t *testing.T) {
 // takes too long.
 func TestHTTPConns_refuse(t *testing.T) {
 	t.Parallel()
-	h := newHTTPConns(8, nil)
+	h := newHTTPConns(8, 0, nil)
 	answered, stuck, idle, gone := newStateConn(), newStateConn(), newStateConn(), newStateConn()
 	for _, c := range []*stateConn{answered, stuck} {
 		h.state(c, http.StateNew)

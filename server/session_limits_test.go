@@ -4,8 +4,10 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,8 +32,12 @@ func limitServer(t *testing.T, opts ...Option) (*Server, func() (*ua.RequestHead
 	cleanup.Register(t, func() { _ = srv.Close() })
 
 	sessions := &SessionService{srv: srv}
+	var clients atomic.Uint32
 	return srv, func() (*ua.RequestHeader, error) {
-		resp, err := sessions.CreateSession(context.Background(), scNone(), &ua.CreateSessionRequest{
+		// Each session is of a client of its own: the share of a source
+		// (WithMaxSessionsPerSource) has tests of its own.
+		ctx := withRequestRemote(context.Background(), fmt.Sprintf("[2001:db8:%x::1]:4840", clients.Add(1)))
+		resp, err := sessions.CreateSession(ctx, scNone(), &ua.CreateSessionRequest{
 			RequestHeader:           reqHeader(),
 			EndpointURL:             "opc.tcp://localhost:4840",
 			RequestedSessionTimeout: 60000,

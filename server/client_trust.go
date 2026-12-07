@@ -11,6 +11,7 @@ import (
 
 	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uasc"
 )
 
 // The validation of the certificates of peers against trust lists (Part 4
@@ -312,6 +313,38 @@ type certReport struct {
 	// users is the number of changes of the trust list of user certificates
 	// before the request.
 	users uint64
+	// unauth is what WithUnauthenticatedAuditRate decided for a CreateSession
+	// on a channel with the security policy None, before its handler went on.
+	unauth unauthDecision
+	// remote is the address of the request on a virtual channel, "" on a
+	// channel of its own: its source (certReport.source).
+	remote string
+}
+
+// source returns the source of the client of the request on sc.
+func (r *certReport) source(sc *uasc.SecureChannel) string {
+	if r != nil && r.remote != "" {
+		return sourceOfString(r.remote)
+	}
+	return auditSource(remoteAddrOf(sc))
+}
+
+// unauthDecision is whether a request before authentication is audited one by
+// one (unauthAudit).
+type unauthDecision uint8
+
+const (
+	unauthUndecided  unauthDecision = iota // not decided yet
+	unauthOneByOne                         // audited one by one
+	unauthSummarized                       // in a summary
+)
+
+// reportUnauth records the decision d for the audit of the request ctx
+// belongs to.
+func reportUnauth(ctx context.Context, d unauthDecision) {
+	if rep, ok := ctx.Value(certReportKey{}).(*certReport); ok {
+		rep.unauth = d
+	}
 }
 
 type certReportKey struct{}
@@ -322,6 +355,7 @@ func (s *Server) withCertReport(ctx context.Context, req ua.Request) (context.Co
 	switch req.(type) {
 	case *ua.CreateSessionRequest, *ua.ActivateSessionRequest:
 		rep := &certReport{users: s.push.userChanges()}
+		rep.remote, _ = ctx.Value(requestRemoteKey{}).(string)
 		return context.WithValue(ctx, certReportKey{}, rep), rep
 	default:
 		return ctx, nil

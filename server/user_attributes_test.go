@@ -285,6 +285,7 @@ func TestHistoryReadEvents_ReceiveEvents(t *testing.T) {
 	emit("type", id.SystemEventType, src.ID(), 2)
 	emit("source", id.BaseEventType, closedSource.ID(), 3)
 	emit("none", id.BaseEventType, nil, 4)
+	settle(s)
 
 	sess, hdr := activatedSession(t, s)
 	sess.roles = []*ua.NodeID{ua.RoleAnonymous.NodeID()}

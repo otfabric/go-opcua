@@ -219,7 +219,7 @@ func (s *Server) isAuditEventType(t *ua.NodeID) bool {
 // application may use again, with the values and the Changes that the session was
 // shown.
 func (event *BaseEvent) accessFields(values *auditValues, changes []*ua.ExtensionObject) *BaseEvent {
-	e := &BaseEvent{EventType: event.EventType, SourceNode: event.SourceNode, audit: event.audit, values: values}
+	e := &BaseEvent{EventType: event.EventType, SourceNode: event.SourceNode, audit: event.audit, values: values, class: event.class}
 	if len(changes) > 0 {
 		e.Fields, e.gone = map[string]*ua.Variant{changesField: ua.MustVariant(changes)}, event.gone
 	}

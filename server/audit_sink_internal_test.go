@@ -65,6 +65,7 @@ func TestAuditSink_IdentityExpiry(t *testing.T) {
 				t.Fatal("the session was not closed")
 			}
 			require.False(t, srv.sb.has(sess))
+			settle(srv)
 			require.Equal(t, int32(1), sink.failed.Load())
 			require.Equal(t, uint64(1), srv.eventsNotRecorded.Load())
 
@@ -105,13 +106,14 @@ func TestSessionStep(t *testing.T) {
 }
 
 // TestRecordEvent_OwnHistorian: the library's Historian is called on the
-// goroutine of the event.
+// goroutine of the recorder.
 func TestRecordEvent_OwnHistorian(t *testing.T) {
 	s := newTestServer()
 	h := NewHistorian()
 	n := ua.NewNumericNodeID(0, id.Server)
 	h.EnableEvents(n, 10)
-	s.recordEvent(h, n, NewHistoricalEvent(&BaseEvent{EventID: []byte{1}, EventType: ua.NewNumericNodeID(0, id.BaseEventType), Time: time.Now()}))
+	s.recorder().add(pendingEvent{p: h, notifier: n, he: NewHistoricalEvent(&BaseEvent{EventID: []byte{1}, EventType: ua.NewNumericNodeID(0, id.BaseEventType), Time: time.Now()})})
+	require.True(t, s.recorder().wait(t.Context()))
 	evs, _, _ := h.ReadEvents(n, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), 0, func(*HistoricalEvent) bool { return true }, nil)
 	require.Len(t, evs, 1)
 	require.Zero(t, s.eventsNotRecorded.Load())

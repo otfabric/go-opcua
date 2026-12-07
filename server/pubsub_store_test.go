@@ -56,6 +56,9 @@ func newPSStore(t *testing.T, backend fxstore.Store, uris []string, opts ...serv
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = st.Close() })
 	all := append([]server.Option{server.EndPoint("localhost", 0), server.InsecureNoSecurity(),
+		// The clients all connect from 127.0.0.1, one source: the share of a
+		// source has tests of its own in server/.
+		server.WithMaxSessionsPerSource(99), server.WithMaxConnectionsPerSource(999),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous), testutil.AdminRoles(), testutil.Encrypted(), server.WithPubSub(nil), server.WithPubSubStore(st)}, opts...)
 	srv, err := server.New(all...)
 	require.NoError(t, err)

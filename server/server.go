@@ -159,6 +159,16 @@ type Server struct {
 	// eventsNotRecorded counts the events an EventHistoryProvider panicked
 	// on or ended its goroutine for (recordEvent).
 	eventsNotRecorded atomic.Uint64
+	// events hands the events to the event history (eventRecorder), made at
+	// the first use.
+	events       *eventRecorder
+	recorderOnce sync.Once
+	// unauth is the budget of the audits of requests before authentication
+	// (preauth_audit.go), made at the first use.
+	unauth     *unauthAudits
+	unauthOnce sync.Once
+	// rejections makes the calls of SessionObserver.OnRejected.
+	rejections rejectionReports
 	// secq delivers the events of the SecurityObserver; nil without one.
 	secq *secobs.Queue[SecurityEvent]
 
@@ -308,6 +318,10 @@ type serverConfig struct {
 	securityObserver           SecurityObserver        // WithSecurityObserver
 	securityOptions            SecurityObserverOptions // WithSecurityObserver
 
+	// unauthAuditRate and unauthAuditShare are those of
+	// WithUnauthenticatedAuditRate; zero for the default.
+	unauthAuditRate, unauthAuditShare int
+
 	// lds, multicast and registrations configure the discovery roles of the
 	// server (discovery_lds.go, discovery_mdns.go, discovery_register.go).
 	lds           ldsConfig
@@ -334,9 +348,13 @@ type serverConfig struct {
 
 	// maxSessions, maxSubscriptions and maxSubscriptionsPerSession are the
 	// limits of session_limits.go. Zero selects the default.
-	maxSessions                int
-	maxSubscriptions           int
-	maxSubscriptionsPerSession int
+	maxSessions int
+	// maxSessionsPerSource and maxConnectionsPerSource are those of
+	// WithMaxSessionsPerSource and WithMaxConnectionsPerSource, 0 for the
+	// default share.
+	maxSessionsPerSource, maxConnectionsPerSource int
+	maxSubscriptions                              int
+	maxSubscriptionsPerSession                    int
 	// maxUnactivatedSessionsPerChannel is the limit of
 	// WithMaxUnactivatedSessionsPerChannel. Zero selects the default.
 	maxUnactivatedSessionsPerChannel int
@@ -475,6 +493,9 @@ func New(opts ...Option) (*Server, error) {
 		if err := opt(cfg); err != nil {
 			return nil, err
 		}
+	}
+	if err := cfg.checkSourceShares(); err != nil {
+		return nil, err
 	}
 	if err := cfg.applyDefaultCertificate(); err != nil {
 		return nil, err
@@ -1062,6 +1083,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.cb.localIdentity = s.cfg.localIdentity
 	s.cb.onRequest = func(sc *uasc.SecureChannel, hdr *ua.RequestHeader) { s.sb.touchToken(hdr.AuthenticationToken, sc) }
 	s.cb.maxChannels, s.cb.assigned = s.cfg.connectionLimit(), s.sb.assignedChannels
+	s.cb.sourceShare = s.cfg.connectionSourceShare()
 	s.cb.limits = s.limits
 	s.cb.checkTLSPeer = func(c *uacp.Conn) error { return s.push.checkTLSPeer(c.PeerCertificates()) }
 	s.cb.channelOpened = s.channelOpened
@@ -1073,7 +1095,6 @@ func (s *Server) Start(ctx context.Context) error {
 		}
 	}
 	s.cb.admit = s.admitHandshake
-	s.cb.paceRefused = s.paceRefusedOpen
 	s.cb.writeTimeout = s.cfg.responseWriteTimeout
 	s.cb.maxPending = s.cfg.maxPendingResponses
 	s.cb.inflight = s.inflight
@@ -1089,6 +1110,7 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 
 	s.sb.reopen()
+	s.reopenAuditSummaries()
 	if s.SubscriptionService != nil {
 		s.SubscriptionService.reopen()
 	}
@@ -1181,8 +1203,12 @@ func (s *Server) Close() error {
 	}
 	s.sb.closeAll()
 
-	// What the server did until here reaches the SecurityObserver.
+	// What the server did until here reaches the SecurityObserver, the
+	// event history and the SessionObserver.
 	s.secq.Close()
+	s.closeAuditSummaries()
+	s.closeEvents()
+	s.closeRejections()
 	return err
 }
 

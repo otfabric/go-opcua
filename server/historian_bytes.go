@@ -204,16 +204,19 @@ type eventHistory struct {
 	byID    map[string][]*storedEvent
 	bytes   int64
 	maxSize int
+	// classes counts the events of each class (eventClass).
+	classes [numEventClasses]int
 }
 
 // storedEvent is an event of an eventHistory with its ordering key, its EventId
 // and its size.
 type storedEvent struct {
-	ev   *HistoricalEvent
-	time time.Time
-	seq  uint64
-	id   string
-	size int64
+	ev    *HistoricalEvent
+	time  time.Time
+	seq   uint64
+	id    string
+	size  int64
+	class eventClass
 }
 
 // eventMemory is about how many bytes ev has.
@@ -251,6 +254,7 @@ func (eh *eventHistory) find(id []byte) *storedEvent {
 func (eh *eventHistory) insert(se *storedEvent) {
 	eh.events = slices.Insert(eh.events, eh.index(se), se)
 	eh.bytes += se.size
+	eh.classes[se.class]++
 	if se.id == "" {
 		return
 	}
@@ -264,6 +268,7 @@ func (eh *eventHistory) insert(se *storedEvent) {
 // the events.
 func (eh *eventHistory) forget(se *storedEvent) {
 	eh.bytes -= se.size
+	eh.classes[se.class]--
 	if se.id == "" {
 		return
 	}
@@ -300,5 +305,42 @@ func (eh *eventHistory) makeRoom(se *storedEvent, limit int64) ua.StatusCode {
 	}
 	clear(eh.events[:n])
 	eh.events = eh.events[n:]
+	return ua.StatusOK
+}
+
+// classQuota returns how many events of class c a history of maxSize events
+// keeps at most, 0 for no quota of its own: the audit events of requests
+// before authentication a quarter, their summaries an eighth. They make room
+// among their own class only, so that they never displace another event.
+func classQuota(c eventClass, maxSize int) int {
+	switch c {
+	case classUnauth:
+		return max(1, maxSize/4)
+	case classSummary:
+		return max(1, maxSize/8)
+	case classOrdinary, classAudit, numEventClasses:
+	}
+	return 0
+}
+
+// makeRoomFor is makeRoom for se of any class: an event of a class with a
+// quota (classQuota) makes room by dropping the oldest events of its class
+// only, and is not stored, Bad_OutOfRange, if that is not enough.
+func (eh *eventHistory) makeRoomFor(se *storedEvent, limit int64) ua.StatusCode {
+	quota := classQuota(se.class, eh.maxSize)
+	if quota == 0 {
+		return eh.makeRoom(se, limit)
+	}
+	if se.size > limit {
+		return ua.StatusBadOutOfMemory
+	}
+	for eh.classes[se.class] >= quota || len(eh.events) >= eh.maxSize || eh.bytes+se.size > limit {
+		i := slices.IndexFunc(eh.events, func(o *storedEvent) bool { return o.class == se.class })
+		if i < 0 || se.time.Before(eh.events[i].time) {
+			return ua.StatusBadOutOfRange
+		}
+		eh.forget(eh.events[i])
+		eh.events = slices.Delete(eh.events, i, i+1)
+	}
 	return ua.StatusOK
 }

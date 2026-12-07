@@ -234,6 +234,7 @@ func TestAuditValues_EventHistory(t *testing.T) {
 	e := auditWriteEvent(node, ua.AttributeIDValue)
 	e.EventID, e.Time = []byte("write"), evAt(1)
 	require.NoError(t, s.EmitBaseEvent(src.ID(), e))
+	settle(s)
 	sess, _ := activatedSession(t, s)
 	n := s.Node(node)
 	n.rolePermissions = []*ua.RolePermissionType{{RoleID: ua.RoleOperator.NodeID(), Permissions: ^ua.PermissionType(0)}}

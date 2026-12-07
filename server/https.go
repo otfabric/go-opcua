@@ -420,6 +420,8 @@ func hostOf(remote string) string {
 // of policy and returns its response, or nil if ctx or the channels ended
 // first. size is about the memory req holds (decodeDirectRequest).
 func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req ua.Request, size int64) ua.Response {
+	// The clients of a virtual channel are told apart by their address.
+	ctx = withRequestRemote(ctx, remote)
 	if policy == "" {
 		// Without the header the server assumes None (Part 6 §7.4.1).
 		policy = ua.SecurityPolicyURINone
@@ -503,11 +505,11 @@ func newHTTPSServer(ctx context.Context, s *Server, addr string, tlsConfig *tls.
 	}
 	h := &httpsServer{
 		srv:    s,
-		ln:     ln,
+		ln:     deadPeerListener{ln},
 		served: make(chan struct{}),
 
 		readTimeout: httpsReadTimeout,
-		conns:       newHTTPConns(s.cfg.connectionLimit(), s.push.checkTLSPeer),
+		conns:       newHTTPConns(s.cfg.connectionLimit(), s.cfg.connectionSourceShare(), s.push.checkTLSPeer),
 	}
 	h.conns.limits = s.limits
 	h.hs = &http.Server{
@@ -921,4 +923,16 @@ func (s *Server) namespaceURIs() []string {
 		uris[i] = ns.Name()
 	}
 	return uris
+}
+
+// deadPeerListener sets the dead-peer detection of uacp on the connections it
+// accepts (uacp.DetectDeadPeer).
+type deadPeerListener struct{ net.Listener }
+
+func (l deadPeerListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err == nil {
+		uacp.DetectDeadPeer(c)
+	}
+	return c, err
 }

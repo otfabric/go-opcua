@@ -136,24 +136,89 @@ func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, ex
 		return
 	}
 	lost := e.seq
+	added := false
+	unauth := e.unauth()
 	if item.evDiscardOldest {
 		// Discard the oldest real events; the overflow event takes their
-		// place at the head of the queue.
-		first := 0
-		if live > 0 && item.events[0].overflow {
-			first = 1
+		// place at the head of the queue. The audit events of requests
+		// before authentication go first, and only they make room for one
+		// of them.
+		for live > 0 && (live >= size || !s.hasRoomLocked(e.weight)) {
+			i := item.oldestLocked(true)
+			if i < 0 && !unauth {
+				i = item.oldestLocked(false)
+			}
+			if i < 0 {
+				break
+			}
+			lost = min(lost, item.events[i].seq)
+			s.discardLocked(item, i)
+			live--
 		}
-		for ; live > 0 && (live >= size || !s.hasRoomLocked(e.weight)); live-- {
-			lost = min(lost, item.events[first].seq)
-			item.removeLocked(first, 1)
-		}
-		if s.hasRoomLocked(e.weight) {
+		if live < size && s.hasRoomLocked(e.weight) {
 			add()
+			added = true
 		}
+	} else if !unauth {
+		// The new event is kept in the place of the newest audit events of
+		// requests before authentication, if there are any.
+		for live > 0 && (live >= size || !s.hasRoomLocked(e.weight)) {
+			i := item.newestUnauthLocked()
+			if i < 0 {
+				break
+			}
+			lost = min(lost, item.events[i].seq)
+			s.discardLocked(item, i)
+			live--
+		}
+		if live < size && s.hasRoomLocked(e.weight) {
+			add()
+			added = true
+		}
+	}
+	if !added && e.isAudit() {
+		s.limitHit(limSecurityEventLost)
 	}
 	if !marked {
 		s.overflowLocked(item, lost)
 	}
+}
+
+// unauth reports whether e is an audit event of a request before
+// authentication (classUnauth).
+func (e queuedEvent) unauth() bool { return e.event != nil && e.event.class == classUnauth }
+
+// isAudit reports whether e is an audit event.
+func (e queuedEvent) isAudit() bool {
+	return e.event != nil && (e.event.audit || e.event.class != classOrdinary)
+}
+
+// oldestLocked returns the index of the oldest real event in the queue of
+// item, of an audit event of a request before authentication if unauth, -1
+// for none. Sub.evMu must be held.
+func (item *MonitoredItem) oldestLocked(unauth bool) int {
+	return slices.IndexFunc(item.events, func(e queuedEvent) bool { return !e.overflow && (!unauth || e.unauth()) })
+}
+
+// newestUnauthLocked returns the index of the newest audit event of a request
+// before authentication in the queue of item, -1 for none. Sub.evMu must be
+// held.
+func (item *MonitoredItem) newestUnauthLocked() int {
+	for i := len(item.events) - 1; i >= 0; i-- {
+		if e := item.events[i]; !e.overflow && e.unauth() {
+			return i
+		}
+	}
+	return -1
+}
+
+// discardLocked discards the event at i of the queue of item, which is full,
+// and counts an audit event as lost. s.evMu must be held.
+func (s *Subscription) discardLocked(item *MonitoredItem, i int) {
+	if item.events[i].isAudit() {
+		s.limitHit(limSecurityEventLost)
+	}
+	item.removeLocked(i, 1)
 }
 
 // nextEventLocked returns the number of a new event of item, which has queued

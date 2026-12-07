@@ -3,12 +3,14 @@
 package server
 
 import (
+	"context"
 	"crypto/sha1" //nolint:gosec // the certificate thumbprint of OPC UA is SHA-1 (Part 6 §6.2.2)
 	"encoding/hex"
 	"fmt"
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -99,9 +101,26 @@ const (
 
 // channelOpened is told about every OpenSecureChannel request of the
 // channel sc with the id id, its result and that of the validation of the
-// client certificate.
-func (s *Server) channelOpened(sc *uasc.SecureChannel, chID uint32, req *ua.OpenSecureChannelRequest, st ua.StatusCode, check certCheck) {
+// client certificate. A refused request, and one with the security policy
+// None that opens the channel, are made before the client authenticated:
+// they take a place of WithUnauthenticatedAuditRate (unauthAudit). One that
+// finds none is in a summary instead; closeChannel reports that a channel it
+// opened is to be closed, and its end is not audited.
+func (s *Server) channelOpened(sc *uasc.SecureChannel, chID uint32, req *ua.OpenSecureChannelRequest, st ua.StatusCode, check certCheck) (closeChannel bool) {
 	bad := isBad(st)
+	class := classAudit
+	switch {
+	case bad:
+		class = classUnauth
+		if !s.unauthAudit(unauthOpenRefused, auditSource(sc.RemoteAddr())) {
+			return false
+		}
+	case req.RequestType != ua.SecurityTokenRequestTypeRenew && isNoneChannel(sc) && s.auditing.Load():
+		class = classUnauth
+		if !s.unauthAudit(unauthOpenNone, auditSource(sc.RemoteAddr())) {
+			return true
+		}
+	}
 	if bad {
 		s.observeRejected(Rejection{
 			Service:           RejectedOpenSecureChannel,
@@ -113,13 +132,13 @@ func (s *Server) channelOpened(sc *uasc.SecureChannel, chID uint32, req *ua.Open
 		})
 	}
 	cert := sc.RemoteCertificate()
-	certEvent := s.auditCheck(cert, check)
+	certEvent := s.auditCheckAs(cert, check, class)
 	// A renewal is audited only when it fails (Part 4 §6.5.5).
 	if !s.auditing.Load() || (!bad && req.RequestType == ua.SecurityTokenRequestTypeRenew) {
-		return
+		return false
 	}
 	if bad && check.err == nil {
-		certEvent = s.auditCertificate(cert, st, st, "")
+		certEvent = s.auditCertificateAs(cert, st, st, "", class)
 	}
 	msg := "OpenSecureChannel" + failureDetail(st, check.err, certEvent)
 	ev := s.securityAuditEvent(id.AuditOpenSecureChannelEventType, auditSourceOpenChannel, msg, st,
@@ -135,18 +154,24 @@ func (s *Server) channelOpened(sc *uasc.SecureChannel, chID uint32, req *ua.Open
 	if certEvent != nil {
 		f["CertificateErrorEventId"] = ua.MustVariant(certEvent)
 	}
-	s.emitAudit(ev)
+	s.emitAuditAs(ev, class)
+	return false
 }
 
-// channelClosed is told when a channel that was opened ended.
-func (s *Server) channelClosed(chID uint32) {
+// channelClosed is told when a channel that was opened ended; none is
+// whether it was opened with the security policy None.
+func (s *Server) channelClosed(chID uint32, none bool) {
 	if !s.auditing.Load() {
 		return
 	}
 	ev := s.securityAuditEvent(id.AuditChannelEventType, auditSourceCloseChannel, "CloseSecureChannel", ua.StatusOK,
 		"System/CloseSecureChannel", "")
 	ev.Fields["SecureChannelId"] = ua.MustVariant(channelIDString(chID))
-	s.emitAudit(ev)
+	class := classAudit
+	if none {
+		class = classUnauth
+	}
+	s.emitAuditAs(ev, class)
 }
 
 // sessionServiceDone audits a call of the Session service set or of
@@ -161,7 +186,7 @@ func (s *Server) sessionServiceDone(sc *uasc.SecureChannel, sess *session, req u
 	st := statusOfResult(resp, err)
 	switch r := req.(type) {
 	case *ua.CreateSessionRequest:
-		s.createSessionDone(sc, r, resp, st, certs.check)
+		s.createSessionDone(sc, r, resp, st, certs.check, certs.unauth, certs.source(sc))
 	case *ua.ActivateSessionRequest:
 		s.activateSessionDone(sc, r, st, certs)
 	case *ua.CloseSessionRequest:
@@ -234,11 +259,29 @@ func (s *Server) transferAuditEvent(sess *session, req *ua.TransferSubscriptions
 	return ev
 }
 
-func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSessionRequest, resp ua.Response, st ua.StatusCode, check certCheck) {
+// createSessionDone audits a CreateSession and tells the session observer
+// about a refused one. One on a channel with the security policy None is
+// made before the client authenticated: it is audited one by one if it took
+// a place of WithUnauthenticatedAuditRate (unauth), and is in a summary
+// otherwise.
+func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSessionRequest, resp ua.Response, st ua.StatusCode, check certCheck, unauth unauthDecision, source string) {
 	if check.err != nil {
 		st = check.status() // the client is told less
 	}
 	bad := isBad(st)
+	class := classAudit
+	if isNoneChannel(sc) {
+		class = classUnauth
+		if bad {
+			s.refusedOnNoneChannel(sc)
+		}
+		if unauth == unauthUndecided && bad && !s.unauthAudit(unauthSession, source) {
+			unauth = unauthSummarized
+		}
+		if unauth == unauthSummarized {
+			return
+		}
+	}
 	cr, _ := resp.(*ua.CreateSessionResponse)
 	if s.secq != nil {
 		var sess *session
@@ -266,12 +309,12 @@ func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSession
 		})
 	}
 	// The warnings of the validation are logged, auditing on or off.
-	certEvent := s.auditCheck(req.ClientCertificate, check)
+	certEvent := s.auditCheckAs(req.ClientCertificate, check, class)
 	if !s.auditing.Load() {
 		return
 	}
 	if bad && check.err == nil {
-		certEvent = s.auditCertificate(req.ClientCertificate, st, st, clientApplicationURI(req))
+		certEvent = s.auditCertificateAs(req.ClientCertificate, st, st, clientApplicationURI(req), class)
 	}
 	msg := "CreateSession " + req.SessionName + failureDetail(st, check.err, certEvent)
 	ev := s.securityAuditEvent(id.AuditCreateSessionEventType, auditSourceCreateSession, msg, st,
@@ -287,7 +330,7 @@ func (s *Server) createSessionDone(sc *uasc.SecureChannel, req *ua.CreateSession
 	f["ClientCertificate"] = ua.MustVariant(req.ClientCertificate)
 	f["ClientCertificateThumbprint"] = ua.MustVariant(thumbprint(req.ClientCertificate))
 	f["RevisedSessionTimeout"] = ua.MustVariant(revised)
-	s.emitAudit(ev)
+	s.emitAuditAs(ev, class)
 }
 
 func (s *Server) activateSessionDone(sc *uasc.SecureChannel, req *ua.ActivateSessionRequest, st ua.StatusCode, report *certReport) {
@@ -303,6 +346,18 @@ func (s *Server) activateSessionDone(sc *uasc.SecureChannel, req *ua.ActivateSes
 	}
 	if s.secq != nil {
 		s.securitySession(sc, sess, req, st, tok)
+	}
+	// A refused ActivateSession of a session that was never activated, on a
+	// channel with the security policy None, is made before the client
+	// authenticated: it takes a place of WithUnauthenticatedAuditRate, and
+	// is in a summary without one.
+	class := classAudit
+	if bad && isNoneChannel(sc) && (sess == nil || !sess.activated.Load()) {
+		class = classUnauth
+		s.refusedOnNoneChannel(sc)
+		if !s.unauthAudit(unauthSession, report.source(sc)) {
+			return
+		}
 	}
 	if bad {
 		info := SessionInfo{}
@@ -334,9 +389,9 @@ func (s *Server) activateSessionDone(sc *uasc.SecureChannel, req *ua.ActivateSes
 	if x, ok := tok.(*ua.X509IdentityToken); ok && bad {
 		certErr = report.check.err
 		if err := certErr; err != nil {
-			certEvent = s.auditCertificate(x.CertificateData, err, statusCodeOf(err), "")
+			certEvent = s.auditCertificateAs(x.CertificateData, err, statusCodeOf(err), "", class)
 		} else {
-			certEvent = s.auditCertificate(x.CertificateData, st, st, "")
+			certEvent = s.auditCertificateAs(x.CertificateData, st, st, "", class)
 		}
 	}
 	var sessionID *ua.NodeID
@@ -362,7 +417,7 @@ func (s *Server) activateSessionDone(sc *uasc.SecureChannel, req *ua.ActivateSes
 	if !bad && sess != nil {
 		f["CurrentRoleIds"] = ua.MustVariant(sess.handle().Roles())
 	}
-	s.emitAudit(ev)
+	s.emitAuditAs(ev, class)
 }
 
 // auditSessionEnd audits the end of a session the server created.
@@ -406,7 +461,12 @@ func failureDetail(st ua.StatusCode, err error, certEvent []byte) string {
 // the validation of a certificate: of the error it is refused for, or of those
 // that were suppressed. It returns the EventId of the last, nil without one.
 func (s *Server) auditCheck(cert []byte, check certCheck) (eventID []byte) {
-	return s.auditChecked(cert, check, "suppressed an error of a peer certificate (OPC 10000-4 §6.1.3), see WithTrustListValidation and WithStrictClientCertificateUsage")
+	return s.auditCheckAs(cert, check, classAudit)
+}
+
+// auditCheckAs is auditCheck with audit events of class c.
+func (s *Server) auditCheckAs(cert []byte, check certCheck, c eventClass) (eventID []byte) {
+	return s.auditCheckedAs(cert, check, "suppressed an error of a peer certificate (OPC 10000-4 §6.1.3), see WithTrustListValidation and WithStrictClientCertificateUsage", c)
 }
 
 // auditChecked is auditCheck, which logs each suppressed error at Warn with
@@ -416,6 +476,11 @@ func (s *Server) auditCheck(cert []byte, check certCheck) (eventID []byte) {
 // cA flag set to TRUE, it shall write a warning to the log" (OPC 10000-6
 // §6.2.2 Table 50).
 func (s *Server) auditChecked(cert []byte, check certCheck, msg string) (eventID []byte) {
+	return s.auditCheckedAs(cert, check, msg, classAudit)
+}
+
+// auditCheckedAs is auditChecked with audit events of class c.
+func (s *Server) auditCheckedAs(cert []byte, check certCheck, msg string, c eventClass) (eventID []byte) {
 	for _, err := range check.suppressed {
 		s.cfg.logger.Warn(msg, "error", err)
 		s.certificateWarning(cert, statusCodeOf(err), err.Error())
@@ -423,7 +488,7 @@ func (s *Server) auditChecked(cert []byte, check certCheck, msg string) (eventID
 			// The certificate is accepted: the action "could be performed"
 			// (Part 5 §6.4.3).
 			ev.Fields["Status"] = ua.MustVariant(true)
-			s.emitAudit(ev)
+			s.emitAuditAs(ev, c)
 			eventID = ev.EventID
 		}
 	}
@@ -433,7 +498,7 @@ func (s *Server) auditChecked(cert []byte, check certCheck, msg string) (eventID
 		s.certificateWarning(cert, ua.StatusOK, warning)
 	}
 	if check.err != nil {
-		eventID = s.auditCertificate(cert, check.err, check.status(), "")
+		eventID = s.auditCertificateAs(cert, check.err, check.status(), "", c)
 	}
 	return eventID
 }
@@ -453,11 +518,16 @@ func (s *Server) certificateWarning(cert []byte, st ua.StatusCode, reason string
 // §6.4.18), described by err, and returns its EventId; nil if st is no
 // certificate error or there is no certificate.
 func (s *Server) auditCertificate(cert []byte, err error, st ua.StatusCode, invalidURI string) []byte {
+	return s.auditCertificateAs(cert, err, st, invalidURI, classAudit)
+}
+
+// auditCertificateAs is auditCertificate with an audit event of class c.
+func (s *Server) auditCertificateAs(cert []byte, err error, st ua.StatusCode, invalidURI string, c eventClass) []byte {
 	ev := s.certificateEvent(cert, "certificate rejected: "+err.Error(), st, invalidURI)
 	if ev == nil {
 		return nil
 	}
-	s.emitAudit(ev)
+	s.emitAuditAs(ev, c)
 	return ev.EventID
 }
 
@@ -529,16 +599,121 @@ func (s *Server) securityAuditEvent(typ uint32, source, msg string, st ua.Status
 
 // emitAudit reports an audit event of the server to its Server object.
 func (s *Server) emitAudit(ev *BaseEvent) {
+	s.emitAuditAs(ev, classAudit)
+}
+
+// emitAuditAs is emitAudit for an event of class c.
+func (s *Server) emitAuditAs(ev *BaseEvent, c eventClass) {
+	ev.class = c
 	s.emitEvent(ua.NewNumericNodeID(0, id.Server), boundedAudit(ev), true)
 }
 
-// observeRejected tells the session observer about a refused request.
+// maxRejectionsWaiting is how many calls of SessionObserver.OnRejected wait
+// at most. It is a limit of this library.
+const maxRejectionsWaiting = 64
+
+// observeRejected tells the session observer about a refused request, later
+// and on a goroutine of its own (rejectionReports): a refusal is made on the
+// goroutine of a connection or on the request dispatcher, which do not wait
+// for application code. A call that does not fit is counted
+// (LimitRejectionNotReported).
 func (s *Server) observeRejected(r Rejection) {
-	if o := s.cfg.sessionObserver; o != nil {
+	o := s.cfg.sessionObserver
+	if o == nil {
+		return
+	}
+	if !s.rejections.add(r, func(r Rejection) {
 		returned := false
 		defer s.observed("OnRejected", &returned)
 		o.OnRejected(r)
 		returned = true
+	}) {
+		s.limitHit(limRejectionNotReported, "", 1)
+	}
+}
+
+// closeRejections waits for the calls of OnRejected that wait, at most
+// eventHistoryCallBound, when the server closes.
+func (s *Server) closeRejections() {
+	ctx, cancel := context.WithTimeout(context.Background(), eventHistoryCallBound)
+	defer cancel()
+	s.rejections.wait(ctx)
+}
+
+// rejectionReports makes the calls of OnRejected that wait, in order, on one
+// goroutine, which starts when a call waits and ends when none does. An
+// OnRejected that ends the goroutine (runtime.Goexit) is logged
+// (Server.observed), and another goroutine makes the next calls.
+type rejectionReports struct {
+	mu      sync.Mutex
+	q       []rejectionCall
+	running bool
+	idle    chan struct{} // closed when the goroutine ended with none waiting
+}
+
+type rejectionCall struct {
+	r    Rejection
+	call func(Rejection)
+}
+
+// add queues a call of call with r, and reports false when
+// maxRejectionsWaiting wait already.
+func (q *rejectionReports) add(r Rejection, call func(Rejection)) bool {
+	q.mu.Lock()
+	if len(q.q) >= maxRejectionsWaiting {
+		q.mu.Unlock()
+		return false
+	}
+	q.q = append(q.q, rejectionCall{r, call})
+	start := !q.running
+	if start {
+		q.running = true
+		q.idle = make(chan struct{})
+	}
+	q.mu.Unlock()
+	if start {
+		go q.run()
+	}
+	return true
+}
+
+// run makes the calls that wait.
+func (q *rejectionReports) run() {
+	returned := false
+	defer func() {
+		if !returned {
+			go q.run() // the call ended the goroutine
+		}
+	}()
+	for {
+		q.mu.Lock()
+		if len(q.q) == 0 {
+			q.running = false
+			close(q.idle)
+			q.mu.Unlock()
+			returned = true
+			return
+		}
+		c := q.q[0]
+		q.q[0] = rejectionCall{}
+		q.q = q.q[1:]
+		q.mu.Unlock()
+		c.call(c.r)
+	}
+}
+
+// wait waits until no call waits, or ctx is done.
+func (q *rejectionReports) wait(ctx context.Context) {
+	q.mu.Lock()
+	if !q.running {
+		q.mu.Unlock()
+		return
+	}
+	idle := q.idle
+	q.mu.Unlock()
+	select {
+	case <-idle:
+	case <-ctx.Done():
 	}
 }
 

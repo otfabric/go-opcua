@@ -155,6 +155,7 @@ func TestEventChanges_History(t *testing.T) {
 	emit(1, "both", open, closed)
 	emit(2, "closed", closed)
 	emit(3, "unknown", open, ua.NewStringNodeID(ns.ID(), "unknown"))
+	settle(s)
 	sess, _ := activatedSession(t, s)
 	sess.setRoles([]*ua.NodeID{ua.RoleAnonymous.NodeID(), ua.RoleOperator.NodeID()})
 	details := &ua.ReadEventDetails{StartTime: evAt(0), EndTime: evAt(100), Filter: &ua.EventFilter{SelectClauses: auditValueClauses("Changes")}}

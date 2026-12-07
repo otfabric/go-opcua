@@ -667,6 +667,10 @@ type BaseEvent struct {
 
 	// gone are the Nodes of the Changes that the update deleted.
 
+	// class is what the event is to the event history and the event queues:
+	// whose events displace whose (eventClass). Zero is classOrdinary, or
+	// classAudit for an audit event.
+
 }
 ```
 
@@ -2226,7 +2230,7 @@ The range is that of DeleteRawModifiedDetails (Part 11 §6.9.5.1): "Both startTi
 func (h *Historian) EnableEvents(notifier *ua.NodeID, maxEvents int)
 ```
 
-EnableEvents keeps the event history of notifier, at most maxEvents events (default 1000) and the bytes of SetMaxBytes; a full history drops its oldest events. Events reach the history when the notifier is a HistoricalEventNode of the server ([Server.EnableEventHistory](#func-server-enableeventhistory)) or through RecordEvent.
+EnableEvents keeps the event history of notifier, at most maxEvents events (default 1000) and the bytes of SetMaxBytes; a full history drops its oldest events. The audit events that the server reports for requests of clients that have not authenticated take at most a quarter of it, and their summaries an eighth: they make room among themselves and never drop another event. Events reach the history when the notifier is a HistoricalEventNode of the server ([Server.EnableEventHistory](#func-server-enableeventhistory)) or through RecordEvent.
 
 #### func (Historian) EnableNode
 
@@ -2423,6 +2427,10 @@ type HistoricalEvent struct {
 	// EventType is an AuditEventType: who may read it, and which of its values,
 	// depends on that. A provider stores it with the Fields.
 	Audit bool
+
+	// class is what the event is to the Historian: whose events displace
+	// whose (Historian.RecordEvent).
+
 }
 ```
 
@@ -2612,6 +2620,16 @@ const (
 	LimitConnectionEvicted LimitKind = "connection_evicted"
 	// LimitSessionRejected: CreateSession failed with Bad_TooManySessions.
 	LimitSessionRejected LimitKind = "session_rejected"
+	// LimitSessionSourceRefused: CreateSession failed with
+	// Bad_TooManySessions because the clients of its source had as many
+	// sessions as WithMaxSessionsPerSource allows and none of them could make
+	// room. Not counted as LimitSessionRejected.
+	LimitSessionSourceRefused LimitKind = "session_source_refused"
+	// LimitConnectionSourceRefused: a new connection was refused because the
+	// clients of its source had as many as WithMaxConnectionsPerSource allows
+	// and none of them could make room (opc.tcp and opc.wss:
+	// Bad_TcpServerTooBusy). Not counted as LimitConnectionRefused.
+	LimitConnectionSourceRefused LimitKind = "connection_source_refused"
 	// LimitSessionReclaimed: an activated session whose secure channel was
 	// gone was closed to make room for a new one (WithMaxSessions).
 	LimitSessionReclaimed LimitKind = "session_reclaimed"
@@ -2675,11 +2693,48 @@ const (
 	// LimitHandshakeRefused: one of them found no token of WithHandshakeRate
 	// in time and was refused: OpenSecureChannel with Bad_TcpServerTooBusy,
 	// the TLS handshake failed, CreateSession or ActivateSession with
-	// Bad_ResourceUnavailable. Also a refused OpenSecureChannel request that
-	// is not audited and reported to the RejectionObserver one by one: one
-	// with the security policy None that found no token in time, or one that
-	// found 64 refusals being reported already.
+	// Bad_ResourceUnavailable.
 	LimitHandshakeRefused LimitKind = "handshake_refused"
+	// LimitAuditAggregated: a request that a client made before it
+	// authenticated was not audited and reported to the SessionObserver
+	// (OnRejected) one by one, because its source or the server had used
+	// the places of WithUnauthenticatedAuditRate of the second: a refused
+	// OpenSecureChannel of any security policy (with the audit event of its
+	// certificate), an OpenSecureChannel with the security policy None that
+	// opened the channel (with the audit event of its end), a CreateSession on
+	// a channel with None, or an ActivateSession refused there for a session
+	// that was never activated. A summary audit event counts it: an
+	// AuditSecurityEventType with the fields AggregatedKind, AggregatedSource,
+	// AggregatedCount, AggregatedSources, WindowStart and WindowEnd, reported
+	// up to 10 s later.
+	LimitAuditAggregated LimitKind = "audit_aggregated"
+	// LimitUnauthenticatedRefused: a channel with the security policy None
+	// whose OpenSecureChannel was beyond WithUnauthenticatedAuditRate was
+	// closed after its response; or a channel with None was closed because 4
+	// of its CreateSession and ActivateSession requests were refused.
+	LimitUnauthenticatedRefused LimitKind = "unauthenticated_refused"
+	// LimitEventNotRecorded: an event that is not an audit event did not reach
+	// the event history: 1024 such events waited for it already, the
+	// Historian had no place for it, or the EventHistoryProvider panicked or
+	// ended its goroutine (runtime.Goexit) recording it.
+	LimitEventNotRecorded LimitKind = "event_not_recorded"
+	// LimitSecurityEventLost: an audit event did not reach the event
+	// history, or was discarded by the full event queue of a monitored item:
+	// 1024 audit events (256 of requests before authentication, 64
+	// summaries) waited for the event history already, the Historian had no
+	// place for it in the part of its class, or the provider panicked or
+	// ended its goroutine recording it. Counted apart from the
+	// other events.
+	LimitSecurityEventLost LimitKind = "security_event_lost"
+	// LimitEventHistoryAbandoned: a call of the EventHistoryProvider of the
+	// application did not return within 5 s. The server stops waiting for
+	// it, and makes no other call until it returns; its event may still be
+	// recorded.
+	LimitEventHistoryAbandoned LimitKind = "event_history_abandoned"
+	// LimitRejectionNotReported: a call of SessionObserver.OnRejected was not
+	// made because 64 calls already waited for an OnRejected that did not
+	// return.
+	LimitRejectionNotReported LimitKind = "rejection_not_reported"
 )
 ```
 
@@ -4473,7 +4528,7 @@ WithDurableSubscriptions sets the limits of durable subscriptions, or with Disab
 func WithHandshakeRate(perSecond float64, burst int) Option
 ```
 
-WithHandshakeRate bounds the asymmetric cryptography the server does for clients that have not authenticated yet: the decryption and signatures of OpenSecureChannel requests that issue or renew a token, the signatures of CreateSession and ActivateSession, and the TLS handshakes of opc.https and opc.wss. Each of these takes a token from a bucket that perSecond tokens a second fill up to burst; one OpenSecureChannel takes a token per chunk. Operations with security policy None take none, except an OpenSecureChannel request that is refused, whatever its RequestType: it takes one, as a new connection does, before the refusal is audited and reported to the RejectionObserver, and one that finds none in time is counted as LimitHandshakeRefused instead. At most 64 refused OpenSecureChannel requests of any policy are audited and reported at a time; a refusal beyond them is counted as LimitHandshakeRefused instead.
+WithHandshakeRate bounds the asymmetric cryptography the server does for clients that have not authenticated yet: the decryption and signatures of OpenSecureChannel requests that issue or renew a token, the signatures of CreateSession and ActivateSession, and the TLS handshakes of opc.https and opc.wss. Each of these takes a token from a bucket that perSecond tokens a second fill up to burst; one OpenSecureChannel takes a token per chunk. Operations with security policy None take none.
 
 What finds no token waits for one; nothing that was accepted is withdrawn:
 
@@ -4617,6 +4672,16 @@ At the limit a new connection takes the place of the one that has been unused lo
 
 The default is 1000. Zero or a negative value selects the default. A limit below that of the sessions (WithMaxSessions) keeps clients out that could have one.
 
+#### func WithMaxConnectionsPerSource
+
+```go
+func WithMaxConnectionsPerSource(n int) Option
+```
+
+WithMaxConnectionsPerSource lowers how many connections the clients of one source may have together, of each kind that WithMaxConnections limits. A connection beyond it closes the connection of the same source without a session that has been unused longest; without one it is refused, on opc.tcp and opc.wss with Bad\_TcpServerTooBusy, before its OpenSecureChannel is read (LimitConnectionSourceRefused).
+
+The default is an eighth of WithMaxConnections, at least 1: 125 of the default 1000. n must be at least 1 and below WithMaxConnections, or 1 when that is 1; other values are an error when the server is made.
+
 #### func WithMaxContinuationPointBytes
 
 ```go
@@ -4750,6 +4815,16 @@ func WithMaxSessions(n int) Option
 WithMaxSessions sets how many sessions the server keeps at a time, activated or not. A session that is closed or times out frees its place. At the limit a CreateSession closes the oldest session that is not activated, of any SecureChannel: "the Server shall close the oldest Session that is not activated before reaching the maximum number of supported Sessions" (OPC 10000-4 §5.7.2). Without one it closes a session whose SecureChannel is gone (see docs/security.md), and without that it fails with Bad\_TooManySessions (Part 4 §5.7.2.3). An activated session on an open SecureChannel is never closed for a new one. The limit is published as ServerCapabilities.MaxSessions (Part 5 §6.3.2).
 
 The default is 100. Zero or a negative value selects the default.
+
+#### func WithMaxSessionsPerSource
+
+```go
+func WithMaxSessionsPerSource(n int) Option
+```
+
+WithMaxSessionsPerSource lowers how many sessions the clients of one source may have together, activated or not: an IPv4 address, the /64 prefix of an IPv6 address, or, for all clients without a usable remote address, one source together. A CreateSession beyond it closes the session of the same source that was created first and is not activated, or one whose channel is gone; without one it fails with Bad\_TooManySessions (LimitSessionSourceRefused).
+
+The default is an eighth of WithMaxSessions, at least 1: 12 of the default 100. n must be at least 1 and below WithMaxSessions, or 1 when that is 1; other values are an error when the server is made: the share cannot be raised to the limit or turned off.
 
 #### func WithMaxSubscriptionLifetime
 
@@ -4948,7 +5023,7 @@ WithResponseWriteTimeout sets how long the server waits for a response to be wri
 
 Every secure channel has its own response writer, so a client that stops reading its responses does not hold up the others. Once a response to such a client has been waiting for d, the client is considered stalled and its connection is closed; its session and subscriptions then end through their own timeouts unless the client reconnects. Other channels are not affected.
 
-The default is 15 seconds. Choose a larger value for clients on very slow links that fetch large responses. Zero or a negative value selects the default.
+The default is 15 seconds. Choose a larger value, up to 60 seconds, for clients on very slow links that fetch large responses; a larger one is an error, as the time a peer that is gone holds its connection is bounded. Zero or a negative value selects the default.
 
 #### func WithReverseConnect
 
@@ -5061,6 +5136,16 @@ func WithTrustListValidation(o ua.TrustListValidationOptions) Option
 WithTrustListValidation suppresses errors of the validation of the application certificates of clients against the trust list of the server: that of [WithClientTrustList](#func-withclienttrustlist), of [WithClientCertificateTrustList](#func-withclientcertificatetrustlist), or of the DefaultApplicationGroup of [WithPushManagement](#func-withpushmanagement) (OPC 10000-12 §7.8.2.10). SuppressRevocationStatusUnknown accepts a certificate, and SuppressIssuerRevocationStatusUnknown an issuer certificate, without a current revocation list of its issuer. A revoked certificate is refused in any case: "If a revocation list is found, this error may not be suppressed" (OPC 10000-4 §6.1.3). Each error that is suppressed is reported as an AuditCertificateRevokedEventType ([WithAuditing](#func-withauditing)) and logged at Warn.
 
 CheckRevocationStatusOffline, the default of the DataType, is always on. The other bits are not supported and refused. Without this option nothing is suppressed.
+
+#### func WithUnauthenticatedAuditRate
+
+```go
+func WithUnauthenticatedAuditRate(perSecond, perSource int) Option
+```
+
+WithUnauthenticatedAuditRate lowers how many of the requests a client makes before it has authenticated the server audits one by one: perSecond for the server, and perSource for each source. A source is an IPv4 address, the /64 prefix of an IPv6 address, or, for every client without a usable remote address, one source together. See LimitAuditAggregated for the requests, and what becomes of those beyond the rate.
+
+The default is 128 a second, and a share of max(1, perSecond/8) for each source. perSecond is from 1 to 128; perSource is at least 1 and below perSecond, or 1 when perSecond is 1. Other values are an error: the rate cannot be raised above the default or turned off.
 
 #### func WithUsernameValidator
 
@@ -6627,6 +6712,14 @@ type Server struct {
 
 	// eventsNotRecorded counts the events an EventHistoryProvider panicked
 	// on or ended its goroutine for (recordEvent).
+
+	// events hands the events to the event history (eventRecorder), made at
+	// the first use.
+
+	// unauth is the budget of the audits of requests before authentication
+	// (preauth_audit.go), made at the first use.
+
+	// rejections makes the calls of SessionObserver.OnRejected.
 
 	// secq delivers the events of the SecurityObserver; nil without one.
 

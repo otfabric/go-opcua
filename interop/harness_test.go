@@ -657,6 +657,9 @@ func startGoServerWithOptions(t *testing.T, extra ...server.Option) (string, *se
 		// Peer clients exercise AddNodes / DeleteNodes / Add/DeleteReferences
 		// against this server (nodemgmt.* in the coverage ledger).
 		server.EnableNodeManagement(),
+		// The adapters all connect through the Docker network, one source:
+		// the share of a source has tests of its own in server/.
+		server.WithMaxSessionsPerSource(99), server.WithMaxConnectionsPerSource(999),
 	}, extra...)...)
 	if err != nil {
 		t.Fatalf("server.New: %v", err)

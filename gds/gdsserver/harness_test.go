@@ -82,6 +82,9 @@ func (e *env) start() {
 	ecc := pkiOf(t).ECC
 	var g atomic.Pointer[GDS]
 	srv, err := server.New(append([]server.Option{
+		// The clients all connect from 127.0.0.1, one source: the share of a
+		// source has tests of its own in server/.
+		server.WithMaxSessionsPerSource(99), server.WithMaxConnectionsPerSource(999),
 		server.EndPoint("localhost", 0),
 		server.ApplicationIdentity(ecc.Server[testpki.CurveP256].Cert, ecc.Server[testpki.CurveP256].Key),
 		server.InsecureNoSecurity(),

@@ -238,7 +238,15 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `admission_rejected` | CreateSubscription, or an item of CreateMonitoredItems, is Bad_OutOfMemory: the memory of the subscriptions (`WithMaxQueuedBytes`) is used up |
 | `request_backpressure` | A request waits before it is served because the requests in flight of the server reached `WithMaxRequestsInFlight` or `WithMaxRequestBytesInFlight`; its connection is not read meanwhile. Nothing is refused |
 | `handshake_delayed` | An OpenSecureChannel, TLS handshake, CreateSession or ActivateSession waited for a token of `WithHandshakeRate` and then went ahead (a renewal that waited 10 s in vain too) |
-| `handshake_refused` | One of them found no token in time: OpenSecureChannel `Bad_TcpServerTooBusy`, the TLS handshake failed, CreateSession or ActivateSession `Bad_ResourceUnavailable`; or a refused OpenSecureChannel request that is not audited and reported to the `RejectionObserver` one by one: one with the policy None that found no token in time, or one that found 64 refusals being reported already |
+| `handshake_refused` | One of them found no token in time: OpenSecureChannel `Bad_TcpServerTooBusy`, the TLS handshake failed, CreateSession or ActivateSession `Bad_ResourceUnavailable` |
+| `audit_aggregated` | A request made before authentication (a refused OpenSecureChannel, a None OpenSecureChannel and its end, a CreateSession or refused ActivateSession on a None channel) was beyond `WithUnauthenticatedAuditRate`: it is in a summary audit event, not audited one by one |
+| `unauthenticated_refused` | Such a request was refused for it: a None channel closed after its OpenSecureChannel response, or after 4 refused CreateSession or ActivateSession requests |
+| `event_not_recorded` | An event that is not an audit event did not reach the event history: its queue was full, or the provider failed |
+| `security_event_lost` | An audit event did not reach the event history, or a monitored item's full event queue discarded it; counted apart from the other events |
+| `event_history_abandoned` | A call of the `EventHistoryProvider` did not return within 5 s; the server stopped waiting for it |
+| `rejection_not_reported` | An `OnRejected` report was not made: its lane was full |
+| `session_source_refused` | CreateSession failed with Bad_TooManySessions: its source had `WithMaxSessionsPerSource` sessions and none could make room |
+| `connection_source_refused` | A connection was refused: its source had `WithMaxConnectionsPerSource` connections and none could make room (`Bad_TcpServerTooBusy` on opc.tcp and opc.wss) |
 
 To be told as it happens, give `server.WithMetrics` a value that also
 implements `server.ResourceMetrics`:

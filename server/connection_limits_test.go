@@ -69,6 +69,11 @@ func TestMaxConnections(t *testing.T) {
 		EnableAuthMode(ua.UserTokenTypeAnonymous), WithMaxConnections(3), WithMetrics(r))
 	require.NoError(t, err)
 	require.NoError(t, s.Start(context.Background()))
+	// The connections all come from 127.0.0.1: this test is about the limit
+	// of the server, the share of a source has tests of its own.
+	s.cb.mu.Lock()
+	s.cb.sourceShare = 0
+	s.cb.mu.Unlock()
 	cleanup.Register(t, func() { _ = s.Close() })
 	endpoint := "opc.tcp://" + s.l.Addr().String()
 	header := func() *ua.RequestHeader { return &ua.RequestHeader{Timestamp: time.Now()} }
@@ -174,6 +179,10 @@ type stateConn struct {
 
 func newStateConn() *stateConn { return &stateConn{closed: make(chan struct{})} }
 
+// RemoteAddr is that of one client: the share of a source does not apply to
+// the tests of the limit (WithMaxConnectionsPerSource has tests of its own).
+func (c *stateConn) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 1} }
+
 func (c *stateConn) Close() error {
 	c.once.Do(func() { close(c.closed) })
 	return nil
@@ -192,7 +201,7 @@ func (c *stateConn) isClosed() bool {
 // has been without a request longest, and is closed without one.
 func TestHTTPConns(t *testing.T) {
 	r := &limitRecorder{}
-	h := newHTTPConns(3, nil)
+	h := newHTTPConns(3, 0, nil)
 	h.limits = newLimitCounters(r, silentLogger())
 	a, b, c, d, e := newStateConn(), newStateConn(), newStateConn(), newStateConn(), newStateConn()
 	for i, conn := range []*stateConn{a, b, c} {

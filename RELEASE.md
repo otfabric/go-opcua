@@ -2,15 +2,103 @@
 
 ## v1.55.0
 
-**Date:** 2026-12-05
+**Date:** 2026-12-07
 **Previous release:** v1.54.2
-**Status:** draft
 
-The first step of callback isolation (engineering policy 1.8, rules CONC-R01 and
+Bounds on what clients may cause before they authenticate, and on what one source
+of clients may hold.
+
+- The audit events and `OnRejected` reports of requests a client makes before it
+  authenticates are paced per source, and those beyond the rate are counted and
+  summarized in an audit event, never dropped without a trace.
+- The event history and the `OnRejected` reports are written off the goroutines
+  that serve clients, through bounded queues, and the library's `Historian` keeps
+  the audit events of authenticated clients apart from the others.
+- One source of clients (an IPv4 address, an IPv6 /64) has a share of the sessions
+  and of the connections of the server, and every connection detects a peer that is
+  gone within about 30 s.
+
+It also carries the first step of callback isolation (engineering policy 1.8, rules CONC-R01 and
 CONC-R02; [design](docs/design/callback-isolation.md), workstream 3a): an internal
 execution foundation for application code that the library calls. Nothing calls it
 yet, so no behaviour of the client, the server or PubSub changes in this step; the
 components move onto it in the workstreams that follow, each with its own notes.
+
+### Breaking
+
+ADR-0021: behaviour changes of a minor, each with what it was, what it is and who
+notices. No option restores the earlier behaviour; the new options only lower the
+bounds.
+
+- **Requests before authentication, with `WithAuditing(true)`.** Before: every
+  refused OpenSecureChannel, every OpenSecureChannel with the security policy None
+  and its end, and every CreateSession and refused ActivateSession on a None channel
+  was audited one by one, and reported to `OnRejected`, at any rate. Now: they take a
+  place of `WithUnauthenticatedAuditRate` (128 a second, a source max(1, rate/8));
+  beyond it they are counted (`LimitAuditAggregated`) and a summary audit event
+  (`AuditSecurityEventType` with `AggregatedKind`, `AggregatedSource`,
+  `AggregatedCount`, `AggregatedSources`, `WindowStart`, `WindowEnd`) reports them
+  within 10 s. A channel with None beyond it is closed after its OpenSecureChannel
+  response, and one with 4 refused CreateSession or ActivateSession requests is
+  closed (`LimitUnauthenticatedRefused`). A refused OpenSecureChannel of any policy,
+  also one that claims RequestType Renew, is paced by `WithHandshakeRate`. Who
+  notices: a server with auditing on and more than 16 clients a second without
+  security from one address; tools that count audit events one by one.
+- **Event history.** Before: an `EventHistoryProvider` and the `Historian` were
+  called on the goroutine that reported the event, which waited for them. Now: on a
+  goroutine of the server, through a queue per class (1024 events, 1024 audit
+  events, 256 audit events of clients before authentication, 64 summaries); a full
+  queue counts `LimitEventNotRecorded` or `LimitSecurityEventLost`, and a provider
+  call that does not return within 5 s is abandoned (`LimitEventHistoryAbandoned`),
+  with at most one outstanding. The `Historian` keeps the audit events of clients
+  before authentication in a part of its own, so they cannot displace the others,
+  and the event queue of a monitored item counts lost audit events apart. Who
+  notices: an application that reads the history right after the event: the
+  write is no longer done when the event is reported.
+- **`OnRejected`.** Before: called on the goroutine that served the request,
+  before the response. Now: after it, on a bounded lane of the server; reports
+  beyond it are counted (`LimitRejectionNotReported`). Who notices: a test or
+  application that reads its own record of rejections right after the request.
+- **Sessions per source.** Before: one client could create sessions up to
+  `WithMaxSessions`, and at the limit a CreateSession closed the oldest session
+  that was not activated, of any client. Now: the clients of one source (an IPv4
+  address, an IPv6 /64, all clients without a usable address together) have
+  `WithMaxSessionsPerSource`, by default max(1, `WithMaxSessions`/8), 12 of 100. At
+  it a CreateSession closes a session of its own source or fails with
+  `Bad_TooManySessions` (`LimitSessionSourceRefused`); at the limit of the server a
+  session of another source that is not activated is closed only after 10 s. The
+  sessions of opc.https and UA JSON over opc.wss count by the address of the
+  request. Who notices: several clients behind one address (a gateway, NAT, a test
+  bench on 127.0.0.1) with more sessions than the share; raise `WithMaxSessions`
+  or set `WithMaxSessionsPerSource` up to one below it.
+- **Connections per source.** Before: at `WithMaxConnections` a new connection
+  closed the least used connection without a session, of any client. Now: one
+  source has `WithMaxConnectionsPerSource`, by default max(1,
+  `WithMaxConnections`/8), 125 of 1000, checked before the OpenSecureChannel; at it
+  a connection of its own source without a session goes or the new one is refused
+  with `Bad_TcpServerTooBusy` (`LimitConnectionSourceRefused`). At the limit of the
+  server a connection of another source goes only after 10 s. The same holds for
+  opc.https connections, and one source has an eighth of the 256 TCP connections in
+  the HEL/ACK handshake; at it a new connection takes the place of its own oldest
+  one only after 1 s in the handshake, else it is closed. Who notices: many clients
+  behind one address.
+- **Dead peers.** Every accepted connection, and every reverse connection, has TCP
+  keep-alive (15 s idle, 5 s interval, 3 probes) and, on Linux,
+  `TCP_USER_TIMEOUT` of 30 s: a client that reconnects from the same address is
+  admitted once its previous connection is detected closed, within about 30 s.
+  `WithResponseWriteTimeout` above 60 s is an error. Who notices: a configuration
+  with a larger write timeout.
+
+### Added
+
+- `server.WithUnauthenticatedAuditRate`, `server.WithMaxSessionsPerSource`,
+  `server.WithMaxConnectionsPerSource`.
+- Limit kinds `LimitAuditAggregated`, `LimitUnauthenticatedRefused`,
+  `LimitEventNotRecorded`, `LimitSecurityEventLost`, `LimitEventHistoryAbandoned`,
+  `LimitRejectionNotReported`, `LimitSessionSourceRefused`,
+  `LimitConnectionSourceRefused`.
+- `uacp.DetectDeadPeer`, `uacp.SourceOf`, `uacp.SourceUnknown` and the constants
+  `uacp.KeepAliveIdle`, `KeepAliveInterval`, `KeepAliveCount`, `UserTimeout`.
 
 ### Internal
 
@@ -36,6 +124,21 @@ components move onto it in the workstreams that follow, each with its own notes.
 
 ### Tests
 
+- Fail on v1.54.2 and pass now, under `-race`: a flood of refused
+  OpenSecureChannel requests with None and with Basic256Sha256, also claiming
+  Renew; None channels opened and closed on a server without a None endpoint;
+  refused CreateSession and ActivateSession requests on one None channel; with an
+  event history that takes 200 ms an event, another client's Read and a new
+  session are not delayed; goroutines stay bounded with a blocked history; the
+  audit events of an authenticated client are kept and delivered; `OnRejected` off
+  the request path; one source cannot hold all sessions or all connections, nor
+  close the session of another source before it could be activated.
+- Unit tests: shares and summaries of the audit rate, the event recorder (classes,
+  capacity, abandoned and failing calls), the class quota of the `Historian`, the
+  event queue, the shares and age gates of sessions, channels and opc.https
+  connections at totals 1, 2, 3, 8, 9, 16 and the defaults, option validation,
+  the source of an address, the handshake share, and the keep-alive and
+  `TCP_USER_TIMEOUT` read back from the socket.
 - `internal/callback`, deterministic under `testing/synctest` (virtual time, no
   sleeps), 100% of statements: saturation refuses at once while other resources and
   categories continue (C4); repeated timeouts keep goroutines at the budget (C5);

@@ -17,13 +17,16 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// TestSession_Limits: CreateSession past the session limit is
+// TestSession_Limits: CreateSession past the sessions its source may have is
 // Bad_TooManySessions (Part 4 §5.7.2), CreateSubscription past the
 // per-session or the server-wide limit Bad_TooManySubscriptions (§5.14.2),
-// and the limits are published in ServerCapabilities (Part 5 §6.3.2).
+// and the limits are published in ServerCapabilities (Part 5 §6.3.2). The
+// clients all connect from 127.0.0.1, one source: of the 3 sessions of the
+// server it may have 2.
 func TestSession_Limits(t *testing.T) {
 	_, url := newServer(t,
-		server.WithMaxSessions(2),
+		server.WithMaxSessions(3),
+		server.WithMaxSessionsPerSource(2),
 		server.WithMaxSubscriptions(3),
 		server.WithMaxSubscriptionsPerSession(2),
 	)
@@ -32,7 +35,7 @@ func TestSession_Limits(t *testing.T) {
 	c2 := newClient(t, url)
 
 	for nid, want := range map[uint32]uint32{
-		id.ServerServerCapabilitiesMaxSessions:                2,
+		id.ServerServerCapabilitiesMaxSessions:                3,
 		id.ServerServerCapabilitiesMaxSubscriptions:           3,
 		id.ServerServerCapabilitiesMaxSubscriptionsPerSession: 2,
 	} {
@@ -69,10 +72,12 @@ func TestSession_Limits(t *testing.T) {
 	}, "a session place after Close")
 }
 
-// TestSession_MaxConnections: a server with a Session on each SecureChannel it may
-// have refuses another one, until one is closed.
+// TestSession_MaxConnections: a server with a Session on each SecureChannel a
+// source may have refuses another one from it, until one is closed. The
+// clients all connect from 127.0.0.1: of the 3 connections of the server it
+// may have 2.
 func TestSession_MaxConnections(t *testing.T) {
-	_, url := newServer(t, server.WithMaxConnections(2))
+	_, url := newServer(t, server.WithMaxConnections(3), server.WithMaxConnectionsPerSource(2))
 	ctx := context.Background()
 	c1, c2 := newClient(t, url), newClient(t, url)
 	_, err := dialClient(t, url)
@@ -130,7 +135,8 @@ func TestSession_LimitReclaimsAbandoned(t *testing.T) {
 // maximum number of supported Sessions" (OPC 10000-4 §5.7.2). Its
 // ActivateSession fails with Bad_SessionIdInvalid; activated sessions stay.
 func TestSession_UnactivatedSessionsClosed(t *testing.T) {
-	_, url := newServer(t, server.WithMaxSessions(4), server.WithMaxUnactivatedSessionsPerChannel(2))
+	_, url := newServer(t, server.WithMaxSessions(5), server.WithMaxUnactivatedSessionsPerChannel(2),
+		server.WithMaxSessionsPerSource(4)) // all clients are of one source
 	ctx := context.Background()
 	c := newClient(t, url)
 	create := func() *opcua.Session {
@@ -146,8 +152,9 @@ func TestSession_UnactivatedSessionsClosed(t *testing.T) {
 	s1, s2, s3 := create(), create(), create()
 	require.ErrorIs(t, c.ActivateSession(ctx, s1), ua.StatusBadSessionIDInvalid)
 
-	// The server is full (c, s2, s3 and another client): the next client
-	// takes the place of s2, the oldest one that is not activated.
+	// The source is full (c, s2, s3 and another client; the clients are all
+	// of one source): the next client takes the place of s2, the oldest one
+	// that is not activated.
 	other := newClient(t, url)
 	_, err := other.Node(ua.NewNumericNodeID(0, id.ServerServerStatusState)).Value(ctx)
 	require.NoError(t, err)

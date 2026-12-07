@@ -226,7 +226,7 @@ type Listener struct {
 	closeOnce sync.Once
 
 	mu      sync.Mutex
-	pending map[*net.TCPConn]time.Time // connections in handshake, and since when
+	pending map[*net.TCPConn]pendingConn // connections in handshake
 
 	// maxPending is how many connections may be in the handshake.
 	maxPending int
@@ -292,7 +292,7 @@ func listen(ctx context.Context, hostport, endpoint string, ack *Acknowledge) (*
 		endpoint: endpoint,
 		ready:    make(chan acceptResult),
 		closed:   make(chan struct{}),
-		pending:  make(map[*net.TCPConn]time.Time),
+		pending:  make(map[*net.TCPConn]pendingConn),
 
 		maxPending: maxHandshakes,
 	}, nil
@@ -354,12 +354,17 @@ func (l *Listener) acceptLoop() {
 			continue
 		}
 
+		DetectDeadPeer(c)
 		l.mu.Lock()
-		if len(l.pending) >= l.maxPending {
-			l.dropOldestLocked()
-		}
-		l.pending[c] = time.Now()
+		admitted := l.admitLocked(c, SourceOf(c.RemoteAddr()), time.Now())
 		l.mu.Unlock()
+		if !admitted {
+			_ = c.Close()
+			if !l.deliver(acceptResult{err: errTooManyHandshakes}) {
+				return
+			}
+			continue
+		}
 		go l.handshake(c)
 	}
 }
@@ -369,20 +374,76 @@ func (l *Listener) acceptLoop() {
 // for others.
 const maxHandshakes = 256
 
+// handshakeShareDivisor makes the share of a source of the handshakes: an
+// eighth of maxHandshakes (SourceOf).
+const handshakeShareDivisor = 8
+
+// handshakeReclaimAge is how long a connection of a source at its share is in
+// the handshake before a new one of the source takes its place.
+const handshakeReclaimAge = time.Second
+
+// pendingConn is a connection in the handshake: where it comes from
+// (SourceOf) and since when.
+type pendingConn struct {
+	source string
+	since  time.Time
+}
+
+// admitLocked adds c, of source, to the connections in the handshake, making
+// room for it, and reports whether it did. The peers of one source have a
+// share of the handshakes, so that they cannot take the place of the
+// handshakes of others. At it, their own oldest goes if it has been in the
+// handshake for handshakeReclaimAge, a time no handshake of a working peer
+// takes; else c is not admitted: a burst of handshakes that are all still
+// young does not end one that is about to complete. At the limit of the
+// listener the oldest of any source goes. The caller holds l.mu.
+func (l *Listener) admitLocked(c *net.TCPConn, source string, now time.Time) bool {
+	if l.pendingOfLocked(source) >= max(1, l.maxPending/handshakeShareDivisor) {
+		if !l.dropOldestLocked(source, now.Add(-handshakeReclaimAge)) {
+			return false
+		}
+	} else if len(l.pending) >= l.maxPending {
+		l.dropOldestLocked("", time.Time{})
+	}
+	l.pending[c] = pendingConn{source: source, since: now}
+	return true
+}
+
+// pendingOfLocked returns how many connections from source are in the
+// handshake. The caller holds l.mu.
+func (l *Listener) pendingOfLocked(source string) int {
+	n := 0
+	for _, p := range l.pending {
+		if p.source == source {
+			n++
+		}
+	}
+	return n
+}
+
 // errTooManyHandshakes is the error of a connection that dropOldestLocked closed.
 var errTooManyHandshakes = stderrors.New("uacp: connection closed in the handshake: too many of them")
 
 // dropOldestLocked closes the connection that has been in the handshake
-// longest. The caller holds l.mu.
-func (l *Listener) dropOldestLocked() {
+// longest, of source unless it is "", if it has been since before (unless it
+// is zero). It reports
+// whether it closed one. The caller holds l.mu.
+func (l *Listener) dropOldestLocked(source string, before time.Time) bool {
 	var oldest *net.TCPConn
-	for c, since := range l.pending {
-		if oldest == nil || since.Before(l.pending[oldest]) {
+	for c, p := range l.pending {
+		if source != "" && p.source != source {
+			continue
+		}
+		if oldest == nil || p.since.Before(l.pending[oldest].since) {
 			oldest = c
 		}
 	}
+	if oldest == nil || (!before.IsZero() && !l.pending[oldest].since.Before(before)) {
+		return false
+	}
 	delete(l.pending, oldest)
 	_ = oldest.Close()
+	return true
 }
 
 // handshake performs the server side of the HEL/ACK exchange on c and

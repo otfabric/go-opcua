@@ -62,6 +62,9 @@ func newTransportEnv(t *testing.T, seed int64, opts ...server.Option) *transport
 		server.InsecureNoSecurity(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
 		server.SetLogger(debugLogger()),
+		// The clients all connect from 127.0.0.1, one source: the share of a
+		// source has tests of its own in server/.
+		server.WithMaxSessionsPerSource(99), server.WithMaxConnectionsPerSource(999),
 	}, opts...)...)
 	if err != nil {
 		t.Fatalf("chaos: new server: %v", err)

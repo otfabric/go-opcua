@@ -251,7 +251,10 @@ func (e *env) startServer() {
 	} else {
 		opts = append(opts, server.EndPoint("127.0.0.1", e.directPort))
 	}
-	srv, err := server.New(append([]server.Option{server.InsecureNoSecurity()}, opts...)...)
+	srv, err := server.New(append([]server.Option{server.InsecureNoSecurity(),
+		// The clients all connect from 127.0.0.1, one source: the share of a
+		// source has tests of its own in server/.
+		server.WithMaxSessionsPerSource(99), server.WithMaxConnectionsPerSource(999)}, opts...)...)
 	if err != nil {
 		e.t.Fatalf("chaos: new server: %v", err)
 	}

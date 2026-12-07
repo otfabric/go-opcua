@@ -234,8 +234,13 @@ func TestSecurity_ClientCertificateTrustList(t *testing.T) {
 	t.Run("SelfSignedRejected", func(t *testing.T) {
 		_, err := dialClient(t, url, secureClientOpts(t, ep, ua.UserTokenTypeAnonymous)...)
 		require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed, "Part 4 §6.1.3 Table 100")
-		rej, ok := rec.first(server.RejectedOpenSecureChannel)
-		require.True(t, ok)
+		// OnRejected is told after the response, off the request path.
+		var rej server.Rejection
+		require.Eventually(t, func() bool {
+			var ok bool
+			rej, ok = rec.first(server.RejectedOpenSecureChannel)
+			return ok
+		}, 5*time.Second, 5*time.Millisecond)
 		require.Equal(t, ua.StatusBadCertificateUntrusted, rej.Status)
 	})
 
@@ -858,8 +863,13 @@ func TestSecurity_UntrustedCertificateReported(t *testing.T) {
 	_, err = dialClient(t, url, secureClientOpts(t, ep, ua.UserTokenTypeAnonymous)...)
 	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed, "only the audit has the detail (Part 4 §6.1.3 Table 100)")
 
-	rej, ok := rec.first(server.RejectedOpenSecureChannel)
-	require.True(t, ok)
+	// OnRejected is told after the response, off the request path.
+	var rej server.Rejection
+	require.Eventually(t, func() bool {
+		var ok bool
+		rej, ok = rec.first(server.RejectedOpenSecureChannel)
+		return ok
+	}, 5*time.Second, 5*time.Millisecond)
 	require.Equal(t, ua.StatusBadCertificateUntrusted, rej.Status)
 	require.Equal(t, ua.SecurityPolicyURIBasic256Sha256, rej.SecurityPolicyURI)
 	require.Equal(t, ua.MessageSecurityModeSignAndEncrypt, rej.SecurityMode)

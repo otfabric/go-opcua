@@ -311,8 +311,13 @@ func TestRevocation_Server(t *testing.T) {
 					_, err := dialAs(t, u, ep, tt.peer)
 					if tt.want != ua.StatusOK {
 						require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
-						rej, ok := rec.first(server.RejectedOpenSecureChannel)
-						require.True(t, ok)
+						// OnRejected is told after the response, off the request path.
+						var rej server.Rejection
+						require.Eventually(t, func() bool {
+							var ok bool
+							rej, ok = rec.first(server.RejectedOpenSecureChannel)
+							return ok
+						}, 5*time.Second, 5*time.Millisecond)
 						require.Equal(t, tt.want, rej.Status, "the server's own reason")
 					} else {
 						require.NoError(t, err)
