@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -121,4 +122,43 @@ func TestCreateSessionDone_RefusedBeyondBudget(t *testing.T) {
 	settle(s)
 	require.Equal(t, before+1, s.limits.counts()[LimitAuditAggregated])
 	require.Empty(t, audits(id.AuditCreateSessionEventType))
+}
+
+// TestAuditSummaries_Order: summaries that began at the same time are reported
+// by kind, then by source. A report that its caller does not schedule stops
+// nothing.
+func TestAuditSummaries_Order(t *testing.T) {
+	u := newUnauthAudits(1, 1)
+	ok, _ := u.admit(unauthOpenRefused, "a")
+	require.True(t, ok)
+	ok, schedule := u.admit(unauthOpenRefused, "a")
+	require.False(t, ok)
+	require.True(t, schedule)
+	require.False(t, u.stop())
+
+	s := newTestServer()
+	_, audits := auditHistory(t, s)
+	require.NoError(t, WithUnauthenticatedAuditRate(1, 1)(s.cfg))
+	b := s.unauthBudget()
+	now := time.Unix(3000, 0).UTC()
+	b.setClock(func() time.Time { return now })
+	b.after = func(time.Duration, func()) func() bool { return func() bool { return true } }
+	require.True(t, s.unauthAudit(unauthOpenRefused, "192.0.2.1"))
+	for _, r := range []struct {
+		kind   unauthKind
+		source string
+	}{{unauthSession, "192.0.2.2"}, {unauthOpenRefused, "192.0.2.2"}, {unauthOpenRefused, "192.0.2.1"}} {
+		require.False(t, s.unauthAudit(r.kind, r.source))
+	}
+	s.reportAuditSummaries()
+	settle(s)
+	var got []string
+	for _, ev := range audits(id.AuditSecurityEventType) {
+		got = append(got, fmt.Sprint(ev.field("AggregatedKind"), " ", ev.field("AggregatedSource")))
+	}
+	require.Equal(t, []string{
+		"OpenSecureChannel refused 192.0.2.1",
+		"OpenSecureChannel refused 192.0.2.2",
+		"Session on a None channel 192.0.2.2",
+	}, got)
 }

@@ -208,6 +208,7 @@ func TestUnauthAudit_NothingReported(t *testing.T) {
 // A refused CreateSession or ActivateSession on a channel without a writer is
 // not counted against a channel.
 func TestRefusedOnNoneChannel_NoWriter(t *testing.T) {
+	(&Server{}).refusedOnNoneChannel(scNone()) // no channel broker
 	s := newTestServer()
 	s.refusedOnNoneChannel(scNone())
 	s.cb = newChannelBroker(silentLogger(), "opc.tcp://x", nil)
