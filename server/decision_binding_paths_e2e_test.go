@@ -179,7 +179,8 @@ func TestDecisionBinding_EventHistoryRead(t *testing.T) {
 					x.h.EnableEvents(src.ID(), 100)
 				})
 				x.report(src, "recorded")
-				require.Equal(t, 1, eventCount(x.historyEvents(t, src)))
+				// The history is written off the goroutine that reported it.
+				require.Eventually(t, func() bool { return eventCount(x.historyEvents(t, src)) == 1 }, 10*time.Second, 5*time.Millisecond)
 				x.g.arm(check, src.ID(), 0, "readEventHistory")
 				res := held(t, x, func() *ua.HistoryReadResult { return x.historyEvents(t, src) }, func() {
 					switch kind {
