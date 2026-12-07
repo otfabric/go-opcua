@@ -4,6 +4,7 @@ package opcua_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -458,8 +459,11 @@ func TestDelivery_ClosedChannel(t *testing.T) {
 				require.Equal(t, uint64(1), st.Delivered)
 			}
 			require.Equal(t, 1, logs.count("the application closed the notification channel of a subscription"))
-			// Deleted on the server: cancelling it again is refused.
-			require.ErrorIs(t, closed.Cancel(ctx), ua.StatusBadSubscriptionIDInvalid)
+			// Deleted on the server, once the cancellation the client sent
+			// there was served: cancelling it again is refused.
+			require.Eventually(t, func() bool {
+				return errors.Is(closed.Cancel(ctx), ua.StatusBadSubscriptionIDInvalid)
+			}, 10*time.Second, 10*time.Millisecond)
 
 			set(500)
 			waitValue(500)

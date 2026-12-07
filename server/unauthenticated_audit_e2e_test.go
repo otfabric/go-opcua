@@ -348,15 +348,18 @@ func TestAuditBudget_RefusedActivateSessionsNoneChannel(t *testing.T) {
 }
 
 // slowSink is an EventHistoryProvider of the application that takes 200 ms
-// for each event, a remote store.
+// for each event, a remote store, until it is made fast.
 type slowSink struct {
 	*Historian
 	calls atomic.Int32
+	fast  atomic.Bool
 }
 
 func (s *slowSink) RecordEvent(notifier *ua.NodeID, ev *HistoricalEvent) {
 	s.calls.Add(1)
-	<-time.After(200 * time.Millisecond)
+	if !s.fast.Load() {
+		<-time.After(200 * time.Millisecond)
+	}
 	s.Historian.RecordEvent(notifier, ev)
 }
 
@@ -398,6 +401,7 @@ func TestAuditBudget_SlowSinkOtherClients(t *testing.T) {
 	start = time.Now()
 	securedClient(t, srv)
 	require.Less(t, time.Since(start), bound, "a new connection and session")
+	sink.fast.Store(true) // the rest of the queue goes quickly
 	wg.Wait()
 }
 
