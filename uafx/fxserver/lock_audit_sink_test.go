@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,7 +62,8 @@ func TestLockReleasedAuditSinkFails(t *testing.T) {
 			assert.Equal(t, int32(-1), f.lockStatus(t, b, l, l+lockInit, ""), "E_AlreadyLocked")
 
 			require.NoError(t, a.Close(context.Background()))
-			require.Equal(t, int32(1), sink.failed.Load())
+			// The history is written off the goroutine that ends the session.
+			require.Eventually(t, func() bool { return sink.failed.Load() == 1 }, 10*time.Second, time.Millisecond)
 			locked, _, _ = f.lockProps(t, l)
 			require.False(t, locked, "the Lock of the session is released")
 			assert.Equal(t, int32(0), f.lockStatus(t, b, l, l+lockInit, ""), "another client gets it")
