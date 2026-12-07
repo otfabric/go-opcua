@@ -124,7 +124,7 @@ bounds.
 
 ### Tests
 
-- Fail on v1.54.2 and pass now, under `-race`: a flood of refused
+- Fail on v1.54.2 and pass now, under `-race`: many refused
   OpenSecureChannel requests with None and with Basic256Sha256, also claiming
   Renew; None channels opened and closed on a server without a None endpoint;
   refused CreateSession and ActivateSession requests on one None channel; with an
