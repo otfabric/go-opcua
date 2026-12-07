@@ -3517,16 +3517,6 @@
         "pubsub/security/keyservice.go:758 in (*pubsub/security.KeyService).generate"
       ]
     },
-    "P04fc6c31": {
-      "acquired": "client.go:2128 locked in (*opcua.Client).sendActivateSession",
-      "calls": [
-        "client.go:2258 in (*opcua.Client).sendActivateSession",
-        "uasc/secure_channel.go:1708 in (*uasc.SecureChannel).SendRequest",
-        "... 1 calls ...",
-        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
-        "uacp/conn.go:665 in (*uacp.Conn).SetWriteDeadline"
-      ]
-    },
     "P05102261": {
       "acquired": "server/service_handlers.go:155 locked in (*server.Server).serve",
       "calls": [
@@ -3659,16 +3649,6 @@
         "... 4 calls ...",
         "internal/websocket/websocket.go:317 in (*internal/websocket.Conn).ReadMessage",
         "internal/websocket/websocket.go:237 in (*internal/websocket.Conn).nextFrame"
-      ]
-    },
-    "P0679264a": {
-      "acquired": "gds/pull.go:53 locked in (*gds.PullClient).Namespace",
-      "calls": [
-        "gds/pull.go:58 in (*gds.PullClient).Namespace",
-        "client.go:3208 in (*opcua.Client).FindNamespace",
-        "... 10 calls ...",
-        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
-        "uacp/conn.go:665 in (*uacp.Conn).SetWriteDeadline"
       ]
     },
     "P06ce9ec5": {
@@ -4015,6 +3995,16 @@
         "... 8 calls ...",
         "uafx/codec_gen.go:687 in (*uafx.AddressSelection).decode",
         "ua/buffer.go:207 in (*ua.Buffer).ReadStruct"
+      ]
+    },
+    "P0b32434b": {
+      "acquired": "client_sub.go:240 locked in (*opcua.Client).recreateSubscription",
+      "calls": [
+        "client_sub.go:248 in (*opcua.Client).recreateSubscription",
+        "subscription.go:882 in (*opcua.Subscription).recreateDelete",
+        "... 6 calls ...",
+        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
+        "uacp/conn.go:669 in (*uacp.Conn).SetWriteDeadline"
       ]
     },
     "P0bce8662": {
@@ -4700,6 +4690,15 @@
         "server/view.go:108 in (*server.Server).viewContent"
       ]
     },
+    "P179950bf": {
+      "acquired": "uasc/secure_channel.go:1097 locked in (*uasc.SecureChannel).open",
+      "calls": [
+        "uasc/secure_channel.go:1183 in (*uasc.SecureChannel).open",
+        "uasc/secure_channel.go:1592 in (*uasc.SecureChannel).sendRequestWithTimeout",
+        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
+        "uacp/conn.go:669 in (*uacp.Conn).SetWriteDeadline"
+      ]
+    },
     "P17a3ab16": {
       "acquired": "client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic",
       "calls": [
@@ -5261,13 +5260,6 @@
         "... 2 calls ...",
         "ua/buffer.go:358 in (*ua.Buffer).WriteStruct",
         "ua/encode.go:43 in ua.encode"
-      ]
-    },
-    "P1f6b581c": {
-      "acquired": "uasc/secure_channel.go:1745 locked in (*uasc.SecureChannel).sendAsyncWithTimeout",
-      "calls": [
-        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
-        "uacp/conn.go:665 in (*uacp.Conn).SetWriteDeadline"
       ]
     },
     "P1f746e80": {
@@ -6433,12 +6425,6 @@
         "uapolicy/x509_ext.go:373 in uapolicy.ParseCertificates"
       ]
     },
-    "P32f60a2e": {
-      "acquired": "uacp/conn.go:519 locked in (*uacp.Conn).armOpenDeadline",
-      "calls": [
-        "uacp/conn.go:525 in (*uacp.Conn).armOpenDeadline"
-      ]
-    },
     "P33049510": {
       "acquired": "uafx/fxserver/endpoint.go:379 locked in (*uafx/fxserver.Connections).writeHealth",
       "calls": [
@@ -6557,6 +6543,16 @@
     "P345a6667": {
       "acquired": "server/rolestore/rolestore.go:140 locked in (*server/rolestore.Store).Close"
     },
+    "P3480d195": {
+      "acquired": "monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems",
+      "calls": [
+        "monitor/subscription.go:501 in (*monitor.Subscription).RemoveMonitorItems",
+        "subscription.go:457 in (*opcua.Subscription).Unmonitor",
+        "... 8 calls ...",
+        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
+        "uacp/conn.go:669 in (*uacp.Conn).SetWriteDeadline"
+      ]
+    },
     "P34a1b7d3": {
       "acquired": "uafx/fxserver/restore.go:858 locked in (*uafx/fxserver.Connections).RetryRestore",
       "calls": [
@@ -6674,15 +6670,6 @@
         "... 9 calls ...",
         "uafx/codec_gen.go:687 in (*uafx.AddressSelection).decode",
         "ua/buffer.go:207 in (*ua.Buffer).ReadStruct"
-      ]
-    },
-    "P368b764b": {
-      "acquired": "uasc/secure_channel.go:1097 locked in (*uasc.SecureChannel).open",
-      "calls": [
-        "uasc/secure_channel.go:1183 in (*uasc.SecureChannel).open",
-        "uasc/secure_channel.go:1592 in (*uasc.SecureChannel).sendRequestWithTimeout",
-        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
-        "uacp/conn.go:665 in (*uacp.Conn).SetWriteDeadline"
       ]
     },
     "P36adff74": {
@@ -6947,16 +6934,6 @@
       "acquired": "server/trustlist_object.go:418 locked in (*server.TrustListObject).removeCertificate",
       "calls": [
         "server/trustlist_object.go:434 in (*server.TrustListObject).removeCertificate"
-      ]
-    },
-    "P3b392a60": {
-      "acquired": "client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic",
-      "calls": [
-        "client_datatypes.go:463 in (*opcua.Client).decodeDynamic",
-        "client_datatypes.go:577 in (*opcua.Client).resolveEncodingsLocked",
-        "... 8 calls ...",
-        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
-        "uacp/conn.go:665 in (*uacp.Conn).SetWriteDeadline"
       ]
     },
     "P3b4206c8": {
@@ -7556,6 +7533,16 @@
         "... 4 calls ...",
         "server/session_audit.go:756 in server.auditUserID",
         "uapolicy/cert_utils.go:19 in uapolicy.LeafCertificate"
+      ]
+    },
+    "P452e5c95": {
+      "acquired": "client.go:2128 locked in (*opcua.Client).sendActivateSession",
+      "calls": [
+        "client.go:2258 in (*opcua.Client).sendActivateSession",
+        "uasc/secure_channel.go:1708 in (*uasc.SecureChannel).SendRequest",
+        "... 1 calls ...",
+        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
+        "uacp/conn.go:669 in (*uacp.Conn).SetWriteDeadline"
       ]
     },
     "P4553056a": {
@@ -8859,6 +8846,15 @@
         "uapolicy/cert_utils.go:19 in uapolicy.LeafCertificate"
       ]
     },
+    "P59d332a5": {
+      "acquired": "uasc/secure_channel.go:1864 locked in (*uasc.SecureChannel).SendMsgWithContext",
+      "calls": [
+        "uasc/secure_channel.go:1890 in (*uasc.SecureChannel).SendMsgWithContext",
+        "uacp/conn.go:639 in (*uacp.Conn).Write",
+        "internal/websocket/websocket.go:367 in (*internal/websocket.Conn).Write",
+        "internal/websocket/websocket.go:400 in (*internal/websocket.Conn).writeFrame"
+      ]
+    },
     "P59d69fc0": {
       "acquired": "uafx/fxcm/journal.go:429 locked in (*uafx/fxcm.run).sync",
       "calls": [
@@ -8947,15 +8943,6 @@
     },
     "P5b17cf5a": {
       "acquired": "uasc/secure_channel.go:1562 locked in (*uasc.SecureChannel).renew"
-    },
-    "P5b320e39": {
-      "acquired": "uasc/secure_channel.go:1864 locked in (*uasc.SecureChannel).SendMsgWithContext",
-      "calls": [
-        "uasc/secure_channel.go:1890 in (*uasc.SecureChannel).SendMsgWithContext",
-        "uacp/conn.go:635 in (*uacp.Conn).Write",
-        "internal/websocket/websocket.go:367 in (*internal/websocket.Conn).Write",
-        "internal/websocket/websocket.go:400 in (*internal/websocket.Conn).writeFrame"
-      ]
     },
     "P5b3ca662": {
       "acquired": "server/alarms_branches.go:166 locked in (*server.Condition).DeleteBranch",
@@ -10425,6 +10412,15 @@
         "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
       ]
     },
+    "P70e7882c": {
+      "acquired": "server/service_handlers.go:155 locked in (*server.Server).serve",
+      "calls": [
+        "server/service_handlers.go:220 in (*server.Server).serve",
+        "server/security_events.go:292 in (*server.Server).withRequestObs",
+        "uasc/secure_channel.go:329 in (*uasc.SecureChannel).RemoteAddr",
+        "uacp/conn.go:645 in (*uacp.Conn).RemoteAddr"
+      ]
+    },
     "P70ef0476": {
       "acquired": "server/write_value.go:118 locked in server.writeValueRange",
       "calls": [
@@ -10664,6 +10660,13 @@
         "internal/websocket/websocket.go:387 in (*internal/websocket.Conn).writeControl"
       ]
     },
+    "P76af9010": {
+      "acquired": "uasc/secure_channel.go:1745 locked in (*uasc.SecureChannel).sendAsyncWithTimeout",
+      "calls": [
+        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
+        "uacp/conn.go:669 in (*uacp.Conn).SetWriteDeadline"
+      ]
+    },
     "P76b6ff3c": {
       "acquired": "uafx/fxserver/txn.go:132 locked in (*uafx/fxserver.Connections).followMoved",
       "calls": [
@@ -10834,6 +10837,14 @@
         "client.go:2383 in (*opcua.Client).Send"
       ]
     },
+    "P78ef682a": {
+      "acquired": "uasc/secure_channel.go:1717 locked in (*uasc.SecureChannel).SendRequestWithTimeout",
+      "calls": [
+        "uasc/secure_channel.go:1724 in (*uasc.SecureChannel).SendRequestWithTimeout",
+        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
+        "uacp/conn.go:669 in (*uacp.Conn).SetWriteDeadline"
+      ]
+    },
     "P78f16609": {
       "acquired": "server/wss_json.go:91 locked in (*server.wssJSONServer).add"
     },
@@ -10953,28 +10964,12 @@
         "uasc/secure_channel_instance.go:100 in (*uasc.channelInstance).newRequestMessage"
       ]
     },
-    "P7ac27573": {
-      "acquired": "server/subscription_service.go:159 locked in (*server.SubscriptionService).CreateSubscription",
-      "calls": [
-        "server/subscription_service.go:180 in (*server.SubscriptionService).CreateSubscription",
-        "uasc/secure_channel.go:329 in (*uasc.SecureChannel).RemoteAddr",
-        "uacp/conn.go:641 in (*uacp.Conn).RemoteAddr"
-      ]
-    },
     "P7ae074aa": {
       "acquired": "client.go:2128 locked in (*opcua.Client).sendActivateSession",
       "calls": [
         "client.go:2258 in (*opcua.Client).sendActivateSession",
         "uasc/secure_channel.go:1708 in (*uasc.SecureChannel).SendRequest",
         "uasc/secure_channel.go:1713 in (*uasc.SecureChannel).SendRequestWithTimeout"
-      ]
-    },
-    "P7aebe664": {
-      "acquired": "server/session_observer.go:161 locked in (*server.sessionObs).activate",
-      "calls": [
-        "server/session_observer.go:164 in (*server.sessionObs).activate",
-        "uasc/secure_channel.go:329 in (*uasc.SecureChannel).RemoteAddr",
-        "uacp/conn.go:641 in (*uacp.Conn).RemoteAddr"
       ]
     },
     "P7b1d82c4": {
@@ -11945,6 +11940,14 @@
         "... 1 calls ...",
         "uafx/fxserver/cmnodes.go:215 in (*uafx/fxserver.ConnectionManager).refreshSetLocked",
         "ua/encode.go:31 in ua.Encode"
+      ]
+    },
+    "P87da80c0": {
+      "acquired": "server/session_observer.go:161 locked in (*server.sessionObs).activate",
+      "calls": [
+        "server/session_observer.go:164 in (*server.sessionObs).activate",
+        "uasc/secure_channel.go:329 in (*uasc.SecureChannel).RemoteAddr",
+        "uacp/conn.go:645 in (*uacp.Conn).RemoteAddr"
       ]
     },
     "P87ec2ec9": {
@@ -12969,14 +12972,6 @@
         "server/pubsub_store.go:202 in (*server.Server).restorePubSubLocked"
       ]
     },
-    "P9767ee36": {
-      "acquired": "uasc/secure_channel.go:1717 locked in (*uasc.SecureChannel).SendRequestWithTimeout",
-      "calls": [
-        "uasc/secure_channel.go:1724 in (*uasc.SecureChannel).SendRequestWithTimeout",
-        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
-        "uacp/conn.go:665 in (*uacp.Conn).SetWriteDeadline"
-      ]
-    },
     "P976cbb85": {
       "acquired": "server/write_value.go:78 locked in (*server.Server).updateNodeValue",
       "calls": [
@@ -13045,16 +13040,6 @@
       "acquired": "server/pubsub_model.go:157 locked in (*server.Server).buildPubSubModel",
       "calls": [
         "server/pubsub_model.go:163 in (*server.Server).buildPubSubModel"
-      ]
-    },
-    "P99811d91": {
-      "acquired": "uasc/secure_channel.go:1864 locked in (*uasc.SecureChannel).SendMsgWithContext",
-      "calls": [
-        "uasc/secure_channel.go:1890 in (*uasc.SecureChannel).SendMsgWithContext",
-        "uacp/conn.go:635 in (*uacp.Conn).Write",
-        "... 1 calls ...",
-        "internal/websocket/websocket.go:400 in (*internal/websocket.Conn).writeFrame",
-        "internal/websocket/websocket.go:407 in (*internal/websocket.Conn).writeFrameLocked"
       ]
     },
     "P99d14d25": {
@@ -13457,15 +13442,6 @@
         "server/monitored_item_filter.go:417 in (*server.MonitoredItemService).readBoundSample"
       ]
     },
-    "Pa0193968": {
-      "acquired": "server/service_handlers.go:155 locked in (*server.Server).serve",
-      "calls": [
-        "server/service_handlers.go:220 in (*server.Server).serve",
-        "server/security_events.go:292 in (*server.Server).withRequestObs",
-        "uasc/secure_channel.go:329 in (*uasc.SecureChannel).RemoteAddr",
-        "uacp/conn.go:641 in (*uacp.Conn).RemoteAddr"
-      ]
-    },
     "Pa09c7c3f": {
       "acquired": "uafx/fxcm/sks.go:555 locked in (*uafx/fxcm.run).configureSKS",
       "calls": [
@@ -13562,6 +13538,14 @@
         "uafx/fxserver/endpoint.go:305 in (*uafx/fxserver.Connections).expireDue"
       ]
     },
+    "Pa2514c8a": {
+      "acquired": "uasc/secure_channel.go:2111 locked in (*uasc.SecureChannel).sendCloseError",
+      "calls": [
+        "uasc/secure_channel.go:2114 in (*uasc.SecureChannel).sendCloseError",
+        "uacp/conn.go:1061 in (*uacp.Conn).SendError",
+        "uacp/conn.go:1052 in (*uacp.Conn).Send"
+      ]
+    },
     "Pa27e9c30": {
       "acquired": "uafx/fxserver/endpoint.go:295 locked in (*uafx/fxserver.Connections).expireDue",
       "calls": [
@@ -13580,16 +13564,6 @@
         "... 1 calls ...",
         "uasc/message.go:183 in (*uasc.Message).encodeChunks",
         "ua/buffer.go:358 in (*ua.Buffer).WriteStruct"
-      ]
-    },
-    "Pa2c4e1e7": {
-      "acquired": "client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo",
-      "calls": [
-        "client_sub.go:433 in (*opcua.Client).sendRepublishRequestsUpTo",
-        "uasc/secure_channel.go:1708 in (*uasc.SecureChannel).SendRequest",
-        "... 1 calls ...",
-        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
-        "uacp/conn.go:665 in (*uacp.Conn).SetWriteDeadline"
       ]
     },
     "Pa2d9d5b4": {
@@ -13932,6 +13906,16 @@
         "... 13 calls ...",
         "server/content_filter.go:479 in (*server.filterEvaluator).resolveOperand",
         "server/content_filter.go:536 in (*server.filterEvaluator).resolveAttributeOperand"
+      ]
+    },
+    "Pa7e2a5d6": {
+      "acquired": "gds/pull.go:53 locked in (*gds.PullClient).Namespace",
+      "calls": [
+        "gds/pull.go:58 in (*gds.PullClient).Namespace",
+        "client.go:3208 in (*opcua.Client).FindNamespace",
+        "... 10 calls ...",
+        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
+        "uacp/conn.go:669 in (*uacp.Conn).SetWriteDeadline"
       ]
     },
     "Pa851abab": {
@@ -15929,6 +15913,16 @@
         "server/view.go:126 in (*server.Server).references"
       ]
     },
+    "Pc78c7b5d": {
+      "acquired": "uasc/secure_channel.go:1864 locked in (*uasc.SecureChannel).SendMsgWithContext",
+      "calls": [
+        "uasc/secure_channel.go:1890 in (*uasc.SecureChannel).SendMsgWithContext",
+        "uacp/conn.go:639 in (*uacp.Conn).Write",
+        "... 1 calls ...",
+        "internal/websocket/websocket.go:400 in (*internal/websocket.Conn).writeFrame",
+        "internal/websocket/websocket.go:407 in (*internal/websocket.Conn).writeFrameLocked"
+      ]
+    },
     "Pc7d7e70b": {
       "acquired": "internal/appcert/appcert.go:76 locked in internal/appcert.Load",
       "calls": [
@@ -16565,14 +16559,6 @@
         "... 8 calls ...",
         "ua/encode.go:31 in ua.Encode",
         "ua/encode.go:43 in ua.encode"
-      ]
-    },
-    "Pd31264c4": {
-      "acquired": "uasc/secure_channel.go:2111 locked in (*uasc.SecureChannel).sendCloseError",
-      "calls": [
-        "uasc/secure_channel.go:2114 in (*uasc.SecureChannel).sendCloseError",
-        "uacp/conn.go:1057 in (*uacp.Conn).SendError",
-        "uacp/conn.go:1048 in (*uacp.Conn).Send"
       ]
     },
     "Pd367b919": {
@@ -17406,6 +17392,16 @@
         "server/model_change.go:307 in server.affectedType"
       ]
     },
+    "Pe1a5496c": {
+      "acquired": "client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic",
+      "calls": [
+        "client_datatypes.go:463 in (*opcua.Client).decodeDynamic",
+        "client_datatypes.go:577 in (*opcua.Client).resolveEncodingsLocked",
+        "... 8 calls ...",
+        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
+        "uacp/conn.go:669 in (*uacp.Conn).SetWriteDeadline"
+      ]
+    },
     "Pe1d7321e": {
       "acquired": "uafx/fxserver/cm.go:677 locked in (*uafx/fxserver.ConnectionManager).drain",
       "calls": [
@@ -17542,6 +17538,12 @@
         "uafx/fxcm/journal.go:238 in (*uafx/fxcm.run).intend$1",
         "uafx/fxcm/records.go:363 in uafx/fxcm.encodeRecord",
         "ua/encode.go:31 in ua.Encode"
+      ]
+    },
+    "Pe40a10eb": {
+      "acquired": "uacp/conn.go:523 locked in (*uacp.Conn).armOpenDeadline",
+      "calls": [
+        "uacp/conn.go:529 in (*uacp.Conn).armOpenDeadline"
       ]
     },
     "Pe422418b": {
@@ -17904,16 +17906,6 @@
         "... 4 calls ...",
         "uapolicy/x509_ext.go:419 in uapolicy.parseBrainpoolCertificate",
         "uapolicy/x509_ext.go:423 in uapolicy.parseBrainpoolCertificate$1"
-      ]
-    },
-    "Pec401dbf": {
-      "acquired": "client_sub.go:240 locked in (*opcua.Client).recreateSubscription",
-      "calls": [
-        "client_sub.go:248 in (*opcua.Client).recreateSubscription",
-        "subscription.go:882 in (*opcua.Subscription).recreateDelete",
-        "... 6 calls ...",
-        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
-        "uacp/conn.go:665 in (*uacp.Conn).SetWriteDeadline"
       ]
     },
     "Pec7a5319": {
@@ -18471,16 +18463,6 @@
         "server/view_service.go:243 in (*server.Server).browseAccess"
       ]
     },
-    "Pf44ee131": {
-      "acquired": "monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems",
-      "calls": [
-        "monitor/subscription.go:501 in (*monitor.Subscription).RemoveMonitorItems",
-        "subscription.go:457 in (*opcua.Subscription).Unmonitor",
-        "... 8 calls ...",
-        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
-        "uacp/conn.go:665 in (*uacp.Conn).SetWriteDeadline"
-      ]
-    },
     "Pf462d44e": {
       "acquired": "server/wss_json.go:315 locked in (*server.wssJSONServer).handle",
       "calls": [
@@ -18541,6 +18523,14 @@
         "... 8 calls ...",
         "server/model_change.go:498 in (*server.Server).semanticChange$1",
         "server/model_change.go:307 in server.affectedType"
+      ]
+    },
+    "Pf6857257": {
+      "acquired": "server/subscription_service.go:159 locked in (*server.SubscriptionService).CreateSubscription",
+      "calls": [
+        "server/subscription_service.go:180 in (*server.SubscriptionService).CreateSubscription",
+        "uasc/secure_channel.go:329 in (*uasc.SecureChannel).RemoteAddr",
+        "uacp/conn.go:645 in (*uacp.Conn).RemoteAddr"
       ]
     },
     "Pf69b3dec": {
@@ -18916,6 +18906,16 @@
       "acquired": "gds/gdsserver/auth.go:161 locked in (*gds/gdsserver.GDS).isSelf",
       "calls": [
         "gds/gdsserver/auth.go:164 in (*gds/gdsserver.GDS).isSelf"
+      ]
+    },
+    "Pfb943b43": {
+      "acquired": "client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo",
+      "calls": [
+        "client_sub.go:433 in (*opcua.Client).sendRepublishRequestsUpTo",
+        "uasc/secure_channel.go:1708 in (*uasc.SecureChannel).SendRequest",
+        "... 1 calls ...",
+        "uasc/secure_channel.go:1802 in (*uasc.SecureChannel).sendAsyncWithTimeout",
+        "uacp/conn.go:669 in (*uacp.Conn).SetWriteDeadline"
       ]
     },
     "Pfbaad0ec": {
@@ -19646,15 +19646,15 @@
     {"id":"internal/websocket/websocket.go:329:24","file":"internal/websocket/websocket.go","line":329,"function":"(*internal/websocket.Conn).ReadMessage","call":"io.CopyN","via_external":["io.CopyN"],"reach":"direct","application_code":["io.ReadCloser.Read","io.Reader.Read","net.Conn.Read","net.Conn.Write"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pd0804053"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7934ac48"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P849eb834"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P62f11baa"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P3feaf6a6"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"Pd4bc819d"}],"possible_lock_count":38,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub.nonceTracker.mu"],"goroutines":{"goroutine_root_count":163,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/mqtt.Client).deliverLoop","(*opcua.Client).goWorker$1"],"application_api_count":457,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","server LDS registration loop"],"possible_essential_worker_count":23},"cancellation":"none: reached through external code","panic":"unrecovered on 42 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: opcua.dynamicTypes.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":683,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1","R2"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
     {"id":"internal/websocket/websocket.go:386:27","file":"internal/websocket/websocket.go","line":386,"function":"(*internal/websocket.Conn).writeControl","call":"net.Conn.SetWriteDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetWriteDeadline"],"reach":"possible","application_code":["net.Conn.SetWriteDeadline"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf305db7e"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd6524c64"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P5f1fe054"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P19ce2187"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P3ca29e2e"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pc59bb865"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"Pc26e0463"}],"possible_lock_count":57,"possible_lock_examples":["filetransfer.resolver.mu","gds/gdsserver.GDS.mu","internal/appcert.mu","pubsub.PubSub.callMu"],"goroutines":{"goroutine_root_count":276,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":506,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","server LDS registration loop"],"possible_essential_worker_count":33},"cancellation":"none: reached through external code","panic":"unrecovered on 245 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: opcua.dynamicTypes.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":701,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
     {"id":"internal/websocket/websocket.go:390:28","file":"internal/websocket/websocket.go","line":390,"function":"(*internal/websocket.Conn).writeControl$1","call":"net.Conn.SetWriteDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetWriteDeadline"],"reach":"possible","application_code":["net.Conn.SetWriteDeadline"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7dfd5c6d"},{"lock":"internal/websocket.Conn.dlmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P8b20af47"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P76946bee"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P51bc4643"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Paf1fe804"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P4226a2fd"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pa1fac1a6"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"Pb2dc4526"}],"possible_lock_count":57,"possible_lock_examples":["filetransfer.resolver.mu","gds/gdsserver.GDS.mu","internal/appcert.mu","pubsub.PubSub.callMu"],"goroutines":{"goroutine_root_count":276,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":506,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","server LDS registration loop"],"possible_essential_worker_count":33},"cancellation":"none: reached through external code","panic":"unrecovered on 245 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: opcua.dynamicTypes.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":703,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
-    {"id":"internal/websocket/websocket.go:411:22","file":"internal/websocket/websocket.go","line":411,"function":"(*internal/websocket.Conn).writeFrameLocked","call":"net.Conn.Write","via_external":["dynamic call into (*bufio.Reader).Read","dynamic call into (*bufio.Reader).fill","dynamic call into (*bufio.Writer).Flush","dynamic call into (*bufio.Writer).Write","dynamic call into (*crypto/tls.ClientHelloInfo).SupportsCertificate","dynamic call into (*crypto/tls.Config).getCertificate","dynamic call into (*crypto/tls.Config).time","dynamic call into (*crypto/tls.Config).writeKeyLog","dynamic call into (*crypto/tls.Conn).Close","dynamic call into (*crypto/tls.Conn).RemoteAddr","dynamic call into (*crypto/tls.Conn).clientHandshake$1","dynamic call into (*crypto/tls.Conn).clientSessionCacheKey","dynamic call into (*crypto/tls.Conn).flush","dynamic call into (*crypto/tls.Conn).getClientCertificate","dynamic call into (*crypto/tls.Conn).handleNewSessionTicket","dynamic call into (*crypto/tls.Conn).loadSession","dynamic call into (*crypto/tls.Conn).processCertsFromClient","dynamic call into (*crypto/tls.Conn).readClientHello","dynamic call into (*crypto/tls.Conn).readFromUntil","dynamic call into (*crypto/tls.Conn).sendSessionTicket","dynamic call into (*crypto/tls.Conn).verifyServerCertificate","dynamic call into (*crypto/tls.Conn).write","dynamic call into (*crypto/tls.clientHandshakeState).doFullHandshake","dynamic call into (*crypto/tls.clientHandshakeState).handshake","dynamic call into (*crypto/tls.clientHandshakeState).saveSessionTicket","dynamic call into (*crypto/tls.clientHandshakeStateTLS13).readServerCertificate","dynamic call into (*crypto/tls.ecdheKeyAgreement).generateServerKeyExchange","dynamic call into (*crypto/tls.serverHandshakeState).checkForResumption","dynamic call into (*crypto/tls.serverHandshakeState).doFullHandshake","dynamic call into (*crypto/tls.serverHandshakeState).doResumeHandshake","dynamic call into (*crypto/tls.serverHandshakeState).processClientHello","dynamic call into (*crypto/tls.serverHandshakeState).sendSessionTicket","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).checkForResumption","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).readClientCertificate","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).sendServerCertificate","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).sendServerParameters","dynamic call into (*io.LimitedReader).Read","dynamic call into (*io.multiReader).Read","dynamic call into (*mime/multipart.stickyErrorReader).Read","dynamic call into (*net/http.bodyEOFSignal).Read","dynamic call into (*net/http.cancelTimerBody).Read","dynamic call into (*net/http.chunkWriter).Write","dynamic call into (*net/http.connReader).Read","dynamic call into (*net/http.connReader).startBackgroundRead","dynamic call into (*net/http.expectContinueReader).Read","dynamic call into (*net/http.loggingConn).Close","dynamic call into (*net/http.loggingConn).Read","dynamic call into (*net/http.loggingConn).Write","dynamic call into (*net/http.maxBytesReader).Read","dynamic call into (*net/http.persistConn).Read","dynamic call into (*net/http.readTrackingBody).Read","dynamic call into (*net/http.readWriteCloserBody).Read","dynamic call into (net/http.checkConnErrorWriter).Write","dynamic call into (net/http.persistConnWriter).Write","dynamic call into crypto.SignMessage","dynamic call into crypto/ecdsa.SignASN1","dynamic call into crypto/ecdsa.VerifyASN1","dynamic call into crypto/ecdsa.signRFC6979","dynamic call into crypto/tls.selectSignatureScheme","dynamic call into crypto/tls.unsupportedCertificateError","dynamic call into io.ReadAtLeast","dynamic call into io.WriteString","dynamic call into net/http/internal/http2.writeWithByteTimeout"],"reach":"possible","application_code":["crypto.Signer.Public","crypto.Signer.Sign","crypto/elliptic.Curve.Params","crypto/tls.ClientSessionCache.Get","crypto/tls.ClientSessionCache.Put","crypto/tls.Config.EncryptedClientHelloRejectionVerify","crypto/tls.Config.GetCertificate","crypto/tls.Config.GetClientCertificate","crypto/tls.Config.GetConfigForClient","crypto/tls.Config.GetEncryptedClientHelloKeys","crypto/tls.Config.Time","crypto/tls.Config.UnwrapSession","crypto/tls.Config.VerifyConnection","crypto/tls.Config.VerifyPeerCertificate","crypto/tls.Config.WrapSession","io.ReadCloser.Read","io.Reader.Read","io.Writer.Write","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"authorization","workstream":7,"remediation":"move out of lock; isolated decision + revalidation","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","uasc.SecureChannel.openingMu","uasc.SecureChannel.sendGate","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P8683d94e"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"P96de5c72"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P678a5754"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pb44fe8e5"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pd7a83b91"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P0c93a31f"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"Pcd4953f5"},{"lock":"server.wssJSONConn.wmu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pfb35d789"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pda51b302"},{"lock":"uasc.SecureChannel.sendGate","mode":"read","released_by_defer":false,"path_confidence":"dispatch","path":"P800e1b27"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P5b320e39"}],"possible_lock_count":53,"possible_lock_examples":["filetransfer.resolver.mu","gds/gdsserver.GDS.mu","internal/appcert.mu","pubsub.PubSub.callMu"],"goroutines":{"goroutine_root_count":276,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":506,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server channel writer","server connection receive loop","server reverse connect loop","server session reaper","server subscription publish loop","uacp listener handshake"],"possible_essential_worker_count":24},"cancellation":"none: reached through external code","panic":"unrecovered on 245 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: internal/websocket.Conn.wmu, opcua.dynamicTypes.mu, uasc.SecureChannel.sendGate; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":701,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
-    {"id":"internal/websocket/websocket.go:437:18","file":"internal/websocket/websocket.go","line":437,"function":"internal/websocket.appendFrame","call":"crypto/rand.Read","via_external":["crypto/rand.Read"],"reach":"possible","application_code":["crypto.Signer.Public","crypto.Signer.Sign","crypto/tls.ClientSessionCache.Get","crypto/tls.ClientSessionCache.Put","crypto/tls.Config.GetConfigForClient","crypto/tls.Config.GetEncryptedClientHelloKeys","crypto/tls.Config.Time","crypto/tls.Config.VerifyConnection","io.ReadCloser.Read","io.Reader.Read","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"authorization","workstream":7,"remediation":"move out of lock; isolated decision + revalidation","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","uasc.SecureChannel.openingMu","uasc.SecureChannel.sendGate","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pcdf37379"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"Pf8590839"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7e2cd57f"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P3541cd4e"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P448d6d18"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P47438f1c"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"P89217d9c"},{"lock":"server.wssJSONConn.wmu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf462d44e"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Paaa3b4dd"},{"lock":"uasc.SecureChannel.sendGate","mode":"read","released_by_defer":false,"path_confidence":"dispatch","path":"Pb58a1f70"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P99811d91"}],"possible_lock_count":53,"possible_lock_examples":["filetransfer.resolver.mu","gds/gdsserver.GDS.mu","internal/appcert.mu","pubsub.PubSub.callMu"],"goroutines":{"goroutine_root_count":276,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":506,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server channel writer","server connection receive loop","server reverse connect loop","server session reaper","server subscription publish loop","uacp listener handshake"],"possible_essential_worker_count":24},"cancellation":"none: reached through external code","panic":"unrecovered on 245 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: internal/websocket.Conn.wmu, opcua.dynamicTypes.mu, uasc.SecureChannel.sendGate; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":701,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
+    {"id":"internal/websocket/websocket.go:411:22","file":"internal/websocket/websocket.go","line":411,"function":"(*internal/websocket.Conn).writeFrameLocked","call":"net.Conn.Write","via_external":["dynamic call into (*bufio.Reader).Read","dynamic call into (*bufio.Reader).fill","dynamic call into (*bufio.Writer).Flush","dynamic call into (*bufio.Writer).Write","dynamic call into (*crypto/tls.ClientHelloInfo).SupportsCertificate","dynamic call into (*crypto/tls.Config).getCertificate","dynamic call into (*crypto/tls.Config).time","dynamic call into (*crypto/tls.Config).writeKeyLog","dynamic call into (*crypto/tls.Conn).Close","dynamic call into (*crypto/tls.Conn).RemoteAddr","dynamic call into (*crypto/tls.Conn).clientHandshake$1","dynamic call into (*crypto/tls.Conn).clientSessionCacheKey","dynamic call into (*crypto/tls.Conn).flush","dynamic call into (*crypto/tls.Conn).getClientCertificate","dynamic call into (*crypto/tls.Conn).handleNewSessionTicket","dynamic call into (*crypto/tls.Conn).loadSession","dynamic call into (*crypto/tls.Conn).processCertsFromClient","dynamic call into (*crypto/tls.Conn).readClientHello","dynamic call into (*crypto/tls.Conn).readFromUntil","dynamic call into (*crypto/tls.Conn).sendSessionTicket","dynamic call into (*crypto/tls.Conn).verifyServerCertificate","dynamic call into (*crypto/tls.Conn).write","dynamic call into (*crypto/tls.clientHandshakeState).doFullHandshake","dynamic call into (*crypto/tls.clientHandshakeState).handshake","dynamic call into (*crypto/tls.clientHandshakeState).saveSessionTicket","dynamic call into (*crypto/tls.clientHandshakeStateTLS13).readServerCertificate","dynamic call into (*crypto/tls.ecdheKeyAgreement).generateServerKeyExchange","dynamic call into (*crypto/tls.serverHandshakeState).checkForResumption","dynamic call into (*crypto/tls.serverHandshakeState).doFullHandshake","dynamic call into (*crypto/tls.serverHandshakeState).doResumeHandshake","dynamic call into (*crypto/tls.serverHandshakeState).processClientHello","dynamic call into (*crypto/tls.serverHandshakeState).sendSessionTicket","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).checkForResumption","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).readClientCertificate","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).sendServerCertificate","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).sendServerParameters","dynamic call into (*io.LimitedReader).Read","dynamic call into (*io.multiReader).Read","dynamic call into (*mime/multipart.stickyErrorReader).Read","dynamic call into (*net/http.bodyEOFSignal).Read","dynamic call into (*net/http.cancelTimerBody).Read","dynamic call into (*net/http.chunkWriter).Write","dynamic call into (*net/http.connReader).Read","dynamic call into (*net/http.connReader).startBackgroundRead","dynamic call into (*net/http.expectContinueReader).Read","dynamic call into (*net/http.loggingConn).Close","dynamic call into (*net/http.loggingConn).Read","dynamic call into (*net/http.loggingConn).Write","dynamic call into (*net/http.maxBytesReader).Read","dynamic call into (*net/http.persistConn).Read","dynamic call into (*net/http.readTrackingBody).Read","dynamic call into (*net/http.readWriteCloserBody).Read","dynamic call into (net/http.checkConnErrorWriter).Write","dynamic call into (net/http.persistConnWriter).Write","dynamic call into crypto.SignMessage","dynamic call into crypto/ecdsa.SignASN1","dynamic call into crypto/ecdsa.VerifyASN1","dynamic call into crypto/ecdsa.signRFC6979","dynamic call into crypto/tls.selectSignatureScheme","dynamic call into crypto/tls.unsupportedCertificateError","dynamic call into io.ReadAtLeast","dynamic call into io.WriteString","dynamic call into net/http/internal/http2.writeWithByteTimeout"],"reach":"possible","application_code":["crypto.Signer.Public","crypto.Signer.Sign","crypto/elliptic.Curve.Params","crypto/tls.ClientSessionCache.Get","crypto/tls.ClientSessionCache.Put","crypto/tls.Config.EncryptedClientHelloRejectionVerify","crypto/tls.Config.GetCertificate","crypto/tls.Config.GetClientCertificate","crypto/tls.Config.GetConfigForClient","crypto/tls.Config.GetEncryptedClientHelloKeys","crypto/tls.Config.Time","crypto/tls.Config.UnwrapSession","crypto/tls.Config.VerifyConnection","crypto/tls.Config.VerifyPeerCertificate","crypto/tls.Config.WrapSession","io.ReadCloser.Read","io.Reader.Read","io.Writer.Write","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"authorization","workstream":7,"remediation":"move out of lock; isolated decision + revalidation","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","uasc.SecureChannel.openingMu","uasc.SecureChannel.sendGate","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P8683d94e"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"P96de5c72"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P678a5754"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pb44fe8e5"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pd7a83b91"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P0c93a31f"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"Pcd4953f5"},{"lock":"server.wssJSONConn.wmu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pfb35d789"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pda51b302"},{"lock":"uasc.SecureChannel.sendGate","mode":"read","released_by_defer":false,"path_confidence":"dispatch","path":"P800e1b27"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P59d332a5"}],"possible_lock_count":53,"possible_lock_examples":["filetransfer.resolver.mu","gds/gdsserver.GDS.mu","internal/appcert.mu","pubsub.PubSub.callMu"],"goroutines":{"goroutine_root_count":276,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":506,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server channel writer","server connection receive loop","server reverse connect loop","server session reaper","server subscription publish loop","uacp listener handshake"],"possible_essential_worker_count":24},"cancellation":"none: reached through external code","panic":"unrecovered on 245 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: internal/websocket.Conn.wmu, opcua.dynamicTypes.mu, uasc.SecureChannel.sendGate; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":701,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
+    {"id":"internal/websocket/websocket.go:437:18","file":"internal/websocket/websocket.go","line":437,"function":"internal/websocket.appendFrame","call":"crypto/rand.Read","via_external":["crypto/rand.Read"],"reach":"possible","application_code":["crypto.Signer.Public","crypto.Signer.Sign","crypto/tls.ClientSessionCache.Get","crypto/tls.ClientSessionCache.Put","crypto/tls.Config.GetConfigForClient","crypto/tls.Config.GetEncryptedClientHelloKeys","crypto/tls.Config.Time","crypto/tls.Config.VerifyConnection","io.ReadCloser.Read","io.Reader.Read","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"authorization","workstream":7,"remediation":"move out of lock; isolated decision + revalidation","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","uasc.SecureChannel.openingMu","uasc.SecureChannel.sendGate","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pcdf37379"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"Pf8590839"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7e2cd57f"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P3541cd4e"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P448d6d18"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P47438f1c"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"P89217d9c"},{"lock":"server.wssJSONConn.wmu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf462d44e"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Paaa3b4dd"},{"lock":"uasc.SecureChannel.sendGate","mode":"read","released_by_defer":false,"path_confidence":"dispatch","path":"Pb58a1f70"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pc78c7b5d"}],"possible_lock_count":53,"possible_lock_examples":["filetransfer.resolver.mu","gds/gdsserver.GDS.mu","internal/appcert.mu","pubsub.PubSub.callMu"],"goroutines":{"goroutine_root_count":276,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":506,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server channel writer","server connection receive loop","server reverse connect loop","server session reaper","server subscription publish loop","uacp listener handshake"],"possible_essential_worker_count":24},"cancellation":"none: reached through external code","panic":"unrecovered on 245 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: internal/websocket.Conn.wmu, opcua.dynamicTypes.mu, uasc.SecureChannel.sendGate; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":701,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
     {"id":"internal/websocket/websocket.go:454:30","file":"internal/websocket/websocket.go","line":454,"function":"(*internal/websocket.Conn).Close$1","call":"net.Conn.SetWriteDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetWriteDeadline"],"reach":"possible","application_code":["net.Conn.SetWriteDeadline"],"category":"transport","workstream":7,"remediation":"transport deadlines","locks_held":[{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"P36f0bb61"}],"goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["no caller in the analysed program: (*internal/websocket.Conn).Close$1"],"application_api_count":0},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"leaves held: internal/websocket.Conn.wmu","block":"operations needing a held lock wait","reentrancy":{"lock_cycle_api_count":698,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R2?"],"hand_classification":"category: kind table (kinds.go)"},
     {"id":"internal/websocket/websocket.go:459:26","file":"internal/websocket/websocket.go","line":459,"function":"(*internal/websocket.Conn).Close$1","call":"net.Conn.Close","via_external":["dynamic call into (*bufio.Reader).Read","dynamic call into (*bufio.Writer).Flush","dynamic call into (*crypto/tls.Conn).Close","dynamic call into (*crypto/tls.Conn).SetWriteDeadline","dynamic call into (*crypto/tls.Conn).flush","dynamic call into (*crypto/tls.Conn).write","dynamic call into (*io.LimitedReader).Read","dynamic call into (*io.multiReader).Read","dynamic call into (*mime/multipart.stickyErrorReader).Read","dynamic call into (*net/http.bodyEOFSignal).Read","dynamic call into (*net/http.cancelTimerBody).Read","dynamic call into (*net/http.connReader).Read","dynamic call into (*net/http.expectContinueReader).Read","dynamic call into (*net/http.loggingConn).Read","dynamic call into (*net/http.maxBytesReader).Read","dynamic call into (*net/http.persistConn).Read","dynamic call into (*net/http.readTrackingBody).Read","dynamic call into (*net/http.readWriteCloserBody).Read","dynamic call into io.ReadAtLeast"],"reach":"possible","application_code":["io.ReadCloser.Read","io.Reader.Read","net.Conn.Close","net.Conn.Read","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["no caller in the analysed program: (*internal/websocket.Conn).Close$1"],"application_api_count":0},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"internal/websocket/websocket.go:465:60","file":"internal/websocket/websocket.go","line":465,"function":"(*internal/websocket.Conn).LocalAddr","call":"net.Conn.LocalAddr","via_external":["dynamic call into (*crypto/tls.Conn).LocalAddr"],"reach":"possible","application_code":["net.Conn.LocalAddr"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*uacp.Conn).LocalAddr"]},"cancellation":"none: reached through external code","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/websocket/websocket.go:468:62","file":"internal/websocket/websocket.go","line":468,"function":"(*internal/websocket.Conn).RemoteAddr","call":"net.Conn.RemoteAddr","via_external":["dynamic call into (*crypto/tls.Conn).RemoteAddr"],"reach":"possible","application_code":["net.Conn.RemoteAddr"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["server.Server.serviceMu","server.SubscriptionService.Mu","server.sessionObs.mu"],"locks_held":[{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pa0193968"},{"lock":"server.SubscriptionService.Mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7ac27573"},{"lock":"server.sessionObs.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7aebe664"}],"goroutines":{"goroutine_root_count":18,"goroutine_root_examples":["(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1","(*server.ReverseConnect).run"],"application_api_count":10,"application_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial"],"essential_workers":["client connection monitor (reconnect, recovery)","server WebSocket JSON receive loop","server accept loop","server connection receive loop","server request dispatcher (handles requests inline with WithParallelSessions(false))","server reverse connect loop"],"possible_essential_worker_count":3},"cancellation":"none: reached through external code","panic":"unrecovered on 6 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":689,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
+    {"id":"internal/websocket/websocket.go:468:62","file":"internal/websocket/websocket.go","line":468,"function":"(*internal/websocket.Conn).RemoteAddr","call":"net.Conn.RemoteAddr","via_external":["dynamic call into (*crypto/tls.Conn).RemoteAddr"],"reach":"possible","application_code":["net.Conn.RemoteAddr"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["server.Server.serviceMu","server.SubscriptionService.Mu","server.sessionObs.mu"],"locks_held":[{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P70e7882c"},{"lock":"server.SubscriptionService.Mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf6857257"},{"lock":"server.sessionObs.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P87da80c0"}],"goroutines":{"goroutine_root_count":18,"goroutine_root_examples":["(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1","(*server.ReverseConnect).run"],"application_api_count":10,"application_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial"],"essential_workers":["client connection monitor (reconnect, recovery)","server WebSocket JSON receive loop","server accept loop","server connection receive loop","server request dispatcher (handles requests inline with WithParallelSessions(false))","server reverse connect loop"],"possible_essential_worker_count":3},"cancellation":"none: reached through external code","panic":"unrecovered on 6 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":689,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
     {"id":"internal/websocket/websocket.go:475:25","file":"internal/websocket/websocket.go","line":475,"function":"(*internal/websocket.Conn).SetDeadline","call":"net.Conn.SetDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetDeadline"],"reach":"possible","application_code":["net.Conn.SetDeadline"],"category":"transport","workstream":7,"remediation":"transport deadlines","locks_held":[{"lock":"internal/websocket.Conn.dlmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P73e22840"}],"goroutines":{"goroutine_root_count":9,"goroutine_root_examples":["(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1","(*server.ReverseConnect).run"],"application_api_count":10,"application_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial"],"essential_workers":["client connection monitor (reconnect, recovery)","server LDS registration loop","server connection receive loop","server reverse connect loop","uacp listener handshake"]},"cancellation":"none: reached through external code","panic":"unrecovered on 4 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":697,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R2?"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
-    {"id":"internal/websocket/websocket.go:479:80","file":"internal/websocket/websocket.go","line":479,"function":"(*internal/websocket.Conn).SetReadDeadline","call":"net.Conn.SetReadDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetReadDeadline"],"reach":"possible","application_code":["net.Conn.SetReadDeadline"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["server.wssJSONConn.mu","uacp.Conn.openMu"],"locks_held":[{"lock":"server.wssJSONConn.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P36e2ccfa"},{"lock":"uacp.Conn.openMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P32f60a2e"}],"goroutines":{"goroutine_root_count":12,"goroutine_root_examples":["(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1","(*server.ReverseConnect).run"],"application_api_count":11,"application_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial"],"essential_workers":["client connection monitor (reconnect, recovery)","client secure channel receive dispatcher","server LDS registration loop","server WebSocket JSON receive loop","server connection receive loop","server reverse connect loop","uacp listener handshake"],"possible_essential_worker_count":1},"cancellation":"none: reached through external code","panic":"unrecovered on 5 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":18,"lock_cycle_api_examples":["(*opcua.Client).Connect","(*opcua.Client).Dial","(*pubsub/sks.EndpointDialer).Dial"]},"violates":["R1?","R2?"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
-    {"id":"internal/websocket/websocket.go:486:30","file":"internal/websocket/websocket.go","line":486,"function":"(*internal/websocket.Conn).SetWriteDeadline","call":"net.Conn.SetWriteDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetWriteDeadline"],"reach":"possible","application_code":["net.Conn.SetWriteDeadline"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","uasc.SecureChannel.openingMu","uasc.SecureChannel.sendGate","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P0679264a"},{"lock":"internal/websocket.Conn.dlmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa4aeb0f7"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf44ee131"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pa2c4e1e7"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pec401dbf"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P04fc6c31"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"P3b392a60"},{"lock":"server.wssJSONConn.wmu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P6cd8db9f"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P368b764b"},{"lock":"uasc.SecureChannel.sendGate","mode":"read","released_by_defer":false,"path_confidence":"dispatch","path":"P9767ee36"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P1f6b581c"}],"possible_lock_count":35,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub.nonceTracker.mu"],"goroutines":{"goroutine_root_count":168,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/mqtt.Client).deliverLoop","(*opcua.Client).goWorker$1"],"application_api_count":463,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server channel writer","server connection receive loop","server reverse connect loop","server session reaper","server subscription publish loop"],"possible_essential_worker_count":17},"cancellation":"none: reached through external code","panic":"unrecovered on 46 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: opcua.dynamicTypes.mu, uasc.SecureChannel.sendGate; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":700,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
+    {"id":"internal/websocket/websocket.go:479:80","file":"internal/websocket/websocket.go","line":479,"function":"(*internal/websocket.Conn).SetReadDeadline","call":"net.Conn.SetReadDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetReadDeadline"],"reach":"possible","application_code":["net.Conn.SetReadDeadline"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["server.wssJSONConn.mu","uacp.Conn.openMu"],"locks_held":[{"lock":"server.wssJSONConn.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P36e2ccfa"},{"lock":"uacp.Conn.openMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pe40a10eb"}],"goroutines":{"goroutine_root_count":12,"goroutine_root_examples":["(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1","(*server.ReverseConnect).run"],"application_api_count":11,"application_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial"],"essential_workers":["client connection monitor (reconnect, recovery)","client secure channel receive dispatcher","server LDS registration loop","server WebSocket JSON receive loop","server connection receive loop","server reverse connect loop","uacp listener handshake"],"possible_essential_worker_count":1},"cancellation":"none: reached through external code","panic":"unrecovered on 5 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":18,"lock_cycle_api_examples":["(*opcua.Client).Connect","(*opcua.Client).Dial","(*pubsub/sks.EndpointDialer).Dial"]},"violates":["R1?","R2?"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
+    {"id":"internal/websocket/websocket.go:486:30","file":"internal/websocket/websocket.go","line":486,"function":"(*internal/websocket.Conn).SetWriteDeadline","call":"net.Conn.SetWriteDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetWriteDeadline"],"reach":"possible","application_code":["net.Conn.SetWriteDeadline"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","uasc.SecureChannel.openingMu","uasc.SecureChannel.sendGate","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pa7e2a5d6"},{"lock":"internal/websocket.Conn.dlmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa4aeb0f7"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P3480d195"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pfb943b43"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P0b32434b"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P452e5c95"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"Pe1a5496c"},{"lock":"server.wssJSONConn.wmu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P6cd8db9f"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P179950bf"},{"lock":"uasc.SecureChannel.sendGate","mode":"read","released_by_defer":false,"path_confidence":"dispatch","path":"P78ef682a"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P76af9010"}],"possible_lock_count":35,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub.nonceTracker.mu"],"goroutines":{"goroutine_root_count":168,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/mqtt.Client).deliverLoop","(*opcua.Client).goWorker$1"],"application_api_count":463,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server channel writer","server connection receive loop","server reverse connect loop","server session reaper","server subscription publish loop"],"possible_essential_worker_count":17},"cancellation":"none: reached through external code","panic":"unrecovered on 46 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: opcua.dynamicTypes.mu, uasc.SecureChannel.sendGate; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":700,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
     {"id":"monitor/subscription.go:205:25","file":"monitor/subscription.go","line":205,"function":"(*monitor.Subscription).sendError$1","call":"func value monitor.NodeMonitor.errHandlerCB","reach":"direct","application_code":["(*monitor.NodeMonitor).SetErrorHandler param 0"],"category":"observational","workstream":7,"remediation":"observational lane","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*monitor.Subscription).sendError$1"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"monitor/subscription.go:241:4","file":"monitor/subscription.go","line":241,"function":"(*monitor.Subscription).deliver","call":"func value parameter cb","reach":"direct","application_code":["(*monitor.NodeMonitor).Subscribe param 2"],"category":"notification","workstream":7,"remediation":"post-commit dispatch","goroutines":{"goroutine_root_count":3,"goroutine_root_examples":["(*monitor.Subscription).pump"],"application_api_count":0,"essential_workers":["monitor delivery pump"]},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
     {"id":"pubsub/action.go:248:14","file":"pubsub/action.go","line":248,"function":"(*pubsub.PubSub).actionHandler$1","call":"func value t0 (pubsub.ActionMethodCaller)","reach":"direct","application_code":["pubsub.WithActionMethodCaller param 0"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":44,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":163,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":457,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":28},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
@@ -20491,10 +20491,10 @@
     {"id":"uacp/conn.go:144:27","file":"uacp/conn.go","line":144,"function":"(*uacp.Dialer).Dial","call":"(*net.Dialer).DialContext","via_external":["(*net.Dialer).DialContext"],"reach":"possible","application_code":["net.Addr.Network","net.Dialer.Control","net.Dialer.ControlContext"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":4,"goroutine_root_examples":["(*opcua.Client).monitor","(*server.discoveryManager).registrationLoop","no caller in the analysed program: opcua.watchDiscovery[ua.ApplicationDescription, string, opcua.ServersChange]$1"],"application_api_count":8,"application_api_examples":["uacp.Dial","(*pubsub/sks.EndpointDialer).Dial"],"essential_workers":["client connection monitor (reconnect, recovery)","server LDS registration loop"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2?"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
     {"id":"uacp/conn.go:203:52","file":"uacp/conn.go","line":203,"function":"uacp.DialTCPWithTimeout","call":"(*net.Dialer).DialContext","via_external":["(*net.Dialer).DialContext"],"reach":"possible","application_code":["net.Addr.Network","net.Dialer.Control","net.Dialer.ControlContext"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["uacp.DialTCP"]},"cancellation":"none: reached through external code","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"uacp/conn.go:285:21","file":"uacp/conn.go","line":285,"function":"uacp.listen","call":"(*net.ListenConfig).Listen","via_external":["(*net.ListenConfig).Listen"],"reach":"possible","application_code":["net.Addr.Network","net.Dialer.Control","net.Dialer.ControlContext"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*server.Server).Start"]},"cancellation":"none: reached through external code","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"uacp/conn.go:676:16","file":"uacp/conn.go","line":676,"function":"(*uacp.Conn).logDebug","call":"(*log/slog.Logger).Debug","via_external":["(*log/slog.Logger).Debug"],"reach":"direct","application_code":["log/slog.Handler.Enabled","log/slog.Handler.Handle"],"category":"observational","workstream":3,"remediation":"move out of lock; observational lane","move_out_of":["uasc.channelInstance.Mutex"],"locks_held":[{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd31264c4"}],"goroutines":{"goroutine_root_count":11,"goroutine_root_examples":["(*uacp.Listener).handshake","(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1"],"application_api_count":10,"application_api_examples":["(*uacp.Dialer).AcceptReverse","(*uacp.Dialer).AcceptReverseSince"],"essential_workers":["client connection monitor (reconnect, recovery)","client secure channel receive dispatcher","server LDS registration loop","server connection receive loop","server reverse connect loop","uacp listener handshake"]},"cancellation":"none: reached through external code","panic":"unrecovered on 4 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":686,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
-    {"id":"uacp/conn.go:683:15","file":"uacp/conn.go","line":683,"function":"(*uacp.Conn).logWarn","call":"(*log/slog.Logger).Warn","via_external":["(*log/slog.Logger).Warn"],"reach":"direct","application_code":["log/slog.Handler.Enabled","log/slog.Handler.Handle"],"category":"observational","workstream":3,"remediation":"observational lane","goroutines":{"goroutine_root_count":4,"goroutine_root_examples":["(*opcua.Client).monitor","(*server.discoveryManager).registrationLoop","no caller in the analysed program: opcua.watchDiscovery[ua.ApplicationDescription, string, opcua.ServersChange]$1"],"application_api_count":10,"application_api_examples":["(*uacp.Dialer).AcceptReverse","(*uacp.Dialer).AcceptReverseSince"],"essential_workers":["client connection monitor (reconnect, recovery)","server LDS registration loop"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
-    {"id":"uacp/conn.go:979:26","file":"uacp/conn.go","line":979,"function":"(*uacp.Conn).Receive","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":9,"goroutine_root_examples":["(*uacp.Listener).handshake","(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1"],"application_api_count":10,"application_api_examples":["(*uacp.Dialer).AcceptReverse","(*uacp.Dialer).AcceptReverseSince"],"essential_workers":["client connection monitor (reconnect, recovery)","client secure channel receive dispatcher","server LDS registration loop","server connection receive loop","server reverse connect loop","uacp listener handshake"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
-    {"id":"uacp/conn.go:995:26","file":"uacp/conn.go","line":995,"function":"(*uacp.Conn).Receive","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":9,"goroutine_root_examples":["(*uacp.Listener).handshake","(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1"],"application_api_count":10,"application_api_examples":["(*uacp.Dialer).AcceptReverse","(*uacp.Dialer).AcceptReverseSince"],"essential_workers":["client connection monitor (reconnect, recovery)","client secure channel receive dispatcher","server LDS registration loop","server connection receive loop","server reverse connect loop","uacp listener handshake"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
+    {"id":"uacp/conn.go:680:16","file":"uacp/conn.go","line":680,"function":"(*uacp.Conn).logDebug","call":"(*log/slog.Logger).Debug","via_external":["(*log/slog.Logger).Debug"],"reach":"direct","application_code":["log/slog.Handler.Enabled","log/slog.Handler.Handle"],"category":"observational","workstream":3,"remediation":"move out of lock; observational lane","move_out_of":["uasc.channelInstance.Mutex"],"locks_held":[{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa2514c8a"}],"goroutines":{"goroutine_root_count":11,"goroutine_root_examples":["(*uacp.Listener).handshake","(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1"],"application_api_count":10,"application_api_examples":["(*uacp.Dialer).AcceptReverse","(*uacp.Dialer).AcceptReverseSince"],"essential_workers":["client connection monitor (reconnect, recovery)","client secure channel receive dispatcher","server LDS registration loop","server connection receive loop","server reverse connect loop","uacp listener handshake"]},"cancellation":"none: reached through external code","panic":"unrecovered on 4 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":686,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
+    {"id":"uacp/conn.go:687:15","file":"uacp/conn.go","line":687,"function":"(*uacp.Conn).logWarn","call":"(*log/slog.Logger).Warn","via_external":["(*log/slog.Logger).Warn"],"reach":"direct","application_code":["log/slog.Handler.Enabled","log/slog.Handler.Handle"],"category":"observational","workstream":3,"remediation":"observational lane","goroutines":{"goroutine_root_count":4,"goroutine_root_examples":["(*opcua.Client).monitor","(*server.discoveryManager).registrationLoop","no caller in the analysed program: opcua.watchDiscovery[ua.ApplicationDescription, string, opcua.ServersChange]$1"],"application_api_count":10,"application_api_examples":["(*uacp.Dialer).AcceptReverse","(*uacp.Dialer).AcceptReverseSince"],"essential_workers":["client connection monitor (reconnect, recovery)","server LDS registration loop"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
+    {"id":"uacp/conn.go:983:26","file":"uacp/conn.go","line":983,"function":"(*uacp.Conn).Receive","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":9,"goroutine_root_examples":["(*uacp.Listener).handshake","(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1"],"application_api_count":10,"application_api_examples":["(*uacp.Dialer).AcceptReverse","(*uacp.Dialer).AcceptReverseSince"],"essential_workers":["client connection monitor (reconnect, recovery)","client secure channel receive dispatcher","server LDS registration loop","server connection receive loop","server reverse connect loop","uacp listener handshake"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
+    {"id":"uacp/conn.go:999:26","file":"uacp/conn.go","line":999,"function":"(*uacp.Conn).Receive","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":9,"goroutine_root_examples":["(*uacp.Listener).handshake","(*opcua.Client).monitor","(*server.ReverseConnect).attempt$1"],"application_api_count":10,"application_api_examples":["(*uacp.Dialer).AcceptReverse","(*uacp.Dialer).AcceptReverseSince"],"essential_workers":["client connection monitor (reconnect, recovery)","client secure channel receive dispatcher","server LDS registration loop","server connection receive loop","server reverse connect loop","uacp listener handshake"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
     {"id":"uacp/reverse.go:87:26","file":"uacp/reverse.go","line":87,"function":"uacp.readReverseHello","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*uacp.ReverseListener).handshake"],"application_api_count":0,"essential_workers":["uacp reverse handshake"]},"cancellation":"none: reached through external code","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
     {"id":"uacp/reverse.go:108:26","file":"uacp/reverse.go","line":108,"function":"uacp.readReverseHello","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*uacp.ReverseListener).handshake"],"application_api_count":0,"essential_workers":["uacp reverse handshake"]},"cancellation":"none: reached through external code","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
     {"id":"uacp/reverse.go:170:26","file":"uacp/reverse.go","line":170,"function":"(*uacp.ReverseDialer).Dial","call":"(*net.Dialer).DialContext","via_external":["(*net.Dialer).DialContext"],"reach":"possible","application_code":["net.Addr.Network","net.Dialer.Control","net.Dialer.ControlContext"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*server.ReverseConnect).run"],"application_api_count":0,"essential_workers":["server reverse connect loop"]},"cancellation":"none: reached through external code","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2?"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},

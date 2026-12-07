@@ -79,8 +79,8 @@ bounds.
   with `Bad_TcpServerTooBusy` (`LimitConnectionSourceRefused`). At the limit of the
   server a connection of another source goes only after 10 s. The same holds for
   opc.https connections, and one source has an eighth of the 256 TCP connections in
-  the HEL/ACK handshake; at it a new connection takes the place of its own oldest
-  one only after 1 s in the handshake, else it is closed. Who notices: many clients
+  the HEL/ACK handshake: when all are taken, a source at its share makes room from
+  its own, another one from the source with the most. Who notices: many clients
   behind one address.
 - **Dead peers.** Every accepted connection, and every reverse connection, has TCP
   keep-alive (15 s idle, 5 s interval, 3 probes) and, on Linux,

@@ -89,7 +89,7 @@ func (p unitPeer) assertServerCapabilities(t *testing.T) {
 	endpoint, _ := startGoServerWithOptions(t,
 		server.WithServerProfiles(profile),
 		server.WithLocaleIDs("en", "de"),
-		server.WithMaxSessions(21),
+		server.WithMaxSessions(21), server.WithMaxSessionsPerSource(20),
 		server.WithMaxSubscriptions(22),
 		server.WithMaxSubscriptionsPerSession(23),
 		server.WithMaxMonitoredItems(2400),

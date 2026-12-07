@@ -191,8 +191,8 @@ func TestAuditSink_SessionTimeout(t *testing.T) {
 			first := x.unactivated(t)
 			require.Eventually(t, func() bool { return x.guard.hasEnded(first) }, 30*time.Second, time.Millisecond, "the SessionEndGuard is told")
 			require.ErrorIs(t, x.srv.CloseSession(first), ua.StatusBadSessionIDInvalid, "the session is removed")
-			require.Equal(t, int32(1), x.sink.failed.Load())
-			require.Equal(t, uint64(1), server.EventsNotRecorded(x.srv))
+			require.Eventually(t, func() bool { return x.sink.failed.Load() == 1 }, 30*time.Second, time.Millisecond, "the provider is called off the request")
+			require.Eventually(t, func() bool { return server.EventsNotRecorded(x.srv) == 1 }, 30*time.Second, time.Millisecond)
 			require.Empty(t, x.sink.recorded(id.AuditSessionEventType), "the event is lost")
 
 			// Control: the server ends and audits the next session.
@@ -200,7 +200,7 @@ func TestAuditSink_SessionTimeout(t *testing.T) {
 			require.Eventually(t, func() bool { return x.guard.hasEnded(second) }, 30*time.Second, time.Millisecond)
 			require.Eventually(t, func() bool { return len(x.sink.recorded(id.AuditSessionEventType)) == 1 }, 30*time.Second, time.Millisecond)
 			require.Equal(t, []string{"Session/Timeout"}, x.sink.recorded(id.AuditSessionEventType))
-			require.Equal(t, uint64(1), server.EventsNotRecorded(x.srv))
+			require.Eventually(t, func() bool { return server.EventsNotRecorded(x.srv) == 1 }, 30*time.Second, time.Millisecond)
 		})
 	}
 }
@@ -244,7 +244,7 @@ func TestAuditSink_ActivatedSessionTimeout(t *testing.T) {
 			// to be transferred (TransferSubscriptions): CloseSession deletes
 			// it (TestAuditSink_CloseSession).
 			require.ErrorIs(t, x.srv.CloseSession(first), ua.StatusBadSessionIDInvalid, "the session is removed")
-			require.Equal(t, int32(1), x.sink.failed.Load())
+			require.Eventually(t, func() bool { return x.sink.failed.Load() == 1 }, 30*time.Second, time.Millisecond, "the provider is called off the request")
 
 			// Control: the next session that times out is ended and audited.
 			second := leave(22)
@@ -281,7 +281,7 @@ func TestAuditSink_CloseSession(t *testing.T) {
 
 			x.sink.arm(id.AuditSessionEventType, how)
 			require.NoError(t, c.Close(ctx), "CloseSession with DeleteSubscriptions")
-			require.Equal(t, int32(1), x.sink.failed.Load())
+			require.Eventually(t, func() bool { return x.sink.failed.Load() == 1 }, 30*time.Second, time.Millisecond, "the provider is called off the request")
 			require.Zero(t, x.guard.locks(), "the lock is released")
 			require.Equal(t, int32(1), x.obs.closed.Load(), "the SessionObserver is told")
 			require.Zero(t, subscriptions(t, x), "the subscription is deleted")
@@ -347,8 +347,8 @@ func TestAuditSink_CommittedOperations(t *testing.T) {
 			_, err = c2.Read(ctx, &ua.ReadRequest{NodesToRead: []*ua.ReadValueID{{NodeID: x.value.ID(), AttributeID: ua.AttributeIDValue}}})
 			require.NoError(t, err, "the session that was created is used")
 
-			require.Equal(t, int32(3), x.sink.failed.Load())
-			require.Equal(t, uint64(3), server.EventsNotRecorded(x.srv))
+			require.Eventually(t, func() bool { return x.sink.failed.Load() == 3 }, 30*time.Second, time.Millisecond, "the provider is called off the request")
+			require.Eventually(t, func() bool { return server.EventsNotRecorded(x.srv) == 3 }, 30*time.Second, time.Millisecond)
 
 			// Control: the next Write is audited.
 			res, err = c.Write(ctx, &ua.WriteRequest{NodesToWrite: []*ua.WriteValue{{NodeID: x.value.ID(), AttributeID: ua.AttributeIDValue,

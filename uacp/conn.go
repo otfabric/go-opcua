@@ -356,15 +356,8 @@ func (l *Listener) acceptLoop() {
 
 		DetectDeadPeer(c)
 		l.mu.Lock()
-		admitted := l.admitLocked(c, SourceOf(c.RemoteAddr()), time.Now())
+		l.admitLocked(c, SourceOf(c.RemoteAddr()), time.Now())
 		l.mu.Unlock()
-		if !admitted {
-			_ = c.Close()
-			if !l.deliver(acceptResult{err: errTooManyHandshakes}) {
-				return
-			}
-			continue
-		}
 		go l.handshake(c)
 	}
 }
@@ -378,10 +371,6 @@ const maxHandshakes = 256
 // eighth of maxHandshakes (SourceOf).
 const handshakeShareDivisor = 8
 
-// handshakeReclaimAge is how long a connection of a source at its share is in
-// the handshake before a new one of the source takes its place.
-const handshakeReclaimAge = time.Second
-
 // pendingConn is a connection in the handshake: where it comes from
 // (SourceOf) and since when.
 type pendingConn struct {
@@ -390,23 +379,41 @@ type pendingConn struct {
 }
 
 // admitLocked adds c, of source, to the connections in the handshake, making
-// room for it, and reports whether it did. The peers of one source have a
-// share of the handshakes, so that they cannot take the place of the
-// handshakes of others. At it, their own oldest goes if it has been in the
-// handshake for handshakeReclaimAge, a time no handshake of a working peer
-// takes; else c is not admitted: a burst of handshakes that are all still
-// young does not end one that is about to complete. At the limit of the
-// listener the oldest of any source goes. The caller holds l.mu.
-func (l *Listener) admitLocked(c *net.TCPConn, source string, now time.Time) bool {
-	if l.pendingOfLocked(source) >= max(1, l.maxPending/handshakeShareDivisor) {
-		if !l.dropOldestLocked(source, now.Add(-handshakeReclaimAge)) {
-			return false
+// room for it if there are maxPending of them.
+// The peers of one source have a share of the handshakes, so that they cannot
+// take the place of the handshakes of others: room is made from the source
+// of c if it has its share or more, else from the source with the most
+// handshakes, by closing its oldest one. The caller holds l.mu.
+func (l *Listener) admitLocked(c *net.TCPConn, source string, now time.Time) {
+	if len(l.pending) >= l.maxPending {
+		from := source
+		if l.pendingOfLocked(source) < max(1, l.maxPending/handshakeShareDivisor) {
+			from = l.largestSourceLocked()
 		}
-	} else if len(l.pending) >= l.maxPending {
-		l.dropOldestLocked("", time.Time{})
+		l.dropOldestLocked(from)
 	}
 	l.pending[c] = pendingConn{source: source, since: now}
-	return true
+}
+
+// largestSourceLocked returns the source with the most connections in the
+// handshake, the one whose oldest is the oldest on a tie. The caller holds
+// l.mu.
+func (l *Listener) largestSourceLocked() string {
+	n := make(map[string]int)
+	oldest := make(map[string]time.Time)
+	for _, p := range l.pending {
+		n[p.source]++
+		if o, ok := oldest[p.source]; !ok || p.since.Before(o) {
+			oldest[p.source] = p.since
+		}
+	}
+	var best string
+	for src, k := range n {
+		if best == "" || k > n[best] || k == n[best] && oldest[src].Before(oldest[best]) {
+			best = src
+		}
+	}
+	return best
 }
 
 // pendingOfLocked returns how many connections from source are in the
@@ -424,26 +431,23 @@ func (l *Listener) pendingOfLocked(source string) int {
 // errTooManyHandshakes is the error of a connection that dropOldestLocked closed.
 var errTooManyHandshakes = stderrors.New("uacp: connection closed in the handshake: too many of them")
 
-// dropOldestLocked closes the connection that has been in the handshake
-// longest, of source unless it is "", if it has been since before (unless it
-// is zero). It reports
-// whether it closed one. The caller holds l.mu.
-func (l *Listener) dropOldestLocked(source string, before time.Time) bool {
+// dropOldestLocked closes the connection of source that has been in the
+// handshake longest, if there is one. The caller holds l.mu.
+func (l *Listener) dropOldestLocked(source string) {
 	var oldest *net.TCPConn
 	for c, p := range l.pending {
-		if source != "" && p.source != source {
+		if p.source != source {
 			continue
 		}
 		if oldest == nil || p.since.Before(l.pending[oldest].since) {
 			oldest = c
 		}
 	}
-	if oldest == nil || (!before.IsZero() && !l.pending[oldest].since.Before(before)) {
-		return false
+	if oldest == nil {
+		return
 	}
 	delete(l.pending, oldest)
 	_ = oldest.Close()
-	return true
 }
 
 // handshake performs the server side of the HEL/ACK exchange on c and

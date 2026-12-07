@@ -160,8 +160,7 @@ func TestListenerAcceptNotBlockedBySilentPeer(t *testing.T) {
 }
 
 // TestListener_handshakes: a connection that does not go through the handshake
-// makes room for a new one when there are too many of them, once it has been
-// in the handshake for handshakeReclaimAge (all are of one source here).
+// makes room for a new one when there are too many of them.
 func TestListener_handshakes(t *testing.T) {
 	ln, err := Listen(context.Background(), "opc.tcp://127.0.0.1:0", nil)
 	if err != nil {
@@ -184,21 +183,13 @@ func TestListener_handshakes(t *testing.T) {
 		}
 	}()
 	var silent []net.Conn
-	for range 2 {
+	for range 3 {
 		c, err := net.Dial("tcp", addr)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = c.Close() }()
 		silent = append(silent, c)
-		// Wait until it is in the handshake, then make it old enough to go.
-		deadline := time.Now().Add(5 * time.Second)
-		for !backdate(ln, c.LocalAddr().String()) {
-			if time.Now().After(deadline) {
-				t.Fatal("the connection is not in the handshake")
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
 	}
 	_ = silent[0].SetReadDeadline(time.Now().Add(5 * time.Second))
 	var ne net.Error
@@ -216,19 +207,4 @@ func TestListener_handshakes(t *testing.T) {
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// backdate makes the connection of ln in the handshake from the peer at
-// remote handshakeReclaimAge older, and reports whether there is one.
-func backdate(ln *Listener, remote string) bool {
-	ln.mu.Lock()
-	defer ln.mu.Unlock()
-	for c, p := range ln.pending {
-		if c.RemoteAddr().String() == remote {
-			p.since = p.since.Add(-handshakeReclaimAge)
-			ln.pending[c] = p
-			return true
-		}
-	}
-	return false
 }

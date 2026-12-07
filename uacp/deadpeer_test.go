@@ -5,7 +5,6 @@ package uacp
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"net"
 	"testing"
@@ -81,12 +80,11 @@ type wrapConn struct{ net.Conn }
 func (w wrapConn) NetConn() net.Conn { return w.Conn }
 
 // TestListener_HandshakeShare: the peers of one source have an eighth of the
-// handshakes. At it, their own oldest goes once it has been in the handshake
-// for handshakeReclaimAge, not that of another source; with none that old the
-// new connection is not admitted. At the limit of the listener the oldest of
-// any source goes.
+// handshakes. While there is room every connection is admitted; when there is
+// none, a source at its share makes room from its own handshakes, and another
+// one from the source with the most of them.
 func TestListener_HandshakeShare(t *testing.T) {
-	l := &Listener{pending: make(map[*net.TCPConn]pendingConn), maxPending: 2 * handshakeShareDivisor}
+	l := &Listener{pending: make(map[*net.TCPConn]pendingConn), maxPending: 4}
 	srv, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	defer func() { _ = srv.Close() }()
@@ -99,35 +97,38 @@ func TestListener_HandshakeShare(t *testing.T) {
 		return s.(*net.TCPConn)
 	}
 	t0 := time.Now()
-	a1, a2, a3 := dial(), dial(), dial()
-	require.True(t, l.admitLocked(a1, "a", t0))
-	require.True(t, l.admitLocked(a2, "a", t0.Add(time.Millisecond)))
-	require.Equal(t, 2, l.pendingOfLocked("a"))
-	require.Equal(t, 0, l.pendingOfLocked("b"))
+	at := func(i int) time.Time { return t0.Add(time.Duration(i) * time.Millisecond) }
+	a := []*net.TCPConn{dial(), dial(), dial(), dial()}
+	for i, c := range a[:3] {
+		l.admitLocked(c, "a", at(i)) // beyond its share of 1: there is room
+	}
+	b1 := dial()
+	l.admitLocked(b1, "b", at(3))
+	require.Len(t, l.pending, 4)
+	require.Equal(t, 3, l.pendingOfLocked("a"))
+	require.Equal(t, 0, l.pendingOfLocked("c"))
 
-	// At its share of 2, with none old enough: a3 is not admitted.
-	require.False(t, l.admitLocked(a3, "a", t0.Add(handshakeReclaimAge/2)))
-	require.Len(t, l.pending, 2)
-	// Later a1 is old enough and makes room for a3; a2 stays.
-	require.True(t, l.admitLocked(a3, "a", t0.Add(handshakeReclaimAge+time.Millisecond)))
-	require.NotContains(t, l.pending, a1)
-	require.Contains(t, l.pending, a2)
-	require.Contains(t, l.pending, a3)
+	// Full: a, at its share, makes room from its own oldest.
+	l.admitLocked(a[3], "a", at(4))
+	require.NotContains(t, l.pending, a[0])
+	require.Contains(t, l.pending, b1)
+	require.Len(t, l.pending, 4)
 
-	// At the limit of the listener (3) the oldest of any source goes.
-	l.maxPending = 3
-	b1, c1 := dial(), dial()
-	require.True(t, l.admitLocked(b1, "b", t0.Add(2*handshakeReclaimAge)))
-	require.Len(t, l.pending, 3)
-	require.True(t, l.admitLocked(c1, "c", t0.Add(2*handshakeReclaimAge)))
-	require.Len(t, l.pending, 3)
-	require.NotContains(t, l.pending, a2) // the oldest
+	// Full: c, below its share, takes the place of the oldest of a, the
+	// source with the most.
+	c1 := dial()
+	l.admitLocked(c1, "c", at(5))
+	require.NotContains(t, l.pending, a[1])
+	require.Contains(t, l.pending, b1)
 	require.Contains(t, l.pending, c1)
 
-	require.False(t, l.dropOldestLocked("d", time.Time{}))      // none of that source
-	require.False(t, l.dropOldestLocked("a", t0))               // none older than t0
-	require.True(t, l.dropOldestLocked("a", t0.Add(time.Hour))) // a3
-	require.Equal(t, 0, l.pendingOfLocked("a"))
+	// One each of a, b and c: a tie of the largest goes to the source whose
+	// oldest is the oldest.
+	l.dropOldestLocked("a")
+	require.Equal(t, 1, l.pendingOfLocked("a"))
+	require.Equal(t, "b", l.largestSourceLocked()) // b1 (3 ms) is older than a[3] and c1
+	l.dropOldestLocked("d")                        // none of that source
+	require.Len(t, l.pending, 3)
 }
 
 // TestSourceOf: an IPv4 address, also mapped into IPv6; the /64 of an IPv6
@@ -158,73 +159,3 @@ type addrString string
 
 func (a addrString) Network() string { return "tcp" }
 func (a addrString) String() string  { return string(a) }
-
-// TestListener_HandshakeShareYoung: a source at its share whose handshakes
-// are all younger than handshakeReclaimAge keeps them; its new connection is
-// closed, and Accept reports it.
-func TestListener_HandshakeShareYoung(t *testing.T) {
-	ln, err := Listen(context.Background(), "opc.tcp://127.0.0.1:0", nil)
-	require.NoError(t, err)
-	defer func() { _ = ln.Close() }()
-	ln.maxPending = handshakeShareDivisor // a share of one
-	accepted := make(chan error, 4)
-	go func() {
-		for {
-			_, err := ln.Accept(context.Background())
-			if err != nil && !errors.Is(err, errTooManyHandshakes) {
-				return
-			}
-			accepted <- err
-		}
-	}()
-	dial := func() net.Conn {
-		c, err := net.Dial("tcp", ln.Addr().String())
-		require.NoError(t, err)
-		cleanup.Register(t, func() { _ = c.Close() })
-		return c
-	}
-	first := dial()
-	require.Eventually(t, func() bool {
-		ln.mu.Lock()
-		defer ln.mu.Unlock()
-		return len(ln.pending) == 1
-	}, 5*time.Second, 5*time.Millisecond)
-	second := dial()
-	require.ErrorIs(t, <-accepted, errTooManyHandshakes)
-	_ = second.SetReadDeadline(time.Now().Add(5 * time.Second))
-	_, err = second.Read(make([]byte, 1))
-	var ne net.Error
-	require.False(t, errors.As(err, &ne) && ne.Timeout(), "the new connection is closed: %v", err)
-	// The first is still in the handshake, not closed.
-	_ = first.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
-	_, err = first.Read(make([]byte, 1))
-	require.ErrorAs(t, err, &ne)
-	require.True(t, ne.Timeout(), "%v", err)
-}
-
-// TestListener_HandshakeShareClosed: a connection not admitted while nobody
-// accepts ends the accept loop when the listener is closed.
-func TestListener_HandshakeShareClosed(t *testing.T) {
-	ln, err := Listen(context.Background(), "opc.tcp://127.0.0.1:0", nil)
-	require.NoError(t, err)
-	ln.maxPending = handshakeShareDivisor // a share of one
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, _ = ln.Accept(ctx) // starts the accept loop; nobody accepts after this
-	first, err := net.Dial("tcp", ln.Addr().String())
-	require.NoError(t, err)
-	defer func() { _ = first.Close() }()
-	require.Eventually(t, func() bool {
-		ln.mu.Lock()
-		defer ln.mu.Unlock()
-		return len(ln.pending) == 1
-	}, 5*time.Second, 5*time.Millisecond)
-	second, err := net.Dial("tcp", ln.Addr().String())
-	require.NoError(t, err)
-	defer func() { _ = second.Close() }()
-	_ = second.SetReadDeadline(time.Now().Add(5 * time.Second))
-	_, err = second.Read(make([]byte, 1))
-	var ne net.Error
-	require.False(t, errors.As(err, &ne) && ne.Timeout(), "the new connection is closed: %v", err)
-	require.NoError(t, ln.Close())
-}
