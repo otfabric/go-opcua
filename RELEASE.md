@@ -2,7 +2,7 @@
 
 ## v1.56.0
 
-**Date:** 2026-12-09
+**Date:** 2026-12-10
 **Previous release:** v1.55.2
 
 A wss-uajson client channel keeps its session on one WebSocket, with the requests multiplexed
@@ -32,8 +32,10 @@ on it (go-opcua#189). Sessions and subscriptions work with UA-.NETStandard 2.0.3
     is therefore a lost connection now (it still wraps `errors.ErrMessageTooLarge`). A response
     naming no waiting request is dropped and logged.
   - A server that serves the requests of a WebSocket one after the other, as UA-.NETStandard
-    2.0.3 does, answers a request sent while a Publish waits only after that Publish. The
-    multiplexing cannot remove that wait; the interop test logs it.
+    2.0.3 does, answers a request sent while Publish requests wait only after them. The
+    multiplexing cannot remove that wait; the interop test logs it. With one subscription
+    (publishing interval 200 ms, keep-alive count 5) ten Reads took 1.5 ms to 2.0 s, 1.6 s on
+    average, in the interop run of go-opcua#191 (docs/interop-gaps.md).
 
 ### Documentation
 
@@ -59,6 +61,8 @@ on it (go-opcua#189). Sessions and subscriptions work with UA-.NETStandard 2.0.3
   against UA-.NETStandard 2.0.3, asserts the server's binding of a session to its WebSocket, and
   logs the delay of a Read behind a waiting Publish; the go-client-to-dotnet-server row of
   `transport.wss-uajson` is verified (go-opcua#190).
+- `pubsub`: `TestWriterGroupTopic` waits for the subscription of the connection before it sends
+  its probes; a connection is Operational before it subscribes, and the probes could be lost.
 
 ---
 
