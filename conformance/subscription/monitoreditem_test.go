@@ -226,26 +226,28 @@ func TestMonitoredItem_MonitoringModes(t *testing.T) {
 	writeInt32(t, c, f.Int32, 1)
 	onlyKeepAlives("disabled item")
 
-	// Sampling: changes are queued but not reported.
+	// Sampling: the item enabled takes its first sample at once, the value
+	// written while it was Disabled (Part 4 §5.13.1.3); changes are queued
+	// but not reported.
 	require.Equal(t, []ua.StatusCode{ua.StatusOK}, sub.setMode(ua.MonitoringModeSampling, id))
 	writeInt32(t, c, f.Int32, 2)
 	writeInt32(t, c, f.Int32, 3)
 	onlyKeepAlives("sampling item")
 
-	// Reporting: the samples queued while Sampling are delivered. The value
-	// written while Disabled (1) was never sampled.
+	// Reporting: the samples queued while Sampling are delivered.
 	require.Equal(t, []ua.StatusCode{ua.StatusOK}, sub.setMode(ua.MonitoringModeReporting, id))
-	require.Equal(t, []any{int32(2), int32(3)}, values(sub.nextData()))
+	require.Equal(t, []any{int32(1), int32(2), int32(3)}, values(sub.nextData()))
 
-	// Back to Disabled: queued samples are dropped.
+	// Back to Disabled: queued samples are dropped. Enabled again, the item
+	// reports the current value as its first sample (§5.13.1.3), not what
+	// was queued before it was disabled.
 	require.Equal(t, []ua.StatusCode{ua.StatusOK}, sub.setMode(ua.MonitoringModeSampling, id))
 	writeInt32(t, c, f.Int32, 4)
 	require.Equal(t, []ua.StatusCode{ua.StatusOK}, sub.setMode(ua.MonitoringModeDisabled, id))
-	require.Equal(t, []ua.StatusCode{ua.StatusOK}, sub.setMode(ua.MonitoringModeReporting, id))
-	onlyKeepAlives("queue must have been cleared by Disabled")
-
 	writeInt32(t, c, f.Int32, 5)
-	require.Equal(t, []any{int32(5)}, values(sub.nextData()))
+	require.Equal(t, []ua.StatusCode{ua.StatusOK}, sub.setMode(ua.MonitoringModeReporting, id))
+	require.Equal(t, []any{int32(5)}, values(sub.nextData()), "queue must have been cleared by Disabled")
+	onlyKeepAlives("nothing after the first sample")
 
 	// Result codes for unknown and foreign items.
 	foreign := newClient(t, url)

@@ -183,6 +183,80 @@ func TestTriggering_ByDataItemInSampling(t *testing.T) {
 	f.svc.Mu.Unlock()
 }
 
+// An item that is enabled reports its first sample as soon as possible (Part 4
+// §5.13.1.3), and a triggering item that is enabled after its links are made
+// brings the first samples of the items it triggers with it (§5.13.1.6).
+//
+// Regression: an item enabled from Disabled took no sample until its value
+// changed, so neither it nor the items it triggers were reported.
+func TestSetMonitoringMode_EnabledItemReportsFirstSample(t *testing.T) {
+	f := newTriggerFixture(t)
+	f.set(f.node, int32(4))
+	f.drain()
+	f.mode(f.data, ua.MonitoringModeDisabled)
+	require.Empty(t, f.drain())
+	f.mode(f.data, ua.MonitoringModeReporting)
+	require.Equal(t, []any{int32(4)}, f.drain(), "the first sample of the enabled item")
+
+	f.set(f.samplerFixture.node("rw_float64"), 2.5)
+	other := f.add(1001, f.samplerFixture.node("rw_float64"), func(item *MonitoredItem) { item.Mode = ua.MonitoringModeDisabled })
+	f.mode(other, ua.MonitoringModeSampling)
+	require.Equal(t, []any{2.5}, f.queued(other), "a sample is queued when the item is enabled in Sampling mode")
+	require.Empty(t, f.drain(), "an item in Sampling mode is not reported by itself")
+	f.mode(f.data, ua.MonitoringModeDisabled)
+	f.link(f.data, other)
+	f.mode(f.data, ua.MonitoringModeReporting)
+	require.ElementsMatch(t, []any{int32(4), 2.5}, f.drain(), "the triggering item's first sample brings the triggered one")
+}
+
+// A triggering item enabled in Sampling mode queues its first sample, which
+// triggers the items it links to without being reported itself (Part 4
+// §5.13.1.3, §5.13.1.6: "If the monitoring mode of the triggering item is
+// SAMPLING, then it is not reported when the triggering item triggers the
+// items to report").
+func TestSetMonitoringMode_EnabledSamplingTriggerReportsLinked(t *testing.T) {
+	f := newTriggerFixture(t)
+	f.set(f.node, int32(6))
+	f.set(f.samplerFixture.node("rw_float64"), 3.5)
+	f.drain()
+	other := f.add(1001, f.samplerFixture.node("rw_float64"), func(item *MonitoredItem) { item.Mode = ua.MonitoringModeDisabled })
+	f.mode(other, ua.MonitoringModeSampling)
+	require.Equal(t, []any{3.5}, f.queued(other))
+	f.mode(f.data, ua.MonitoringModeDisabled)
+	f.link(f.data, other)
+	require.Empty(t, f.drain(), "a Disabled triggering item does not trigger")
+
+	f.mode(f.data, ua.MonitoringModeSampling)
+	require.Equal(t, []any{int32(6)}, f.queued(f.data), "the first sample is queued")
+	require.Equal(t, []any{3.5}, f.drain(), "the linked item is reported, the triggering one is not")
+}
+
+// The first sample of an enabled item is the starting point of its next
+// sampling interval (Part 4 §5.13.1.3): a change right after it waits for the
+// interval to end.
+func TestSetMonitoringMode_EnabledSampleStartsInterval(t *testing.T) {
+	f := newTriggerFixture(t)
+	item := f.add(1001, f.samplerFixture.node("rw_float64"), func(mi *MonitoredItem) {
+		mi.Mode = ua.MonitoringModeDisabled
+		mi.samplingInterval = time.Hour
+		mi.lastSampled = time.Now().Add(-2 * time.Hour)
+	})
+	f.drain()
+	before := time.Now()
+	f.mode(item, ua.MonitoringModeReporting)
+	require.Len(t, f.drain(), 1, "the first sample")
+	f.svc.Mu.Lock()
+	started := item.lastSampled
+	f.svc.Mu.Unlock()
+	require.False(t, started.Before(before), "the interval starts at the first sample")
+
+	f.set(f.samplerFixture.node("rw_float64"), 4.5)
+	require.Empty(t, f.drain(), "a change within the interval waits")
+	f.svc.Mu.Lock()
+	defer f.svc.Mu.Unlock()
+	require.Equal(t, started.Add(time.Hour), item.sampleDue)
+}
+
 // A calculated aggregate triggers as a sample does.
 func TestTriggering_ByAggregateItem(t *testing.T) {
 	f := newAggregateFixture(t, id.AggregateFunctionCount, time.Second, ua.TimestampsToReturnBoth)

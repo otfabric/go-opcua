@@ -1189,11 +1189,17 @@ func (s *MonitoredItemService) setModes(req *ua.SetMonitoringModeRequest) (_ ua.
 			s.cancelDeferredSample(item)
 			item.resample = false
 		} else {
-			if prev == ua.MonitoringModeDisabled && item.agg != nil {
-				// The intervals start again after the time the item was
-				// not sampled, from the current value.
+			if prev == ua.MonitoringModeDisabled && !item.isEvent {
+				// "When a MonitoredItem is enabled (i.e. when the
+				// MonitoringMode is changed from DISABLED to SAMPLING or
+				// REPORTING) ... the Server shall report the first sample as
+				// soon as possible" (Part 4 §5.13.1.3). An aggregate's
+				// intervals start again after the time the item was not
+				// sampled, from the current value.
 				now := time.Now()
-				item.agg.restart(now)
+				if item.agg != nil {
+					item.agg.restart(now)
+				}
 				samples = append(samples, s.beginRead(item, now, true))
 			}
 			if prev != ua.MonitoringModeReporting && req.MonitoringMode == ua.MonitoringModeReporting {

@@ -1,5 +1,41 @@
 # go-opcua Releases
 
+## v1.55.1
+
+**Date:** 2026-12-09
+**Previous release:** v1.55.0
+
+A monitored item that is enabled again reports its first sample at once (Part 4
+§5.13.1.3). No API changes.
+
+### Fixed
+
+- server: a monitored item whose MonitoringMode SetMonitoringMode changes from
+  Disabled to Sampling or Reporting takes a sample of its value at once and reports
+  it as its first sample, whatever its filter: "When a MonitoredItem is enabled (i.e.
+  when the MonitoringMode is changed from DISABLED to SAMPLING or REPORTING) or it is
+  created in the enabled state, the Server shall report the first sample as soon as
+  possible and the time of this sample becomes the starting point for the next
+  sampling interval" (Part 4 §5.13.1.3). Only an aggregate item did; any other waited
+  for the next change of its value, so a client that creates a triggering item
+  Disabled, makes its links (SetTriggering) and then enables it, so that no first
+  sample is published before the links exist, got neither the triggering item's first
+  sample nor those of the items it triggers (§5.13.1.6). In Sampling mode the first
+  sample is queued and, of a triggering item, triggers the items it links to. Event
+  items are not sampled and are unchanged.
+
+### Tests
+
+- `TestSetMonitoringMode_EnabledItemReportsFirstSample`,
+  `_EnabledSamplingTriggerReportsLinked` and `_EnabledSampleStartsInterval` (`server`)
+  and `TestMonitoredItem_TriggeringEnabledAfterLinks` (`conformance/subscription`, also
+  evidence of the server's Monitor Basic unit) fail without the fix.
+  `TestMonitoredItem_MonitoringModes` expects the first sample of an item that is
+  enabled again, and the data-change chaos checker lets that sample start a new
+  sampling interval.
+
+---
+
 ## v1.55.0
 
 **Date:** 2026-12-07
