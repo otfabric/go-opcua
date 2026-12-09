@@ -1223,8 +1223,12 @@ func (it *item) observe(ep *epoch, dv *ua.DataValue, subID uint32) {
 		return
 	}
 
-	// At most one sample per sampling interval.
-	if ep.interval >= spacingMin && !dv.ServerTimestamp.IsZero() && !prev.server.IsZero() {
+	// At most one sample per sampling interval. The first sample after the
+	// item was enabled again starts a new interval: "When a MonitoredItem is
+	// enabled ... the Server shall report the first sample as soon as
+	// possible and the time of this sample becomes the starting point for
+	// the next sampling interval" (Part 4 §5.13.1.3).
+	if ep.interval >= spacingMin && !afterDisable && !dv.ServerTimestamp.IsZero() && !prev.server.IsZero() {
 		if d := dv.ServerTimestamp.Sub(prev.server); d < ep.interval/2 {
 			tr.sink.Addf("SAMPLING INTERVAL VIOLATED: %v was sampled twice within %v (interval %v): %v then %v", it, d, ep.interval, prev.sample, cur)
 		}

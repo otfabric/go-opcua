@@ -126,7 +126,7 @@
      "docs": ["docs/server-guide.md#capacities", "docs/security.md#session-and-subscription-limits-server", "docs/server-guide.md#monitored-item-queues-and-modes"],
      "note": "docs/server-guide.md lists the SecureChannels (not limited by the server), Sessions, continuation points, Subscriptions, Publish requests, MonitoredItems, the retransmission queue and the queues of sampled and event MonitoredItems, with their defaults and options."},
     {"role": "server", "unit": "Monitor Basic", "status": "evidenced",
-     "tests": ["conformance/subscription:TestSubscription_Lifecycle", "conformance/subscription:TestMonitoredItem_Modify", "conformance/subscription:TestMonitoredItem_MonitoringModes", "conformance/subscription:TestMonitoredItem_DeleteAndTriggeringStatuses"],
+     "tests": ["conformance/subscription:TestSubscription_Lifecycle", "conformance/subscription:TestMonitoredItem_Modify", "conformance/subscription:TestMonitoredItem_MonitoringModes", "conformance/subscription:TestMonitoredItem_TriggeringEnabledAfterLinks", "conformance/subscription:TestMonitoredItem_DeleteAndTriggeringStatuses"],
      "ledger": ["subscription.data-change|open62541-client-to-go-server", "subscription.data-change|milo-client-to-go-server", "monitoreditem.monitoring-mode|open62541-client-to-go-server", "monitoreditem.monitoring-mode|milo-client-to-go-server"],
      "note": "CreateMonitoredItems, ModifyMonitoredItems, SetMonitoringMode and DeleteMonitoredItems, each with its results."},
     {"role": "server", "unit": "Monitor Items 2", "status": "evidenced",
