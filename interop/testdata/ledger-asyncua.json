@@ -86,7 +86,7 @@
       "test": "TestAsyncuaServer_DiscoveryServer",
       "case": "coverage/discovery.lds-registration/go-client-to-asyncua-server",
       "reason": "RegisterServer with IsOnline=false is stored like a registration (InternalServer.register_server ignores IsOnline): the unregistered server is still in FindServers after 1m0s",
-      "nextAction": "asyncua 2.1.0 accepts RegisterServer / RegisterServer2 from the go-opcua server and lists it in FindServers, but keeps it listed after the unregistration (IsOnline=false); the case skips with the deviation; promote the row to verified when a pinned asyncua release fixes it",
+      "nextAction": "asyncua 2.2.0 accepts RegisterServer / RegisterServer2 from the go-opcua server and lists it in FindServers, but keeps it listed after the unregistration (IsOnline=false); the case skips with the deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -142,10 +142,8 @@
     {
       "capability": "browse.next",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "verified",
       "test": "TestAsyncuaServer_BrowseNext",
-      "reason": "Browse ignores RequestedMaxReferencesPerNode (ViewService.browse returns every reference, never a ContinuationPoint), so BrowseNext cannot be exercised",
-      "nextAction": "TestAsyncuaServer_BrowseNext skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -158,10 +156,8 @@
     {
       "capability": "browse.next-release",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "verified",
       "test": "TestAsyncuaServer_BrowseNextRelease",
-      "reason": "Browse ignores RequestedMaxReferencesPerNode: no ContinuationPoint to release",
-      "nextAction": "TestAsyncuaServer_BrowseNextRelease skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -261,7 +257,7 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_TimestampsToReturn",
       "reason": "the server ignores TimestampsToReturn (asyncua/server never reads it): Read with Neither returned mask=0xf (source and server timestamps)",
-      "nextAction": "TestAsyncuaServer_TimestampsToReturn skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
+      "nextAction": "TestAsyncuaServer_TimestampsToReturn skips with the asyncua 2.2.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -274,10 +270,8 @@
     {
       "capability": "read.index-range",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "verified",
       "test": "TestAsyncuaServer_IndexRangeSubset",
-      "reason": "Read ignores ReadValueId.IndexRange: IndexRange 0:1 returned the whole array [0 1 -1 2147483647 -2147483648 -123456789]",
-      "nextAction": "TestAsyncuaServer_IndexRangeSubset skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -290,10 +284,8 @@
     {
       "capability": "read.invalid-node",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "verified",
       "test": "TestAsyncuaServer_InvalidNodeId",
-      "reason": "Read of an unknown node answers BadNodeIdUnknown, but Write answers BadUserAccessDenied and Browse BadNodeIdInvalid",
-      "nextAction": "TestAsyncuaServer_InvalidNodeId asserts Read and skips Write and Browse with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -320,10 +312,8 @@
     {
       "capability": "write.batch",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "verified",
       "test": "TestAsyncuaServer_BatchWrite",
-      "reason": "Write to an unknown node answers BadUserAccessDenied (AttributeService.write checks the AccessLevel of the missing node first), want BadNodeIdUnknown",
-      "nextAction": "TestAsyncuaServer_BatchWrite skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -353,7 +343,7 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_WriteEncodingMask",
       "reason": "a Write with a SourceTimestamp in the DataValue is accepted (Good) instead of BadWriteNotSupported",
-      "nextAction": "TestAsyncuaServer_WriteEncodingMask skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
+      "nextAction": "TestAsyncuaServer_WriteEncodingMask skips with the asyncua 2.2.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -483,7 +473,7 @@
       "test": "TestAsyncuaServer_SubscribeTimestampsToReturn",
       "case": "coverage/subscription.timestamps/go-client-to-asyncua-server",
       "reason": "the server ignores TimestampsToReturn (asyncua/server never reads it; Read with Neither returned timestamp bits 0xc): monitored items report both timestamps",
-      "nextAction": "TestAsyncuaServer_SubscribeTimestampsToReturn skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
+      "nextAction": "TestAsyncuaServer_SubscribeTimestampsToReturn skips with the asyncua 2.2.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -523,11 +513,9 @@
     {
       "capability": "subscription.client.republish",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "verified",
       "test": "TestAsyncuaServer_ClientRepublish",
       "case": "coverage/subscription.client.republish/go-client-to-asyncua-server",
-      "reason": "Republish of unknown sequence number 4242 answered Good with an empty NotificationMessage (InternalSubscription.republish), want BadMessageNotAvailable",
-      "nextAction": "TestAsyncuaServer_ClientRepublish skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -595,11 +583,9 @@
     {
       "capability": "subscription.modify",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "verified",
       "test": "TestAsyncuaServer_ModifySubscription",
       "case": "coverage/subscription.modify/go-client-to-asyncua-server",
-      "reason": "ModifySubscription ignores the requested parameters and returns the create-time values (revisedPublishingInterval=250, revisedMaxKeepAliveCount=3000; SubscriptionService.modify_subscription)",
-      "nextAction": "TestAsyncuaServer_ModifySubscription skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -630,7 +616,7 @@
       "test": "TestAsyncuaServer_ModifyMonitoredItems",
       "case": "coverage/monitoreditem.modify/go-client-to-asyncua-server",
       "reason": "ModifyMonitoredItems does not apply the new ClientHandle: 4 notifications still carry the old handle (MonitoredItemService._modify_monitored_item)",
-      "nextAction": "TestAsyncuaServer_ModifyMonitoredItems skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
+      "nextAction": "TestAsyncuaServer_ModifyMonitoredItems skips with the asyncua 2.2.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -642,11 +628,9 @@
     {
       "capability": "monitoreditem.monitoring-mode",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "verified",
       "test": "TestAsyncuaServer_SetMonitoringMode",
       "case": "coverage/monitoreditem.monitoring-mode/go-client-to-asyncua-server",
-      "reason": "MonitoringMode Sampling still reports: 12 data changes in 3 s (MonitoredItemService.datachange_callback only checks for Disabled)",
-      "nextAction": "TestAsyncuaServer_SetMonitoringMode skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -782,7 +766,7 @@
       "test": "TestAsyncuaServer_EventQueueOverflow",
       "case": "coverage/event.queue-overflow/go-client-to-asyncua-server",
       "reason": "no EventQueueOverflowEventType event when a queue of 2 overflows (InternalSubscription._enqueue_event drops the oldest silently); batch of 2 events",
-      "nextAction": "TestAsyncuaServer_EventQueueOverflow skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
+      "nextAction": "TestAsyncuaServer_EventQueueOverflow skips with the asyncua 2.2.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -814,7 +798,7 @@
       "test": "TestAsyncuaServer_HistoryReadContinuation",
       "case": "coverage/history.read.continuation/go-client-to-asyncua-server",
       "reason": "HistoryRead with NumValuesPerNode=2 over 5 samples returns 2 values and no ContinuationPoint (HistoryDict truncates); paging cannot continue",
-      "nextAction": "TestAsyncuaServer_HistoryReadContinuation skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
+      "nextAction": "TestAsyncuaServer_HistoryReadContinuation skips with the asyncua 2.2.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -1445,8 +1429,8 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_DataChangeFilter",
       "case": "coverage/monitoreditem.percent-deadband/go-client-to-asyncua-server",
-      "reason": "asyncua 2.1.0 accepts a PercentDeadband (also on a node without EURange) but does not apply it",
-      "nextAction": "The case skips as a stack deviation (the adapter does not advertise the percent-deadband server feature); the opcua-interop smoke pins the acceptance (check_asyncua_deadband_deviation); promote the row to verified when a pinned asyncua release fixes it",
+      "reason": "asyncua 2.2.0 accepts a PercentDeadband (also on a node without EURange) but does not apply it",
+      "nextAction": "The case skips as a stack deviation (the adapter does not advertise the percent-deadband server feature); the opcua-interop known deviation asyncua-percent-deadband pins the acceptance; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -1479,7 +1463,7 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_DataChangeFilter",
       "case": "coverage/monitoreditem.sampling-interval/go-client-to-asyncua-server",
-      "reason": "asyncua 2.1.0 does not sample: it revises the SamplingInterval to the publishing interval and reports every write of the value",
+      "reason": "asyncua 2.2.0 does not sample: it revises the SamplingInterval to the publishing interval and reports every write of the value",
       "nextAction": "assertPeerDataChangeFilter skips the case (peerDataChangeDeviation); promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
@@ -2802,7 +2786,7 @@
       "test": "TestAsyncuaServer_TransferSubscriptionsIdentity",
       "case": "coverage/subscription.client.transfer.other-identity/go-client-to-asyncua-server",
       "reason": "TransferSubscriptions moves a subscription of test-user to an anonymous session (Good): SubscriptionService.transfer_subscriptions checks no identity, Part 4 §5.14.7 requires BadUserAccessDenied",
-      "nextAction": "The case skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
+      "nextAction": "The case skips with the asyncua 2.2.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -2817,8 +2801,8 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_SetTriggering",
       "case": "coverage/monitoreditem.set-triggering/go-client-to-asyncua-server",
-      "reason": "MonitoringMode Sampling still reports (MonitoredItemService.datachange_callback only checks for Disabled), so the linked item of a trigger reports without it",
-      "nextAction": "The case skips with the asyncua 2.1.0 deviation before SetTriggering is asserted; promote the row to verified when a pinned asyncua release fixes it",
+      "reason": "asyncua 2.2.0 serves SetTriggering only to its Admin role: SetTriggeringRequest is not among the request types asyncua/crypto/permission_rules.py lets the User and Anonymous roles call (Bad_UserAccessDenied). MonitoringMode Sampling, which asyncua 2.1.0 did not honour, works since 2.2.0",
+      "nextAction": "The case skips on Bad_UserAccessDenied; promote the row to verified when a pinned asyncua release serves SetTriggering to the User role, or the adapter has an Admin user",
       "fixture": "baseline"
     },
     {
@@ -2860,7 +2844,7 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "test": "TestAsyncuaServer_ChunkedSecureMessages",
-      "reason": "asyncua 2.1.0 revises CreateSession.MaxRequestMessageSize to 65536, so a request fits into one chunk of the 65535-byte buffer and no multi-chunk message can be provoked; the policy cases skip",
+      "reason": "asyncua 2.2.0 revises CreateSession.MaxRequestMessageSize to 65536, so a request fits into one chunk of the 65535-byte buffer and no multi-chunk message can be provoked; the policy cases skip",
       "nextAction": "Raise the server's max message size in the adapter (or a pinned asyncua release that negotiates a larger one), then the case asserts the chunk counts",
       "fixture": "baseline"
     },
@@ -2960,7 +2944,7 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_Diagnostics",
       "case": "coverage/diagnostics.server-summary/go-client-to-asyncua-server",
-      "reason": "the asyncua 2.1.0 server has no diagnostics: ServerDiagnostics.EnabledFlag has a null value and the summary is not maintained",
+      "reason": "the asyncua 2.2.0 server has no diagnostics: ServerDiagnostics.EnabledFlag has a null value and the summary is not maintained",
       "nextAction": "The case skips (assertPeerServerDiagnostics); verify when a pinned asyncua release maintains ServerDiagnostics",
       "fixture": "baseline"
     },
@@ -2978,7 +2962,7 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_Diagnostics",
       "case": "coverage/diagnostics.return-diagnostics/go-client-to-asyncua-server",
-      "reason": "with ReturnDiagnostics 0x3ff asyncua 2.1.0 returns no DiagnosticInfos, also for a BadNodeIdUnknown operation",
+      "reason": "with ReturnDiagnostics 0x3ff asyncua 2.2.0 returns no DiagnosticInfos, also for a BadNodeIdUnknown operation",
       "nextAction": "The case skips (assertPeerReturnDiagnostics); verify when a pinned asyncua release returns operation diagnostics",
       "fixture": "baseline"
     },
@@ -3429,7 +3413,7 @@
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.index-range/go-client-to-asyncua-server",
       "reason": "a MonitoredItem ignores the IndexRange: 1:2 reported the whole array [0 1 -1 2147483647 -2147483648 -123456789]",
-      "nextAction": "the case skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
+      "nextAction": "the case skips with the asyncua 2.2.0 deviation; promote the row to verified when a pinned asyncua release fixes it",
       "fixture": "baseline"
     },
     {
@@ -3459,7 +3443,7 @@
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.get-monitored-items/go-client-to-asyncua-server",
       "reason": "Call of GetMonitoredItems of the Server Object answers BadNothingToDo: the Method has no implementation",
-      "nextAction": "the case skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release implements it",
+      "nextAction": "the case skips with the asyncua 2.2.0 deviation; promote the row to verified when a pinned asyncua release implements it",
       "fixture": "baseline"
     },
     {
@@ -3475,7 +3459,7 @@
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.resend-data/go-client-to-asyncua-server",
       "reason": "Call of ResendData of the Server Object answers BadNothingToDo: the Method has no implementation",
-      "nextAction": "the case skips with the asyncua 2.1.0 deviation; promote the row to verified when a pinned asyncua release implements it",
+      "nextAction": "the case skips with the asyncua 2.2.0 deviation; promote the row to verified when a pinned asyncua release implements it",
       "fixture": "baseline"
     },
     {

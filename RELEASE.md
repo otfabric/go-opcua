@@ -21,6 +21,16 @@ The interop suite runs against opcua-interop v0.25.0: UA-.NETStandard 2.0.3, nod
 - UA-.NETStandard 2.0.3 keeps the https-uajson mapping for the whole session
   (OPCFoundation/UA-.NETStandard#5220): `TestGoServer_DotnetClient_Transport_HTTPSJSON` asserts
   every request in JSON, and the row is verified (go-opcua#131).
+- opcua-asyncio 2.2.0 fixed eight deviations of 2.1.0, and their rows are verified: IndexRange on
+  Read, the status for an unknown node in Write and Browse, Browse paging with BrowseNext and its
+  release, ModifySubscription, MonitoringMode Sampling and Republish of an unknown sequence
+  number. SetTriggering, now reached, is served only to the asyncua Admin role
+  (`Bad_UserAccessDenied`); the case skips with that reason.
+- UA-.NETStandard 2.0.3 binds a session to the opcua+uajson WebSocket it was activated on. The
+  go-opcua client still reads, writes and browses over wss-uajson with it, but its subscription
+  sends a request on a second WebSocket while a Publish waits. `TestDotnetServer_Transport_WSSJSON`
+  probes the binding and then skips the subscription; the row is unsupported with that reason.
+  Part 6 §7.5 does not say whether such a WebSocket is a SecureChannel.
 
 ### Documentation
 

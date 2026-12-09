@@ -24,6 +24,7 @@ package interop
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -32,9 +33,11 @@ import (
 	"time"
 
 	opcua "github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uasc"
 )
 
@@ -81,9 +84,140 @@ func dialJSONTransportClient(t *testing.T, url, profile string, user bool, opts 
 
 // TestDotnetServer_Transport_WSSJSON: go-opcua client → dotnet server over
 // opc.wss with the sub-protocol opcua+uajson.
+//
+// UA-.NETStandard 2.0.3 gives every opcua+uajson WebSocket a SecureChannel
+// of its own (OPCFoundation/UA-.NETStandard#5069) and answers a request of a
+// session that arrives on another WebSocket than the one the session was
+// activated on with Bad_SecureChannelIdInvalid. The go-opcua client sends a
+// request on another WebSocket while a Publish waits on the first, so the
+// subscription is asserted only when dotnetWSSJSONBindsSession does not see
+// that binding. Part 6 §7.5 does not say whether an opcua+uajson WebSocket
+// is a SecureChannel; the 2.0.3 client, which opens a WebSocket per
+// request, cannot hold a session with this server either (opcua-interop
+// known deviation dotnet-wss-json-socket-per-request).
 func TestDotnetServer_Transport_WSSJSON(t *testing.T) {
 	h := startDotnetTransportServer(t)
-	exerciseTransport(t, dialJSONTransportClient(t, h.wss, ua.TransportProfileWSSJSON, false))
+	bound := dotnetWSSJSONBindsSession(t, h.wss)
+	c := dialJSONTransportClient(t, h.wss, ua.TransportProfileWSSJSON, false)
+	ns := exerciseTransportServices(t, c)
+	if bound {
+		t.Skip("UA-.NETStandard 2.0.3 deviation: a session is bound to the opcua+uajson WebSocket it was activated on " +
+			"(a Read on a second WebSocket answers Bad_SecureChannelIdInvalid), so a subscription, whose Publish " +
+			"holds one WebSocket, cannot be served")
+	}
+	exerciseTransportSubscription(t, c, ns)
+}
+
+// dotnetWSSJSONBindsSession reports whether the server at url, an opc.wss
+// endpoint of the transport profile wss-uajson, answers a Read of an
+// activated session with Bad_SecureChannelIdInvalid when it arrives on a
+// second WebSocket. Any other answer than Good or that status fails t.
+func dotnetWSSJSONBindsSession(t *testing.T, url string) bool {
+	t.Helper()
+	tlsCfg := &tls.Config{RootCAs: testCAPool(t), MinVersion: tls.VersionTLS12}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	eps, err := opcua.GetEndpoints(ctx, url, opcua.TLSConfig(tlsCfg))
+	if err != nil {
+		t.Fatalf("GetEndpoints(%s): %v", url, err)
+	}
+	ep, err := opcua.SelectEndpointForTransport(eps, ua.TransportProfileWSSJSON, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone, nil)
+	if err != nil {
+		t.Fatalf("%s: no None endpoint of wss-uajson: %v", url, err)
+	}
+	var policyID string
+	for _, p := range ep.UserIdentityTokens {
+		if p.TokenType == ua.UserTokenTypeAnonymous {
+			policyID = p.PolicyID
+		}
+	}
+	if policyID == "" {
+		t.Fatalf("%s: the wss-uajson endpoint has no anonymous user token policy", url)
+	}
+
+	d := &uacp.Dialer{TLSConfig: tlsCfg}
+	dial := func() uacp.MessageConn {
+		c, err := d.DialWebSocketJSON(ctx, url)
+		if err != nil {
+			t.Fatalf("DialWebSocketJSON(%s): %v", url, err)
+		}
+		cleanup.Register(t, func() { _ = c.Close() })
+		return c
+	}
+	first, second := dial(), dial()
+
+	var handle uint32
+	var token *ua.NodeID
+	call := func(c uacp.MessageConn, req ua.Request) ua.Response {
+		t.Helper()
+		handle++
+		req.SetHeader(&ua.RequestHeader{AuthenticationToken: token, Timestamp: time.Now(), RequestHandle: handle, TimeoutHint: 10000})
+		body, err := uasc.EncodeServiceMessageJSON(req, nil)
+		if err != nil {
+			t.Fatalf("encode %T: %v", req, err)
+		}
+		if err := c.WriteMessage(body); err != nil {
+			t.Fatalf("send %T: %v", req, err)
+		}
+		if err := c.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatalf("SetReadDeadline: %v", err)
+		}
+		b, err := c.ReadMessage(uasc.MaxWebSocketJSONMessageSize)
+		if err != nil {
+			t.Fatalf("response to %T: %v", req, err)
+		}
+		v, err := uasc.DecodeServiceMessageJSON(b, nil)
+		if err != nil {
+			t.Fatalf("decode the response to %T: %v", req, err)
+		}
+		resp, ok := v.(ua.Response)
+		if !ok {
+			t.Fatalf("response to %T is a %T", req, v)
+		}
+		return resp
+	}
+
+	nonce := make([]byte, 32)
+	if _, err := rand.Read(nonce); err != nil {
+		t.Fatal(err)
+	}
+	created, ok := call(first, &ua.CreateSessionRequest{
+		ClientDescription: &ua.ApplicationDescription{
+			ApplicationURI:  "urn:otfabric:go-opcua:interop:wss-uajson-probe",
+			ApplicationName: &ua.LocalizedText{Text: "wss-uajson probe"},
+			ApplicationType: ua.ApplicationTypeClient,
+		},
+		EndpointURL:             url,
+		SessionName:             "wss-uajson probe",
+		ClientNonce:             nonce,
+		RequestedSessionTimeout: 60000,
+	}).(*ua.CreateSessionResponse)
+	if !ok || created.ResponseHeader.ServiceResult != ua.StatusOK {
+		t.Fatalf("CreateSession: %+v", created)
+	}
+	token = created.AuthenticationToken
+	activated, ok := call(first, &ua.ActivateSessionRequest{
+		ClientSignature:   &ua.SignatureData{},
+		UserIdentityToken: ua.NewExtensionObject(&ua.AnonymousIdentityToken{PolicyID: policyID}),
+	}).(*ua.ActivateSessionResponse)
+	if !ok || activated.ResponseHeader.ServiceResult != ua.StatusOK {
+		t.Fatalf("ActivateSession: %+v", activated)
+	}
+	cleanup.Register(t, func() { call(first, &ua.CloseSessionRequest{DeleteSubscriptions: true}) })
+
+	read := call(second, &ua.ReadRequest{
+		TimestampsToReturn: ua.TimestampsToReturnNeither,
+		NodesToRead:        []*ua.ReadValueID{{NodeID: ua.NewNumericNodeID(0, id.ServerServerStatusState), AttributeID: ua.AttributeIDValue}},
+	})
+	switch sc := read.Header().ServiceResult; sc {
+	case ua.StatusOK:
+		return false
+	case ua.StatusBadSecureChannelIDInvalid:
+		return true
+	default:
+		t.Fatalf("Read of the session on a second WebSocket: %v (%T), want Good or Bad_SecureChannelIdInvalid", sc, read)
+		return false
+	}
 }
 
 // TestDotnetServer_Transport_HTTPSJSON: go-opcua client → dotnet server over

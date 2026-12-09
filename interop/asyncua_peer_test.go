@@ -869,10 +869,19 @@ func TestAsyncuaServer_SetTriggering(t *testing.T) {
 	requireAsyncuaImage(t)
 	t.Run("coverage/monitoreditem.set-triggering/go-client-to-asyncua-server", func(t *testing.T) {
 		h := startAsyncuaServer(t)
-		// The linked item sits in Sampling mode, which asyncua 2.1.0 does not
+		// The linked item sits in Sampling mode, which asyncua 2.1.0 did not
 		// honour (TestAsyncuaServer_SetMonitoringMode).
 		asyncuaProbeSamplingMode(t, h.endpoint)
-		requireSetTriggering(t, h.endpoint)
+		switch sc := assertPeerSetTriggering(t, h.endpoint); sc {
+		case ua.StatusOK:
+		case ua.StatusBadUserAccessDenied:
+			// asyncua/crypto/permission_rules.py lets the User and Anonymous
+			// roles call the request types in USER_TYPES only, and
+			// SetTriggeringRequest is not among them.
+			t.Skip("asyncua 2.2.0 serves SetTriggering only to its Admin role: Bad_UserAccessDenied")
+		default:
+			t.Fatalf("SetTriggering refused: %v", sc)
+		}
 	})
 }
 

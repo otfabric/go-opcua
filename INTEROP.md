@@ -592,22 +592,20 @@ Its evidence is kept in [`interop/testdata/ledger-asyncua.json`](interop/testdat
 
 What opcua-asyncio does not provide is `unsupported` in the ledger and skipped or pinned by the tests: ECC security policies (asyncua implements RSA policies only), reverse connect with the asyncua client listening (asyncua 2.2.0 has a reverse connect client, the adapter does not wire it), mDNS, FindServersOnNetwork on the server (`TestAsyncuaServer_DiscoveryServer`), AddNodes / DeleteNodes and AddReferences / DeleteReferences, which asyncua serves only to its Admin role (`Bad_UserAccessDenied`, `TestAsyncuaServer_NodeManagementUnsupported`, `TestAsyncuaServer_ReferencesUnsupported`), server diagnostics and DiagnosticInfos for ReturnDiagnostics, PubSub and the `codec` operation (asyncua has no Part 6 JSON encoding; its XML is nodeset import / export). The adapter declares the `deadband` server feature since opcua-interop v0.25.0 (asyncua 2.2.0 compares an absolute deadband with the last reported value), not `percent-deadband`. Since v0.25.0 its server also dials the Go client for reverse connect (`TestAsyncuaServer_ReverseConnect`, `TestAsyncuaServer_ReverseConnect_Secure`). A multi-chunk request cannot be provoked: the server revises `MaxRequestMessageSize` to 65536.
 
-⚠ Stack deviations the suite found (each a skip with the reason, `asyncuaDeviation`, and an `unsupported` ledger row; details in `opcua-interop/adapters/asyncua/README.md`):
+⚠ Stack deviations the suite finds in asyncua 2.2.0 (each a skip with the reason, `asyncuaDeviation`, and an `unsupported` ledger row; details in `opcua-interop/adapters/asyncua/README.md`):
 
 - TimestampsToReturn is ignored for Read and monitored items (both timestamps are always returned).
-- IndexRange is ignored on Read (a scalar answers `Good`, a subset returns the whole array).
-- IndexRange is ignored by a MonitoredItem too; GetMonitoredItems and ResendData answer `Bad_NothingToDo`; the client keeps one Publish request outstanding for a Subscription.
+- IndexRange is ignored by a MonitoredItem (Read honours it since 2.2.0); GetMonitoredItems and ResendData answer `Bad_NothingToDo`; the client keeps one Publish request outstanding for a Subscription.
 - A Write with a SourceTimestamp is accepted (`Good`), as Milo, async-opcua and node-opcua do.
-- Write to an unknown node answers `Bad_UserAccessDenied`, Browse of an unknown node `Bad_NodeIdInvalid` (want `Bad_NodeIdUnknown`).
-- Browse ignores RequestedMaxReferencesPerNode, so there is no ContinuationPoint for BrowseNext or its release.
 - HistoryRead with NumValuesPerNode truncates without a ContinuationPoint.
-- ModifySubscription ignores the requested parameters; ModifyMonitoredItems does not apply a new ClientHandle.
-- MonitoringMode Sampling still reports, so SetTriggering cannot be asserted either.
-- A percent deadband is accepted but not applied (asyncua 2.1.0 also compared the absolute deadband with the previous sample instead of the last reported value); the SamplingInterval is revised to the publishing interval and every write is reported (`peerDataChangeDeviation`, consulted by `assertPeerDataChangeFilter`).
+- ModifyMonitoredItems does not apply a new ClientHandle.
+- SetTriggering is served only to the Admin role (`Bad_UserAccessDenied`).
+- A percent deadband is accepted but not applied; the SamplingInterval is revised to the publishing interval and every write is reported (`peerDataChangeDeviation`, consulted by `assertPeerDataChangeFilter`).
 - No EventQueueOverflowEventType event when an event queue overflows.
-- Republish of an unknown sequence number answers `Good` with an empty NotificationMessage instead of `Bad_MessageNotAvailable`.
 - TransferSubscriptions checks no identity: a user's subscription moves to an anonymous session.
 - RegisterServer with IsOnline=false is stored like a registration, so an unregistered server stays in FindServers.
+
+asyncua 2.2.0 fixed what 2.1.0 deviated in, and the rows are verified since opcua-interop v0.25.0: IndexRange on Read; Write to an unknown node and Browse of one answer `Bad_NodeIdUnknown`; Browse honours RequestedMaxReferencesPerNode, so BrowseNext and its release work; ModifySubscription applies the requested parameters; MonitoringMode Sampling does not report; Republish of an unknown sequence number answers `Bad_MessageNotAvailable`; the absolute deadband is compared with the last reported value.
 
 Two go-opcua bugs found by this peer are fixed in v1.8.1 (a superseded security token was renewed again; a Republish without the requested message rewound the subscription's sequence numbers). go-opcua encodes an empty Go string as a null String, which the asyncua client reads as `None` (`TestGoServer_AsyncuaClient_*` expect that).
 
