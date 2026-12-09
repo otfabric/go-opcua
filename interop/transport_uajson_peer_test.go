@@ -85,27 +85,31 @@ func dialJSONTransportClient(t *testing.T, url, profile string, user bool, opts 
 // TestDotnetServer_Transport_WSSJSON: go-opcua client → dotnet server over
 // opc.wss with the sub-protocol opcua+uajson.
 //
-// UA-.NETStandard 2.0.3 gives every opcua+uajson WebSocket a SecureChannel
-// of its own (OPCFoundation/UA-.NETStandard#5069) and answers a request of a
-// session that arrives on another WebSocket than the one the session was
-// activated on with Bad_SecureChannelIdInvalid. The go-opcua client sends a
-// request on another WebSocket while a Publish waits on the first, so the
-// subscription is asserted only when dotnetWSSJSONBindsSession does not see
-// that binding. Part 6 §7.5 does not say whether an opcua+uajson WebSocket
-// is a SecureChannel; the 2.0.3 client, which opens a WebSocket per
-// request, cannot hold a session with this server either (opcua-interop
-// known deviation dotnet-wss-json-socket-per-request).
+// A known incompatibility, scoped to this pair and to subscriptions
+// (go-opcua#189, OPCFoundation/UA-.NETStandard#5293): UA-.NETStandard 2.0.3
+// gives every opcua+uajson WebSocket a SecureChannel of its own and rejects
+// a request of a session that arrives on another WebSocket than the one the
+// session was activated on. The go-opcua client sends a request on a second
+// WebSocket while a Publish waits on the first. Part 4 §5.7.3.1 ties a
+// session to a SecureChannel until an ActivateSession moves it; Part 6 §7.5
+// does not say whether an opcua+uajson WebSocket is a SecureChannel (for
+// HTTPS, Part 6 §7.4.1 makes all communication via a URL one). Read, Write
+// and Browse are asserted; the subscription is skipped only when
+// dotnetWSSJSONBindsSession has asserted the binding, and the test fails
+// when a pinned release no longer binds, so that the row is promoted.
 func TestDotnetServer_Transport_WSSJSON(t *testing.T) {
 	h := startDotnetTransportServer(t)
 	bound := dotnetWSSJSONBindsSession(t, h.wss)
 	c := dialJSONTransportClient(t, h.wss, ua.TransportProfileWSSJSON, false)
 	ns := exerciseTransportServices(t, c)
 	if bound {
-		t.Skip("UA-.NETStandard 2.0.3 deviation: a session is bound to the opcua+uajson WebSocket it was activated on " +
-			"(a Read on a second WebSocket answers Bad_SecureChannelIdInvalid), so a subscription, whose Publish " +
-			"holds one WebSocket, cannot be served")
+		t.Skip("known incompatibility (go-opcua#189): UA-.NETStandard 2.0.3 rejects a request of a session on a second " +
+			"opcua+uajson WebSocket with Bad_SecureChannelIdInvalid, and a go-opcua subscription uses a second WebSocket " +
+			"while a Publish waits; Read, Write and Browse passed")
 	}
 	exerciseTransportSubscription(t, c, ns)
+	t.Fatal("UA-.NETStandard no longer binds a session to one opcua+uajson WebSocket and the subscription passed: " +
+		"promote transport.wss-uajson go-client-to-dotnet-server in ledger-dotnet.json to verified and remove the probe")
 }
 
 // dotnetWSSJSONBindsSession reports whether the server at url, an opc.wss
@@ -205,10 +209,18 @@ func dotnetWSSJSONBindsSession(t *testing.T, url string) bool {
 	}
 	cleanup.Register(t, func() { call(first, &ua.CloseSessionRequest{DeleteSubscriptions: true}) })
 
-	read := call(second, &ua.ReadRequest{
-		TimestampsToReturn: ua.TimestampsToReturnNeither,
-		NodesToRead:        []*ua.ReadValueID{{NodeID: ua.NewNumericNodeID(0, id.ServerServerStatusState), AttributeID: ua.AttributeIDValue}},
-	})
+	readState := func() *ua.ReadRequest {
+		return &ua.ReadRequest{
+			TimestampsToReturn: ua.TimestampsToReturnNeither,
+			NodesToRead:        []*ua.ReadValueID{{NodeID: ua.NewNumericNodeID(0, id.ServerServerStatusState), AttributeID: ua.AttributeIDValue}},
+		}
+	}
+	// The same Read on the WebSocket of the session must succeed, so that a
+	// refusal on the second one is the binding and nothing else.
+	if sc := call(first, readState()).Header().ServiceResult; sc != ua.StatusOK {
+		t.Fatalf("Read of the session on its own WebSocket: %v, want Good", sc)
+	}
+	read := call(second, readState())
 	switch sc := read.Header().ServiceResult; sc {
 	case ua.StatusOK:
 		return false

@@ -874,6 +874,8 @@ func TestAsyncuaServer_SetTriggering(t *testing.T) {
 		asyncuaProbeSamplingMode(t, h.endpoint)
 		switch sc := assertPeerSetTriggering(t, h.endpoint); sc {
 		case ua.StatusOK:
+			t.Fatal("asyncua served SetTriggering to the anonymous user and the trigger worked: promote " +
+				"monitoreditem.set-triggering go-client-to-asyncua-server in ledger-asyncua.json to verified")
 		case ua.StatusBadUserAccessDenied:
 			// asyncua/crypto/permission_rules.py lets the User and Anonymous
 			// roles call the request types in USER_TYPES only, and

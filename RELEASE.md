@@ -25,12 +25,15 @@ The interop suite runs against opcua-interop v0.25.0: UA-.NETStandard 2.0.3, nod
   Read, the status for an unknown node in Write and Browse, Browse paging with BrowseNext and its
   release, ModifySubscription, MonitoringMode Sampling and Republish of an unknown sequence
   number. SetTriggering, now reached, is served only to the asyncua Admin role
-  (`Bad_UserAccessDenied`); the case skips with that reason.
-- UA-.NETStandard 2.0.3 binds a session to the opcua+uajson WebSocket it was activated on. The
-  go-opcua client still reads, writes and browses over wss-uajson with it, but its subscription
-  sends a request on a second WebSocket while a Publish waits. `TestDotnetServer_Transport_WSSJSON`
-  probes the binding and then skips the subscription; the row is unsupported with that reason.
-  Part 6 §7.5 does not say whether such a WebSocket is a SecureChannel.
+  (`Bad_UserAccessDenied`); the case skips on that status only and fails when it is served.
+- Known incompatibility, go-opcua client with a UA-.NETStandard 2.0.3 server over wss-uajson,
+  subscriptions only: the server binds a session to the opcua+uajson WebSocket it was activated
+  on, and the client sends a request on a second WebSocket while a Publish waits.
+  `TestDotnetServer_Transport_WSSJSON` asserts Read, Write and Browse, asserts the binding with a
+  probe and then skips the subscription; it fails once a pinned release no longer binds. The row
+  is unsupported. Part 4 §5.7.3.1 and Part 6 §7.5 leave open whether a session may use several
+  such WebSockets: the client design is under review in go-opcua#189, reported upstream as
+  OPCFoundation/UA-.NETStandard#5293.
 
 ### Documentation
 
