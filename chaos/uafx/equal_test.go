@@ -34,6 +34,10 @@ func isFaultError(err error) bool {
 		ua.StatusBadTCPMessageTooLarge,
 		ua.StatusBadTCPSecureChannelUnknown,
 		ua.StatusBadTCPInternalError,
+		// a damaged Hello: the server takes the client's MaxMessageSize and
+		// MaxChunkCount from it as sent (the Hello is not signed) and aborts
+		// a response that does not fit them (Part 6 §7.1.2.3)
+		ua.StatusBadResponseTooLarge,
 	} {
 		if errors.Is(err, sc) {
 			return true

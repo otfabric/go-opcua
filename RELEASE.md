@@ -35,6 +35,10 @@ The interop suite runs against opcua-interop v0.25.0: UA-.NETStandard 2.0.3, nod
   such WebSockets: the client design is under review in go-opcua#189, reported upstream as
   OPCFoundation/UA-.NETStandard#5293 and tracked in go-opcua#190.
 
+- Chaos: `TestInspectUnderFaults` counts `Bad_ResponseTooLarge` as a fault outcome. A damaged
+  Hello shrinks the MaxMessageSize or MaxChunkCount the server sizes its responses by, and the
+  server then aborts a large Browse response with that status (Part 6 §7.1.2.3).
+
 ### Documentation
 
 - INTEROP.md and docs/interop-gaps.md describe the new peer versions; the UA-.NETStandard 2.0.3
