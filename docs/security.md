@@ -1187,17 +1187,17 @@ Both applications also compare the ApplicationUri of the peer with its certifica
 
 The client also compares the server certificate of the CreateSession response with the one it opened the SecureChannel with, issuers aside, on opc.tcp and opc.wss with a mode other than None ("For SecureChannels that use the ApplicationInstanceCertificate the Client shall verify that this Certificate is the same as the one it used to create the SecureChannel", Part 4 §5.7.2.2), also with `InsecureSkipVerify`. Another one closes the session; CreateSession and Connect return `Bad_SecurityChecksFailed`. On opc.https nothing is compared, neither with the TLS certificate nor with that of the endpoint (§6.1.8): the certificate is validated, and the ServerSignature proves its key.
 
-The two lists differ when an endpoint of one has no endpoint in the other with
+The client compares only the endpoints of the transport profile of its channel ("A Client shall compare only the EndpointDescriptions that match the transportProfileUri of the current SecureChannel", Part 4 §5.7.2.2); an endpoint without a transport profile is UA TCP. So over opc.tcp a difference in the opc.wss or opc.https endpoints does not matter. The two lists of that transport differ when an endpoint of one has no endpoint in the other with
 
 | Field | Compared |
 |-------|----------|
 | `SecurityPolicyUri`, `SecurityMode`, `SecurityLevel`, `TransportProfileUri` | always, as values |
 | `UserIdentityTokens` | always, as a set of user token policies (PolicyId, TokenType, IssuedTokenType, IssuerEndpointUrl, SecurityPolicyUri); their order does not matter |
 | `ApplicationUri` of `Server` | when both endpoints carry an `ApplicationDescription` |
-| `ServerCertificate` | as bytes, when both endpoints carry one |
+| `ServerCertificate` | never: it is not one of the parameters the client verifies |
 | `EndpointUrl` | never: the client may reach the server under another name than the one the server uses |
 
-The order of the lists does not matter, nor does an endpoint that occurs more than once (for example under two URLs). So a list in another order is the same; a missing endpoint, an extra endpoint, or an endpoint with another security mode, policy, level or certificate is a difference. Part 4 §5.7.2 recommends that servers return only the application URI, endpoint URL, security mode and policy, user token policies, transport profile and security level in the CreateSession response, and names these as the parameters the client verifies. The certificate goes beyond them; a server that follows the recommendation leaves it out of the response, and it is then not compared.
+The order of the lists does not matter, nor does an endpoint that occurs more than once (for example under two URLs). So a list in another order is the same; a missing endpoint, an extra endpoint, or an endpoint with another security mode, policy or level is a difference. Part 4 §5.7.2.2 recommends that servers return only the application URI, endpoint URL, security mode and policy, user token policies, transport profile and security level in the CreateSession response, and "Only the recommended parameters shall be verified by the Client": until v1.56.0 the client also compared the certificates of the endpoints and the endpoints of all transports. The certificate of the channel is verified where the specification asks for it: when the SecureChannel is opened and, as above, in the CreateSession response.
 
 The list applies to every CreateSession of the client, also those of a reconnect. When the client fetches the endpoints again after the server certificate changed (with `AutoReconnect`, see [Certificates of Open Connections](#certificates-of-open-connections)), it compares the following CreateSession with that new list. A server whose endpoints changed since the client discovered them is refused until the client is created again from a new `GetEndpoints`.
 

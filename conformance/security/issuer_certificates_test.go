@@ -226,8 +226,17 @@ func TestIssuerCertificates_Endpoints(t *testing.T) {
 	require.NoError(t, connect(func(ep *ua.EndpointDescription) {
 		ep.ServerCertificate = slices.Concat(p.server.Cert, p.inter.Cert)
 	}))
-	require.Error(t, connect(func(ep *ua.EndpointDescription) {
+	// The client compares no certificates of the endpoint list ("Only the
+	// recommended parameters shall be verified by the Client", Part 4
+	// §5.7.2.2): another certificate in the endpoints it did not choose
+	// does not matter, another one in the endpoint it connects to does.
+	require.NoError(t, connect(func(ep *ua.EndpointDescription) {
 		if ep.SecurityMode != ua.MessageSecurityModeSign {
+			ep.ServerCertificate = p.inter.Cert
+		}
+	}))
+	require.Error(t, connect(func(ep *ua.EndpointDescription) {
+		if ep.SecurityMode == ua.MessageSecurityModeSign {
 			ep.ServerCertificate = p.inter.Cert
 		}
 	}))

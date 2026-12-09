@@ -3,14 +3,12 @@
 package opcua
 
 import (
-	"bytes"
 	"fmt"
 	"runtime"
 	"slices"
 	"sync"
 	"weak"
 
-	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -19,7 +17,15 @@ import (
 // the SecureChannel, and "the Client shall verify this list with the list
 // from a DiscoveryEndpoint if it used a DiscoveryEndpoint to fetch the
 // EndpointDescriptions" (Part 4 §5.7.2.2, serverEndpoints): when the lists
-// differ, the client closes the session and reports an error.
+// differ, the client closes the session and reports an error. "A Client
+// shall compare only the EndpointDescriptions that match the
+// transportProfileUri of the current SecureChannel", and "Only the
+// recommended parameters shall be verified by the Client": the
+// server.applicationUri, securityMode, securityPolicyUri,
+// userIdentityTokens, transportProfileUri and securityLevel. The endpointUrl
+// is one of them too, but the client may have reached the server under
+// another name than the one the server uses, so it is not compared; the
+// serverCertificate is not one of them.
 
 // discoveredEndpoint is the part of an EndpointDescription the comparison of
 // the discovered endpoints with those of CreateSession looks at, copied when
@@ -35,7 +41,6 @@ type discoveredEndpoint struct {
 	level          uint8
 	transport      string
 	tokens         []ua.UserTokenPolicy
-	certificate    []byte
 }
 
 // endpointList is a list of discovered endpoints, see newEndpointList.
@@ -56,11 +61,10 @@ func newEndpointList(eps []*ua.EndpointDescription) endpointList {
 
 func newDiscoveredEndpoint(ep *ua.EndpointDescription) discoveredEndpoint {
 	d := discoveredEndpoint{
-		policy:      ep.SecurityPolicyURI,
-		mode:        ep.SecurityMode,
-		level:       ep.SecurityLevel,
-		transport:   ep.TransportProfileURI,
-		certificate: bytes.Clone(ep.ServerCertificate),
+		policy:    ep.SecurityPolicyURI,
+		mode:      ep.SecurityMode,
+		level:     ep.SecurityLevel,
+		transport: transportOf(ep),
 	}
 	if ep.Server != nil {
 		d.server = true
@@ -76,20 +80,13 @@ func newDiscoveredEndpoint(ep *ua.EndpointDescription) discoveredEndpoint {
 
 // same reports whether a and b are the same endpoint as the comparison sees
 // it: the same security policy, security mode, security level, transport
-// profile and user token policies (in any order), the same application URI
-// when both name their application, and the same certificate, without the
-// issuers that may follow it (Part 6 §6.2.6), when both carry one. The endpoint
-// URL is not compared: the client
-// may have reached the server under another name than the one the server
-// uses.
+// profile and user token policies (in any order), and the same application
+// URI when both name their application.
 func (a *discoveredEndpoint) same(b *discoveredEndpoint) bool {
 	if a.policy != b.policy || a.mode != b.mode || a.level != b.level || a.transport != b.transport {
 		return false
 	}
 	if a.server && b.server && a.applicationURI != b.applicationURI {
-		return false
-	}
-	if len(a.certificate) > 0 && len(b.certificate) > 0 && !trustlist.SameCertificate(a.certificate, b.certificate) {
 		return false
 	}
 	return sameTokens(a.tokens, b.tokens) && sameTokens(b.tokens, a.tokens)
@@ -113,17 +110,18 @@ func (a *discoveredEndpoint) String() string {
 	return fmt.Sprintf("%s %s, level %d, %s", a.policy, a.mode, a.level, a.transport)
 }
 
-// verifyEndpointList compares the endpoints the client selected from,
-// discovered, with the endpoints of the CreateSession response. The lists
-// differ when an endpoint of one has no endpoint in the other that is the
-// same (see discoveredEndpoint.same); their order does not matter, nor
-// does how often an endpoint occurs. Without a discovered list there is
-// nothing to compare.
-func verifyEndpointList(discovered endpointList, server []*ua.EndpointDescription) error {
+// verifyEndpointList compares the endpoints of transport profile transport
+// that the client selected from, discovered, with those of the CreateSession
+// response. The lists differ when an endpoint of one has no endpoint in the
+// other that is the same (see discoveredEndpoint.same); their order does not
+// matter, nor does how often an endpoint occurs. Without a discovered list
+// there is nothing to compare.
+func verifyEndpointList(discovered endpointList, server []*ua.EndpointDescription, transport string) error {
 	if len(discovered) == 0 {
 		return nil
 	}
-	got := newEndpointList(server)
+	discovered = discovered.ofTransport(transport)
+	got := newEndpointList(server).ofTransport(transport)
 	if e := firstMissing(discovered, got); e != nil {
 		return fmt.Errorf("opcua: the server endpoints of CreateSession do not contain the discovered endpoint %s: %w", e, ua.StatusBadSecurityChecksFailed)
 	}
@@ -131,6 +129,27 @@ func verifyEndpointList(discovered endpointList, server []*ua.EndpointDescriptio
 		return fmt.Errorf("opcua: the server endpoints of CreateSession contain the endpoint %s that discovery did not return: %w", e, ua.StatusBadSecurityChecksFailed)
 	}
 	return nil
+}
+
+// ofTransport returns the endpoints of l with the transport profile
+// transport.
+func (l endpointList) ofTransport(transport string) endpointList {
+	var out endpointList
+	for _, e := range l {
+		if e.transport == transport {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// transportOf returns the transport profile of ep: an endpoint without one
+// is UA TCP, as for the selection of an endpoint (endpointsOfTransport).
+func transportOf(ep *ua.EndpointDescription) string {
+	if ep.TransportProfileURI == "" {
+		return ua.TransportProfileUATCP
+	}
+	return ep.TransportProfileURI
 }
 
 // firstMissing returns the first endpoint of a that has no same endpoint in
