@@ -4,7 +4,7 @@
 
 // Harness for the third reference stack: the opcua-interop "dotnet" adapter,
 // built on the OPC Foundation UA-.NETStandard stack (NuGet
-// OPCFoundation.NetStandard.Opc.Ua.* 2.0.2, .NET 10).
+// OPCFoundation.NetStandard.Opc.Ua.* 2.0.3, .NET 10).
 //
 //	DOTNET_IMAGE   Docker image of the dotnet adapter (default: defaultDotnetImage)
 //
@@ -35,7 +35,7 @@ import (
 
 // defaultDotnetImage is the dotnet adapter of the opcua-interop release
 // named by interopVersion (multi-arch index digest; see harness_test.go).
-const defaultDotnetImage = "ghcr.io/otfabric/opcua-interop-dotnet@sha256:cdcb6bbaef2bf24ab3cafedbda80b1da0099698a185fec543e23b240ec5fb117"
+const defaultDotnetImage = "ghcr.io/otfabric/opcua-interop-dotnet@sha256:797392f68e635b3c8163e224e47210b179268915adcd6e7a2d6c19c71264a7a2"
 
 // dotnetEnv is the image env variable of the dotnet peer, see harness_test.go.
 const dotnetEnv = "DOTNET_IMAGE"

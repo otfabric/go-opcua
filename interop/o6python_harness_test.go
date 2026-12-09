@@ -42,21 +42,12 @@
 package interop
 
 import (
-	"context"
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 	"testing"
-	"time"
-
-	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 )
 
 // defaultO6PythonImage is the o6-python adapter of the opcua-interop release
 // named by interopVersion (multi-arch index digest; see harness_test.go).
-const defaultO6PythonImage = "ghcr.io/otfabric/opcua-interop-o6-python@sha256:ada85cbb1bd15828e88dfa41ed954543355d547005a795b2bf96d2acac0dfc38"
+const defaultO6PythonImage = "ghcr.io/otfabric/opcua-interop-o6-python@sha256:77053cd857dcecab9d4daa176ca0ca23c2723ccffe8a112f86c9d660e06acdbb"
 
 // o6PythonEnv is the image env variable of the o6-python peer, see harness_test.go.
 const o6PythonEnv = "O6_PYTHON_IMAGE"
@@ -114,75 +105,12 @@ func runO6PythonClientResult(t *testing.T, endpoint, subcmd string, args ...stri
 }
 
 // startO6PythonSecureReverseServer starts the o6-python adapter with its
-// certificate, the secure endpoints and a reverse connect target; no port is
-// published, the server is only reachable through the connections it opens.
-// host.docker.internal is mapped to the host gateway: on a Linux Docker host
-// the name does not resolve otherwise, and o6 does not dial a name that does
-// not resolve (opcua-interop adapters/o6-python/README.md finding 9).
+// certificate, the secure endpoints and a reverse connect target
+// (startSecureAdapterReverseServer). o6 does not dial a name that does not
+// resolve, hence host.docker.internal mapped to the host gateway
+// (opcua-interop adapters/o6-python/README.md finding 9).
 func startO6PythonSecureReverseServer(t *testing.T, clientPort int) {
 	t.Helper()
 	requireO6PythonImage(t)
-	pki := pkiDir(t)
-	certFile := filepath.Join(pki, o6PythonServerPKI, "cert.crt")
-	keyFile := filepath.Join(pki, o6PythonServerPKI, "cert.key")
-	adapterPKI := filepath.Join(pki, o6PythonServerPKI, "pki")
-	for _, f := range []string{certFile, keyFile, adapterPKI} {
-		if _, err := os.Stat(f); err != nil {
-			capabilityUnavailable(t, "test PKI file missing (%s): %v — run certs/generate.sh first", f, err)
-		}
-	}
-	runtimePKI := filepath.Join(containerScratchDir(t), "pki")
-	if err := copyDir(adapterPKI, runtimePKI); err != nil {
-		t.Fatalf("copy PKI to temp dir: %v", err)
-	}
-	if err := shareWithContainers(runtimePKI); err != nil {
-		t.Fatalf("share PKI with the container: %v", err)
-	}
-	fixtureDir := getEnvOr("OPCUA_INTEROP_FIXTURE_DIR", defaultFixtureDir)
-	if !strings.HasPrefix(fixtureDir, "/") {
-		cwd, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("getwd: %v", err)
-		}
-		fixtureDir = cwd + "/" + fixtureDir
-	}
-	image := getEnvOr(o6PythonEnv, defaultO6PythonImage)
-	containerName := dockerContainerName(t)
-	cmdCtx, cmdCancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(cmdCtx, "docker", "run", "--rm",
-		"--name", containerName,
-		"--add-host=host.docker.internal:host-gateway",
-		"-v", fixtureDir+":/fixtures:ro",
-		"-v", certFile+":/certs/cert.crt:ro",
-		"-v", keyFile+":/certs/cert.key:ro",
-		"-v", runtimePKI+":/certs/pki",
-		image,
-		"server",
-		"--fixture", "/fixtures/baseline.json",
-		"--certificate", "/certs/cert.crt",
-		"--private-key", "/certs/cert.key",
-		"--pki-dir", "/certs/pki",
-		"--reverse-connect", fmt.Sprintf("opc.tcp://host.docker.internal:%d", clientPort),
-	)
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		cmdCancel()
-		t.Fatalf("start adapter reverse server (%s): %v", image, err)
-	}
-	cleanup.Register(t, func() {
-		dockerReleaseMount(containerName, "/certs/pki")
-		dockerStop(containerName)
-		cmdCancel()
-		_ = cmd.Wait()
-	})
-	startCtx, startCancel := context.WithTimeout(context.Background(), serverReadyTimeout)
-	defer startCancel()
-	for exec.CommandContext(startCtx, "docker", "exec",
-		containerName, "test", "-f", "/run/opcua-interop/ready").Run() != nil {
-		select {
-		case <-startCtx.Done():
-			t.Fatalf("timed out waiting for adapter server (container: %s)", containerName)
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
+	startSecureAdapterReverseServer(t, o6PythonEnv, defaultO6PythonImage, o6PythonServerPKI, clientPort)
 }

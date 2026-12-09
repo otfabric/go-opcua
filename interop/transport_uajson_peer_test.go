@@ -253,14 +253,13 @@ func TestGoServer_DotnetClient_Transport_WSSJSON(t *testing.T) {
 // with Basic256Sha256, whose mode is Sign there (Part 6 §7.4.1): TLS, and the
 // applications authenticated with CreateSession and ActivateSession.
 //
-// Peer deviation: after CreateSession, Session.FindMatchingDescription of
-// UA-.NETStandard 2.0.2 looks for the endpoint of the channel among the
-// ServerEndpoints without its TransportProfileUri, and UpdateDescription takes
-// over the one of the first match, https-uabinary: "A Client shall compare
-// only the EndpointDescriptions that match the transportProfileUri of the
-// current SecureChannel" (Part 4 §5.7.2.2). The rest of the session is binary.
-// The test asserts that, so it fails with a release that keeps to JSON: use
-// checkHTTPSJSON then.
+// Every request of the session is JSON. UA-.NETStandard 2.0.2 took over the
+// TransportProfileUri of the first of the ServerEndpoints with the URL scheme
+// after CreateSession (https-uabinary here), so only the CreateSession was
+// JSON; "A Client shall compare only the EndpointDescriptions that match the
+// transportProfileUri of the current SecureChannel" (Part 4 §5.7.2.2).
+// 2.0.3 keeps the transport profile of the channel
+// (OPCFoundation/UA-.NETStandard#5220).
 func TestGoServer_DotnetClient_Transport_HTTPSJSON(t *testing.T) {
 	requireDotnetImage(t)
 	requireAdapterClientFeature(t, dotnetEnv, defaultDotnetImage, "transport-https-json")
@@ -273,7 +272,7 @@ func TestGoServer_DotnetClient_Transport_HTTPSJSON(t *testing.T) {
 					return runDotnetTransportClient(t, endpoint, subcmd, append(args, "--transport-encoding", "json")...)
 				},
 				func() {
-					s.https.checkHTTPSJSONCreateSession(t, &s.sessions, uasc.HTTPSJSONContentTypeLegacy, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone)
+					s.https.checkHTTPSJSON(t, &s.sessions, uasc.HTTPSJSONContentTypeLegacy, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone)
 				})
 		})
 		t.Run("Basic256Sha256", func(t *testing.T) {
@@ -287,11 +286,8 @@ func TestGoServer_DotnetClient_Transport_HTTPSJSON(t *testing.T) {
 					return r
 				},
 				func() {
-					s.https.checkHTTPSJSONCreateSession(t, &s.sessions, uasc.HTTPSJSONContentTypeLegacy, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign)
+					s.https.checkHTTPSJSON(t, &s.sessions, uasc.HTTPSJSONContentTypeLegacy, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign)
 				})
 		})
-		if !t.Failed() {
-			t.Skip("UA-.NETStandard 2.0.2 deviation: only the CreateSession is JSON, the rest of the session is https-uabinary")
-		}
 	})
 }

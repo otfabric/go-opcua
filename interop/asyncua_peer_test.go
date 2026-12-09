@@ -511,19 +511,17 @@ func TestGoLDS_AsyncuaClient_RegisterServer(t *testing.T) {
 // the others are asserted.
 var peerDataChangeDeviation = map[string]map[string]string{
 	dirGoClientToAsyncuaServer: {
-		"deadband":          "asyncua 2.1.0 compares the absolute deadband with the previous sample (MonitoredItemService._is_deadband_exceeded), not with the last reported value, so a slow ramp is never reported",
-		"sampling-interval": "asyncua 2.1.0 does not sample: it revises the SamplingInterval to the publishing interval (MonitoredItemService, RevisedSamplingInterval = RevisedPublishingInterval) and reports every write of the value",
+		"sampling-interval": "asyncua 2.2.0 does not sample: it revises the SamplingInterval to the publishing interval (MonitoredItemService, RevisedSamplingInterval = RevisedPublishingInterval) and reports every write of the value",
 	},
 }
 
-// TestAsyncuaServer_DataChangeFilter: the adapter does not advertise the
-// "deadband" / "percent-deadband" server features. asyncua 2.1.0 compares an
-// absolute deadband with the previous *sample* (MonitoredItemService.
-// _is_deadband_exceeded uses old_dvalue) instead of the last reported value,
-// so a slow ramp is never reported (peerDataChangeDeviation), and it accepts
-// but ignores percent deadbands (also on nodes without EURange). It does not
-// sample at the requested SamplingInterval either. The trigger case is
-// asserted.
+// TestAsyncuaServer_DataChangeFilter: the adapter advertises the "deadband"
+// server feature since opcua-interop v0.25.0: asyncua 2.2.0 compares an
+// absolute deadband with the last reported value (asyncua 2.1.0 compared it
+// with the previous sample), so the deadband and trigger cases are asserted.
+// It accepts but ignores percent deadbands (also on nodes without EURange;
+// no "percent-deadband" feature), and it does not sample at the requested
+// SamplingInterval (peerDataChangeDeviation).
 func TestAsyncuaServer_DataChangeFilter(t *testing.T) {
 	requireAsyncuaImage(t)
 	h := startAsyncuaServer(t)

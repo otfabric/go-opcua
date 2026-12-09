@@ -80,10 +80,11 @@ on the side of the application that talks to the peer.
 - MaxByteStringLength is 65535.
 - JSON is the 1.04 `{"Type":..,"Body":..}` form (go-opcua reads it with `ua.WithJSONForm`); no ECC, LDS, mDNS or PubSub.
 
-### UA-.NETStandard 2.0.2
+### UA-.NETStandard 2.0.3
 
 - The client refuses to send a UserName token over SecurityPolicy None: offer username on a secured endpoint or with a token policy that has its own SecurityPolicyUri.
-- The client of an https-uajson endpoint sends the CreateSession in JSON and the rest of the session in binary when the server offers https-uabinary at the same URL before it, as go-opcua does: it takes over the TransportProfileUri of the first endpoint with the scheme, port, policy and mode. go-opcua serves both, so the session works. wss-uajson is not affected.
+- The client of an https-uajson endpoint keeps to JSON for the whole session since 2.0.3 ([OPCFoundation/UA-.NETStandard#5220](https://github.com/OPCFoundation/UA-.NETStandard/pull/5220)). The 2.0.2 client sent the CreateSession in JSON and the rest of the session in binary when the server offered https-uabinary at the same URL before it, as go-opcua does. go-opcua serves both mappings, so the session worked either way.
+- The client sends each wss-uajson request on a new WebSocket. Since 2.0.3 the .NET server gives every WebSocket its own SecureChannel, so the .NET client and server can't open a wss-uajson session with each other (the first ActivateSession is not on the CreateSession channel, Part 4 §5.7.3.2); see the opcua-interop known deviation `dotnet-wss-json-socket-per-request`.
 - The end time of a raw HistoryRead is exclusive, and releasing a continuation point answers with a null HistoryData.
 - Historical events: DeleteEventDetails answers an unknown EventId with `Bad_NoEntryExists`, as go-opcua does, a deleted one with `Good`; when every operation of a HistoryUpdate fails, the node status is that Bad status (go-opcua: `Bad_NoData`, Part 11 §6.9.7.2). The WhereClause is applied after a page was cut at NumValuesPerNode, so a filtered page can hold fewer events and still carry a continuation point; an `And` element after its operands is `Bad_EventFilterInvalid` (put the `And` first, as Part 4 §7.7.1 does). Insert and update need EventType and Time among the SelectClauses, replace needs EventId (`Bad_ArgumentsMissing`).
 - The XmlDecoder reads namespace-qualified elements only: do not use `ua.WithoutXMLNamespace` with .NET peers.

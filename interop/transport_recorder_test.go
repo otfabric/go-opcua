@@ -161,35 +161,6 @@ func (r *transportRecorder) checkHTTPSJSON(t *testing.T, sessions *activations, 
 	}
 }
 
-// checkHTTPSJSONCreateSession: since the last take one session was activated,
-// with the policy and mode, whose CreateSession alone was a JSON message. The
-// requests after it are binary ones, to the same URL.
-func (r *transportRecorder) checkHTTPSJSONCreateSession(t *testing.T, sessions *activations, mediaType, policy string, mode ua.MessageSecurityMode) {
-	t.Helper()
-	checkJSONSession(t, sessions, policy, mode)
-	var requests []string
-	var services []uint16
-	for _, e := range r.take() {
-		if e.status != http.StatusOK || e.response != e.request {
-			t.Errorf("a request of %s was answered %d with %s", e.request, e.status, e.response)
-		}
-		if e.service == id.GetEndpointsRequestEncodingDefaultBinary {
-			continue
-		}
-		// Without the header the policy is None (Part 6 §7.4.1).
-		if e.policy != policy && (e.policy != "" || policy != ua.SecurityPolicyURINone) {
-			t.Errorf("a request with the security policy %q, want %q", e.policy, policy)
-		}
-		requests, services = append(requests, e.request), append(services, e.service)
-	}
-	if len(requests) < 4 || requests[0] != mediaType ||
-		slices.ContainsFunc(requests[1:], func(m string) bool { return m != uasc.HTTPSContentType }) ||
-		services[1] != id.ActivateSessionRequestEncodingDefaultBinary ||
-		!slices.Contains(services, uint16(id.CloseSessionRequestEncodingDefaultBinary)) {
-		t.Errorf("requests %v with the encodings %v, want the CreateSession alone in %s", requests, services, mediaType)
-	}
-}
-
 // checkWSSJSON: since the last take one session was activated, over the
 // sub-protocol opcua+uajson.
 func (r *transportRecorder) checkWSSJSON(t *testing.T, sessions *activations) {

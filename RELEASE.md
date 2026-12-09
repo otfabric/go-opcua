@@ -1,5 +1,35 @@
 # go-opcua Releases
 
+## v1.55.2
+
+**Date:** 2026-12-09
+**Previous release:** v1.55.1
+
+The interop suite runs against opcua-interop v0.25.0: UA-.NETStandard 2.0.3, node-opcua
+2.192.0 and opcua-asyncio 2.2.0. No library changes.
+
+### Tests
+
+- Interop: the adapter images are those of opcua-interop v0.25.0, each pinned by the digest of
+  its manifest; the ledgers name the release and the new peer versions.
+- opcua-asyncio 2.2.0 dials for reverse connect (Part 6 §7.1.3): the Go client reads,
+  subscribes and opens a Basic256Sha256/SignAndEncrypt channel over the connections the
+  asyncua server opens (`TestAsyncuaServer_ReverseConnect`, `TestAsyncuaServer_ReverseConnect_Secure`).
+  The secure reverse-server helper is shared with o6-python.
+- opcua-asyncio 2.2.0 compares an absolute deadband with the last reported value (Part 4
+  §7.22.2): the go-client-to-asyncua-server deadband case is asserted, no longer skipped.
+- UA-.NETStandard 2.0.3 keeps the https-uajson mapping for the whole session
+  (OPCFoundation/UA-.NETStandard#5220): `TestGoServer_DotnetClient_Transport_HTTPSJSON` asserts
+  every request in JSON, and the row is verified (go-opcua#131).
+
+### Documentation
+
+- INTEROP.md and docs/interop-gaps.md describe the new peer versions; the UA-.NETStandard 2.0.3
+  client and server cannot open a wss-uajson session with each other (opcua-interop known
+  deviation `dotnet-wss-json-socket-per-request`), which go-opcua does not take part in.
+
+---
+
 ## v1.55.1
 
 **Date:** 2026-12-09
