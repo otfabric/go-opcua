@@ -207,6 +207,9 @@ func TestWriterGroupTopic(t *testing.T) {
 	g.TransportSettings = ua.NewExtensionObject(&ua.DatagramWriterGroupTransport2DataType{Topic: "5.7"})
 	p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(memConnection("pub", url, uint16(5)), g)), WithDataSource(ds))
 	waitState(t, p, wgID(t, p), ua.PubSubStateOperational)
+	// Operational comes before the subscriptions of the connection, and the
+	// bus drops what nobody subscribes to.
+	require.Eventually(t, func() bool { return bus.subscribers(url) > 0 }, 5*time.Second, time.Millisecond)
 	topic := func(wgs []*ua.WriterGroupDataType) string {
 		t.Helper()
 		require.Len(t, wgs, 1)
