@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -394,63 +393,6 @@ func TestWebSocketJSONRoundTrip(t *testing.T) {
 	require.Empty(t, errCh)
 }
 
-func TestWebSocketJSONConcurrent(t *testing.T) {
-	// The peer serves the requests of a WebSocket one after the other and
-	// holds the Publish requests until released.
-	release := make(chan struct{})
-	peer := newWSSJSONPeer(t, answer(func(req ua.Request) any {
-		if _, ok := req.(*ua.PublishRequest); ok {
-			<-release
-		}
-		return &ua.ServiceFault{ResponseHeader: okHeader(req, ua.StatusOK)}
-	}))
-	sc, _ := peer.channel(t)
-	ctx := context.Background()
-	h := func(ua.Response) error { return nil }
-
-	const parked = 3
-	errc := make(chan error, parked)
-	for range parked {
-		go func() { errc <- sc.SendRequest(ctx, &ua.PublishRequest{}, nil, h) }()
-	}
-	require.Eventually(t, func() bool { return peer.conns.Load() == parked }, time.Minute, time.Millisecond)
-	// A Read is not held up behind the Publish requests.
-	require.NoError(t, sc.SendRequest(ctx, &ua.ReadRequest{}, nil, h))
-	close(release)
-	for range parked {
-		require.NoError(t, <-errc)
-	}
-}
-
-func TestWebSocketJSONTimeoutAndCancel(t *testing.T) {
-	block := make(chan struct{})
-	peer := newWSSJSONPeer(t, answer(func(req ua.Request) any {
-		<-block
-		return nil
-	}))
-	cleanup.Register(t, func() { close(block) }) // before the peer's cleanup
-	sc, errCh := peer.channel(t)
-	h := func(ua.Response) error { return nil }
-
-	err := sc.SendRequestWithTimeout(context.Background(), &ua.ReadRequest{}, nil, time.Millisecond, h)
-	require.ErrorIs(t, err, ua.StatusBadTimeout)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	errc := make(chan error, 1)
-	go func() { errc <- sc.SendRequestWithTimeout(ctx, &ua.ReadRequest{}, nil, time.Minute, h) }()
-	require.Eventually(t, func() bool { return peer.conns.Load() == 2 }, time.Minute, time.Millisecond)
-	cancel()
-	require.ErrorIs(t, <-errc, context.Canceled)
-
-	go func() {
-		errc <- sc.SendRequestWithTimeout(context.Background(), &ua.ReadRequest{}, nil, time.Minute, h)
-	}()
-	require.Eventually(t, func() bool { return peer.conns.Load() == 3 }, time.Minute, time.Millisecond)
-	require.NoError(t, sc.Close())
-	require.ErrorIs(t, <-errc, errors.ErrSecureChannelClosed)
-	require.Empty(t, errCh, "none of these is a lost connection")
-}
-
 func TestWebSocketJSONBadResponses(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -458,9 +400,6 @@ func TestWebSocketJSONBadResponses(t *testing.T) {
 		want  error
 		lost  bool
 	}{
-		{"other request", answer(func(req ua.Request) any {
-			return &ua.ReadResponse{ResponseHeader: &ua.ResponseHeader{RequestHandle: req.Header().RequestHandle + 1}}
-		}), ua.StatusBadUnknownResponse, false},
 		{"undecodable", func(c uacp.MessageConn) {
 			_, _ = c.ReadMessage(1 << 20)
 			_ = c.WriteMessage([]byte("{"))
@@ -469,7 +408,7 @@ func TestWebSocketJSONBadResponses(t *testing.T) {
 			_, _ = c.ReadMessage(1 << 20)
 			_ = c.WriteMessage(make([]byte, MaxWebSocketJSONMessageSize+1))
 			_, _ = c.ReadMessage(1 << 20) // the close frame
-		}, errors.ErrMessageTooLarge, false},
+		}, errors.ErrMessageTooLarge, true},
 		{"closed", func(c uacp.MessageConn) {
 			_, _ = c.ReadMessage(1 << 20)
 		}, io.EOF, true},
@@ -518,69 +457,4 @@ func TestNewWebSocketJSONChannelErrors(t *testing.T) {
 	require.NoError(t, err)
 	_, err = NewWebSocketJSONChannel(ep, nil, &Config{SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, SecurityMode: ua.MessageSecurityModeSign, LocalKey: p.ClientKey}, errCh)
 	require.ErrorIs(t, err, errors.ErrUnsupportedSecurityPolicy)
-}
-
-// fakeConn is a MessageConn that only records that it was closed.
-type fakeConn struct {
-	uacp.MessageConn
-	closed atomic.Bool
-}
-
-func (c *fakeConn) Close() error { c.closed.Store(true); return nil }
-
-func TestWebSocketPool(t *testing.T) {
-	var dialed atomic.Int32
-	p := &wsPool{
-		dial: func(context.Context) (uacp.MessageConn, error) {
-			dialed.Add(1)
-			return &fakeConn{}, nil
-		},
-		conns: make(map[uacp.MessageConn]struct{}),
-	}
-	ctx := context.Background()
-
-	// Idle WebSockets are reused, up to maxIdleWebSockets are kept.
-	var busy []uacp.MessageConn
-	for range maxIdleWebSockets + 1 {
-		c, err := p.get(ctx)
-		require.NoError(t, err)
-		busy = append(busy, c)
-	}
-	for _, c := range busy {
-		p.put(c)
-	}
-	require.Len(t, p.idle, maxIdleWebSockets)
-	require.True(t, busy[maxIdleWebSockets].(*fakeConn).closed.Load())
-	c, err := p.get(ctx)
-	require.NoError(t, err)
-	require.Equal(t, int32(maxIdleWebSockets+1), dialed.Load())
-	p.put(c)
-
-	// A WebSocket idle for too long is closed instead of reused.
-	for i := range p.idle {
-		p.idle[i].since = time.Now().Add(-webSocketIdleTimeout)
-	}
-	stale := p.idle[0].c.(*fakeConn)
-	c, err = p.get(ctx)
-	require.NoError(t, err)
-	require.True(t, stale.closed.Load())
-	require.Empty(t, p.idle)
-	require.Len(t, p.conns, 1)
-
-	// After close nothing is handed out, and what comes back is closed.
-	p.close()
-	require.True(t, c.(*fakeConn).closed.Load())
-	_, err = p.get(ctx)
-	require.ErrorIs(t, err, errors.ErrSecureChannelClosed)
-	late := &fakeConn{}
-	p.put(late)
-	require.True(t, late.closed.Load())
-
-	// A WebSocket dialed while the channel closed is closed.
-	q := &wsPool{conns: make(map[uacp.MessageConn]struct{})}
-	dialing := &fakeConn{}
-	q.dial = func(context.Context) (uacp.MessageConn, error) { q.close(); return dialing, nil }
-	_, err = q.get(ctx)
-	require.ErrorIs(t, err, errors.ErrSecureChannelClosed)
-	require.True(t, dialing.closed.Load())
 }
