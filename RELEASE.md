@@ -1,5 +1,71 @@
 # go-opcua Releases
 
+## v1.56.0
+
+**Date:** 2026-12-10
+**Previous release:** v1.55.2
+
+A wss-uajson client channel keeps its session on one WebSocket, with the requests multiplexed
+on it (go-opcua#189). Sessions and subscriptions work with UA-.NETStandard 2.0.3 over wss-uajson.
+
+### Changed
+
+- Client, wss-uajson (Part 6 §7.5.2): a channel has one `opcua+uajson` WebSocket, opened by the
+  first request, and the session stays on it as on the TCP connection of a secure conversation
+  (Part 4 §5.7.3.1). Before, the channel pooled WebSockets with one request each and opened
+  another while a Publish waited, which a server that binds a session to its WebSocket refuses
+  (UA-.NETStandard 2.0.3: `Bad_SecureChannelIdInvalid`).
+  - Up to 64 requests wait for their responses on the WebSocket at the same time, matched by the
+    RequestHandle of the response (Part 4 §7.33); only the writes are serialised, so a waiting
+    Publish holds up no Read, Write or subscription management at a server that serves the
+    requests of a WebSocket concurrently. A request beyond 64 waits for a free slot, within its
+    context and timeout.
+  - A request given up by its context or timeout keeps its RequestHandle until its late response
+    comes and is dropped, so that the response cannot answer another request. Requests that
+    share a handle of `opcua.WithRequestHandle` are sent one after the other; `Client.Cancel`
+    reaches the one the server has. When every slot waits for a response to a request given up,
+    the WebSocket ends.
+  - The end of the WebSocket (closed, a failed or late write, a response over
+    `uasc.MaxWebSocketJSONMessageSize`, a response without a RequestHandle while several requests
+    wait) fails the requests waiting on it, which are not sent again, and the channel: the client
+    recovers with a new channel and activates the session on it. A response over the size limit
+    is therefore a lost connection now (it still wraps `errors.ErrMessageTooLarge`). A response
+    naming no waiting request is dropped and logged.
+  - A server that serves the requests of a WebSocket one after the other, as UA-.NETStandard
+    2.0.3 does, answers a request sent while Publish requests wait only after them. The
+    multiplexing cannot remove that wait; the interop test logs it. With one subscription
+    (publishing interval 200 ms, keep-alive count 5) ten Reads took 1.5 ms to 2.0 s, 1.6 s on
+    average, in the interop run of go-opcua#191 (docs/interop-gaps.md).
+
+### Documentation
+
+- Server guide: all `opcua+uajson` WebSockets share one virtual SecureChannel, so a session may
+  use several of them without an ActivateSession; recorded as a library interpretation with Part
+  4 §5.7.3.1, Part 6 §7.4.1 and §7.5. Client guide, architecture and interop gaps describe the
+  one WebSocket of a channel and the 2.0.3 server's serial handling.
+
+### Tests
+
+- `uasc`: a waiting Publish does not hold up Read, Write, CreateMonitoredItems,
+  ModifySubscription or DeleteMonitoredItems; responses out of order; a request given up keeps
+  its handle (with a shared application handle) while others go on; the timeout; the loss of
+  the WebSocket with requests waiting, not resent, and no new WebSocket; the 64 request slots and
+  the end when all are given up; responses with an unknown handle, without a waiting request,
+  with the handle 0 to the only request and while two wait; close; one opening shared, an opening
+  given up and a failed one; a failed write. Fuzz target `FuzzResponseHandle`: the RequestHandle
+  the multiplexer reads is the one the decoder reads.
+- `TestTransportWSSJSONOneWebSocket`: through a proxy, a session with a subscription uses one
+  WebSocket; after the proxy drops it the client opens one new WebSocket, activates the same
+  session on it, and the subscription goes on.
+- Interop: `TestDotnetServer_Transport_WSSJSON` runs Read, Write, Browse and the subscription
+  against UA-.NETStandard 2.0.3, asserts the server's binding of a session to its WebSocket, and
+  logs the delay of a Read behind a waiting Publish; the go-client-to-dotnet-server row of
+  `transport.wss-uajson` is verified (go-opcua#190).
+- `pubsub`: `TestWriterGroupTopic` waits for the subscription of the connection before it sends
+  its probes; a connection is Operational before it subscribes, and the probes could be lost.
+
+---
+
 ## v1.55.2
 
 **Date:** 2026-12-09

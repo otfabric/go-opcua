@@ -145,8 +145,8 @@ type directTransport struct {
 	// client posts the requests to url over HTTPS; nil with ws.
 	client *http.Client
 	url    string
-	// ws are the WebSockets of a wss-uajson channel.
-	ws *wsPool
+	// ws is the WebSocket of a wss-uajson channel.
+	ws *wsMux
 
 	// json selects the JSON encoding (Part 6 §5.4.9) over UA Binary.
 	// contentType is the Content-Type of an HTTPS request.
@@ -415,8 +415,9 @@ func (s *SecureChannel) exchange(ctx context.Context, reqID uint32, body []byte,
 		b   []byte
 		err error
 	)
+	handle := reqhandle.Of(ctx, reqID)
 	if s.direct.ws != nil {
-		b, err = s.exchangeWebSocket(rctx, reqID, body)
+		b, err = s.exchangeWebSocket(rctx, handle, body, timeout)
 	} else {
 		b, err = s.postHTTPS(rctx, body)
 	}
@@ -434,6 +435,9 @@ func (s *SecureChannel) exchange(ctx context.Context, reqID uint32, body []byte,
 		// as text only: an error that is a connection refusal would make
 		// the monitor give up instead of retrying.
 		err = unreachable.Mark(fmt.Errorf("%w: %s: %v", io.EOF, s.directName(), lost.err), lost.err)
+		if stderrors.Is(lost.err, errors.ErrMessageTooLarge) {
+			err = fmt.Errorf("%w: %s: %w", io.EOF, s.directName(), lost.err)
+		}
 		s.report(err)
 		return nil, err
 	}
@@ -452,10 +456,10 @@ func (s *SecureChannel) exchange(ctx context.Context, reqID uint32, body []byte,
 	if !ok {
 		return nil, fmt.Errorf("%w: %T is not a response", ua.StatusBadUnknownResponse, v)
 	}
-	handle := reqhandle.Of(ctx, reqID)
 	if hdr := r.Header(); s.direct.ws != nil && hdr != nil && hdr.RequestHandle != handle && hdr.RequestHandle != 0 {
-		// A WebSocket carries one request at a time, so this is a
-		// server that answered some other request.
+		// The response was handed to this request by its RequestHandle,
+		// or as the only one waiting; this is a server that answered some
+		// other request.
 		return nil, fmt.Errorf("%w: response to request %d, sent %d", ua.StatusBadUnknownResponse, hdr.RequestHandle, handle)
 	}
 	s.cfg.Logger.Debug("direct recv", "request_id", reqID, "type", fmt.Sprintf("%T", r), "bytes", len(b))

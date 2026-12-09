@@ -209,10 +209,27 @@ JSON profile whose scheme is not that of the URL fails `Connect` with
 - TLS is the only protection. A WebSocket cannot name a security policy, so
   wss-uajson is always None; over https-uajson the policy only decides how the
   session nonces are signed, as over https-uabinary.
-- The client keeps up to 8 idle WebSockets to a wss-uajson server and has one
-  request in flight on each, so a Publish request waiting for a notification
-  holds up no other request, also with servers that answer the requests of a
-  WebSocket one at a time. It checks the RequestHandle of each response.
+- The client opens one WebSocket to a wss-uajson server, with the first
+  request, and keeps the session on it, as on the TCP connection of a secure
+  conversation (Part 4 §5.7.3.1 ties a session to its SecureChannel; Part 6
+  §7.5 does not say whether an `opcua+uajson` WebSocket is one). Up to 64
+  requests wait for their responses on it at the same time, and each response
+  is matched to its request by the RequestHandle (Part 4 §7.33), so a Publish
+  request waiting for a notification holds up no other request at a server
+  that serves the requests of a WebSocket concurrently, as go-opcua's does. A
+  server that serves them one after the other answers a request sent behind a
+  waiting Publish only after that Publish (UA-.NETStandard 2.0.3,
+  [interop gaps](interop-gaps.md)).
+- A request given up, by its context or its timeout, keeps its RequestHandle
+  until its response comes, so that the late response cannot answer a later
+  request with the same handle. Requests that share a handle of
+  `opcua.WithRequestHandle` are therefore sent one after the other over
+  wss-uajson, and `Client.Cancel` reaches the one the server has; the others
+  are sent when it is answered. When the WebSocket ends, the requests waiting on it fail as on a
+  lost TCP connection and are not sent again; the client recovers with a new
+  WebSocket and activates the session on it. A response that names no waiting
+  request is dropped; one without a RequestHandle while several requests wait
+  ends the WebSocket.
 - NodeIds of other namespaces than 0 are written with their namespace URI
   (`nsu=`, Part 6 §5.4.2.10), from the namespace array the client reads after
   connecting.

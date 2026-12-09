@@ -283,6 +283,8 @@ func WithRequestHandle(ctx context.Context) (context.Context, uint32)
 
 WithRequestHandle returns a context whose requests have a requestHandle of their own, and that handle: "This Client defined handle can be used to cancel the request" (OPC 10000-4 §7.32), see [Client.Cancel](#func-client-cancel). No other request of the process has it. Every request sent with the context, or one made from it, has the same handle; make a context for each group of requests to cancel together.
 
+Over wss-uajson the RequestHandle is what matches a response to its request, so the requests of one handle are sent one after the other there, and Cancel reaches the one the server has.
+
 ### func WithSpanContext
 
 ```go

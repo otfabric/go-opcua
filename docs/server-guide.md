@@ -659,6 +659,15 @@ srv, err := server.New(
   RequestHandle correlates them. A message over the maximum message size ends
   the connection with status 1009, invalid UTF-8 with 1007. A connection
   without a request in flight is closed after 2 minutes.
+- **Sessions across WebSockets.** All `opcua+uajson` connections share one
+  virtual SecureChannel, as HTTPS does: a session activated over one
+  WebSocket may send its requests over another without an ActivateSession.
+  This is a library interpretation: Part 4 §5.7.3.1 ties a session to its
+  SecureChannel, Part 6 §7.4.1 makes all HTTPS communication via a URL one
+  SecureChannel, and Part 6 §7.5 does not say whether an `opcua+uajson`
+  WebSocket is one. UA-.NETStandard 2.0.3 gives each WebSocket a channel of
+  its own instead ([interop gaps](interop-gaps.md)); a go-opcua client keeps a
+  session on one WebSocket and works with both.
 - **Encoding.** Responses use the compact form; requests may use the compact
   or the verbose form, and the 1.04 form. NodeIds of namespaces other than 0
   are written with their namespace URI (Part 6 §5.4.2.10).

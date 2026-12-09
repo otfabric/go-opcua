@@ -2324,11 +2324,10 @@
     {
       "capability": "transport.wss-uajson",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "verified",
       "test": "TestDotnetServer_Transport_WSSJSON",
       "fixture": "baseline",
-      "reason": "Known incompatibility, subscriptions only: UA-.NETStandard 2.0.3 gives every opcua+uajson WebSocket a SecureChannel of its own (OPCFoundation/UA-.NETStandard#5069) and rejects a request of a session on another WebSocket than the one it was activated on with Bad_SecureChannelIdInvalid; the go-opcua client sends a request on a second WebSocket while a Publish waits. Read, Write and Browse pass. Part 4 §5.7.3.1 ties a session to a SecureChannel until ActivateSession moves it; Part 6 §7.5 does not say whether an opcua+uajson WebSocket is a SecureChannel",
-      "nextAction": "TestDotnetServer_Transport_WSSJSON asserts Read, Write and Browse, asserts the binding with a probe and then skips the subscription; it fails when a pinned release no longer binds. Tracked in go-opcua#190; go-opcua#189 (client design review) and OPCFoundation/UA-.NETStandard#5293 (the 2.0.3 client and server cannot hold a wss-uajson session either)"
+      "nextAction": "UA-.NETStandard 2.0.3 binds a session to one opcua+uajson WebSocket (OPCFoundation/UA-.NETStandard#5293) and reads the next message of a WebSocket only after it answered the current one, so a request sent while a Publish waits is answered after that Publish; the test asserts the binding and logs that delay. The go-opcua client keeps a session on one WebSocket (go-opcua#189)"
     },
     {
       "capability": "transport.wss-uajson",

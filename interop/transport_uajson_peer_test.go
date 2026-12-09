@@ -85,32 +85,65 @@ func dialJSONTransportClient(t *testing.T, url, profile string, user bool, opts 
 // TestDotnetServer_Transport_WSSJSON: go-opcua client → dotnet server over
 // opc.wss with the sub-protocol opcua+uajson.
 //
-// A known incompatibility, scoped to this pair and to subscriptions
-// (go-opcua#190, go-opcua#189, OPCFoundation/UA-.NETStandard#5293): the
-// UA-.NETStandard 2.0.3 server gives every opcua+uajson WebSocket a
-// SecureChannel of its own and rejects
-// a request of a session that arrives on another WebSocket than the one the
-// session was activated on. The go-opcua client sends a request on a second
-// WebSocket while a Publish waits on the first. Part 4 §5.7.3.1 ties a
-// session to a SecureChannel until an ActivateSession moves it; Part 6 §7.5
-// does not say whether an opcua+uajson WebSocket is a SecureChannel (for
-// HTTPS, Part 6 §7.4.1 makes all communication via a URL one). Read, Write
-// and Browse are asserted; the subscription is skipped only when
-// dotnetWSSJSONBindsSession has asserted the binding, and the test fails
-// when a pinned release no longer binds, so that the row is promoted.
+// The UA-.NETStandard 2.0.3 server gives every opcua+uajson WebSocket a
+// SecureChannel of its own and rejects a request of a session that arrives
+// on another WebSocket than the one the session was activated on
+// (OPCFoundation/UA-.NETStandard#5293). Part 4 §5.7.3.1 ties a session to a
+// SecureChannel until an ActivateSession moves it; Part 6 §7.5 does not say
+// whether an opcua+uajson WebSocket is a SecureChannel (for HTTPS, Part 6
+// §7.4.1 makes all communication via a URL one).
+// dotnetWSSJSONBindsSession asserts the binding, so that docs/interop-gaps.md
+// is updated when a pinned release changes it. The go-opcua client keeps a
+// session on one WebSocket, with the requests of the session multiplexed on
+// it (go-opcua#189), so the whole scenario runs: Read, Write, Browse and a
+// subscription.
+//
+// The server reads the next message of a WebSocket only once it has
+// answered the current one, so a request sent while a Publish waits there
+// is answered after that Publish: measureReadBehindPublish measures the
+// delay and logs it.
 func TestDotnetServer_Transport_WSSJSON(t *testing.T) {
 	h := startDotnetTransportServer(t)
-	bound := dotnetWSSJSONBindsSession(t, h.wss)
-	c := dialJSONTransportClient(t, h.wss, ua.TransportProfileWSSJSON, false)
-	ns := exerciseTransportServices(t, c)
-	if bound {
-		t.Skip("known incompatibility (go-opcua#190): UA-.NETStandard 2.0.3 rejects a request of a session on a second " +
-			"opcua+uajson WebSocket with Bad_SecureChannelIdInvalid, and a go-opcua subscription uses a second WebSocket " +
-			"while a Publish waits; Read, Write and Browse passed")
+	if !dotnetWSSJSONBindsSession(t, h.wss) {
+		t.Fatal("UA-.NETStandard no longer binds a session to one opcua+uajson WebSocket: update the .NET section of " +
+			"docs/interop-gaps.md and the reason of transport.wss-uajson go-client-to-dotnet-server in ledger-dotnet.json")
 	}
-	exerciseTransportSubscription(t, c, ns)
-	t.Fatal("UA-.NETStandard no longer binds a session to one opcua+uajson WebSocket and the subscription passed: " +
-		"promote transport.wss-uajson go-client-to-dotnet-server in ledger-dotnet.json to verified and remove the probe")
+	c := dialJSONTransportClient(t, h.wss, ua.TransportProfileWSSJSON, false)
+	exerciseTransportSubscription(t, c, exerciseTransportServices(t, c))
+	measureReadBehindPublish(t, c)
+}
+
+// measureReadBehindPublish logs how long Reads take while the Publish
+// requests of a subscription without monitored items wait at the server for
+// its keep-alive (publishing interval 200 ms, keep-alive count 5). It
+// asserts only that the Reads succeed: the delay depends on the server and
+// the host, and is measured, not bounded.
+func measureReadBehindPublish(t *testing.T, c *opcua.Client) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	sub, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond, MaxKeepAliveCount: 5}, make(chan *opcua.PublishNotificationData, 16))
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	defer func() { _ = sub.Cancel(context.Background()) }()
+	const reads = 10
+	var lo, hi, sum time.Duration
+	for i := range reads {
+		start := time.Now()
+		if _, err := c.Node(ua.NewNumericNodeID(0, id.ServerServerStatusCurrentTime)).Value(ctx); err != nil {
+			t.Fatalf("Read %d behind a waiting Publish: %v", i, err)
+		}
+		d := time.Since(start)
+		sum += d
+		if i == 0 || d < lo {
+			lo = d
+		}
+		hi = max(hi, d)
+	}
+	t.Logf("wss-uajson Read behind a waiting Publish (revised publishing interval %v, keep-alive count %d): "+
+		"min %v, mean %v, max %v over %d Reads",
+		sub.RevisedPublishingInterval, sub.RevisedMaxKeepAliveCount, lo, sum/reads, hi, reads)
 }
 
 // dotnetWSSJSONBindsSession reports whether the server at url, an opc.wss

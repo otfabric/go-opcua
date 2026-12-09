@@ -236,7 +236,7 @@ Client receives typed response
 
 Key details:
 - Over `opc.https` there is no UACP connection and no secure conversation: `SecureChannel.SendRequest` posts the encoded request over HTTPS and the response body is the answer
-- The UA JSON mappings (https-uajson, wss-uajson) use the same direct transport of the `SecureChannel` with a JSON body: an HTTPS POST, or one text message on a pooled `opcua+uajson` WebSocket that carries one request at a time; the response is matched by its RequestHandle
+- The UA JSON mappings (https-uajson, wss-uajson) use the same direct transport of the `SecureChannel` with a JSON body: an HTTPS POST, or one text message on the one `opcua+uajson` WebSocket of the channel (`uasc/json_ws.go`). That WebSocket carries up to 64 requests at a time: a writer goroutine sends them, a reader goroutine hands each response to the request its RequestHandle names, and a request given up keeps its handle until its late response comes. The end of the WebSocket is the end of the channel, as for a TCP connection: the client recovers with a new channel and activates the session on it
 - `SecureChannel` correlates requests and responses by `requestID`
 - Responses are delivered through Go channels to the waiting caller
 - The secure channel is stored in an `atomic.Value` for lock-free reads
