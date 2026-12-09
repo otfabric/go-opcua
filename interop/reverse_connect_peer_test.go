@@ -172,6 +172,79 @@ func (c *connectionCounter) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
+// startSecureAdapterReverseServer starts an adapter in server mode with the
+// certificate of its test PKI identity serverPKI, the secure endpoints and a
+// reverse connect target; no port is published, the server is only reachable
+// through the connections it opens. host.docker.internal is mapped to the
+// host gateway: on a Linux Docker host the name does not resolve otherwise.
+func startSecureAdapterReverseServer(t *testing.T, imageEnvVar, defaultImage, serverPKI string, clientPort int) {
+	t.Helper()
+	requireOptionalPeer(t, imageEnvVar, defaultImage)
+	pki := pkiDir(t)
+	certFile := filepath.Join(pki, serverPKI, "cert.crt")
+	keyFile := filepath.Join(pki, serverPKI, "cert.key")
+	adapterPKI := filepath.Join(pki, serverPKI, "pki")
+	for _, f := range []string{certFile, keyFile, adapterPKI} {
+		if _, err := os.Stat(f); err != nil {
+			capabilityUnavailable(t, "test PKI file missing (%s): %v — run certs/generate.sh first", f, err)
+		}
+	}
+	runtimePKI := filepath.Join(containerScratchDir(t), "pki")
+	if err := copyDir(adapterPKI, runtimePKI); err != nil {
+		t.Fatalf("copy PKI to temp dir: %v", err)
+	}
+	if err := shareWithContainers(runtimePKI); err != nil {
+		t.Fatalf("share PKI with the container: %v", err)
+	}
+	fixtureDir := getEnvOr("OPCUA_INTEROP_FIXTURE_DIR", defaultFixtureDir)
+	if !strings.HasPrefix(fixtureDir, "/") {
+		cwd, err := os.Getwd()
+		if err != nil {
+			t.Fatalf("getwd: %v", err)
+		}
+		fixtureDir = cwd + "/" + fixtureDir
+	}
+	image := getEnvOr(imageEnvVar, defaultImage)
+	containerName := dockerContainerName(t)
+	cmdCtx, cmdCancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(cmdCtx, "docker", "run", "--rm",
+		"--name", containerName,
+		"--add-host=host.docker.internal:host-gateway",
+		"-v", fixtureDir+":/fixtures:ro",
+		"-v", certFile+":/certs/cert.crt:ro",
+		"-v", keyFile+":/certs/cert.key:ro",
+		"-v", runtimePKI+":/certs/pki",
+		image,
+		"server",
+		"--fixture", "/fixtures/baseline.json",
+		"--certificate", "/certs/cert.crt",
+		"--private-key", "/certs/cert.key",
+		"--pki-dir", "/certs/pki",
+		"--reverse-connect", fmt.Sprintf("opc.tcp://host.docker.internal:%d", clientPort),
+	)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		cmdCancel()
+		t.Fatalf("start adapter reverse server (%s): %v", image, err)
+	}
+	cleanup.Register(t, func() {
+		dockerReleaseMount(containerName, "/certs/pki")
+		dockerStop(containerName)
+		cmdCancel()
+		_ = cmd.Wait()
+	})
+	startCtx, startCancel := context.WithTimeout(context.Background(), serverReadyTimeout)
+	defer startCancel()
+	for exec.CommandContext(startCtx, "docker", "exec",
+		containerName, "test", "-f", "/run/opcua-interop/ready").Run() != nil {
+		select {
+		case <-startCtx.Done():
+			t.Fatalf("timed out waiting for adapter server (container: %s)", containerName)
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Go client listening ← open62541 server dialling
 // ---------------------------------------------------------------------------

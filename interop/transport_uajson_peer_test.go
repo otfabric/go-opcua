@@ -24,6 +24,7 @@ package interop
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -32,9 +33,11 @@ import (
 	"time"
 
 	opcua "github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
+	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uasc"
 )
 
@@ -81,9 +84,153 @@ func dialJSONTransportClient(t *testing.T, url, profile string, user bool, opts 
 
 // TestDotnetServer_Transport_WSSJSON: go-opcua client → dotnet server over
 // opc.wss with the sub-protocol opcua+uajson.
+//
+// A known incompatibility, scoped to this pair and to subscriptions
+// (go-opcua#190, go-opcua#189, OPCFoundation/UA-.NETStandard#5293): the
+// UA-.NETStandard 2.0.3 server gives every opcua+uajson WebSocket a
+// SecureChannel of its own and rejects
+// a request of a session that arrives on another WebSocket than the one the
+// session was activated on. The go-opcua client sends a request on a second
+// WebSocket while a Publish waits on the first. Part 4 §5.7.3.1 ties a
+// session to a SecureChannel until an ActivateSession moves it; Part 6 §7.5
+// does not say whether an opcua+uajson WebSocket is a SecureChannel (for
+// HTTPS, Part 6 §7.4.1 makes all communication via a URL one). Read, Write
+// and Browse are asserted; the subscription is skipped only when
+// dotnetWSSJSONBindsSession has asserted the binding, and the test fails
+// when a pinned release no longer binds, so that the row is promoted.
 func TestDotnetServer_Transport_WSSJSON(t *testing.T) {
 	h := startDotnetTransportServer(t)
-	exerciseTransport(t, dialJSONTransportClient(t, h.wss, ua.TransportProfileWSSJSON, false))
+	bound := dotnetWSSJSONBindsSession(t, h.wss)
+	c := dialJSONTransportClient(t, h.wss, ua.TransportProfileWSSJSON, false)
+	ns := exerciseTransportServices(t, c)
+	if bound {
+		t.Skip("known incompatibility (go-opcua#190): UA-.NETStandard 2.0.3 rejects a request of a session on a second " +
+			"opcua+uajson WebSocket with Bad_SecureChannelIdInvalid, and a go-opcua subscription uses a second WebSocket " +
+			"while a Publish waits; Read, Write and Browse passed")
+	}
+	exerciseTransportSubscription(t, c, ns)
+	t.Fatal("UA-.NETStandard no longer binds a session to one opcua+uajson WebSocket and the subscription passed: " +
+		"promote transport.wss-uajson go-client-to-dotnet-server in ledger-dotnet.json to verified and remove the probe")
+}
+
+// dotnetWSSJSONBindsSession reports whether the server at url, an opc.wss
+// endpoint of the transport profile wss-uajson, answers a Read of an
+// activated session with Bad_SecureChannelIdInvalid when it arrives on a
+// second WebSocket. Any other answer than Good or that status fails t.
+func dotnetWSSJSONBindsSession(t *testing.T, url string) bool {
+	t.Helper()
+	tlsCfg := &tls.Config{RootCAs: testCAPool(t), MinVersion: tls.VersionTLS12}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	eps, err := opcua.GetEndpoints(ctx, url, opcua.TLSConfig(tlsCfg))
+	if err != nil {
+		t.Fatalf("GetEndpoints(%s): %v", url, err)
+	}
+	ep, err := opcua.SelectEndpointForTransport(eps, ua.TransportProfileWSSJSON, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone, nil)
+	if err != nil {
+		t.Fatalf("%s: no None endpoint of wss-uajson: %v", url, err)
+	}
+	var policyID string
+	for _, p := range ep.UserIdentityTokens {
+		if p.TokenType == ua.UserTokenTypeAnonymous {
+			policyID = p.PolicyID
+		}
+	}
+	if policyID == "" {
+		t.Fatalf("%s: the wss-uajson endpoint has no anonymous user token policy", url)
+	}
+
+	d := &uacp.Dialer{TLSConfig: tlsCfg}
+	dial := func() uacp.MessageConn {
+		c, err := d.DialWebSocketJSON(ctx, url)
+		if err != nil {
+			t.Fatalf("DialWebSocketJSON(%s): %v", url, err)
+		}
+		cleanup.Register(t, func() { _ = c.Close() })
+		return c
+	}
+	first, second := dial(), dial()
+
+	var handle uint32
+	var token *ua.NodeID
+	call := func(c uacp.MessageConn, req ua.Request) ua.Response {
+		t.Helper()
+		handle++
+		req.SetHeader(&ua.RequestHeader{AuthenticationToken: token, Timestamp: time.Now(), RequestHandle: handle, TimeoutHint: 10000})
+		body, err := uasc.EncodeServiceMessageJSON(req, nil)
+		if err != nil {
+			t.Fatalf("encode %T: %v", req, err)
+		}
+		if err := c.WriteMessage(body); err != nil {
+			t.Fatalf("send %T: %v", req, err)
+		}
+		if err := c.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatalf("SetReadDeadline: %v", err)
+		}
+		b, err := c.ReadMessage(uasc.MaxWebSocketJSONMessageSize)
+		if err != nil {
+			t.Fatalf("response to %T: %v", req, err)
+		}
+		v, err := uasc.DecodeServiceMessageJSON(b, nil)
+		if err != nil {
+			t.Fatalf("decode the response to %T: %v", req, err)
+		}
+		resp, ok := v.(ua.Response)
+		if !ok {
+			t.Fatalf("response to %T is a %T", req, v)
+		}
+		return resp
+	}
+
+	nonce := make([]byte, 32)
+	if _, err := rand.Read(nonce); err != nil {
+		t.Fatal(err)
+	}
+	created, ok := call(first, &ua.CreateSessionRequest{
+		ClientDescription: &ua.ApplicationDescription{
+			ApplicationURI:  "urn:otfabric:go-opcua:interop:wss-uajson-probe",
+			ApplicationName: &ua.LocalizedText{Text: "wss-uajson probe"},
+			ApplicationType: ua.ApplicationTypeClient,
+		},
+		EndpointURL:             url,
+		SessionName:             "wss-uajson probe",
+		ClientNonce:             nonce,
+		RequestedSessionTimeout: 60000,
+	}).(*ua.CreateSessionResponse)
+	if !ok || created.ResponseHeader.ServiceResult != ua.StatusOK {
+		t.Fatalf("CreateSession: %+v", created)
+	}
+	token = created.AuthenticationToken
+	activated, ok := call(first, &ua.ActivateSessionRequest{
+		ClientSignature:   &ua.SignatureData{},
+		UserIdentityToken: ua.NewExtensionObject(&ua.AnonymousIdentityToken{PolicyID: policyID}),
+	}).(*ua.ActivateSessionResponse)
+	if !ok || activated.ResponseHeader.ServiceResult != ua.StatusOK {
+		t.Fatalf("ActivateSession: %+v", activated)
+	}
+	cleanup.Register(t, func() { call(first, &ua.CloseSessionRequest{DeleteSubscriptions: true}) })
+
+	readState := func() *ua.ReadRequest {
+		return &ua.ReadRequest{
+			TimestampsToReturn: ua.TimestampsToReturnNeither,
+			NodesToRead:        []*ua.ReadValueID{{NodeID: ua.NewNumericNodeID(0, id.ServerServerStatusState), AttributeID: ua.AttributeIDValue}},
+		}
+	}
+	// The same Read on the WebSocket of the session must succeed, so that a
+	// refusal on the second one is the binding and nothing else.
+	if sc := call(first, readState()).Header().ServiceResult; sc != ua.StatusOK {
+		t.Fatalf("Read of the session on its own WebSocket: %v, want Good", sc)
+	}
+	read := call(second, readState())
+	switch sc := read.Header().ServiceResult; sc {
+	case ua.StatusOK:
+		return false
+	case ua.StatusBadSecureChannelIDInvalid:
+		return true
+	default:
+		t.Fatalf("Read of the session on a second WebSocket: %v (%T), want Good or Bad_SecureChannelIdInvalid", sc, read)
+		return false
+	}
 }
 
 // TestDotnetServer_Transport_HTTPSJSON: go-opcua client → dotnet server over
@@ -253,14 +400,13 @@ func TestGoServer_DotnetClient_Transport_WSSJSON(t *testing.T) {
 // with Basic256Sha256, whose mode is Sign there (Part 6 §7.4.1): TLS, and the
 // applications authenticated with CreateSession and ActivateSession.
 //
-// Peer deviation: after CreateSession, Session.FindMatchingDescription of
-// UA-.NETStandard 2.0.2 looks for the endpoint of the channel among the
-// ServerEndpoints without its TransportProfileUri, and UpdateDescription takes
-// over the one of the first match, https-uabinary: "A Client shall compare
-// only the EndpointDescriptions that match the transportProfileUri of the
-// current SecureChannel" (Part 4 §5.7.2.2). The rest of the session is binary.
-// The test asserts that, so it fails with a release that keeps to JSON: use
-// checkHTTPSJSON then.
+// Every request of the session is JSON. UA-.NETStandard 2.0.2 took over the
+// TransportProfileUri of the first of the ServerEndpoints with the URL scheme
+// after CreateSession (https-uabinary here), so only the CreateSession was
+// JSON; "A Client shall compare only the EndpointDescriptions that match the
+// transportProfileUri of the current SecureChannel" (Part 4 §5.7.2.2).
+// 2.0.3 keeps the transport profile of the channel
+// (OPCFoundation/UA-.NETStandard#5220).
 func TestGoServer_DotnetClient_Transport_HTTPSJSON(t *testing.T) {
 	requireDotnetImage(t)
 	requireAdapterClientFeature(t, dotnetEnv, defaultDotnetImage, "transport-https-json")
@@ -273,7 +419,7 @@ func TestGoServer_DotnetClient_Transport_HTTPSJSON(t *testing.T) {
 					return runDotnetTransportClient(t, endpoint, subcmd, append(args, "--transport-encoding", "json")...)
 				},
 				func() {
-					s.https.checkHTTPSJSONCreateSession(t, &s.sessions, uasc.HTTPSJSONContentTypeLegacy, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone)
+					s.https.checkHTTPSJSON(t, &s.sessions, uasc.HTTPSJSONContentTypeLegacy, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone)
 				})
 		})
 		t.Run("Basic256Sha256", func(t *testing.T) {
@@ -287,11 +433,8 @@ func TestGoServer_DotnetClient_Transport_HTTPSJSON(t *testing.T) {
 					return r
 				},
 				func() {
-					s.https.checkHTTPSJSONCreateSession(t, &s.sessions, uasc.HTTPSJSONContentTypeLegacy, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign)
+					s.https.checkHTTPSJSON(t, &s.sessions, uasc.HTTPSJSONContentTypeLegacy, ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSign)
 				})
 		})
-		if !t.Failed() {
-			t.Skip("UA-.NETStandard 2.0.2 deviation: only the CreateSession is JSON, the rest of the session is https-uabinary")
-		}
 	})
 }

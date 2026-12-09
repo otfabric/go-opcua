@@ -1,8 +1,8 @@
 {
-  "interopVersion": "v0.24.0",
+  "interopVersion": "v0.25.0",
   "peer": {
     "stack": "opcfoundation-uanetstandard",
-    "version": "2.0.2"
+    "version": "2.0.3"
   },
   "entries": [
     {
@@ -1569,714 +1569,714 @@
       "capability": "security.ecc-nistp256.sign",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.sign",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.subscription",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.subscription",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.valid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.valid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.invalid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.invalid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.renewal",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.renewal",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.subscription",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.subscription",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.valid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.valid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.invalid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.invalid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.renewal",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.renewal",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.write",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.write",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.subscription",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.subscription",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.valid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.valid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.invalid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.invalid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.renewal",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.renewal",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.write",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.write",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.subscription",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.subscription",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.valid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.valid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.invalid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.invalid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.renewal",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.renewal",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.write",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.write",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.subscription",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.subscription",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.valid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.valid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.invalid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.invalid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.renewal",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.renewal",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.write",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.write",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.subscription",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.subscription",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.valid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.valid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.invalid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.invalid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.renewal",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.renewal",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.write",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.write",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.subscription",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.subscription",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.valid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.valid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.invalid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.invalid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.renewal",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.renewal",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.write",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.write",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.subscription",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.subscription",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.valid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.valid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.invalid",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.invalid",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.renewal",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.renewal",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
+      "nextAction": "opcua-interop dotnet v0.25.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.2 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "transport.reverse-connect",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
+      "nextAction": "opcua-interop dotnet v0.25.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
       "fixture": "baseline"
     },
     {
       "capability": "transport.reverse-connect",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
+      "nextAction": "opcua-interop dotnet v0.25.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
       "fixture": "baseline"
     },
     {
       "capability": "transport.reverse-connect.subscription",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
+      "nextAction": "opcua-interop dotnet v0.25.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
       "fixture": "baseline"
     },
     {
       "capability": "transport.reverse-connect.subscription",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
+      "nextAction": "opcua-interop dotnet v0.25.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
       "fixture": "baseline"
     },
     {
       "capability": "transport.reverse-connect.secure",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
+      "nextAction": "opcua-interop dotnet v0.25.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
       "fixture": "baseline"
     },
     {
       "capability": "transport.reverse-connect.secure",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
+      "nextAction": "opcua-interop dotnet v0.25.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.2 implements it (ReverseConnectManager), so it is an adapter gap",
       "fixture": "baseline"
     },
     {
@@ -2324,9 +2324,11 @@
     {
       "capability": "transport.wss-uajson",
       "direction": "go-client-to-dotnet-server",
-      "status": "verified",
+      "status": "unsupported",
       "test": "TestDotnetServer_Transport_WSSJSON",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "Known incompatibility, subscriptions only: UA-.NETStandard 2.0.3 gives every opcua+uajson WebSocket a SecureChannel of its own (OPCFoundation/UA-.NETStandard#5069) and rejects a request of a session on another WebSocket than the one it was activated on with Bad_SecureChannelIdInvalid; the go-opcua client sends a request on a second WebSocket while a Publish waits. Read, Write and Browse pass. Part 4 §5.7.3.1 ties a session to a SecureChannel until ActivateSession moves it; Part 6 §7.5 does not say whether an opcua+uajson WebSocket is a SecureChannel",
+      "nextAction": "TestDotnetServer_Transport_WSSJSON asserts Read, Write and Browse, asserts the binding with a probe and then skips the subscription; it fails when a pinned release no longer binds. Tracked in go-opcua#190; go-opcua#189 (client design review) and OPCFoundation/UA-.NETStandard#5293 (the 2.0.3 client and server cannot hold a wss-uajson session either)"
     },
     {
       "capability": "transport.wss-uajson",
@@ -2346,11 +2348,9 @@
     {
       "capability": "transport.https-uajson",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "verified",
       "test": "TestGoServer_DotnetClient_Transport_HTTPSJSON",
       "case": "coverage/transport.https-uajson/dotnet-client-to-go-server",
-      "reason": "only the CreateSession of the client is JSON: UA-.NETStandard 2.0.2 takes over the TransportProfileUri of the first of the ServerEndpoints with the URL scheme, port, policy and mode (Session.FindMatchingDescription, UpdateDescription), https-uabinary, and sends the rest of the session in binary",
-      "nextAction": "the case skips with the UA-.NETStandard 2.0.2 deviation; promote the row to verified when a pinned UA-.NETStandard release compares the TransportProfileUri",
       "fixture": "baseline"
     },
     {
@@ -2483,14 +2483,14 @@
       "capability": "discovery.multicast",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 has no mDNS (multicast extension): UA-.NETStandard 2.0.2 implements no multicast discovery in its server or client",
+      "nextAction": "opcua-interop dotnet v0.25.0 has no mDNS (multicast extension): UA-.NETStandard 2.0.2 implements no multicast discovery in its server or client",
       "fixture": "baseline"
     },
     {
       "capability": "discovery.multicast",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop dotnet v0.24.0 has no mDNS (multicast extension): UA-.NETStandard 2.0.2 implements no multicast discovery in its server or client",
+      "nextAction": "opcua-interop dotnet v0.25.0 has no mDNS (multicast extension): UA-.NETStandard 2.0.2 implements no multicast discovery in its server or client",
       "fixture": "baseline"
     },
     {

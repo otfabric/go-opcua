@@ -192,6 +192,13 @@ func dialTransportClient(t *testing.T, url string, user bool) *opcua.Client {
 // exerciseTransport reads, writes, browses and subscribes over c.
 func exerciseTransport(t *testing.T, c *opcua.Client) {
 	t.Helper()
+	exerciseTransportSubscription(t, c, exerciseTransportServices(t, c))
+}
+
+// exerciseTransportServices writes, reads and browses over c, the services
+// part of exerciseTransport; it returns the index of the interop namespace.
+func exerciseTransportServices(t *testing.T, c *opcua.Client) uint16 {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -217,7 +224,15 @@ func exerciseTransport(t *testing.T, c *opcua.Client) {
 	if len(refs) == 0 {
 		t.Error("Browse Objects: no references")
 	}
+	return ns
+}
 
+// exerciseTransportSubscription subscribes to Dynamic.Counter over c and
+// waits for two data changes, the subscription part of exerciseTransport.
+func exerciseTransportSubscription(t *testing.T, c *opcua.Client, ns uint16) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	sub, ch, err := c.NewSubscription().Interval(100 * time.Millisecond).
 		Monitor(ua.NewStringNodeID(ns, "Dynamic.Counter")).Start(ctx)
 	if err != nil {
