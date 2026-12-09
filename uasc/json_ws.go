@@ -385,15 +385,34 @@ func (m *wsMux) read(conn uacp.MessageConn) {
 // dispatch hands the message b to the request its RequestHandle names. A
 // response without a handle, or with the handle 0, can only be attributed
 // while one request waits; with more, the client cannot tell which of them
-// will not be answered, and the WebSocket ends.
+// will not be answered, and the WebSocket ends. It logs after m.mu, which
+// the handler of the logger is not called under.
 func (m *wsMux) dispatch(b []byte) {
 	handle, named := responseHandle(b)
+	switch m.deliver(b, handle, named) {
+	case dropped:
+		m.logger.Warn("wss: response to no waiting request dropped", "request_handle", handle)
+	case late:
+		m.logger.Debug("wss: response to a request given up dropped", "request_handle", handle)
+	}
+}
+
+// What deliver did with a response.
+const (
+	delivered = iota
+	dropped   // to no waiting request
+	late      // to a request given up
+	ended     // the WebSocket ended or ends
+)
+
+// deliver is dispatch under m.mu.
+func (m *wsMux) deliver(b []byte, handle uint32, named bool) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var c *wsCall
 	switch {
 	case m.err != nil:
-		return
+		return ended
 	case named && handle != 0:
 		c = m.calls[handle]
 	case len(m.calls) == 1:
@@ -402,18 +421,17 @@ func (m *wsMux) dispatch(b []byte) {
 		}
 	case len(m.calls) > 1:
 		m.failLocked(&lostError{fmt.Errorf("%w: response without a RequestHandle while %d requests wait", ua.StatusBadUnknownResponse, len(m.calls))})
-		return
+		return ended
 	}
 	if c == nil || !c.written {
-		m.logger.Warn("wss: response to no waiting request dropped", "request_handle", handle)
-		return
-	}
-	if c.abandoned {
-		m.logger.Debug("wss: response to a request given up dropped", "request_handle", c.handle)
-	} else {
-		c.resp <- b
+		return dropped
 	}
 	m.removeLocked(c)
+	if c.abandoned {
+		return late
+	}
+	c.resp <- b
+	return delivered
 }
 
 // exchange sends the encoded request with handle and returns the message that

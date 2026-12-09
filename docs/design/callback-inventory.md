@@ -8,15 +8,15 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | | Sites |
 |---|---:|
-| Application execution points | 1570 |
-| Under an internal lock (static or dispatch path) | 590 |
-| On an essential worker (static or dispatch path) | 663 |
-| Violating R1 | 553 |
-| Violating R2 | 911 |
-| R1? (lock only on a function-value path, or reach possible; review) | 449 |
+| Application execution points | 1572 |
+| Under an internal lock (static or dispatch path) | 584 |
+| On an essential worker (static or dispatch path) | 655 |
+| Violating R1 | 547 |
+| Violating R2 | 905 |
+| R1? (lock only on a function-value path, or reach possible; review) | 454 |
 | R2? (reach possible; review) | 53 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 103 |
-| Category hand classified (kinds.go) | 1570 |
+| Category hand classified (kinds.go) | 1572 |
 
 ## By category
 
@@ -26,9 +26,9 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 420 | 190 | 232 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 45 | 10 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 707 | 264 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 709 | 264 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 219 | 30 | 100 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| transport | 219 | 24 | 94 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ## By remediation
 
@@ -41,23 +41,23 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | move out of lock; observational lane | 264 |
 | move out of lock; post-commit dispatch | 10 |
 | move out of lock; staged persistence | 31 |
-| move out of lock; transport deadlines | 45 |
+| move out of lock; transport deadlines | 37 |
 | none (construction time) | 1 |
-| observational lane | 443 |
+| observational lane | 445 |
 | post-commit dispatch | 35 |
 | staged persistence | 33 |
-| transport deadlines | 174 |
+| transport deadlines | 182 |
 
 ## By workstream
 
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
 | 2 | 37 | 18 | 18 |
-| 3 | 627 | 217 | 432 |
+| 3 | 629 | 217 | 432 |
 | 4 | 318 | 123 | 132 |
 | 5 | 132 | 9 | 63 |
 | 6 | 142 | 82 | 87 |
-| 7 | 314 | 104 | 179 |
+| 7 | 314 | 98 | 173 |
 
 ## Locks held at application execution points
 
@@ -67,13 +67,13 @@ Static or dispatch paths only.
 |---|---:|---|
 | `uafx/fxserver.Connections.call` | 144 | authorization, data provider, notification, observational, persistence, transport |
 | `server.Server.importMu` | 114 | authorization, data provider, observational |
-| `opcua.Client.deliverMu` | 112 | authorization, data provider, observational, transport |
 | `server.pubsubState.txn` | 108 | authorization, data provider, notification, observational, persistence, transport |
-| `opcua.Client.subMux` | 101 | authorization, data provider, observational, transport |
-| `monitor.Subscription.mu` | 84 | authorization, data provider, observational, transport |
-| `opcua.Session.activateMu` | 84 | authorization, data provider, observational, transport |
-| `gds.PullClient.mu` | 83 | authorization, data provider, observational, transport |
-| `opcua.dynamicTypes.mu` | 83 | authorization, data provider, observational, transport |
+| `opcua.Client.deliverMu` | 104 | authorization, data provider, observational, transport |
+| `opcua.Client.subMux` | 93 | authorization, data provider, observational, transport |
+| `monitor.Subscription.mu` | 76 | authorization, data provider, observational, transport |
+| `opcua.Session.activateMu` | 76 | authorization, data provider, observational, transport |
+| `gds.PullClient.mu` | 75 | authorization, data provider, observational, transport |
+| `opcua.dynamicTypes.mu` | 75 | authorization, data provider, observational, transport |
 | `server.FileDirectory.mu` | 75 | authorization, data provider, observational |
 | `server.Server.serviceMu` | 75 | authorization, data provider, observational, transport |
 | `server.keyCredentials.change` | 75 | authorization, data provider, observational, transport |
@@ -165,15 +165,15 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | Lock | Taken at | R1 sites | Workstreams |
 |---|---|---:|---|
 | `server.Server.importMu` | server/nodeset2_import.go:46 locked in (*server.Server).ImportNodeSetXML | 113 | 2 3 4 7 |
-| `opcua.Client.deliverMu` | client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo | 89 | 3 4 5 7 |
-| `opcua.Client.subMux` | client_sub.go:240 locked in (*opcua.Client).recreateSubscription | 84 | 3 4 5 7 |
-| `gds.PullClient.mu` | gds/pull.go:53 locked in (*gds.PullClient).Namespace | 75 | 3 4 5 7 |
-| `opcua.dynamicTypes.mu` | client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic | 74 | 3 4 5 7 |
-| `opcua.Session.activateMu` | client.go:2128 locked in (*opcua.Client).sendActivateSession | 73 | 3 4 5 7 |
+| `opcua.Client.deliverMu` | client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo | 83 | 3 4 5 7 |
+| `opcua.Client.subMux` | client_sub.go:240 locked in (*opcua.Client).recreateSubscription | 78 | 3 4 5 7 |
 | `server.Server.serviceMu` | server/service_handlers.go:155 locked in (*server.Server).serve | 70 | 2 3 4 7 |
+| `gds.PullClient.mu` | gds/pull.go:53 locked in (*gds.PullClient).Namespace | 69 | 3 4 5 7 |
+| `opcua.dynamicTypes.mu` | client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic | 68 | 3 4 5 7 |
+| `opcua.Session.activateMu` | client.go:2128 locked in (*opcua.Client).sendActivateSession | 67 | 3 4 5 7 |
 | `uafx/fxserver.ConnectionManager.amu` | uafx/fxserver/cm.go:677 locked in (*uafx/fxserver.ConnectionManager).drain | 65 | 2 3 4 7 |
-| `monitor.Subscription.mu` | monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems | 62 | 3 5 7 |
 | `server.certAlarms.evalMu` | server/push_alarms.go:212 locked in (*server.certAlarms).evaluate | 59 | 2 3 4 7 |
+| `monitor.Subscription.mu` | monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems | 56 | 3 5 7 |
 | `uafx/fxserver.Connections.call` | uafx/fxserver/restore.go:858 locked in (*uafx/fxserver.Connections).RetryRestore | 56 | 2 3 4 5 6 7 |
 | `server.pubsubState.txn` | server/pubsub_group_version.go:89 locked in (*server.Server).HoldPubSubConfiguration | 52 | 2 3 4 5 6 7 |
 | `uafx/fxserver.Connections.health` | uafx/fxserver/endpoint.go:379 locked in (*uafx/fxserver.Connections).writeHealth | 50 | 2 3 4 |
@@ -493,8 +493,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `io.ReadCloser.Read` | 72 | transport |
 | `io.Reader.Read` | 116 | transport |
 | `io.Writer.Write` | 2 | transport |
-| `log/slog.Handler.Enabled` | 672 | observational |
-| `log/slog.Handler.Handle` | 669 | observational |
+| `log/slog.Handler.Enabled` | 674 | observational |
+| `log/slog.Handler.Handle` | 671 | observational |
 | `log/slog.Handler.WithAttrs` | 2 | observational |
 | `log/slog.Handler.WithGroup` | 1 | observational |
 | `net.Addr.Network` | 12 | transport |
@@ -1209,8 +1209,8 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uafx/fxserver/storedvars.go:271 | `(*uafx/fxserver.Connections).storeLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | uafx/fxserver/storedvars.go:382 | `(*uafx/fxserver.persistence).writeStoredLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s |  |
 | uasc/https.go:413 | `(*uasc.SecureChannel).exchange` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:461 | `(*uasc.SecureChannel).exchange` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/json.go:293 | `(*uasc.SecureChannel).exchangeWebSocket` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:465 | `(*uasc.SecureChannel).exchange` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/json_ws.go:550 | `(*uasc.SecureChannel).exchangeWebSocket` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
 | uasc/message.go:193 | `(*uasc.Message).encodeChunks` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
 | uasc/secure_channel.go:386 | `(*uasc.SecureChannel).dispatcher$2` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher |
 | uasc/secure_channel.go:420 | `(*uasc.SecureChannel).dispatcher` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher |
@@ -1549,7 +1549,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uafx/fxstore/domain.go:501 | `(*uafx/fxstore.Domain).confirmLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxserver.persistence.mu` s, `uafx/fxstore.Domain.mu` s | UAFX connection monitor; UAFX log store writer |
 | uafx/fxstore/file.go:249 | `(*uafx/fxstore.FileStore).read` | `io.ReadCloser.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` d, `server.pubsubState.txn` d, `server/pubsubstore.Store.mu` d, `server/pushstore.Store.mu` d, `server/rolestore.Store.mu` d, `uafx/fxcm.Manager.sksStep` d, `uafx/fxcm.persistence.mu` d, `uafx/fxcm.set.mu` d, `uafx/fxserver.ConnectionManager.mu` d, `uafx/fxserver.Connections.call` d, `uafx/fxserver.persistence.mu` d, `uafx/fxstore.Domain.mu` d, `uafx/fxstore.FileStore.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
 
-### Workstream 7 (179 sites)
+### Workstream 7 (173 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -1623,12 +1623,6 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | internal/websocket/handshake.go:113 | `internal/websocket.clientHandshake` | `net.Conn.Write` | transport | R1? R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
 | internal/websocket/handshake.go:119 | `internal/websocket.clientHandshake` | `io.Reader.Read`, `net.Conn.Read` | transport | R1? R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
 | internal/websocket/handshake.go:123 | `internal/websocket.clientHandshake` | `io.ReadCloser.Close`, `net.Conn.Close` | transport | R1? R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
-| internal/websocket/websocket.go:194 | `(*internal/websocket.Conn).nextFrame` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| internal/websocket/websocket.go:208 | `(*internal/websocket.Conn).nextFrame` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| internal/websocket/websocket.go:214 | `(*internal/websocket.Conn).nextFrame` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| internal/websocket/websocket.go:231 | `(*internal/websocket.Conn).nextFrame` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| internal/websocket/websocket.go:270 | `(*internal/websocket.Conn).control` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| internal/websocket/websocket.go:329 | `(*internal/websocket.Conn).ReadMessage` | `io.ReadCloser.Read`, `io.Reader.Read`, `net.Conn.Read`, +1 | transport | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
 | monitor/subscription.go:241 | `(*monitor.Subscription).deliver` | `(*monitor.NodeMonitor).Subscribe param 2` | notification | R2 |  | monitor delivery pump |
 | ua/buffer.go:355 | `(*ua.Buffer).WriteStruct` | `ua.BinaryEncoder.Encode` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s, `server.Condition.emitMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.pubsubState.txn` s, `uafx/fxcm.Manager.mu` d, `uafx/fxcm.persistence.mu` d, `uafx/fxcm.set.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` s, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +22 |
 | ua/dynamic_json.go:43 | `(*ua.jsonDecoder).dynamicType` | `ua.WithDynamicTypes param 0` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s*, `pubsub/uadp.rawTypes.mu` s | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); SKS key source loop; +7 |
@@ -1720,9 +1714,9 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uasc/https.go:359 | `(*uasc.SecureChannel).sendDirect` | `ua.Request.Header` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
 | uasc/https.go:380 | `(*uasc.SecureChannel).sendDirect` | `(*opcua.Client).Send param 2`, `(*uasc.SecureChannel).SendRequest param 3`, `(*uasc.SecureChannel).SendRequestWithTimeout param 4` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
 | uasc/https.go:384 | `(*uasc.SecureChannel).sendDirect` | `(*opcua.Client).Send param 2`, `(*uasc.SecureChannel).SendRequest param 3`, `(*uasc.SecureChannel).SendRequestWithTimeout param 4` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:488 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Close`, `io.ReadCloser.Read`, `io.Reader.Read`, +7 | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:492 | `(*uasc.SecureChannel).postHTTPS$1` | `io.ReadCloser.Close`, `net.Conn.Close` | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:494 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Read` | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:492 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Close`, `io.ReadCloser.Read`, `io.Reader.Read`, +7 | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:496 | `(*uasc.SecureChannel).postHTTPS$1` | `io.ReadCloser.Close`, `net.Conn.Close` | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:498 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Read` | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
 | uasc/secure_channel.go:881 | `(*uasc.SecureChannel).readChunk` | `uasc.Config.OpenSecureChannelAdmission` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
 | uasc/secure_channel.go:889 | `(*uasc.SecureChannel).readChunk` | `uasc.Config.LocalIdentity` | data provider | R2 |  | client secure channel receive dispatcher; server connection receive loop |
 | uasc/secure_channel.go:1259 | `(*uasc.SecureChannel).handleOpenSecureChannelRequest$1` | `uasc.Config.OpenSecureChannelHook` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |

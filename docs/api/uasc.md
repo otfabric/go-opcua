@@ -74,13 +74,14 @@ const (
 	// with status 1009 (Part 6 §7.5.2).
 	MaxWebSocketJSONMessageSize = MaxHTTPSMessageSize
 
-	// maxIdleWebSockets is the number of idle WebSockets a wss-uajson
-	// channel keeps for the next requests.
+	// maxWebSocketRequests is the number of requests of a wss-uajson
+	// channel that may wait for their responses at the same time, the ones
+	// given up whose responses have not come yet included. A request waits
+	// for a free slot before it is sent.
 
-	// webSocketIdleTimeout is how long a wss-uajson channel keeps an idle
-	// WebSocket. It is shorter than the time a server waits for the next
-	// request, so that a request is not sent on a WebSocket the server is
-	// closing.
+	// webSocketWriteTimeout bounds the write of a request that has neither a
+	// timeout nor a deadline. A write that does not complete in time ends the
+	// WebSocket: part of the message may have been sent.
 
 )
 ```
@@ -846,7 +847,11 @@ func NewServerSecureChannel(endpoint string, c *uacp.Conn, cfg *Config, errCh ch
 func NewWebSocketJSONChannel(endpoint string, dialer *uacp.Dialer, cfg *Config, errCh chan<- error) (*SecureChannel, error)
 ```
 
-NewWebSocketJSONChannel returns a client channel to an opc.wss endpoint with the transport profile wss-uajson (Part 6 §7.5.2). There is no secure conversation: every request is a JSON message sent over a TLS secured WebSocket with the sub-protocol opcua+uajson, which dialer opens with its TLSConfig, and the next message on that WebSocket is the response. A WebSocket carries one request at a time, so a server that serves the requests of a WebSocket one after the other does not hold the others up behind a Publish request: the channel opens another WebSocket while all are busy, and keeps up to 8 idle ones for the next requests. Open does nothing, the WebSockets are opened when needed.
+NewWebSocketJSONChannel returns a client channel to an opc.wss endpoint with the transport profile wss-uajson (Part 6 §7.5.2). There is no secure conversation: every request is a JSON message sent over a TLS secured WebSocket with the sub-protocol opcua+uajson, which dialer opens with its TLSConfig.
+
+The channel has one WebSocket, opened by the first request, and it stands for the channel as the TCP connection of a secure conversation does: a session activated on the channel stays on that WebSocket. Several requests may wait for their responses on it at the same time, so a Publish request that waits for a notification holds up no other request at a server that serves the requests of a WebSocket concurrently. Each response names its request with the RequestHandle of its ResponseHeader (Part 4 §7.33). A server that serves the requests of a WebSocket one after the other answers a request sent behind a waiting Publish only after that Publish.
+
+Up to 64 requests wait for their responses at the same time; the others wait for one of them to end. A request given up, by its context or its timeout, keeps its RequestHandle until its response comes, so that the response cannot be taken for that of a later request with the same handle. When the WebSocket ends, the requests waiting on it fail as on a closed TCP connection, errCh receives the loss, and the channel takes no other request: the client recovers with a new channel and activates the session on it. The requests that were waiting are not sent again.
 
 cfg must have the security policy None and the mode None: unlike HTTPS a WebSocket cannot name a policy for the session signatures. errCh receives the errors that ask for recovery, as for NewHTTPSChannel.
 
