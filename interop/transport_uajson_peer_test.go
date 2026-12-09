@@ -86,8 +86,9 @@ func dialJSONTransportClient(t *testing.T, url, profile string, user bool, opts 
 // opc.wss with the sub-protocol opcua+uajson.
 //
 // A known incompatibility, scoped to this pair and to subscriptions
-// (go-opcua#189, OPCFoundation/UA-.NETStandard#5293): UA-.NETStandard 2.0.3
-// gives every opcua+uajson WebSocket a SecureChannel of its own and rejects
+// (go-opcua#190, go-opcua#189, OPCFoundation/UA-.NETStandard#5293): the
+// UA-.NETStandard 2.0.3 server gives every opcua+uajson WebSocket a
+// SecureChannel of its own and rejects
 // a request of a session that arrives on another WebSocket than the one the
 // session was activated on. The go-opcua client sends a request on a second
 // WebSocket while a Publish waits on the first. Part 4 §5.7.3.1 ties a
@@ -103,7 +104,7 @@ func TestDotnetServer_Transport_WSSJSON(t *testing.T) {
 	c := dialJSONTransportClient(t, h.wss, ua.TransportProfileWSSJSON, false)
 	ns := exerciseTransportServices(t, c)
 	if bound {
-		t.Skip("known incompatibility (go-opcua#189): UA-.NETStandard 2.0.3 rejects a request of a session on a second " +
+		t.Skip("known incompatibility (go-opcua#190): UA-.NETStandard 2.0.3 rejects a request of a session on a second " +
 			"opcua+uajson WebSocket with Bad_SecureChannelIdInvalid, and a go-opcua subscription uses a second WebSocket " +
 			"while a Publish waits; Read, Write and Browse passed")
 	}

@@ -33,7 +33,7 @@ The interop suite runs against opcua-interop v0.25.0: UA-.NETStandard 2.0.3, nod
   probe and then skips the subscription; it fails once a pinned release no longer binds. The row
   is unsupported. Part 4 §5.7.3.1 and Part 6 §7.5 leave open whether a session may use several
   such WebSockets: the client design is under review in go-opcua#189, reported upstream as
-  OPCFoundation/UA-.NETStandard#5293.
+  OPCFoundation/UA-.NETStandard#5293 and tracked in go-opcua#190.
 
 ### Documentation
 
