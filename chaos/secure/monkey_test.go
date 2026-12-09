@@ -193,6 +193,15 @@ var workerOps = [...]string{"read", "readBlob", "readBlob", "write", "writeBig",
 // worker issues random service calls on c until stop is closed. Every result
 // is verified: on a secured channel a response is either authentic or the
 // call fails.
+// closing reports whether res is the result of a Method the server did not
+// call because it was closing (the server restart fault): Bad_Shutdown, "The
+// operation was cancelled because the application is shutting down", without
+// output arguments. The Method was not executed, which is no invariant
+// broken; any other result of a Method that was not executed once is.
+func closing(res *ua.CallMethodResult) bool {
+	return res.StatusCode == ua.StatusBadShutdown && len(res.OutputArguments) == 0
+}
+
 func (s *scenario) worker(c *opcua.Client, rng *rand.Rand, stop <-chan struct{}) {
 	var cur *churn
 	defer func() {
@@ -271,6 +280,9 @@ func (s *scenario) worker(c *opcua.Client, rng *rand.Rand, stop <-chan struct{})
 				if err != nil {
 					return err
 				}
+				if closing(res) {
+					return res.StatusCode
+				}
 				if res.StatusCode != ua.StatusOK || len(res.OutputArguments) != 1 || res.OutputArguments[0].Value() != n*n {
 					return fmt.Errorf("INVARIANT: call(%d) returned %v %v (response of another request?)", n, res.StatusCode, res.OutputArguments)
 				}
@@ -281,6 +293,9 @@ func (s *scenario) worker(c *opcua.Client, rng *rand.Rand, stop <-chan struct{})
 				res, err := c.CallMethod(ctx, s.e.objectsID(), s.e.onceID(), n)
 				if err != nil {
 					return err
+				}
+				if closing(res) {
+					return res.StatusCode
 				}
 				if res.StatusCode != ua.StatusOK || len(res.OutputArguments) != 1 || res.OutputArguments[0].Value() != n {
 					return fmt.Errorf("INVARIANT: once(%d) returned %v %v", n, res.StatusCode, res.OutputArguments)

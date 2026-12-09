@@ -119,8 +119,14 @@ func TestDelivery_SlowConsumerQueued(t *testing.T) {
 				requireValues(t, queuedCh, seq)
 			}
 			// The requests sent after the last message carry its
-			// acknowledgement.
-			for seq := uint32(7); len(acked) < 6 && seq < 20; seq++ {
+			// acknowledgement. Which of them does is not known: the
+			// goroutine of the request that took an acknowledgement can
+			// be held up while those of the other outstanding requests,
+			// without it, are answered. The test answers until every one
+			// has come, each once.
+			deadline := time.Now().Add(recoveryTimeout)
+			for seq := uint32(7); len(acked) < 6; seq++ {
+				require.True(t, time.Now().Before(deadline), "acknowledged: %v", acked)
 				p := o.receive(fast.SubscriptionID, dataMsg(seq), seq)
 				ackedOf(acked, slow.SubscriptionID, p)
 				p.finish()
