@@ -87,8 +87,11 @@ func (s *MonitoredItemService) removeItemsNeedsLock(items []*MonitoredItem) {
 			s.SubService.srv.eventItems.unregister(item.ID)
 		}
 		if item.Sub != nil {
-			// The events of the item are discarded with it.
+			// The events of the item are discarded with it, and so are its
+			// links.
 			item.Sub.dropEventQueue(item)
+			item.Sub.chargeTriggerLinks(-len(item.triggers))
+			item.triggers = nil
 		}
 		item.release()
 		if item.pooled {
@@ -104,15 +107,20 @@ func (s *MonitoredItemService) removeItemsNeedsLock(items []*MonitoredItem) {
 	if len(gone) == 0 {
 		return
 	}
-	// The links of a deleted item go with it, and so do the links of other
-	// items to it (Part 4 §5.13.6: deleting an item deletes its links).
+	// The links of a deleted item went with it, and so do the links of other
+	// items to it: "When a MonitoredItem is deleted, its triggered item links
+	// are also deleted" (Part 4 §5.13.6.1), and when an item to report is
+	// deleted "the triggering link is also deleted" (§5.13.1.6).
 	for k := range subs {
 		for _, m := range s.Subs[k] {
 			if m == nil || len(m.triggers) == 0 {
 				continue
 			}
 			for g := range gone {
-				delete(m.triggers, g.ID)
+				if _, ok := m.triggers[g.ID]; ok {
+					delete(m.triggers, g.ID)
+					m.Sub.chargeTriggerLinks(-1)
+				}
 			}
 		}
 	}
@@ -1266,28 +1274,68 @@ func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.Secur
 	// processed before the linksToAdd" (§5.13.5.2, Table 72), so a link
 	// named in both lists exists afterwards. Each list of results has "the
 	// size and order" of its own list in the request.
+	//
+	// The links are worked out before any is changed: a request after which
+	// the subscription would have more links than
+	// WithMaxTriggeringLinksPerSubscription allows is refused as a whole
+	// with Bad_TooManyOperations, "The request could not be processed because
+	// it specified too many operations" (Part 4 §5.13.5.3, Table 73; §7.38.2,
+	// Table 178), and so is one that adds links while the memory of the
+	// subscriptions is used up, with Bad_OutOfMemory ("Not enough memory to
+	// complete the operation", Table 178; "Common StatusCodes are defined in
+	// 7.38", §5.13.5.3). Neither changes a link. Table 74 has no result of an
+	// operation for a link that is refused for a limit.
 	linked := func(id uint32) bool { return s.itemOf(sub, id) != nil }
+	removed := map[uint32]struct{}{}
 	removeResults := make([]ua.StatusCode, len(req.LinksToRemove))
 	for i, linkID := range req.LinksToRemove {
-		if _, ok := triggerItem.triggers[linkID]; !ok || !linked(linkID) {
+		_, ok := triggerItem.triggers[linkID]
+		if _, twice := removed[linkID]; !ok || twice || !linked(linkID) {
 			removeResults[i] = ua.StatusBadMonitoredItemIDInvalid
 			continue
 		}
-		delete(triggerItem.triggers, linkID)
+		removed[linkID] = struct{}{}
 		removeResults[i] = ua.StatusOK
 	}
+	added := map[uint32]struct{}{}
 	addResults := make([]ua.StatusCode, len(req.LinksToAdd))
 	for i, linkID := range req.LinksToAdd {
 		if !linked(linkID) {
 			addResults[i] = ua.StatusBadMonitoredItemIDInvalid
 			continue
 		}
-		if triggerItem.triggers == nil {
-			triggerItem.triggers = make(map[uint32]struct{})
+		_, has := triggerItem.triggers[linkID]
+		if _, gone := removed[linkID]; !has || gone {
+			added[linkID] = struct{}{}
 		}
-		triggerItem.triggers[linkID] = struct{}{}
 		addResults[i] = ua.StatusOK
 	}
+	if more := len(added) - len(removed); more > 0 {
+		srv, st := s.SubService.srv, ua.StatusOK
+		switch {
+		case sub.triggerLinks+more > srv.cfg.triggeringLinksPerSubscriptionLimit():
+			st = ua.StatusBadTooManyOperations
+			srv.limitHit(limTriggeringLinkRejected, "", len(added))
+		case !srv.admits():
+			st = ua.StatusBadOutOfMemory
+			srv.limitHit(limAdmissionRejected, "", len(added))
+		}
+		if st != ua.StatusOK {
+			return &ua.SetTriggeringResponse{
+				ResponseHeader: responseHeader(req.RequestHeader.RequestHandle, st),
+			}, nil
+		}
+	}
+	for linkID := range removed {
+		delete(triggerItem.triggers, linkID)
+	}
+	if len(added) > 0 && triggerItem.triggers == nil {
+		triggerItem.triggers = make(map[uint32]struct{}, len(added))
+	}
+	for linkID := range added {
+		triggerItem.triggers[linkID] = struct{}{}
+	}
+	sub.chargeTriggerLinks(len(added) - len(removed))
 	// A triggered item that already holds samples is reported with the next
 	// notification of its trigger: wake Publish if the trigger has one queued.
 	if len(triggerItem.queue) > 0 && triggerItem.Mode == ua.MonitoringModeReporting {
@@ -1304,6 +1352,14 @@ func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.Secur
 		RemoveResults:         removeResults,
 		RemoveDiagnosticInfos: []*ua.DiagnosticInfo{},
 	}, nil
+}
+
+// chargeTriggerLinks adds n, which may be negative, to the triggering links
+// of the subscription and to what it holds of the memory budget (about
+// triggeringLinkBytes each). Caller must hold MonitoredItemService.Mu.
+func (s *Subscription) chargeTriggerLinks(n int) {
+	s.triggerLinks += n
+	s.poolCharge(int64(n) * triggeringLinkBytes)
 }
 
 // DeleteMonitoredItems implements the OPC UA DeleteMonitoredItems service.

@@ -20,6 +20,16 @@ const (
 	// item holds: a QueueSize is revised to as many events of its
 	// SelectClauses, those that fill the default QueueSize at least.
 	maxQueuedEventFields = 1 << 20
+	// triggeringLinksPerItem is the default of
+	// WithMaxTriggeringLinksPerSubscription, in links per monitored item that
+	// WithMaxMonitoredItemsPerSubscription allows.
+	triggeringLinksPerItem = 4
+	// triggeringLinkBytes is about how many bytes of memory a triggering
+	// link takes, as WithMaxQueuedBytes counts it: a link is an entry of the
+	// links of its triggering item, from about 12 bytes with many links of
+	// one item to about 34 with four of each (measured on darwin/arm64 with
+	// go1.27), and the first link of an item allocates the set (about 130).
+	triggeringLinkBytes = 32
 )
 
 // WithMaxMonitoredItems sets how many monitored items the server keeps at a
@@ -61,6 +71,37 @@ func WithMaxMonitoredItemsPerSession(n int) Option {
 		s.maxMonitoredItemsPerSession = n
 		return nil
 	}
+}
+
+// WithMaxTriggeringLinksPerSubscription sets how many triggering links the
+// monitored items of one subscription may have together (SetTriggering, Part
+// 4 §5.13.1.6 and §5.13.5). A link is one item to report of one triggering
+// item. A SetTriggering request after which the subscription would have more
+// links than that is refused as a whole with Bad_TooManyOperations (Part 4
+// §5.13.5.3, Table 73) and changes nothing; removing links, and deleting
+// monitored items, which deletes their links and the links to them, makes
+// room again. The links also count towards WithMaxQueuedBytes, about 32
+// bytes each. The spec defines no ServerCapabilities variable for this
+// limit.
+//
+// The default is four links per monitored item that
+// WithMaxMonitoredItemsPerSubscription allows: 40000 with its default. Zero
+// or a negative value selects the default.
+func WithMaxTriggeringLinksPerSubscription(n int) Option {
+	return func(s *serverConfig) error {
+		s.maxTriggeringLinksPerSub = n
+		return nil
+	}
+}
+
+// triggeringLinksPerSubscriptionLimit returns the limit of
+// WithMaxTriggeringLinksPerSubscription.
+func (s *serverConfig) triggeringLinksPerSubscriptionLimit() int {
+	def := math.MaxInt
+	if items := s.monitoredItemsPerSubscriptionLimit(); items <= math.MaxInt/triggeringLinksPerItem {
+		def = items * triggeringLinksPerItem
+	}
+	return limitOrDefault(s.maxTriggeringLinksPerSub, def)
 }
 
 func (s *serverConfig) monitoredItemLimit() int {

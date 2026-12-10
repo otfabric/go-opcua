@@ -227,6 +227,7 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `pending_session_evicted` | A session that was not activated is closed to make room for a new one |
 | `subscription_rejected` | CreateSubscription, or a TransferSubscriptions result, is Bad_TooManySubscriptions |
 | `monitored_item_rejected` | A CreateMonitoredItems item is Bad_TooManyMonitoredItems |
+| `triggering_link_rejected` | A SetTriggering request is Bad_TooManyOperations: its subscription would have more links than `WithMaxTriggeringLinksPerSubscription`; once per link it would have added |
 | `continuation_point_rejected` | A Browse or HistoryRead operation is Bad_NoContinuationPoints, or a QueryFirst is Bad_OutOfMemory because its continuation point does not fit the memory limits |
 | `continuation_point_evicted` | A continuation point of an earlier request of the session is freed for a new one |
 | `publish_request_evicted` | A queued Publish request is answered Bad_TooManyPublishRequests to make room |
@@ -235,7 +236,7 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `retransmission_discarded` | The retransmission queue of a session drops an unacknowledged NotificationMessage |
 | `request_refused` | A request on `opc.https` or `opcua+uajson` is refused before it is served: HTTP 503 (too many being read), HTTP 413 (body above 2 MiB), Bad_ResourceUnavailable (too many of its client wait) |
 | `file_handle_rejected` | Open of a FileType object fails with Bad_TooManyOperations (`FileConfig.MaxHandles`) |
-| `admission_rejected` | CreateSubscription, or an item of CreateMonitoredItems, is Bad_OutOfMemory: the memory of the subscriptions (`WithMaxQueuedBytes`) is used up |
+| `admission_rejected` | CreateSubscription, an item of CreateMonitoredItems, or a SetTriggering request that adds links (once per link), is Bad_OutOfMemory: the memory of the subscriptions (`WithMaxQueuedBytes`) is used up |
 | `request_backpressure` | A request waits before it is served because the requests in flight of the server reached `WithMaxRequestsInFlight` or `WithMaxRequestBytesInFlight`; its connection is not read meanwhile. Nothing is refused |
 | `handshake_delayed` | An OpenSecureChannel, TLS handshake, CreateSession or ActivateSession waited for a token of `WithHandshakeRate` and then went ahead (a renewal that waited 10 s in vain too) |
 | `handshake_refused` | One of them found no token in time: OpenSecureChannel `Bad_TcpServerTooBusy`, the TLS handshake failed, CreateSession or ActivateSession `Bad_ResourceUnavailable` |

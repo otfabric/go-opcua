@@ -950,6 +950,11 @@ type Subscription struct {
 	// poolBytes is what the subscription holds of the memory budget of the
 	// server (queue_pool.go).
 	poolBytes atomic.Int64
+	// triggerLinks is the number of the triggering links of the items of the
+	// subscription (SetTriggering), which
+	// WithMaxTriggeringLinksPerSubscription bounds. Guarded by
+	// MonitoredItemService.Mu.
+	triggerLinks int
 
 	// durable is set by SetSubscriptionDurable (subscription_durable.go):
 	// the subscription has the lifetime and queue sizes of a durable

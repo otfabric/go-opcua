@@ -256,6 +256,16 @@ func (s *serverConfig) localeIDArray() []string {
 //     queues": the largest QueueSize CreateMonitoredItems and
 //     ModifyMonitoredItems grant a data MonitoredItem (maxDataQueueSize);
 //
+// and the Optional MaxSelectClauseParameters and MaxWhereClauseParameters,
+// "the maximum number of EventField SelectClause Parameters" and "of
+// EventField WhereClause Parameters the Server can support for an
+// EventFilter": the SelectClauses (maxSelectClauses) and the elements of the
+// WhereClause (maxFilterElements) of an EventFilter beyond which
+// CreateMonitoredItems and ModifyMonitoredItems refuse it
+// (largeEventFilter). The elements are what UA-.NETStandard publishes as
+// MaxWhereClauseParameters too; the WhereClause also has at most
+// maxFilterOperands operands in all;
+//
 // and the Optional ConformanceUnits, "the set of conformance units the Server
 // supports", from WithConformanceUnits or computed (conformanceUnitArray).
 func (s *Server) bindServerCapabilities() {
@@ -271,6 +281,8 @@ func (s *Server) bindServerCapabilities() {
 		{id.ServerServerCapabilitiesMaxStringLength, func() any { return requestMessageLimit() }},
 		{id.ServerServerCapabilitiesMaxByteStringLength, func() any { return requestMessageLimit() }},
 		{id.ServerServerCapabilitiesMaxMonitoredItemsQueueSize, func() any { return s.cfg.maxDataQueueSize() }},
+		{id.ServerServerCapabilitiesMaxSelectClauseParameters, func() any { return uint32(maxSelectClauses) }},
+		{id.ServerServerCapabilitiesMaxWhereClauseParameters, func() any { return uint32(maxFilterElements) }},
 		{id.ServerServerCapabilitiesConformanceUnits, func() any { return s.cfg.conformanceUnitArray() }},
 	} {
 		n := s.ownNode(c.nodeID)
