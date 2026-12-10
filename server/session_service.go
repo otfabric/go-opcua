@@ -82,6 +82,15 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 		}
 	}
 
+	// "This number shall have a length between 32 and 128 bytes inclusive.
+	// The Server shall check the length" (Part 4 §5.7.2.2, clientNonce), and
+	// return Bad_NonceInvalid "if the length is less than 32 bytes or greater
+	// than 128 bytes" (§5.7.2.3).
+	if !clientNonceValid(sc, req.ClientNonce) {
+		s.srv.cfg.logger.Warn("CreateSession rejected: a client nonce of the wrong length", "length", len(req.ClientNonce))
+		return nil, ua.StatusBadNonceInvalid
+	}
+
 	// "If the SecurityMode is not None, the Server shall verify that this
 	// ApplicationInstanceCertificate is the same as the one it used to create
 	// the SecureChannel" (Part 4 §5.7.2.2). The channels of opc.https and
@@ -1250,4 +1259,16 @@ func subjectName(cert []byte) string {
 		name = append(name, pkix.RelativeDistinguishedNameSET{attr})
 	}
 	return name.String()
+}
+
+// clientNonceValid reports whether the ClientNonce of CreateSession has a
+// length of 32 to 128 bytes (Part 4 §5.7.2.2). On a channel without security
+// a null nonce is accepted too, a library interpretation: nothing is signed
+// with it there, and the client accepts a null ServerNonce there for the
+// same reason (docs/interop-gaps.md).
+func clientNonceValid(sc *uasc.SecureChannel, nonce []byte) bool {
+	if len(nonce) == 0 && (sc == nil || sc.SecurityMode() == ua.MessageSecurityModeNone) {
+		return true
+	}
+	return len(nonce) >= 32 && len(nonce) <= 128
 }

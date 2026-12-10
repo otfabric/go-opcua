@@ -31,7 +31,7 @@ func TestSessionService_ActivateSession_RejectedKeepsIdentity(t *testing.T) {
 			RequestHeader:           reqHeader(),
 			EndpointURL:             "opc.tcp://localhost:4840",
 			RequestedSessionTimeout: 5000,
-			ClientNonce:             []byte("n"),
+			ClientNonce:             make([]byte, 32),
 		}, 1)
 		require.NoError(t, err)
 		return resp.(*ua.CreateSessionResponse).AuthenticationToken
@@ -84,7 +84,7 @@ func TestSessionService_ActivateSession_TokenTypeOffered(t *testing.T) {
 		RequestHeader:           reqHeader(),
 		EndpointURL:             "opc.tcp://localhost:4840",
 		RequestedSessionTimeout: 5000,
-		ClientNonce:             []byte("n"),
+		ClientNonce:             make([]byte, 32),
 	}, 1)
 	require.NoError(t, err)
 	token := resp.(*ua.CreateSessionResponse).AuthenticationToken

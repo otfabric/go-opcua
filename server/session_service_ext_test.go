@@ -67,7 +67,7 @@ func TestSessionService_CreateSession_TimeoutClamping(t *testing.T) {
 				RequestHeader:           reqHeader(),
 				EndpointURL:             "opc.tcp://localhost:4840",
 				RequestedSessionTimeout: tc.req,
-				ClientNonce:             []byte("client-nonce"),
+				ClientNonce:             []byte("client-nonce-client-nonce-client-"),
 				ClientCertificate:       nil,
 			}
 			resp, err := svc.CreateSession(context.Background(), sc, req, 1)
@@ -107,7 +107,7 @@ func TestSessionService_CreateSession_EndpointsForOtherURL(t *testing.T) {
 				RequestHeader:           reqHeader(),
 				EndpointURL:             tc.url,
 				RequestedSessionTimeout: 5000,
-				ClientNonce:             []byte("n"),
+				ClientNonce:             make([]byte, 32),
 			}, 1)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, resp.(*ua.CreateSessionResponse).ServerEndpoints)
@@ -133,7 +133,7 @@ func TestSessionService_CreateSession_ClientCertRejected(t *testing.T) {
 		RequestedSessionTimeout: 5000,
 		ClientCertificate:       cert,
 		ClientDescription:       &ua.ApplicationDescription{ApplicationURI: "urn:otfabric:server:test"},
-		ClientNonce:             []byte("n"),
+		ClientNonce:             make([]byte, 32),
 	}
 	sc := uasc.NewCryptoChannel(&uasc.Config{
 		SecurityMode:      ua.MessageSecurityModeSignAndEncrypt,
@@ -179,7 +179,7 @@ func TestSessionService_CreateSession_NoneIgnoresClientCert(t *testing.T) {
 		EndpointURL:             "opc.tcp://localhost:4840",
 		RequestedSessionTimeout: 5000,
 		ClientCertificate:       []byte("not trusted"),
-		ClientNonce:             []byte("n"),
+		ClientNonce:             make([]byte, 32),
 	}, 1)
 	require.NoError(t, err)
 	sess := srv.sb.Session(resp.(*ua.CreateSessionResponse).AuthenticationToken)
@@ -215,7 +215,7 @@ func TestSessionService_ActivateSession_UnknownAndUsername(t *testing.T) {
 		RequestHeader:           reqHeader(),
 		EndpointURL:             "opc.tcp://localhost:4840",
 		RequestedSessionTimeout: 5000,
-		ClientNonce:             []byte("n"),
+		ClientNonce:             make([]byte, 32),
 	}, 1)
 	require.NoError(t, err)
 	cs := createResp.(*ua.CreateSessionResponse)
@@ -269,7 +269,7 @@ func TestSessionService_CloseSession_ReleasesHistoryCP(t *testing.T) {
 		RequestHeader:           reqHeader(),
 		EndpointURL:             "opc.tcp://localhost:4840",
 		RequestedSessionTimeout: 5000,
-		ClientNonce:             []byte("n"),
+		ClientNonce:             make([]byte, 32),
 	}, 1)
 	require.NoError(t, err)
 	token := createResp.(*ua.CreateSessionResponse).AuthenticationToken
@@ -443,4 +443,37 @@ func testUserCert(t *testing.T) (*rsa.PrivateKey, []byte) {
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	require.NoError(t, err)
 	return key, der
+}
+
+// TestSessionService_CreateSession_ClientNonce: "This number shall have a
+// length between 32 and 128 bytes inclusive. The Server shall check the
+// length" (Part 4 §5.7.2.2), with Bad_NonceInvalid (§5.7.2.3). Over a
+// channel without security a null nonce is accepted (library
+// interpretation), but not a short one.
+func TestSessionService_CreateSession_ClientNonce(t *testing.T) {
+	srv := newTestServer()
+	srv.endpoints = []*ua.EndpointDescription{{EndpointURL: "opc.tcp://localhost:4840/"}}
+	svc := &SessionService{srv: srv}
+	create := func(nonce []byte) ua.StatusCode {
+		resp, err := svc.CreateSession(context.Background(), scNone(), &ua.CreateSessionRequest{
+			RequestHeader: reqHeader(), EndpointURL: "opc.tcp://localhost:4840", RequestedSessionTimeout: 5000, ClientNonce: nonce,
+		}, 1)
+		if err != nil {
+			var sc ua.StatusCode
+			require.ErrorAs(t, err, &sc)
+			return sc
+		}
+		return resp.(*ua.CreateSessionResponse).ResponseHeader.ServiceResult
+	}
+	for n, want := range map[int]ua.StatusCode{0: ua.StatusOK, 1: ua.StatusBadNonceInvalid, 31: ua.StatusBadNonceInvalid, 32: ua.StatusOK, 128: ua.StatusOK, 129: ua.StatusBadNonceInvalid} {
+		require.Equal(t, want, create(make([]byte, n)), "%d bytes", n)
+	}
+	require.Equal(t, ua.StatusOK, create(nil), "a null nonce over None")
+
+	secure := uasc.NewCryptoChannel(&uasc.Config{SecurityMode: ua.MessageSecurityModeSign, SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256})
+	for _, n := range []int{0, 31, 129} {
+		require.False(t, clientNonceValid(secure, make([]byte, n)), "%d bytes with security", n)
+	}
+	require.True(t, clientNonceValid(secure, make([]byte, 32)))
+	require.True(t, clientNonceValid(nil, nil))
 }

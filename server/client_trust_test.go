@@ -140,7 +140,7 @@ func TestCreateSession_CertificateAudit(t *testing.T) {
 		RequestedSessionTimeout: 5000,
 		ClientCertificate:       p.IssuedCert,
 		ClientDescription:       &ua.ApplicationDescription{ApplicationURI: testpki.ClientAppURI},
-		ClientNonce:             []byte("n"),
+		ClientNonce:             make([]byte, 32),
 	})
 	require.Equal(t, ua.StatusBadSecurityChecksFailed, resp.Header().ServiceResult)
 	settle(srv)

@@ -80,7 +80,7 @@ func TestIssuedTokenMovesSession(t *testing.T) {
 
 	create := func(sc *uasc.SecureChannel) *ua.NodeID {
 		resp, err := svc.CreateSession(ctx, sc, &ua.CreateSessionRequest{
-			RequestHeader: reqHeader(), EndpointURL: "opc.tcp://localhost:4840", RequestedSessionTimeout: 5000, ClientNonce: []byte("n"),
+			RequestHeader: reqHeader(), EndpointURL: "opc.tcp://localhost:4840", RequestedSessionTimeout: 5000, ClientNonce: make([]byte, 32),
 		}, 1)
 		require.NoError(t, err)
 		return resp.(*ua.CreateSessionResponse).AuthenticationToken
