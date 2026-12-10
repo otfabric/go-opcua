@@ -150,13 +150,14 @@ func (s *Server) mayStillWrite(ctx context.Context, sc *uasc.SecureChannel, sess
 	if !s.sb.has(sess) {
 		return ua.StatusBadSessionClosed, noDone
 	}
+	// The checks are made again for the Variable whose writer j has, and
+	// bound to it. A Variable deleted meanwhile is unknown, also when it
+	// is deleted while the binding is made.
+	bound := s.bindDecision(sess, ua.PermissionTypeWrite, nid)
 	n := s.Node(nid)
 	if n == nil {
 		return ua.StatusBadNodeIDUnknown, noDone
 	}
-	// The checks are made again for the Variable whose writer j has, and
-	// bound to it.
-	bound := s.bindDecision(sess, ua.PermissionTypeWrite, nid)
 	if j.node.tracked && bound.nodes[0] != j.node {
 		return ua.StatusBadUserAccessDenied, noDone
 	}
@@ -165,7 +166,7 @@ func (s *Server) mayStillWrite(ctx context.Context, sc *uasc.SecureChannel, sess
 	}
 	st, done := s.guardWrite(ctx, sess, nid)
 	if st == ua.StatusOK {
-		st = s.holds(&bound, ua.PermissionTypeWrite)
+		st = s.holdsUnlessDeleted(&bound, ua.PermissionTypeWrite)
 	}
 	if st == ua.StatusOK {
 		st = s.checkAccessRestrictions(sc, n)

@@ -103,7 +103,12 @@ type nodeManagementOp struct {
 	// required is the permission that node has to grant, and addNode that the
 	// DefaultRolePermissions of the namespace of created have to grant AddNode.
 	required ua.PermissionType
-	addNode  bool
+	// gone is the status of the operation when node, created or other was
+	// deleted after the decision was made, with none in its place: what the
+	// service has for that node when it does not exist (holdsOrGone), Part 4
+	// §5.8.2.4 to §5.8.5.4.
+	gone    [3]ua.StatusCode
+	addNode bool
 	// controller asks a NodeManagementAccessController.
 	controller func(NodeManagementAccessController, *Session) ua.StatusCode
 }
@@ -126,13 +131,23 @@ func (s *NodeManagementService) checkNodeManagement(ctx context.Context, sc *uas
 	b = s.srv.bindDecision(sess, op.required, op.node, op.created, op.other)
 	st, done = s.decideNodeManagement(ctx, sc, sess, op)
 	if st == ua.StatusOK {
-		if st = s.srv.holds(&b, op.required); st != ua.StatusOK {
+		if st = s.srv.holdsOrGone(&b, op.required, op.gone[:]...); st != ua.StatusOK {
 			done()
 			done = noDone
 		}
 	}
 	return st, done, b
 }
+
+// The statuses of node management operations whose node, created or other
+// node was deleted after their decision (nodeManagementOp.gone): the parent
+// of AddNodes (Part 4 §5.8.2.4), the source and target of AddReferences and
+// DeleteReferences (§5.8.3.4, §5.8.5.4), the node of DeleteNodes (§5.8.4.4).
+var (
+	addNodesGone    = [3]ua.StatusCode{ua.StatusBadParentNodeIDInvalid}
+	referencesGone  = [3]ua.StatusCode{ua.StatusBadSourceNodeIDInvalid, 0, ua.StatusBadTargetNodeIDInvalid}
+	deleteNodesGone = [3]ua.StatusCode{ua.StatusBadNodeIDUnknown, ua.StatusBadNodeIDUnknown}
+)
 
 // The NodeIds of the binding of checkNodeManagement: op.node, op.created (1)
 // and op.other.
@@ -429,6 +444,7 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 			// The Reference to the new Node.
 			required: ua.PermissionTypeAddReference,
 			addNode:  true,
+			gone:     addNodesGone,
 			controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
 				return c.CheckAddNodes(ctx, h, item)
 			},
@@ -449,7 +465,7 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 		default:
 			// The decision of the application on the TypeDefinition is
 			// made without the lock as well.
-			if st := s.srv.holds(&bound, ua.PermissionTypeAddReference); st != ua.StatusOK {
+			if st := s.srv.holdsOrGone(&bound, ua.PermissionTypeAddReference, addNodesGone[:]...); st != ua.StatusOK {
 				results[i] = &ua.AddNodesResult{StatusCode: st}
 				break
 			}
@@ -638,6 +654,7 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 			node:       item.SourceNodeID,
 			required:   ua.PermissionTypeAddReference,
 			permission: ua.PermissionTypeAddReference,
+			gone:       referencesGone,
 			controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
 				return c.CheckAddReferences(ctx, h, item)
 			},
@@ -844,7 +861,7 @@ func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureC
 		if st != ua.StatusOK {
 			return st
 		}
-		if st := s.srv.holds(&bound, ua.PermissionTypeDeleteNode); st != ua.StatusOK {
+		if st := s.srv.holdsOrGone(&bound, ua.PermissionTypeDeleteNode, deleteNodesGone[:]...); st != ua.StatusOK {
 			return st
 		}
 		version = s.srv.boundNode(&vbound, boundChanged, vid)
@@ -878,6 +895,9 @@ func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureC
 			continue
 		}
 		ended, done := s.checkEnd(ctx, sc, sess, src)
+		if ended == ua.StatusBadNodeIDUnknown {
+			continue // deleted meanwhile, with its end of the Reference
+		}
 		if ended != ua.StatusOK {
 			st = ua.StatusUncertainReferenceNotDeleted
 			continue
@@ -899,6 +919,7 @@ func (s *NodeManagementService) checkDelete(ctx context.Context, sc *uasc.Secure
 		node:     item.NodeID,
 		created:  item.NodeID,
 		required: ua.PermissionTypeDeleteNode,
+		gone:     deleteNodesGone,
 		controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
 			return c.CheckDeleteNodes(ctx, h, item)
 		},
@@ -939,7 +960,7 @@ func (s *NodeManagementService) checkEnd(ctx context.Context, sc *uasc.SecureCha
 	}
 	st, done := s.guardNodes(ctx, sess, []*ua.NodeID{nid})
 	if st == ua.StatusOK {
-		if st = s.srv.holds(&b, ua.PermissionTypeRemoveReference); st != ua.StatusOK {
+		if st = s.srv.holdsUnlessDeleted(&b, ua.PermissionTypeRemoveReference); st != ua.StatusOK {
 			done()
 			return st, noDone
 		}
@@ -1040,6 +1061,7 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 			node:       item.SourceNodeID,
 			required:   ua.PermissionTypeRemoveReference,
 			permission: ua.PermissionTypeRemoveReference,
+			gone:       referencesGone,
 			controller: func(c NodeManagementAccessController, h *Session) ua.StatusCode {
 				return c.CheckDeleteReferences(ctx, h, item)
 			},
