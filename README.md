@@ -249,7 +249,7 @@ when to choose one of them.
 Each ledger row is one capability in one direction (go-opcua client to peer
 server, or peer client to go-opcua server), checked by a test against a pinned
 container of the peer from [opcua-interop](https://github.com/otfabric/opcua-interop)
-v0.26.0. `unsupported` rows record what the peer (or its adapter) lacks or where it
+v0.26.1. `unsupported` rows record what the peer (or its adapter) lacks or where it
 deviates from the specification; the test pins that behaviour or skips with the
 reason. `unverified` rows carry the reason they are still open
 ([`interop/GAPS.md`](interop/GAPS.md)).
