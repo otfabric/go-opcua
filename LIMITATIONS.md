@@ -485,6 +485,19 @@ behaviour you may notice, and the deviations of peers are in
   10000-5 §6.3.2 says that a server that imposes no maximum "shall not"
   provide these Properties, but the ConformanceUnit Base Info Server
   Capabilities 2 requires them, so the server publishes this upper bound.
+- The UrisVersion of the Server Object (`server`, OPC 10000-5 §6.3.1) is not
+  persisted. It is 0 ("no version information", OPC 10000-4 §7.43) until the
+  server starts, then the VersionTime of the Start, raised with each change of
+  the NamespaceArray or ServerArray. After a restart of the program it is
+  greater than the values of the run before only when the clock of the host is
+  synchronized and that run did not change the arrays more often than once a
+  second until it ended: a library interpretation, the spec says nothing of
+  restarts ([docs/server-guide.md](docs/server-guide.md#namespaces)).
+- A SetTriggering request after which the subscription would have more
+  triggering links than `WithMaxTriggeringLinksPerSubscription` (`server`) is
+  refused as a whole with `Bad_TooManyOperations` (OPC 10000-4 §5.13.5.3,
+  Table 73), a library interpretation: the operation results of Table 74 have
+  no code for a link refused for a limit.
 - The order in which an operation is refused (`server`) is a library
   interpretation: OPC 10000-4 gives the codes of each service (Read §5.11.2,
   Call §5.12.2, CreateMonitoredItems §5.13.2) and the result codes (§7.38.2),

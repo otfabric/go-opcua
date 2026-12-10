@@ -6772,6 +6772,9 @@ type Server struct {
 	// remoteServers are the URIs of the server table after that of this
 	// server (serverIndex).
 
+	// urisVersion is the UrisVersion of the Server Object
+	// (server_object.go).
+
 	// disc holds the discovery state: registered servers, the mDNS node and
 	// the registration loops towards other discovery servers.
 
@@ -6873,6 +6876,8 @@ func (s *Server) AddNamespace(ns NameSpace) int
 AddNamespace registers a namespace with the server and assigns it a namespace index.
 
 If the namespace is already registered, its existing index is returned. When the server already has 65536 namespaces, the most a UInt16 NamespaceIndex can address, the namespace is not registered, its ID is not set, an error is logged and AddNamespace returns -1. Use [NewNodeNameSpace](#func-newnodenamespace) or [NewMapNamespace](#func-newmapnamespace) which call this automatically.
+
+Once the server has started, a namespace added raises the UrisVersion of the Server Object (OPC 10000-5 §6.3.1).
 
 #### func (Server) AddReverseConnect
 

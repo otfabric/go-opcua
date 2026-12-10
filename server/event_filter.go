@@ -11,7 +11,8 @@ import (
 
 // maxSelectClauses is the largest number of SelectClauses of an EventFilter. A
 // larger one is refused with Bad_EventFilterInvalid. The limit is one of this
-// server.
+// server, published as the MaxSelectClauseParameters of the
+// ServerCapabilities (bindServerCapabilities).
 const maxSelectClauses = 1024
 
 // largeEventFilter reports whether ef has more SelectClauses, or a WhereClause

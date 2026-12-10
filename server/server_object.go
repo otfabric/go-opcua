@@ -3,7 +3,9 @@
 package server
 
 import (
+	"math"
 	"slices"
+	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -13,7 +15,8 @@ import (
 // Info Core Structure 2 of OPC 10000-7 exposes and the built-in node set
 // declares without a value: ServerArray and ServiceLevel of ServerType
 // (OPC 10000-5 §6.3.1) and RedundancySupport of its ServerRedundancy
-// Object (OPC 10000-5 §6.3.7).
+// Object (OPC 10000-5 §6.3.7); and the Optional UrisVersion of ServerType
+// (§6.3.1).
 
 // The ServiceLevel sub-ranges of OPC 10000-4 §6.6.2.4.2, Table 105.
 const (
@@ -73,7 +76,9 @@ func serviceLevel(state ua.ServerState) byte {
 //   - ServiceLevel, from the ServerState (serviceLevel);
 //   - ServerRedundancy.RedundancySupport: a server that does not support
 //     redundancy "provides an Object of type ServerRedundancyType with the
-//     Property RedundancySupport set to none" (OPC 10000-5 §6.3.1, §6.3.7).
+//     Property RedundancySupport set to none" (OPC 10000-5 §6.3.1, §6.3.7);
+//   - UrisVersion, the version of the ServerArray and the NamespaceArray
+//     (urisVersion).
 func (s *Server) bindServerObject() {
 	for _, c := range []struct {
 		nodeID uint32
@@ -82,6 +87,7 @@ func (s *Server) bindServerObject() {
 		{id.ServerServerArray, func() any { return s.serverArray() }},
 		{id.ServerServiceLevel, func() any { return serviceLevel(s.Status().State) }},
 		{id.ServerServerRedundancyRedundancySupport, func() any { return int32(ua.RedundancySupportNone) }},
+		{id.ServerURIsVersion, func() any { return s.urisVersion.Load() }},
 	} {
 		n := s.ownNode(c.nodeID)
 		if n == nil {
@@ -128,10 +134,73 @@ func (s *Server) serverIndex(uri string) (uint32, bool) {
 	if added {
 		i = len(s.remoteServers)
 		s.remoteServers = append(s.remoteServers, uri)
+		s.raiseUrisVersion()
 	}
 	s.remoteServersMu.Unlock()
 	if added {
-		s.ChangeNotification(ua.NewNumericNodeID(0, id.ServerServerArray))
+		s.urisChanged(id.ServerServerArray)
 	}
 	return uint32(i + 1), i >= 0
+}
+
+// UrisVersion "defines the version of the ServerArray and the NamespaceArray.
+// Everytime the ServerArray or the NamespaceArray is changed, the value of the
+// UrisVersion shall be updated to a value greater than the previous value"
+// (OPC 10000-5 §6.3.1). It is a VersionTime, "the time in seconds since the
+// year 2000", and "If a Variable is initialized with a VersionTime value, the
+// value shall be either loaded from persisted configuration or time
+// synchronization shall be available to ensure a unique version is applied"
+// (OPC 10000-4 §7.43). The server does not persist it, so it takes the clock:
+//
+//   - Before the first Start it is 0, which "is used to indicate that no
+//     version information is available" (§7.43): the application is still
+//     adding its namespaces, and no client can read them yet.
+//   - Start sets it to the VersionTime of that moment.
+//   - Each change after that, of a namespace added (AddNamespace) or a server
+//     added to the server table (serverIndex), sets it to the VersionTime of
+//     the change, or to one more than it was when that is not greater (two
+//     changes in one second, a clock set back), under the lock of the array,
+//     so that a reader sees no array newer than its version. It stays at the
+//     largest VersionTime once it has reached it.
+//
+// The spec says nothing of a restart. A program that starts the server again
+// starts the version from the clock again: its first value is greater than
+// every value of the run before when the clock of the host is synchronized
+// and the run before did not change the arrays more often than once a second
+// until it ended. That is the reading of this library.
+
+// startUrisVersion gives the UrisVersion its first value, at the first Start.
+func (s *Server) startUrisVersion() {
+	s.urisVersion.CompareAndSwap(0, versionTime(time.Now()))
+}
+
+// raiseUrisVersion raises the UrisVersion for a change of the NamespaceArray
+// or the ServerArray at the time now. Before the first Start it does nothing.
+func (s *Server) raiseUrisVersion() {
+	if s.unstarted.Load() {
+		return
+	}
+	s.raiseUrisVersionAt(time.Now())
+}
+
+// raiseUrisVersionAt raises the UrisVersion to the VersionTime of now, or to
+// one more than it is when that is not greater.
+func (s *Server) raiseUrisVersionAt(now time.Time) {
+	for {
+		v := s.urisVersion.Load()
+		if v == math.MaxUint32 {
+			return
+		}
+		if s.urisVersion.CompareAndSwap(v, max(versionTime(now), v+1)) {
+			return
+		}
+	}
+}
+
+// urisChanged notifies the MonitoredItems of the array that changed, the
+// NamespaceArray or the ServerArray, and of the UrisVersion. It is called
+// without a lock of the arrays held.
+func (s *Server) urisChanged(array uint32) {
+	s.ChangeNotification(ua.NewNumericNodeID(0, array))
+	s.ChangeNotification(ua.NewNumericNodeID(0, id.ServerURIsVersion))
 }

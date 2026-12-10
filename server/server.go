@@ -218,6 +218,9 @@ type Server struct {
 	// server (serverIndex).
 	remoteServersMu sync.Mutex
 	remoteServers   []string
+	// urisVersion is the UrisVersion of the Server Object
+	// (server_object.go).
+	urisVersion atomic.Uint32
 
 	// disc holds the discovery state: registered servers, the mDNS node and
 	// the registration loops towards other discovery servers.
@@ -876,19 +879,33 @@ const maxNamespaces = math.MaxUint16 + 1
 // NamespaceIndex can address, the namespace is not registered, its ID is not
 // set, an error is logged and AddNamespace returns -1.
 // Use [NewNodeNameSpace] or [NewMapNamespace] which call this automatically.
+//
+// Once the server has started, a namespace added raises the UrisVersion of
+// the Server Object (OPC 10000-5 §6.3.1).
 func (s *Server) AddNamespace(ns NameSpace) int {
+	idx, added := s.addNamespace(ns)
+	if added {
+		s.urisChanged(id.ServerNamespaceArray)
+	}
+	return idx
+}
+
+// addNamespace is AddNamespace without the notification of the change; it
+// reports whether ns was added.
+func (s *Server) addNamespace(ns NameSpace) (int, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if idx := slices.Index(s.namespaces, ns); idx >= 0 {
-		return idx
+		return idx, false
 	}
 	if len(s.namespaces) >= maxNamespaces {
 		s.cfg.logger.Error("server: too many namespaces, namespace not added", "name", ns.Name(), "max", maxNamespaces)
-		return -1
+		return -1, false
 	}
 	ns.SetID(uint16(len(s.namespaces)))
 	s.namespaces = append(slices.Clip(s.namespaces), ns)
 	s.publishNamespaces()
+	s.raiseUrisVersion()
 
 	// Give NodeNameSpace instances their server back-reference so that
 	// Browse, ChangeNotification and SetAttribute can call s.cfg.logger,
@@ -898,10 +915,10 @@ func (s *Server) AddNamespace(ns NameSpace) int {
 	}
 
 	if ns.ID() == 0 {
-		return 0
+		return 0, true
 	}
 
-	return len(s.namespaces) - 1
+	return len(s.namespaces) - 1, true
 }
 
 func (s *Server) Endpoints() []*ua.EndpointDescription {
@@ -1050,6 +1067,7 @@ func (s *Server) Start(ctx context.Context) error {
 
 	// Register all service handlers
 	s.initHandlers()
+	s.startUrisVersion()
 	s.startNamespaceMetadata()
 	s.startViews()
 
