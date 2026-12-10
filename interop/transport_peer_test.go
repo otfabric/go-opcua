@@ -19,6 +19,7 @@
 package interop
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -267,10 +268,55 @@ func requireTransportProfiles(t *testing.T, url string) {
 }
 
 // TestDotnetServer_Transport_WSS: go-opcua client → dotnet server over opc.wss.
+// A write and a read of 200 KiB take several chunks each way: UA-.NETStandard
+// sends each chunk as a WebSocket message of its own since 2.0.3 (Part 6
+// §7.5.2); 2.0.2 failed such messages.
 func TestDotnetServer_Transport_WSS(t *testing.T) {
 	h := startDotnetTransportServer(t)
 	requireTransportProfiles(t, h.wss)
-	exerciseTransport(t, dialTransportClient(t, h.wss, false))
+	c := dialTransportClient(t, h.wss, false)
+	exerciseTransport(t, c)
+	exerciseLargeMessages(t, c)
+}
+
+// exerciseLargeMessages writes a ByteString of 200 KiB to Scalar.ByteString,
+// reads it back and writes the old value again: request and response span
+// several chunks.
+func exerciseLargeMessages(t *testing.T, c *opcua.Client) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ns, err := c.FindNamespace(ctx, interopNamespaceURI)
+	if err != nil {
+		t.Fatalf("FindNamespace: %v", err)
+	}
+	node := ua.NewStringNodeID(ns, "Scalar.ByteString")
+	old, err := c.ReadValue(ctx, node)
+	if err != nil {
+		t.Fatalf("Read Scalar.ByteString: %v", err)
+	}
+	write := func(v *ua.Variant) {
+		t.Helper()
+		res, err := c.Write(ctx, &ua.WriteRequest{NodesToWrite: []*ua.WriteValue{{
+			NodeID: node, AttributeID: ua.AttributeIDValue, Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v},
+		}}})
+		if err != nil {
+			t.Fatalf("Write Scalar.ByteString: %v", err)
+		}
+		if res.Results[0] != ua.StatusOK {
+			t.Fatalf("Write Scalar.ByteString: %v", res.Results[0])
+		}
+	}
+	big := bytes.Repeat([]byte{0x5a, 0xa5, 0x0f, 0xf0}, 200<<10/4)
+	write(ua.MustVariant(big))
+	got, err := c.ReadValue(ctx, node)
+	if err != nil {
+		t.Fatalf("Read 200 KiB of Scalar.ByteString: %v", err)
+	}
+	if b, _ := got.Value.Value().([]byte); !bytes.Equal(b, big) {
+		t.Errorf("Scalar.ByteString: read %d bytes, wrote %d", len(b), len(big))
+	}
+	write(old.Value)
 }
 
 // TestDotnetServer_Transport_HTTPS: go-opcua client → dotnet server over
