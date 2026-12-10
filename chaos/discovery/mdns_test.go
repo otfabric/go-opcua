@@ -367,8 +367,8 @@ func TestMulticastUnderFaults(t *testing.T) {
 		if len(records) == 0 {
 			return records // the server is closed
 		}
-		if records[0].RecordID != 0 || !strings.EqualFold(records[0].ServerName, st.name) {
-			sink.Addf("%s: record 0 is %q (id %d), not the server itself", st.name, records[0].ServerName, records[0].RecordID)
+		if records[0].RecordID != 1 || !strings.EqualFold(records[0].ServerName, st.name) {
+			sink.Addf("%s: the first record is %q (id %d), not the server itself with id 1", st.name, records[0].ServerName, records[0].RecordID)
 		}
 		for i, rec := range records {
 			if i > 0 && rec.RecordID <= records[i-1].RecordID {
