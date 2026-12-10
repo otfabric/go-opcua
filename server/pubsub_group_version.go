@@ -251,7 +251,7 @@ func (s *Server) settlePubSubLater() {
 		return
 	}
 	ps.wait = min(max(2*ps.wait, settleMin), settleMax)
-	t := time.AfterFunc(ps.wait, func() {
+	stop := s.settleClock().AfterFunc(ps.wait, func() {
 		ps.txn.Lock()
 		defer ps.txn.Unlock()
 		ps.background.Lock()
@@ -267,7 +267,16 @@ func (s *Server) settlePubSubLater() {
 			ps.settleSKS = nil
 		}
 	})
-	if old := ps.settling.Swap(t); old != nil {
-		old.Stop()
+	if old := ps.settling.Swap(&stop); old != nil {
+		(*old)()
 	}
+}
+
+// settleClock is the clock of settlePubSubLater: the system clock, unless a
+// test set another.
+func (s *Server) settleClock() Clock {
+	if c := s.cfg.settleClock; c != nil {
+		return c
+	}
+	return systemClock{}
 }

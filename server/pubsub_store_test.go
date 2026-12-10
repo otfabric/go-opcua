@@ -479,9 +479,9 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 		remote.Ref(refAdd, refConn, 1, 0, 0), remote.Ref(refRemove, refConn, 2, 0, 0)}
 	file := &ua.PubSubConfiguration2DataType{PublishedDataSets: []*ua.PublishedDataSetDataType{calcAction()},
 		Connections: []*ua.PubSubConnectionDataType{psConn("B", 2), psConn("C", 3), psConn("A", 1)}}
-	setup := func(t *testing.T) (*psStoreServer, *keyRecorder, *remote.Client, *ua.PubSubConfigurationDataType) {
+	setup := func(t *testing.T, clk settleClock) (*psStoreServer, *keyRecorder, *remote.Client, *ua.PubSubConfigurationDataType) {
 		k := &keyRecorder{Store: &fxstore.MemoryStore{}}
-		p := startPSStore(t, k, nil)
+		p := startPSStore(t, k, nil, clk.option())
 		require.NoError(t, p.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
 			_, err := rt.AddConnection(psConn("A", 1))
 			return err
@@ -489,7 +489,7 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 		return p, k, remote.New(testutil.NewEncryptedClient(t, p.url)), p.rt.Configuration()
 	}
 	// The keys of the update.
-	p, k, r, _ := setup(t)
+	p, k, r, _ := setup(t, newSettleClock())
 	_, err := r.UpdateConfiguration(ctx, file, refs, true)
 	require.NoError(t, err)
 	keys := k.set("", 0)
@@ -499,7 +499,8 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 	for _, fault := range []storetest.Fault{storetest.FailNotCommitted, storetest.FailLost, storetest.FailApplied} {
 		for _, key := range keys {
 			t.Run(fmt.Sprintf("%d/%s", fault, key), func(t *testing.T) {
-				p, k, r, before := setup(t)
+				clk := newSettleClock()
+				p, k, r, before := setup(t, clk)
 				k.set(key, fault)
 				_, err := r.UpdateConfiguration(ctx, file, refs, true)
 				require.ErrorIs(t, err, ua.StatusBadInternalError)
@@ -508,9 +509,9 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 				k.set("", 0)
 				// The outcome is found first, then the configuration before is
 				// written again if the store has the other.
-				require.Eventually(t, func() bool {
+				clk.eventually(t, func() bool {
 					return !p.st.Status().Fenced && bytes.Equal(encodedConfig(t, before), encodedConfig(t, p.stored(t)))
-				}, 10*time.Second, 5*time.Millisecond)
+				})
 				requireConfig(t, before, p.stored(t), "the store holds the configuration before")
 				// A restart brings back the configuration before.
 				p = p.restart(t, k, nil)
@@ -521,7 +522,7 @@ func TestPubSubStoreFailedCommit(t *testing.T) {
 
 	// An unknown outcome is settled, at once or by the next change.
 	f := storetest.NewFaulty(&fxstore.MemoryStore{})
-	p = startPSStore(t, f, nil)
+	p = startPSStore(t, f, nil, newSettleClock().option()) // no attempt to settle falls due in between
 	r = remote.New(testutil.NewEncryptedClient(t, p.url))
 	for _, faults := range [][]storetest.Fault{{storetest.FailApplied}, {storetest.FailApplied, storetest.FailLost}} {
 		f.FailApply(faults...)

@@ -161,13 +161,13 @@ func TestPubSubConfigurationVersion(t *testing.T) {
 func TestPubSubConfigurationVersionDirect(t *testing.T) {
 	t.Parallel()
 	unknown := fmt.Errorf("disk: %w", server.ErrPubSubOutcomeUnknown)
-	st := &gvStore{keeps: true}
-	srv := startGVServer(t, st)
+	st, clk := &gvStore{keeps: true}, newSettleClock()
+	srv := startGVServer(t, st, clk.option())
 	c := testutil.NewEncryptedClient(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()))
 	version := configVersion(t, c)
 	settled := func() {
 		t.Helper()
-		require.Eventually(t, func() bool { return shownVersion(t, c) > version }, 20*time.Second, 5*time.Millisecond)
+		clk.eventually(t, func() bool { return shownVersion(t, c) > version })
 		version = configVersion(t, c)
 		cfg, v := st.stored()
 		require.Equal(t, version, v)
@@ -178,7 +178,7 @@ func TestPubSubConfigurationVersionDirect(t *testing.T) {
 		_, err := srv.PubSub().AddConnection(psConn(fmt.Sprint("C", i), uint16(i+1)))
 		require.NoError(t, err)
 		for tries := 1; tries <= len(fail); tries++ {
-			require.Eventually(t, func() bool { return st.tries.Load() >= int32(tries) }, 20*time.Second, time.Millisecond)
+			clk.eventually(t, func() bool { return st.tries.Load() >= int32(tries) })
 			if v := shownVersion(t, c); st.tries.Load() == int32(tries) {
 				require.Equal(t, version, v)
 			}
@@ -214,6 +214,7 @@ func TestPubSubConfigurationVersionDirect(t *testing.T) {
 	tries := st.tries.Load()
 	_, _ = srv.PubSub().AddConnection(psConn("closed", 8))
 	time.Sleep(50 * time.Millisecond)
+	clk.Advance(time.Minute) // and no attempt to settle falls due
 	require.Equal(t, tries, st.tries.Load())
 	srv = startGVServer(t, st)
 	require.Equal(t, version, configVersion(t, testutil.NewEncryptedClient(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()))))

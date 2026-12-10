@@ -92,7 +92,7 @@ type pubsubState struct {
 	// reserved are the GroupVersions of the restored WriterGroups, until the
 	// runtime starts.
 	reserved map[[2]string]storedVersion
-	settling atomic.Pointer[time.Timer]
+	settling atomic.Pointer[timerStop]
 	// closed: nothing is written in the background any more, which holds
 	// background.
 	closed     atomic.Bool
@@ -280,8 +280,8 @@ func (s *Server) closePubSub() {
 	s.ps.background.Lock() // what is in progress ends before
 	s.ps.closed.Store(true)
 	s.ps.background.Unlock()
-	if t := s.ps.settling.Load(); t != nil {
-		t.Stop()
+	if stop := s.ps.settling.Load(); stop != nil {
+		(*stop)()
 	}
 	_ = s.ps.rt.Close()
 }
