@@ -3262,6 +3262,38 @@
       "fixture": "baseline"
     },
     {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "go-client-to-dotnet-server",
+      "status": "verified",
+      "test": "TestDotnetGDSPull_GoClient_DotnetServerRequests",
+      "case": "coverage/gds.pull.finish-request-client-certificate/go-client-to-dotnet-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "dotnet-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "dotnet-gds (UA-.NETStandard 2.0.3): the adapter's `client gds-pull` calls StartSigningRequest / StartNewKeyPairRequest and FinishRequest over one SecureChannel; checking the binding needs FinishRequest over a second application certificate (a new option of `client gds-pull`); gdsserver's binding is tested in gds/gdsserver"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "go-client-to-dotnet-server",
+      "status": "verified",
+      "test": "TestDotnetGDSPull_GoClient_DotnetServerRequests",
+      "case": "coverage/gds.pull.revoke-replaced/go-client-to-dotnet-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "dotnet-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "dotnet-gds (UA-.NETStandard 2.0.3): the adapter's `client gds-pull --revoke` revokes the certificate it was just issued; revoking a replaced one needs a renewal before the revocation (a new option of `client gds-pull`); gdsserver revokes replaced certificates (gds/gdsserver tests)"
+    },
+    {
       "capability": "info.server-capabilities",
       "direction": "go-client-to-dotnet-server",
       "status": "not-applicable",

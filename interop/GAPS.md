@@ -8,14 +8,20 @@ Pinned opcua-interop version: **v0.25.0**
 
 - `deferred`: 52
 - `not-applicable`: 94
-- `unsupported`: 285
+- `unsupported`: 289
+- `unverified`: 4
 - `verified`: 573
 
 ## Unverified by reason
 
+- `adapter-command-missing`: 4
 
 ## Unverified rows
 
 | Capability | Dir | Reason | Next action |
 |---|:---:|---|---|
+| `gds.pull.finish-request-client-certificate` | M→S | `adapter-command-missing` | Eclipse Milo 1.1.8: the adapter's `client gds-pull` calls StartSigningRequest / StartNewKeyPairRequest and FinishRequest over one SecureChannel; checking the binding needs FinishRequest over a second application certificate (a new option of `client gds-pull`); gdsserver's binding is tested in gds/gdsserver |
+| `gds.pull.finish-request-client-certificate` | O→S | `adapter-command-missing` | open62541 1.5.10: the adapter's `client gds-pull` calls StartSigningRequest / StartNewKeyPairRequest and FinishRequest over one SecureChannel; checking the binding needs FinishRequest over a second application certificate (a new option of `client gds-pull`); gdsserver's binding is tested in gds/gdsserver |
+| `gds.pull.revoke-replaced` | M→S | `adapter-command-missing` | Eclipse Milo 1.1.8: the adapter's `client gds-pull --revoke` revokes the certificate it was just issued; revoking a replaced one needs a renewal before the revocation (a new option of `client gds-pull`); gdsserver revokes replaced certificates (gds/gdsserver tests) |
+| `gds.pull.revoke-replaced` | O→S | `adapter-command-missing` | open62541 1.5.10: the adapter's `client gds-pull --revoke` revokes the certificate it was just issued; revoking a replaced one needs a renewal before the revocation (a new option of `client gds-pull`); gdsserver revokes replaced certificates (gds/gdsserver tests) |
 

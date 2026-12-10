@@ -48,7 +48,9 @@
 //     every session.
 //   - StartSigningRequest, StartNewKeyPairRequest and FinishRequest need
 //     the CertificateAuthorityAdmin role or the application itself over an
-//     encrypted channel.
+//     encrypted channel. FinishRequest also needs the application
+//     certificate of the channel that made the request (§7.9.5, see
+//     Certificate requests).
 //   - RevokeCertificate needs CertificateAuthorityAdmin.
 //   - GetCertificateGroups, GetCertificates, GetTrustList and
 //     GetCertificateStatus need CertificateAuthorityAdmin or the
@@ -78,7 +80,9 @@
 // certificate yet, typically one with a self-signed certificate that asks
 // for its first one, is accepted only when Config.SelfAdmin says so;
 // otherwise a CertificateAuthorityAdmin requests the first certificate for
-// it.
+// it. Config.SelfAdmin decides only about certificates the GDS did not
+// issue: one the GDS issued to the application and revoked, or one a CA of
+// the GDS revoked, never manages the application.
 //
 // # Client applications of the server
 //
@@ -99,7 +103,16 @@
 //
 // A request waits for approval (GDS.Requests, GDS.ApproveRequest);
 // FinishRequest returns Bad_NothingToDo while it waits and issues the
-// certificate once it is approved. Config.AutoApprove approves renewals at
+// certificate once it is approved. FinishRequest is bound to the client that
+// made the request: "the Client Certificate shall be the same as the one used
+// to call StartSigningRequest or StartNewKeyPairRequest" (Part 12 §7.9.5). The
+// request records the SHA-256 digest of the application certificate of its
+// SecureChannel (Request.ClientCertificateHash); FinishRequest over another
+// certificate, or over none, is refused with Bad_UserAccessDenied and changes
+// nothing, and the same certificate finishes the request on any Session. A
+// request stored by an earlier version records none and is refused. A session
+// without a certificate of its channel (opc.https) makes no request:
+// Bad_UserAccessDenied. Config.AutoApprove approves renewals at
 // once: a request whose certificate carries nothing (ApplicationUri, subject,
 // host names, IP addresses) that a certificate of the application of the same
 // group and type does not, one that the GDS issued with an approval

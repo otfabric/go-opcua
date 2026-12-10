@@ -3223,6 +3223,36 @@
       "fixture": "baseline"
     },
     {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "go-client-to-asyncua-server",
+      "status": "unsupported",
+      "nextAction": "asyncua 2.2.0 has no Global Discovery Server: the package has no GDS namespace and no Directory / RegisterApplication / StartSigningRequest / FinishRequest / GetTrustList / RevokeCertificate implementation; revisit when a pinned asyncua release adds one",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "asyncua-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "asyncua: the adapter's `client gds-pull` calls StartSigningRequest / StartNewKeyPairRequest and FinishRequest over one SecureChannel; checking the binding needs FinishRequest over a second application certificate (a new option of `client gds-pull`); gdsserver's binding is tested in gds/gdsserver"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "go-client-to-asyncua-server",
+      "status": "unsupported",
+      "nextAction": "asyncua 2.2.0 has no Global Discovery Server: the package has no GDS namespace and no Directory / RegisterApplication / StartSigningRequest / FinishRequest / GetTrustList / RevokeCertificate implementation; revisit when a pinned asyncua release adds one",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "asyncua-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "asyncua: the adapter's `client gds-pull --revoke` revokes the certificate it was just issued; revoking a replaced one needs a renewal before the revocation (a new option of `client gds-pull`); gdsserver revokes replaced certificates (gds/gdsserver tests)"
+    },
+    {
       "capability": "info.server-capabilities",
       "direction": "go-client-to-asyncua-server",
       "status": "not-applicable",

@@ -10371,6 +10371,106 @@
       }
     },
     {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "go-client-to-open62541-server",
+      "status": "unsupported",
+      "fixture": "baseline",
+      "interopVersion": "v0.25.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "nextAction": "open62541 v1.5.9 has no Global Discovery Server: no source implements the Directory / CertificateDirectory methods (RegisterApplication, FindApplications, StartSigningRequest, FinishRequest, GetTrustList, RevokeCertificate, …) and the GDS namespace is not built in; UA_ENABLE_GDS_PUSHMANAGEMENT covers only the push model of Part 12 §7 (src/server/ua_server_ns0_gds.c) and UA_INFORMATION_MODEL_AUTOLOAD=GDS would only load nodes without method callbacks; nothing to test against"
+    },
+    {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "go-client-to-milo-server",
+      "status": "unsupported",
+      "fixture": "baseline",
+      "interopVersion": "v0.25.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "nextAction": "Eclipse Milo 1.1.8 has no Global Discovery Server: its modules (stack-core, sdk-core, sdk-server, sdk-client, codec-json, dtd-*) contain no GDS namespace, no ApplicationRecordDataType and no Directory / CertificateDirectory implementation; nothing to test against"
+    },
+    {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "open62541-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.25.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "adapter-command-missing",
+      "nextAction": "open62541 1.5.10: the adapter's `client gds-pull` calls StartSigningRequest / StartNewKeyPairRequest and FinishRequest over one SecureChannel; checking the binding needs FinishRequest over a second application certificate (a new option of `client gds-pull`); gdsserver's binding is tested in gds/gdsserver"
+    },
+    {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "milo-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.25.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "adapter-command-missing",
+      "nextAction": "Eclipse Milo 1.1.8: the adapter's `client gds-pull` calls StartSigningRequest / StartNewKeyPairRequest and FinishRequest over one SecureChannel; checking the binding needs FinishRequest over a second application certificate (a new option of `client gds-pull`); gdsserver's binding is tested in gds/gdsserver"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "go-client-to-open62541-server",
+      "status": "unsupported",
+      "fixture": "baseline",
+      "interopVersion": "v0.25.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "nextAction": "open62541 v1.5.9 has no Global Discovery Server: no source implements the Directory / CertificateDirectory methods (RegisterApplication, FindApplications, StartSigningRequest, FinishRequest, GetTrustList, RevokeCertificate, …) and the GDS namespace is not built in; UA_ENABLE_GDS_PUSHMANAGEMENT covers only the push model of Part 12 §7 (src/server/ua_server_ns0_gds.c) and UA_INFORMATION_MODEL_AUTOLOAD=GDS would only load nodes without method callbacks; nothing to test against"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "go-client-to-milo-server",
+      "status": "unsupported",
+      "fixture": "baseline",
+      "interopVersion": "v0.25.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "nextAction": "Eclipse Milo 1.1.8 has no Global Discovery Server: its modules (stack-core, sdk-core, sdk-server, sdk-client, codec-json, dtd-*) contain no GDS namespace, no ApplicationRecordDataType and no Directory / CertificateDirectory implementation; nothing to test against"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "open62541-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.25.0",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.10"
+      },
+      "reason": "adapter-command-missing",
+      "nextAction": "open62541 1.5.10: the adapter's `client gds-pull --revoke` revokes the certificate it was just issued; revoking a replaced one needs a renewal before the revocation (a new option of `client gds-pull`); gdsserver revokes replaced certificates (gds/gdsserver tests)"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "milo-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "interopVersion": "v0.25.0",
+      "peer": {
+        "stack": "eclipse-milo",
+        "version": "1.1.8"
+      },
+      "reason": "adapter-command-missing",
+      "nextAction": "Eclipse Milo 1.1.8: the adapter's `client gds-pull --revoke` revokes the certificate it was just issued; revoking a replaced one needs a renewal before the revocation (a new option of `client gds-pull`); gdsserver revokes replaced certificates (gds/gdsserver tests)"
+    },
+    {
       "capability": "info.server-capabilities",
       "direction": "go-client-to-open62541-server",
       "status": "not-applicable"
