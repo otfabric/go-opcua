@@ -45,14 +45,15 @@ func (s *Server) untrimmed(def *ua.NodeID, v *ua.Variant) bool {
 // untrimmedString reports whether x is a string, or a (nested) slice with a
 // string, that has leading or trailing whitespace.
 func untrimmedString(x reflect.Value) bool {
-	switch x.Kind() {
-	case reflect.String:
+	if x.Kind() == reflect.String {
 		return x.String() != strings.TrimSpace(x.String())
-	case reflect.Slice:
-		for i := range x.Len() {
-			if untrimmedString(x.Index(i)) {
-				return true
-			}
+	}
+	if x.Kind() != reflect.Slice {
+		return false
+	}
+	for i := range x.Len() {
+		if untrimmedString(x.Index(i)) {
+			return true
 		}
 	}
 	return false
