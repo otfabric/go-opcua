@@ -2414,8 +2414,8 @@ The server announces itself as a DNS-SD service of type `_opcua-tcp._tcp`
 (instance `<server name>-<host name>`, SRV target `<host name>.local`, TXT
 keys `path` and `caps`), browses for the announcements of others and answers
 `FindServersOnNetwork` from the resulting table: record ids that count up
-from 0 and are never reused, `startingRecordId` / `maxRecordsToReturn` for
-paging, a case-insensitive capability filter, and `lastCounterResetTime`.
+from 1 and are never reused, `startingRecordId` (the records with a greater
+id, Part 4 §5.5.3.2; 0 for the first) / `maxRecordsToReturn` for paging, a case-insensitive capability filter, and `lastCounterResetTime`.
 `Server.ServersOnNetwork()` returns the table.
 
 Combined with `WithLocalDiscoveryServer` this is an LDS-ME: every registered

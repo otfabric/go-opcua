@@ -303,6 +303,9 @@ func (d *discoveryManager) putRecordLocked(name, owner, discoveryURL string, cap
 		r.rec.ServerCapabilities = slices.Clone(caps)
 		return
 	}
+	if d.nextID == 0 {
+		d.nextID = 1 // 0 asks for the first record (Part 4 §5.5.3.2)
+	}
 	r := &networkRecord{key: key, owner: owner, rec: &ua.ServerOnNetwork{
 		RecordID:           d.nextID,
 		ServerName:         name,
@@ -578,7 +581,9 @@ func (d *discoveryManager) findServersOnNetwork(req *ua.FindServersOnNetworkRequ
 	defer d.mu.Unlock()
 	var out []*ua.ServerOnNetwork
 	for _, r := range d.records {
-		if r.rec.RecordID < req.StartingRecordID || !mdns.HasCapabilities(r.rec.ServerCapabilities, req.ServerCapabilityFilter) {
+		// "Only records with an identifier greater than this number will be
+		// returned" (Part 4 §5.5.3.2, startingRecordId).
+		if r.rec.RecordID <= req.StartingRecordID || !mdns.HasCapabilities(r.rec.ServerCapabilities, req.ServerCapabilityFilter) {
 			continue
 		}
 		if req.MaxRecordsToReturn != 0 && uint32(len(out)) >= req.MaxRecordsToReturn {
