@@ -17,8 +17,9 @@ import (
 // ServerCapabilitiesType (Part 5 §6.3.2) the ConformanceUnits Base Info
 // Server Capabilities 2 and Base Info Server Capabilities
 // MaxMonitoredItemsQueueSize expose carry the limits the server enforces.
+// It changes ua.MaxVariantArrayLength and uacp.DefaultServerACK, which every
+// server reads: not in parallel.
 func TestServerCapabilitiesEnforcedLimits(t *testing.T) {
-	t.Parallel()
 	srv, err := New()
 	require.NoError(t, err)
 	require.Equal(t, uint32(ua.MaxVariantArrayLength), capabilityOf(t, srv, id.ServerServerCapabilitiesMaxArrayLength))
