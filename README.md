@@ -249,19 +249,19 @@ when to choose one of them.
 Each ledger row is one capability in one direction (go-opcua client to peer
 server, or peer client to go-opcua server), checked by a test against a pinned
 container of the peer from [opcua-interop](https://github.com/otfabric/opcua-interop)
-v0.24.0. `unsupported` rows record what the peer (or its adapter) lacks or where it
+v0.26.0. `unsupported` rows record what the peer (or its adapter) lacks or where it
 deviates from the specification; the test pins that behaviour or skips with the
 reason. `unverified` rows carry the reason they are still open
 ([`interop/GAPS.md`](interop/GAPS.md)).
 
 | Peer | Ledger | Verified | Unverified | Unsupported | Deferred | Not applicable |
 |---|---|---:|---:|---:|---:|---:|
-| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 573 | 4 | 289 | 52 | 94 |
-| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 196 | 2 | 237 | 24 | 47 |
-| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 294 | 2 | 135 | 28 | 47 |
-| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 202 | 6 | 229 | 22 | 47 |
-| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 181 | 2 | 248 | 28 | 47 |
-| o6-python ¹ | [`ledger-o6-python.json`](interop/testdata/ledger-o6-python.json) | 183 | 0 | 248 | 28 | 47 |
+| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 573 | 16 | 289 | 52 | 94 |
+| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 196 | 8 | 237 | 24 | 47 |
+| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 300 | 2 | 135 | 28 | 47 |
+| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 202 | 12 | 229 | 22 | 47 |
+| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 181 | 8 | 248 | 28 | 47 |
+| o6-python ¹ | [`ledger-o6-python.json`](interop/testdata/ledger-o6-python.json) | 183 | 6 | 248 | 28 | 47 |
 
 ¹ o6-python is a Python layer over open62541 (master commit `c100bd57`), not an
 independent stack: its rows show that go-opcua works with that layer

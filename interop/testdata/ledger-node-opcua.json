@@ -1,5 +1,5 @@
 {
-  "interopVersion": "v0.25.0",
+  "interopVersion": "v0.26.0",
   "peer": {
     "stack": "node-opcua",
     "version": "2.192.0"
@@ -32,6 +32,22 @@
       "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_Browse",
       "fixture": "baseline"
+    },
+    {
+      "capability": "session.verify-server-endpoints",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "test-missing",
+      "nextAction": "go-opcua's client compares the GetEndpoints list with the serverEndpoints of CreateSession (DiscoveredEndpoints, Part 4 §5.7.2.2); no test against the node-opcua 2.192.0 server records it (TestDotnetServer_VerifyServerEndpoints is the pattern)"
+    },
+    {
+      "capability": "session.verify-server-endpoints",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop node-opcua adapter (v0.26.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the node-opcua 2.192.0 client is not exercised"
     },
     {
       "capability": "discovery.endpoints",
@@ -1087,6 +1103,38 @@
       "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_Username_InvalidPassword_Rejected",
       "fixture": "baseline"
+    },
+    {
+      "capability": "security.x509-user-token.valid",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop node-opcua adapter (v0.26.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.192.0 are not exercised"
+    },
+    {
+      "capability": "security.x509-user-token.valid",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop node-opcua adapter (v0.26.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.192.0 are not exercised"
+    },
+    {
+      "capability": "security.x509-user-token.untrusted",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop node-opcua adapter (v0.26.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.192.0 are not exercised"
+    },
+    {
+      "capability": "security.x509-user-token.untrusted",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop node-opcua adapter (v0.26.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.192.0 are not exercised"
     },
     {
       "capability": "security.issued-token",
@@ -2296,56 +2344,56 @@
       "capability": "transport.wss",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only: node-opcua-client-browser (opc.ws / opc.wss) is a scaffold without a transport and there is no HTTPS binding; opcua-interop node-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "node-opcua 2.189.0 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {

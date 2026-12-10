@@ -6,7 +6,7 @@ Source of truth: [`capabilities.json`](capabilities.json) + [`coverage.json`](co
 Regenerate with `go generate ./interop`.
 Gap summary: `go run ./internal/cmd/render-interop-coverage -summary`.
 
-Pinned opcua-interop version: **v0.25.0**
+Pinned opcua-interop version: **v0.26.0**
 
 | Status | Meaning |
 |---|---|
@@ -255,6 +255,8 @@ Go↔Go tests never earn ✅.
 | Trusted cert accepted | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_TrustedCert_Accepted`; C→M: `TestMiloServer_TrustedCert_Accepted`; O→S: `TestGoServer_Open62541Client_TrustedCert_Accepted`; M→S: `TestGoServer_MiloClient_TrustedCert_Accepted` |
 | Username valid credentials | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_Username_ValidCredentials`; C→M: `TestMiloServer_Username_ValidCredentials`; O→S: `TestGoServer_Open62541Client_Username_ValidCredentials`; M→S: `TestGoServer_MiloClient_Username_ValidCredentials` |
 | Username invalid credentials | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_Username_InvalidPassword_Rejected`; C→M: `TestMiloServer_Username_InvalidPassword_Rejected`; O→S: `TestGoServer_Open62541Client_Username_InvalidPassword_Rejected`; M→S: `TestGoServer_MiloClient_Username_InvalidPassword_Rejected` |
+| X.509 user identity token with a trusted user certificate, Basic256Sha256 and Aes256_Sha256_RsaPss SignAndEncrypt (Part 4 §5.7.3, §7.40.5) | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| X.509 user identity token with an untrusted user certificate rejected (Bad_IdentityTokenRejected, Part 4 §5.7.3.3) | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | Issued identity token | Deferred | Deferred | Deferred | Deferred | — |
 | Intermediate certificate chains | Deferred | Deferred | Deferred | Deferred | — |
 | Certificate revocation (CRL) | Deferred | Deferred | Deferred | Deferred | — |
@@ -317,6 +319,7 @@ Go↔Go tests never earn ✅.
 |---|:---:|:---:|:---:|:---:|---|
 | Connect / disconnect | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_Connect`; C→M: `TestMiloServer_Connect`; O→S: `TestGoServer_Open62541Client_Endpoints`; M→S: `TestGoServer_MiloClient_Endpoints` |
 | Namespace discovery | ✅ | ✅ | ✅ | ✅ | C→O: `TestOpen62541Server_Browse`; C→M: `TestMiloServer_Browse`; O→S: `TestGoServer_Open62541Client_Browse`; M→S: `TestGoServer_MiloClient_Browse` |
+| CreateSession serverEndpoints checked by the client against the GetEndpoints list (Part 4 §5.7.2.2): opc.tcp None and Basic256Sha256 SignAndEncrypt, opc.https, opc.wss | ⬜ | ⬜ | ⬜ | ⬜ | — |
 | Two Sessions of a peer client in parallel: a Read is answered while the Call of the other Session waits for its Method | N/A | N/A | ✅ | ✅ | O→S: `TestGoServer_Open62541Client_Units / coverage/session.parallel/open62541-client-to-go-server`; M→S: `TestGoServer_MiloClient_Units / coverage/session.parallel/milo-client-to-go-server` |
 | An idle go-opcua client keeps its Session beyond the revised session timeout | ✅ | ✅ | N/A | N/A | C→O: `TestOpen62541Server_Units / coverage/session.client.keep-alive/go-client-to-open62541-server`; C→M: `TestMiloServer_Units / coverage/session.client.keep-alive/go-client-to-milo-server` |
 

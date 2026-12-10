@@ -1,5 +1,31 @@
 # go-opcua Releases
 
+## v1.57.1
+
+**Date:** 2026-12-10
+**Previous release:** v1.57.0
+
+The interop suite runs against opcua-interop v0.26.0, with new evidence against UA-.NETStandard
+2.0.3. No library changes.
+
+### Tests
+
+- Interop: the adapter images are those of opcua-interop v0.26.0, each pinned by the digest of
+  its manifest (UA-.NETStandard 2.0.3, node-opcua 2.192.0 and opcua-asyncio 2.2.0 unchanged);
+  INTEROP.md names the current peer versions.
+- UA-.NETStandard 2.0.3 compares the serverEndpoints of CreateSession with GetEndpoints (Part 4
+  §5.7.2.2): the .NET client accepts the go-opcua server over opc.tcp None and Basic256Sha256
+  SignAndEncrypt, opc.https and opc.wss (`TestGoServer_DotnetClient_VerifyServerEndpoints`),
+  and the go-opcua client accepts the .NET server (`TestDotnetServer_VerifyServerEndpoints`).
+- X.509 user identity tokens both ways, over Basic256Sha256 and Aes256_Sha256_RsaPss
+  SignAndEncrypt: the go-opcua client with the .NET server and the .NET client with the go-opcua
+  server; an untrusted user certificate is `Bad_IdentityTokenRejected` at both servers (Part 4
+  §5.7.3.3).
+- Ledger: capabilities `session.verify-server-endpoints`, `security.x509-user-token.valid` and
+  `security.x509-user-token.untrusted` in every ledger.
+
+---
+
 ## v1.57.0
 
 **Date:** 2026-12-10

@@ -1,5 +1,5 @@
 {
-  "interopVersion": "v0.25.0",
+  "interopVersion": "v0.26.0",
   "peer": {
     "stack": "async-opcua",
     "version": "0.19.0"
@@ -32,6 +32,22 @@
       "status": "verified",
       "test": "TestGoServer_AsyncOpcuaClient_Browse",
       "fixture": "baseline"
+    },
+    {
+      "capability": "session.verify-server-endpoints",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "test-missing",
+      "nextAction": "go-opcua's client compares the GetEndpoints list with the serverEndpoints of CreateSession (DiscoveredEndpoints, Part 4 §5.7.2.2); no test against the async-opcua 0.19.0 server records it (TestDotnetServer_VerifyServerEndpoints is the pattern)"
+    },
+    {
+      "capability": "session.verify-server-endpoints",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop async-opcua adapter (v0.26.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the async-opcua 0.19.0 client is not exercised"
     },
     {
       "capability": "discovery.endpoints",
@@ -1086,6 +1102,38 @@
       "status": "verified",
       "test": "TestGoServer_AsyncOpcuaClient_Username_InvalidPassword_Rejected",
       "fixture": "baseline"
+    },
+    {
+      "capability": "security.x509-user-token.valid",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop async-opcua adapter (v0.26.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of async-opcua 0.19.0 are not exercised"
+    },
+    {
+      "capability": "security.x509-user-token.valid",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop async-opcua adapter (v0.26.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of async-opcua 0.19.0 are not exercised"
+    },
+    {
+      "capability": "security.x509-user-token.untrusted",
+      "direction": "go-client-to-async-opcua-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop async-opcua adapter (v0.26.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of async-opcua 0.19.0 are not exercised"
+    },
+    {
+      "capability": "security.x509-user-token.untrusted",
+      "direction": "async-opcua-client-to-go-server",
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop async-opcua adapter (v0.26.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of async-opcua 0.19.0 are not exercised"
     },
     {
       "capability": "security.issued-token",
@@ -2291,56 +2339,56 @@
       "capability": "transport.wss",
       "direction": "go-client-to-async-opcua-server",
       "status": "unsupported",
-      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop async-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop async-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss",
       "direction": "async-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop async-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop async-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https",
       "direction": "go-client-to-async-opcua-server",
       "status": "unsupported",
-      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop async-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop async-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https",
       "direction": "async-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop async-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop async-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "go-client-to-async-opcua-server",
       "status": "unsupported",
-      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop async-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop async-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "async-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop async-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop async-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "go-client-to-async-opcua-server",
       "status": "unsupported",
-      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop async-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop async-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "async-opcua-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop async-opcua v0.25.0 accepts opc.tcp endpoints only",
+      "nextAction": "async-opcua 0.19.0 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop async-opcua v0.26.0 accepts opc.tcp endpoints only",
       "fixture": "baseline"
     },
     {
