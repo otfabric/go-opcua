@@ -72,7 +72,7 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 			allowed = s.srv.stillAsked(ctx, sess)
 		}
 		if allowed == ua.StatusOK {
-			allowed = s.srv.holdsForRead(&bound, readPermission(n.AttributeID))
+			allowed = s.srv.holdsUnlessDeleted(&bound, readPermission(n.AttributeID))
 		}
 		if allowed != ua.StatusOK {
 			// Error DataValues must not receive fabricated timestamps.
@@ -342,7 +342,7 @@ func (s *AttributeService) HistoryRead(ctx context.Context, sc *uasc.SecureChann
 				}
 				result = returnTimestamps(historian, result, req.TimestampsToReturn, processedDetails(details) == nil)
 				// The values were read while the decision was to hold.
-				if st := s.srv.holds(&bound, ua.PermissionTypeReadHistory); st != ua.StatusOK {
+				if st := s.srv.holdsUnlessDeleted(&bound, ua.PermissionTypeReadHistory); st != ua.StatusOK {
 					if result != nil && len(result.ContinuationPoint) > 0 {
 						historian.ReleaseContinuation(result.ContinuationPoint)
 					}
@@ -604,7 +604,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			st = s.srv.stillAsked(ctx, sess)
 		}
 		if st == ua.StatusOK {
-			st = s.srv.holds(&bound, writePermission(n.AttributeID))
+			st = s.srv.holdsUnlessDeleted(&bound, writePermission(n.AttributeID))
 		}
 		if st != ua.StatusOK {
 			return st
@@ -674,7 +674,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			// application code: the decision still holds after it.
 			still := func() ua.StatusCode {
 				remember()
-				st := s.srv.holds(&bound, writePermission(n.AttributeID))
+				st := s.srv.holdsUnlessDeleted(&bound, writePermission(n.AttributeID))
 				if st != ua.StatusOK && audit {
 					old[i] = nil // nothing was written
 				}
@@ -1101,7 +1101,7 @@ func (s *AttributeService) dispatchHistoryUpdate(ctx context.Context, sc *uasc.S
 	// still is checked where the update is handed to the HistoryProvider,
 	// after the values for the audit were read: the decision still holds.
 	still := func() *ua.HistoryUpdateResult {
-		if st := s.srv.holds(&bound, required); st != ua.StatusOK {
+		if st := s.srv.holdsUnlessDeleted(&bound, required); st != ua.StatusOK {
 			return &ua.HistoryUpdateResult{StatusCode: st}
 		}
 		return nil

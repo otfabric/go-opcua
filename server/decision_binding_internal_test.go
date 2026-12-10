@@ -98,50 +98,50 @@ func TestDecisionBindingHolds(t *testing.T) {
 	(*Server)(nil).permissionsChanged()
 }
 
-// TestHoldsForRead: a Read whose Node was deleted after the decision, with no
+// TestHoldsUnlessDeleted: a Read whose Node was deleted after the decision, with no
 // other in its place, is Bad_NodeIdUnknown (Part 4 §5.11.2.4, Table 179); a
 // Node put in its place, or added where there was none, still refuses it with
 // Bad_UserAccessDenied, and a closed session with Bad_SessionClosed.
-func TestHoldsForRead(t *testing.T) {
+func TestHoldsUnlessDeleted(t *testing.T) {
 	s, ns, sess, _, _ := decisionServer(t, nil)
 	add := func(name string) *Node { return ns.AddNewVariableStringNode(name, int32(1)) }
 	bind := func(n *Node) decisionBinding { return s.bindDecision(sess, ua.PermissionTypeRead, n.ID()) }
 
 	var none decisionBinding
-	require.Equal(t, ua.StatusOK, s.holdsForRead(&none, ua.PermissionTypeRead))
+	require.Equal(t, ua.StatusOK, s.holdsUnlessDeleted(&none, ua.PermissionTypeRead))
 	require.False(t, s.deleted(&none, 0))
 
 	n := add("read_held")
 	b := bind(n)
-	require.Equal(t, ua.StatusOK, s.holdsForRead(&b, ua.PermissionTypeRead), "untouched")
+	require.Equal(t, ua.StatusOK, s.holdsUnlessDeleted(&b, ua.PermissionTypeRead), "untouched")
 	require.False(t, s.deleted(&b, 0))
 	require.False(t, s.deleted(&b, 1), "not bound")
 	add("read_other")
-	require.Equal(t, ua.StatusOK, s.holdsForRead(&b, ua.PermissionTypeRead), "another Node added")
+	require.Equal(t, ua.StatusOK, s.holdsUnlessDeleted(&b, ua.PermissionTypeRead), "another Node added")
 
 	require.Equal(t, ua.StatusGood, ns.DeleteNode(n.ID()))
 	require.True(t, s.deleted(&b, 0))
-	require.Equal(t, ua.StatusBadNodeIDUnknown, s.holdsForRead(&b, ua.PermissionTypeRead), "deleted")
+	require.Equal(t, ua.StatusBadNodeIDUnknown, s.holdsUnlessDeleted(&b, ua.PermissionTypeRead), "deleted")
 	require.Equal(t, ua.StatusBadUserAccessDenied, s.holds(&b, ua.PermissionTypeRead), "holds itself is unchanged")
-	require.Equal(t, ua.StatusBadUserAccessDenied, s.holdsForRead(&b, ua.PermissionTypeWrite), "another operation")
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.holdsUnlessDeleted(&b, ua.PermissionTypeWrite), "another operation")
 
 	n = add("read_replaced")
 	b = bind(n)
 	add("read_replaced")
 	require.False(t, s.deleted(&b, 0))
-	require.Equal(t, ua.StatusBadUserAccessDenied, s.holdsForRead(&b, ua.PermissionTypeRead), "replaced")
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.holdsUnlessDeleted(&b, ua.PermissionTypeRead), "replaced")
 
 	n = add("read_again")
 	b = bind(n)
 	require.Equal(t, ua.StatusGood, ns.DeleteNode(n.ID()))
 	ns.AddNode(n)
-	require.Equal(t, ua.StatusBadUserAccessDenied, s.holdsForRead(&b, ua.PermissionTypeRead), "deleted and added again")
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.holdsUnlessDeleted(&b, ua.PermissionTypeRead), "deleted and added again")
 
 	missing := ua.NewStringNodeID(ns.ID(), "read_later")
 	b = s.bindDecision(sess, ua.PermissionTypeRead, missing)
 	add("read_later")
 	require.False(t, s.deleted(&b, 0), "there was none")
-	require.Equal(t, ua.StatusBadUserAccessDenied, s.holdsForRead(&b, ua.PermissionTypeRead), "added")
+	require.Equal(t, ua.StatusBadUserAccessDenied, s.holdsUnlessDeleted(&b, ua.PermissionTypeRead), "added")
 
 	m := NewMapNamespace(s, "urn:test:binding:read")
 	b = s.bindDecision(sess, ua.PermissionTypeRead, ua.NewStringNodeID(m.ID(), "k"))
@@ -151,7 +151,7 @@ func TestHoldsForRead(t *testing.T) {
 	b = bind(n)
 	require.Equal(t, ua.StatusGood, ns.DeleteNode(n.ID()))
 	s.sb.closeID(sess.ID)
-	require.Equal(t, ua.StatusBadSessionClosed, s.holdsForRead(&b, ua.PermissionTypeRead), "closed session")
+	require.Equal(t, ua.StatusBadSessionClosed, s.holdsUnlessDeleted(&b, ua.PermissionTypeRead), "closed session")
 }
 
 // TestReadOfNodeDeletedWhileDecided: the Read service returns Bad_NodeIdUnknown

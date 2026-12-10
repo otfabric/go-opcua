@@ -578,7 +578,7 @@ func (s *AttributeService) readEventHistory(ctx context.Context, sc *uasc.Secure
 	// The events were read, and checked one by one, while the decision about
 	// the notifier was to hold: a change of the session, its Roles, the
 	// permissions or the notifier meanwhile refuses them all.
-	if st := s.srv.holds(&bound, ua.PermissionTypeReadHistory); st != ua.StatusOK {
+	if st := s.srv.holdsUnlessDeleted(&bound, ua.PermissionTypeReadHistory); st != ua.StatusOK {
 		if len(cp) > 0 {
 			release(cp)
 		}
@@ -716,7 +716,7 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 		a.oldEvents = s.srv.oldEvents(h, d, stored, events)
 	}
 	// The decision still holds after the events to replace were read.
-	if st := s.srv.holds(&bound, required); st != ua.StatusOK {
+	if st := s.srv.holdsUnlessDeleted(&bound, required); st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}
 	}
 	res := up.UpdateEvents(d.NodeID, perform, events)

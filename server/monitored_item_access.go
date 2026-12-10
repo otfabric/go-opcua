@@ -66,7 +66,9 @@ func (s *MonitoredItemService) itemAccess(item *MonitoredItem) ua.StatusCode {
 // of an item that it allows is read from that Node. A decision of the
 // application holds for the session, its Roles, the permissions and the Node
 // as they were when it was asked (decision_binding.go); the item is denied
-// with Bad_UserAccessDenied when one of them changed meanwhile.
+// with Bad_UserAccessDenied when one of them changed meanwhile, and is
+// Bad_NodeIdUnknown when its Node was deleted meanwhile with no other in its
+// place, the status of a sample of a Node that does not exist.
 func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem) (st ua.StatusCode, bound decisionBinding) {
 	if s.SubService == nil || item.Sub == nil || item.Req == nil {
 		return ua.StatusOK, bound // a Subscription has a service, its items have it and a request
@@ -90,8 +92,13 @@ func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem) (st ua.Statu
 		bound = srv.bindDecision(srv.liveSession(sess), readPermission(rv.AttributeID), rv.NodeID)
 	}
 	st = srv.monitorAccess(context.Background(), sc, sess, rv)
-	if st == ua.StatusOK && bound.bound && srv.holds(&bound, bound.op) != ua.StatusOK {
-		st = ua.StatusBadUserAccessDenied
+	if st == ua.StatusOK && bound.bound {
+		switch held := srv.holdsUnlessDeleted(&bound, bound.op); held {
+		case ua.StatusOK, ua.StatusBadNodeIDUnknown:
+			st = held
+		default:
+			st = ua.StatusBadUserAccessDenied
+		}
 	}
 	returned = true
 	return st, bound

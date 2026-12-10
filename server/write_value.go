@@ -56,14 +56,14 @@ func (s *Server) updateValue(ctx context.Context, nodeID *ua.NodeID, update func
 	st, done := s.checkWriteOf(ctx, caller, sess, node, nodeID)
 	defer done()
 	if st == ua.StatusOK {
-		st = s.holds(&bound, ua.PermissionTypeWrite)
+		st = s.holdsUnlessDeleted(&bound, ua.PermissionTypeWrite)
 	}
 	if st != ua.StatusOK {
 		return st
 	}
 	ns = bound.boundTo(ns, 0)
 	w := node.ValueWriter()
-	still := func() ua.StatusCode { return s.holds(&bound, ua.PermissionTypeWrite) }
+	still := func() ua.StatusCode { return s.holdsUnlessDeleted(&bound, ua.PermissionTypeWrite) }
 	dv, st := s.updateNodeValue(ns, node, nodeID, update, still, w == nil)
 	if w == nil || st != ua.StatusOK {
 		return st
@@ -185,7 +185,7 @@ func (s *Server) ReadValue(ctx context.Context, nodeID *ua.NodeID) (*ua.DataValu
 	if st := s.checkRead(ctx, sess, nodeID); st != ua.StatusOK {
 		return nil, st
 	}
-	if st := s.holds(&bound, ua.PermissionTypeRead); st != ua.StatusOK {
+	if st := s.holdsUnlessDeleted(&bound, ua.PermissionTypeRead); st != ua.StatusOK {
 		return nil, st
 	}
 	if st := accessRestrictionsFor(channelsec.FromContext(ctx, caller.SecurityMode), node); st != ua.StatusOK {

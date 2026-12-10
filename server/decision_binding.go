@@ -25,9 +25,11 @@ import (
 // another with the same NodeId. Otherwise the operation is refused with
 // Bad_UserAccessDenied (Bad_SessionClosed for a closed session), "the user
 // does not have permission to perform the requested operation" (Part 4
-// §7.39), and is applied to no other Node. A Read of a Node that was deleted
-// meanwhile, with no other in its place, is Bad_NodeIdUnknown instead
-// (holdsForRead). What was carried out before stays done.
+// §7.39), and is applied to no other Node. A Read, Write, HistoryRead,
+// HistoryUpdate, MonitoredItem sample, Query, BrowseNext or node management
+// operation whose Node was deleted meanwhile, with no other in its place, has
+// the status the service has for a Node that does not exist instead, such as
+// Bad_NodeIdUnknown (holdsUnlessDeleted, holdsOrGone). What was carried out before stays done.
 //
 // The NodeVersion Property cannot tell this: a Node need not have one, and a
 // Node put in place of another may have the same. The server numbers the
@@ -166,19 +168,38 @@ func (s *Server) deleted(b *decisionBinding, i int) bool {
 	return s.nodeRefOf(b.nids[i]).n == nil
 }
 
-// holdsForRead is holds for the Read of an Attribute of the first Node of b.
+// holdsUnlessDeleted is holds for an operation on the first Node of b: the
+// Read or Write of an Attribute, the HistoryRead or HistoryUpdate of its
+// values or events, the sample of a MonitoredItem.
 // When that Node was deleted after the decision was made, and none took its
-// NodeId, the Read is Bad_NodeIdUnknown: "The node id refers to a node that
-// does not exist in the Server address space" (Part 4 §5.11.2.4, Table 179),
-// the result of a Read of it for every user once it is deleted (a node that
-// does not exist has no RolePermissions to refuse it, checkRolePermission). It
-// is not Bad_UserAccessDenied: the node was not refused to the session, it is
-// gone. Nothing of the Node is returned either way. A binding made for
+// NodeId, the operation is Bad_NodeIdUnknown: "The node id refers to a node
+// that does not exist in the Server address space" (Part 4 §5.11.2.4 Read,
+// §5.11.3.4 HistoryRead, §5.11.4.4 Write, §5.11.5.4 HistoryUpdate; a
+// MonitoredItem samples its Node as a Read reads it), the result for every
+// user once it is deleted (a node that does not exist has no
+// RolePermissions to refuse it, checkRolePermission). It is not
+// Bad_UserAccessDenied: the node was not refused to the session, it is gone.
+// Nothing of the Node is returned or written either way. A binding made for
 // another operation still refuses with Bad_UserAccessDenied.
-func (s *Server) holdsForRead(b *decisionBinding, op ua.PermissionType) ua.StatusCode {
+func (s *Server) holdsUnlessDeleted(b *decisionBinding, op ua.PermissionType) ua.StatusCode {
+	return s.holdsOrGone(b, op, ua.StatusBadNodeIDUnknown)
+}
+
+// holdsOrGone is holds for an operation on the Nodes of b, with gone[i] the
+// status of the operation when the i-th Node was deleted after the decision
+// was made and none took its NodeId: the status the service has for that
+// Node when it does not exist, such as Bad_ParentNodeIdInvalid for the parent
+// of AddNodes. Zero keeps Bad_UserAccessDenied. The first deleted Node with a
+// status gives it.
+func (s *Server) holdsOrGone(b *decisionBinding, op ua.PermissionType, gone ...ua.StatusCode) ua.StatusCode {
 	st := s.holds(b, op)
-	if st == ua.StatusBadUserAccessDenied && b.op == op && s.deleted(b, 0) {
-		return ua.StatusBadNodeIDUnknown
+	if st != ua.StatusBadUserAccessDenied || b.op != op {
+		return st
+	}
+	for i, g := range gone {
+		if g != 0 && s.deleted(b, i) {
+			return g
+		}
 	}
 	return st
 }

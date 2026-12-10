@@ -1,5 +1,50 @@
 # go-opcua Releases
 
+## v1.57.3
+
+**Date:** 2026-12-10
+**Previous release:** v1.57.2
+
+An operation on a node that is deleted while the operation is decided or carried out has the
+status the service has for a node that does not exist, not `Bad_UserAccessDenied`, as a Read has
+since v1.57.2. No API changes.
+
+### Fixed
+
+- server: a node deleted after the access decision of an operation, with no other node in its
+  place, refused the operation with `Bad_UserAccessDenied`, as if the session had been denied it.
+  The operation now has the status of the service for a node that does not exist, for every user:
+  - `Bad_NodeIdUnknown` for Write (Part 4 §5.11.4.4), HistoryRead (§5.11.3.4) and HistoryUpdate
+    (§5.11.5.4) of values and events, the samples of data MonitoredItems, the values of a Query,
+    BrowseNext and DeleteNodes (§5.8.4.4), and for `Server.WriteValue`, `UpdateValue` and
+    `ReadValue`; this covers the Write of an index range, whose current value is read first, the
+    deferred write of a `ValueWriter`, and the values an update replaces or deletes, which are read
+    for the audit first;
+  - `Bad_ParentNodeIdInvalid` for the parent of AddNodes (§5.8.2.4);
+  - `Bad_SourceNodeIdInvalid` and `Bad_TargetNodeIdInvalid` for AddReferences and
+    DeleteReferences (§5.8.3.4, §5.8.5.4).
+  DeleteNodes with `deleteTargetReferences` is Good, not `Uncertain_ReferenceNotDeleted`, when the
+  node at the other end of a Reference is deleted meanwhile: no end of the Reference is left.
+  Nothing is written, changed or returned of the node, as before; a node that another node
+  replaced meanwhile is still `Bad_UserAccessDenied`. Browse, TranslateBrowsePathsToNodeIds, Call
+  and event delivery already decided again, and see the node gone.
+
+### Tests
+
+- `TestWriteOfNodeDeletedWhileDecided`, `TestMayStillWriteDeleted`,
+  `TestHistoryReadOfNodeDeletedWhileRead`, `TestHistoryUpdateOfNodeDeletedWhileRead`,
+  `TestMonitoredItemOfNodeDeletedWhileDecided`, `TestNodeManagementOfNodeDeletedWhileDecided`,
+  `TestQueryOfNodeDeleted`, `TestBrowseNextOfNodeDeleted` and `TestValueOfNodeDeletedWhileDecided`
+  (`server`): a node deleted while the operation is decided or carried out gives the status for a
+  node that does not exist, a replaced one `Bad_UserAccessDenied`, and nothing is written, changed
+  or read.
+- `TestBrowseAndCallOfAddedNodes` (`server`): Browse, TranslateBrowsePathsToNodeIds and Call of a
+  node that does not exist are refused before the AccessController is asked, so no decision about
+  no node lets one added later through; a Browse target added while it is decided about is decided
+  about again and returned.
+
+---
+
 ## v1.57.2
 
 **Date:** 2026-12-10

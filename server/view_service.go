@@ -402,7 +402,7 @@ func (s *ViewService) next(ctx context.Context, cps *cpRequest[browseContinuatio
 	if st := s.srv.stillAsked(ctx, sess); st != ua.StatusOK {
 		return &ua.BrowseResult{StatusCode: st}
 	}
-	if st := s.srv.holds(&bound, ua.PermissionTypeBrowse); st != ua.StatusOK {
+	if st := s.srv.holdsUnlessDeleted(&bound, ua.PermissionTypeBrowse); st != ua.StatusOK {
 		return &ua.BrowseResult{StatusCode: st}
 	}
 	// The References left are those of the Node that was browsed: the

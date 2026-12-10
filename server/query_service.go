@@ -364,14 +364,18 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 	bound := s.srv.bindDecision(scope.sess, readPermission(attr), target)
 	if sameNodeID(target, node.ID()) {
 		if n, tracked := bound.node(0); tracked && n != node {
-			// The candidate is not the Node at its NodeId any more.
+			// The candidate is not the Node at its NodeId any more: it was
+			// deleted, and is unknown as a Read of it is, or replaced.
+			if n == nil {
+				return ua.MustVariant(ua.StatusBadNodeIDUnknown)
+			}
 			return ua.MustVariant(ua.StatusBadUserAccessDenied)
 		}
 	}
 	if st := scope.readStatus(s.srv, target, attr); st != ua.StatusOK {
 		return ua.MustVariant(st)
 	}
-	if st := s.srv.holds(&bound, readPermission(attr)); st != ua.StatusOK {
+	if st := s.srv.holdsUnlessDeleted(&bound, readPermission(attr)); st != ua.StatusOK {
 		return ua.MustVariant(st)
 	}
 
@@ -381,7 +385,7 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 	}
 	ns = bound.boundTo(ns, 0)
 	dv := s.srv.forSession(scope.ctx, scope.sess, ns, target, attr, ns.Attribute(target, attr))
-	if st := s.srv.holds(&bound, readPermission(attr)); st != ua.StatusOK {
+	if st := s.srv.holdsUnlessDeleted(&bound, readPermission(attr)); st != ua.StatusOK {
 		return ua.MustVariant(st)
 	}
 	if dv == nil || dv.Value == nil {
