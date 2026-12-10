@@ -204,6 +204,7 @@ func TestObserveRefusedCalls(t *testing.T) {
 // TestAuditRefusedCalls_Push: the Methods of certificate management and of
 // the TrustLists (Part 12 §7.8.2.12, §7.10.26). No event has the PrivateKey.
 func TestAuditRefusedCalls_Push(t *testing.T) {
+	t.Parallel()
 	s := newPushServer(t, PushManagement{})
 	_, audits := auditHistory(t, s)
 	obj := n0(scObj)

@@ -540,6 +540,7 @@ func TestCallbackExitSessionReaper(t *testing.T) {
 // TestCallbackExitReapSessions: the goroutine that reaps sessions is started
 // again when application code ends it.
 func TestCallbackExitReapSessions(t *testing.T) {
+	t.Parallel()
 	var log exitLog
 	s := newTestServer()
 	s.cfg.logger = slog.New(slog.NewTextHandler(&log, nil))

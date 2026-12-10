@@ -33,6 +33,7 @@ func TestIdentityExpiryOptions(t *testing.T) {
 }
 
 func TestIdentityExpiry(t *testing.T) {
+	t.Parallel()
 	srv := newTestServer()
 	ctx, now := context.Background(), time.Now()
 	issued := func(data []byte) ua.IdentityToken { return &ua.IssuedIdentityToken{TokenData: data} }
@@ -76,6 +77,7 @@ func TestIdentityExpiry(t *testing.T) {
 //
 // Regression: the cnf claim was not looked at.
 func TestCheckJWT(t *testing.T) {
+	t.Parallel()
 	srv := newTestServer()
 	_, cert := testUserCert(t)
 	_, other := testUserCert(t)

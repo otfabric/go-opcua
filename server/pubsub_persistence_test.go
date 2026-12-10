@@ -314,6 +314,7 @@ var errDisk = errors.New("disk full")
 // refuses leaves everything as it was, its ConfigurationVersion included, also
 // if it refuses it after the rest was stored (OPC 10000-14 §9.1.2, §9.1.3.7.6).
 func TestPubSubConfigurationSKS_Commit(t *testing.T) {
+	t.Parallel()
 	clk := newSettleClock()
 	x := newSKSPersistence(t, clk.option())
 	// Refused before anything changes.
@@ -369,6 +370,7 @@ func TestPubSubConfigurationSKS_Commit(t *testing.T) {
 // TestPubSubConfigurationSKS_RevertFails: a Revert that the store or the Security
 // Key Service refuses leaves the update as it is, and can be tried again.
 func TestPubSubConfigurationSKS_RevertFails(t *testing.T) {
+	t.Parallel()
 	x := newSKSPersistence(t)
 	before := x.srv.PubSub().Configuration()
 	u, sc := x.update(t)

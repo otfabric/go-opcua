@@ -17,6 +17,7 @@ import (
 // of the discovery server only when it is allowed and there is no other, and
 // goes without security in its place in no case.
 func TestRegistration_ObsoletePolicies(t *testing.T) {
+	t.Parallel()
 	ldsCert, ldsKey, err := testpki.SelfSigned("lds", "urn:test:register:lds")
 	require.NoError(t, err)
 	cert, key, err := testpki.SelfSigned("registrant", "urn:test:register:obsolete")

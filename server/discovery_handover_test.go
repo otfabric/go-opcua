@@ -81,6 +81,7 @@ func TestMulticast_LateBrowseEventAfterLapse(t *testing.T) {
 // the responder leaves while the server stays registered, the discovery
 // server announces the server itself.
 func TestMulticast_TakesOverFromAResponderThatLeaves(t *testing.T) {
+	t.Parallel()
 	link := mdns.NewMemNetwork()
 	seen := browseLink(t, link)
 	s := multicastServer(t, link, WithMulticastDiscovery(MulticastHostname("lds-host")))

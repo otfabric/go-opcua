@@ -263,6 +263,7 @@ func TestDataTypeDefinition_Read(t *testing.T) {
 // Attribute with the field DataTypes, supertypes and encodings in the
 // namespaces of the server.
 func TestDataTypeDefinition_CompanionModels(t *testing.T) {
+	t.Parallel()
 	s := importGoldenNodeSets(t)
 	idx := func(uri string) uint16 {
 		i, ok := s.namespaceLookup(uri)
@@ -515,6 +516,7 @@ func TestDataTypeDefinition_Import(t *testing.T) {
 // TestDataTypeDefinition_Invalid: a Definition this server cannot map is
 // logged and the DataType has no Attribute; the import succeeds.
 func TestDataTypeDefinition_Invalid(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, types, warn string
 	}{

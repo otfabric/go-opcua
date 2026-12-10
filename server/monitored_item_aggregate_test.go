@@ -306,6 +306,7 @@ func TestAggregateFilter_NotCalculated(t *testing.T) {
 // TestAggregateFilter_SkipsUnreachableIntervals: intervals beyond
 // aggregate.MaxIntervals are skipped, not calculated.
 func TestAggregateFilter_SkipsUnreachableIntervals(t *testing.T) {
+	t.Parallel()
 	f := newAggregateFixture(t, id.AggregateFunctionCount, time.Millisecond, ua.TimestampsToReturnSource)
 	f.item.queueSize = 1
 	now := aggT0.Add((aggregate.MaxIntervals + 5) * time.Millisecond)

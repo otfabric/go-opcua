@@ -56,6 +56,7 @@ func fileState(f *FileObject) (handles, open int) {
 // (TrustList, PubSubConfiguration, ConnectionManagerConfiguration) that no
 // CloseAndUpdate took are discarded.
 func TestFileSessionEndPaths(t *testing.T) {
+	t.Parallel()
 	for _, e := range sessionEnds {
 		t.Run(e.name, func(t *testing.T) {
 			s := newFileServer(t)
@@ -154,6 +155,7 @@ func TestFileSessionEndConcurrent(t *testing.T) {
 // a TrustList written without CloseAndUpdate. Another session then starts
 // its own transaction.
 func TestPushSessionEndCancelsTransaction(t *testing.T) {
+	t.Parallel()
 	for _, e := range sessionEnds {
 		t.Run(e.name, func(t *testing.T) {
 			p := pushPKI(t)

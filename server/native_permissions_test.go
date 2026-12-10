@@ -35,6 +35,7 @@ func nativeControllers(srv *Server) map[string]AccessController {
 // §8.55), whatever the AccessController: what DefaultNodePermissions, generated
 // from the NodeSet, grants and nothing else.
 func TestNativePermissions_NamespaceZero(t *testing.T) {
+	t.Parallel()
 	srv := newTestServer()
 	sc := scMode(ua.MessageSecurityModeSignAndEncrypt)
 	ctx := context.Background()

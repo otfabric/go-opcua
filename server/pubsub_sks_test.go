@@ -240,6 +240,7 @@ func TestSKS_Authorizer(t *testing.T) {
 }
 
 func TestSKS_AddRemoveSecurityGroup(t *testing.T) {
+	t.Parallel()
 	ks := newKeyService(t)
 	require.NoError(t, ks.AddSecurityGroup(pubsubsec.SecurityGroupConfig{
 		SecurityGroupID:     "nested",

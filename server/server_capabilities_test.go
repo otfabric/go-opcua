@@ -61,6 +61,7 @@ func TestServerCapabilitiesOptions(t *testing.T) {
 // §6.3.2, "in its current configuration"), never Null; WithServerProfiles
 // with no URIs replaces it with the empty array.
 func TestServerProfilesDefault(t *testing.T) {
+	t.Parallel()
 	micro := []string{"http://opcfoundation.org/UA-Profile/Server/MicroEmbeddedDevice2025"}
 	limits := func(change func(*OperationalLimits)) Option {
 		l := capabilities.OperationalLimits
@@ -134,6 +135,7 @@ func unitNames(t *testing.T, srv *Server) []string {
 // server (server_profiles_gen.go) without those the configuration does not
 // provide.
 func TestConformanceUnitsDefault(t *testing.T) {
+	t.Parallel()
 	p, err := testpki.Get()
 	require.NoError(t, err)
 	dir := t.TempDir()

@@ -255,6 +255,7 @@ func TestPubSubConfigurationVersionDirectExhausted(t *testing.T) {
 // have a new ConfigurationVersion (Part 14 §6.2.12.1, §6.2.12.4), stored before it
 // is shown, and none is begun without one; the others have not.
 func TestPubSubConfigurationVersionMethods(t *testing.T) {
+	t.Parallel()
 	st := &gvStore{keeps: true}
 	ks := newKeyService(t)
 	var targets memTargets
@@ -379,6 +380,7 @@ func (memTargets) StorePushTargets(context.Context, []pubsubsec.StoredTarget, []
 // TestPubSubConfigurationVersionSKS: a CloseAndUpdate of SecurityGroups only and
 // its Revert have a new ConfigurationVersion, which a restart keeps.
 func TestPubSubConfigurationVersionSKS(t *testing.T) {
+	t.Parallel()
 	st, ks := &gvStore{keeps: true}, newKeyService(t)
 	var targets memTargets
 	var s *cfgSKS

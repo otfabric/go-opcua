@@ -18,6 +18,7 @@ import (
 // the services share, so none of them may be registered with RegisterMethod,
 // whose handlers run while other sessions are served.
 func TestModuleMethodsAreSerial(t *testing.T) {
+	t.Parallel()
 	serial := 0
 	for _, dir := range []string{".", "../gds", "../uafx", "../pubsub"} {
 		require.NoError(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {

@@ -151,6 +151,7 @@ func (f *accessE2E) checkAdvertised(t *testing.T, c *opcua.Client, n *ua.NodeID)
 // children AddNodes makes of its InstanceDeclarations, and that it is what they
 // read.
 func TestImportNodeSet_AccessE2E(t *testing.T) {
+	t.Parallel()
 	for _, rbac := range []bool{false, true} {
 		t.Run(fmt.Sprintf("rbac=%v", rbac), func(t *testing.T) {
 			f := newAccessE2E(t, rbac)

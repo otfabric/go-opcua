@@ -24,6 +24,7 @@ import (
 // only from the sequence number of a later message, a keep-alive many
 // publishing intervals away.
 func TestPublish_ResendsMessageOfDeadRequest(t *testing.T) {
+	t.Parallel()
 	srv, err := New(EndPoint("localhost", 0),
 		InsecureNoSecurity(),
 		EnableAuthMode(ua.UserTokenTypeAnonymous))

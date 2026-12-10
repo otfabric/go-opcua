@@ -274,6 +274,7 @@ func TestOnLimit_NoLockHeld(t *testing.T) {
 // goroutine where a request is refused at a limit holds up neither that
 // request nor the others; the limits are counted exactly.
 func TestOnLimit_RequestsGoOn(t *testing.T) {
+	t.Parallel()
 	for _, how := range limitFailures {
 		t.Run(string(how), func(t *testing.T) {
 			m := newFailingLimits(how)

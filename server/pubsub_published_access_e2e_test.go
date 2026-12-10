@@ -36,6 +36,7 @@ func ofTypeFilter(t uint32) *ua.ContentFilter {
 // the right to its variables, events and Methods: "The user has not the rights to
 // access the element" (OPC 10000-14 §9.1.3.7.6).
 func TestPublishedDataSetAccessE2E(t *testing.T) {
+	t.Parallel()
 	var open, secret, notifier, obj, run *server.Node
 	f := newEnforcement(t, func(f *enforcement) {
 		open, secret = server.NewVariableNode(ua.NewStringNodeID(f.ns.ID(), "open"), "open", int32(1)), server.NewVariableNode(ua.NewStringNodeID(f.ns.ID(), "secret"), "secret", int32(2))

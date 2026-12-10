@@ -19,6 +19,7 @@ import (
 // selects the default; the count follows WithMaxConnections and
 // WithMaxPendingResponses.
 func TestInflightLimits_Defaults(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		opts     []Option
@@ -296,6 +297,7 @@ func TestChannelBroker_InflightWriterClosed(t *testing.T) {
 // TestChannelBroker_InflightFault: the fault answering a request that could
 // not be decoded takes a place too, and may wait for it.
 func TestChannelBroker_InflightFault(t *testing.T) {
+	t.Parallel()
 	l, waited := testInflightLimiter(1, 1<<40)
 	var other inflightHolder
 	require.True(t, l.admit(context.Background(), nil, &other, 1, transportTCP))

@@ -311,6 +311,7 @@ func subscriptions(t *testing.T, x *sinkFixture) int {
 // as carried out when the EventHistoryProvider fails on its audit event, and
 // carried out once: a Write, an AddNodes and a CreateSession.
 func TestAuditSink_CommittedOperations(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{sinkPanics, sinkExits} {
 		t.Run(how, func(t *testing.T) {
 			x := newSinkFixture(t)

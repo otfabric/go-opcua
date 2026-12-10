@@ -51,6 +51,7 @@ func TestTransportConfig(t *testing.T) {
 }
 
 func TestTransportTLS(t *testing.T) {
+	t.Parallel()
 	var cfg serverConfig
 	_, err := cfg.transportTLS()
 	require.ErrorIs(t, err, errors.ErrInvalidSecurityConfig)
@@ -228,6 +229,7 @@ func TestHTTPSModes(t *testing.T) {
 // does not start, and says what to configure. One policy that cannot be is left
 // out with a warning, wherever the listener comes from.
 func TestHTTPSModesConfig(t *testing.T) {
+	t.Parallel()
 	const b256, p256, gcm = ua.SecurityPolicyURIBasic256Sha256, ua.SecurityPolicyURIECCNistP256, ua.SecurityPolicyURIECCNistP256AesGcm
 	none, sign, encrypt := ua.MessageSecurityModeNone, ua.MessageSecurityModeSign, ua.MessageSecurityModeSignAndEncrypt
 	pki, err := testpki.TLS()

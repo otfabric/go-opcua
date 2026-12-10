@@ -157,6 +157,7 @@ func TestRegistration_InsecureRegisterAndUnregister(t *testing.T) {
 // TestRegistration_Secure registers on the most secure endpoint of the
 // discovery server with the certificate of the server.
 func TestRegistration_Secure(t *testing.T) {
+	t.Parallel()
 	ldsCert, ldsKey, err := testpki.SelfSigned("lds", "urn:test:register:lds")
 	require.NoError(t, err)
 	const uri, uri2, uri3 = "urn:test:register:secure", "urn:test:register:sign", "urn:test:register:refused"
@@ -203,6 +204,7 @@ func TestRegistration_Secure(t *testing.T) {
 // endpoint, one that does not serve the registration services, and one that
 // cannot be reached.
 func TestRegistration_Failures(t *testing.T) {
+	t.Parallel()
 	// Only SecurityPolicy None: no secured endpoint.
 	_, url := startedLDS(t, []LDSOption{LDSAllowInsecureRegistration()}, InsecureNoSecurity())
 	cert, key, err := testpki.SelfSigned("registrant", "urn:test:register:fail")

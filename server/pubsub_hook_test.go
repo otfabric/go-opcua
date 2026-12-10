@@ -489,6 +489,7 @@ func (s changeStore) StorePubSubConfiguration(context.Context, *ua.PubSubConfigu
 // came while it was in progress: by the Methods, CloseAndUpdate,
 // UpdatePubSubConfiguration and ChangePubSubConfiguration. Accepted, it does.
 func TestPubSubRefusedChangeDelivers(t *testing.T) {
+	t.Parallel()
 	url := pubsubUDPURL(t)
 	var received atomic.Int64
 	// Messages come while it is in progress: the old reader of the connection

@@ -199,6 +199,7 @@ func TestLDS_NotEnabled(t *testing.T) {
 }
 
 func TestLDS_RegistrationSecurity(t *testing.T) {
+	t.Parallel()
 	own := testCertificate(t, "urn:test:a", "urn:test:alias")
 	other := testCertificate(t, "urn:test:b")
 	noURI := testCertificate(t)
@@ -561,6 +562,7 @@ func onNetworkNames(s *Server) []string {
 const wait = 30 * time.Second
 
 func TestMulticast_AnnouncesItselfAndRegisteredServers(t *testing.T) {
+	t.Parallel()
 	link := mdns.NewMemNetwork()
 	seen := browseLink(t, link)
 	s := multicastServer(t, link, WithMulticastDiscovery(MulticastHostname("lds-host.example.com"), MulticastServerName("Plant LDS")))
@@ -667,6 +669,7 @@ func TestMulticast_AnnouncesItselfAndRegisteredServers(t *testing.T) {
 }
 
 func TestMulticast_DiscoversServersOnNetwork(t *testing.T) {
+	t.Parallel()
 	link := mdns.NewMemNetwork()
 	s := multicastServer(t, link, WithMulticastDiscovery(MulticastHostname("lds-host"), MulticastMaxServersOnNetwork(16)))
 
