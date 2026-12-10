@@ -356,7 +356,8 @@ func TestAuditSink_CommittedOperations(t *testing.T) {
 				Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(43))}}}})
 			require.NoError(t, err)
 			require.Equal(t, ua.StatusOK, res.Results[0])
-			require.Len(t, x.sink.recorded(id.AuditWriteUpdateEventType), 1)
+			// The provider is called off the request, also for this Write.
+			require.Eventually(t, func() bool { return len(x.sink.recorded(id.AuditWriteUpdateEventType)) == 1 }, 30*time.Second, time.Millisecond)
 		})
 	}
 }
