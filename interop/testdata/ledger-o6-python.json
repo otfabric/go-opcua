@@ -3192,6 +3192,34 @@
       "fixture": "baseline"
     },
     {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "go-client-to-o6-python-server",
+      "status": "unsupported",
+      "nextAction": "o6 3.1.1 has no Global Discovery Server and opcua-interop o6-python v0.25.0 runs none",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "o6-python-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "o6 3.1.1 has no GDS client, so opcua-interop o6-python v0.25.0 has no client gds-pull operation",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "go-client-to-o6-python-server",
+      "status": "unsupported",
+      "nextAction": "o6 3.1.1 has no Global Discovery Server and opcua-interop o6-python v0.25.0 runs none",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "o6-python-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "o6 3.1.1 has no GDS client, so opcua-interop o6-python v0.25.0 has no client gds-pull operation",
+      "fixture": "baseline"
+    },
+    {
       "capability": "info.server-capabilities",
       "direction": "go-client-to-o6-python-server",
       "status": "not-applicable",

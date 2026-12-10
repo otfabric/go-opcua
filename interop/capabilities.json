@@ -2423,6 +2423,28 @@
       ]
     },
     {
+      "id": "gds.pull.finish-request-client-certificate",
+      "title": "GDS pull model FinishRequest bound to the Client Certificate: FinishRequest over another application certificate than that of StartSigningRequest / StartNewKeyPairRequest is refused with Bad_UserAccessDenied, over the same one on a new Session it succeeds (Part 12 §7.9.5) (C→ = go-opcua gds.PullClient against the peer's Global Discovery Server; →S = the peer's GDS client against gdsserver)",
+      "profile": "certificate-management",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server",
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "gds.pull.revoke-replaced",
+      "title": "GDS pull model RevokeCertificate of a replaced certificate: a certificate of the application that a renewal replaced is still one the CertificateManager issued to it, and is revoked (Part 12 §7.9.6) (C→ = go-opcua gds.PullClient against the peer's Global Discovery Server; →S = the peer's GDS client against gdsserver)",
+      "profile": "certificate-management",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server",
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
       "id": "info.server-capabilities",
       "title": "ServerCapabilities of the go-opcua server: the limits, OperationLimits, ModellingRules and AggregateFunctions a peer client reads and browses (Part 5 §6.3.2, §6.3.11)",
       "profile": "information-model",

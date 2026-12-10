@@ -5,7 +5,8 @@
 // The GDS pull model (Part 12 §6, §7.9) against UA-.NETStandard: the
 // opcua-interop adapter dotnet-gds (opcua-interop v0.24.0, CONTAINER_CONTRACT
 // §16) runs the stack's Global Discovery Server and GDS client on
-// OPCFoundation.NetStandard.Opc.Ua.Gds.Server / .Gds.Client 2.0.2.
+// OPCFoundation.NetStandard.Opc.Ua.Gds.Server / .Gds.Client 2.0.3 (the v0.25.0
+// digest).
 //
 //	go-client-to-dotnet-server   gds.PullClient → GlobalDiscoverySampleServer
 //	dotnet-client-to-go-server   GlobalDiscoveryServerClient (`client gds-pull`) → gdsserver
@@ -21,9 +22,12 @@ package interop
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -78,6 +82,159 @@ func requireDotnetGDS(t *testing.T, list string) {
 func TestDotnetGDSPull_GoClient_DotnetServer(t *testing.T) {
 	requireDotnetGDS(t, "serverFeatures")
 	testGDSPullPeerServer(t, dotnetGDSEnv, defaultDotnetGDSImage, "dotnet-server", dirGoClientToDotnetServer)
+}
+
+// TestDotnetGDSPull_GoClient_DotnetServerRequests: the certificate requests of
+// the UA-.NETStandard 2.0.3 Global Discovery Server, beyond those of
+// testGDSPullPeerServer.
+//
+//   - FinishRequest only with the Client Certificate the request was made with
+//     ("the Client Certificate shall be the same as the one used to call
+//     StartSigningRequest or StartNewKeyPairRequest", Part 12 §7.9.5): a second
+//     go-opcua client, the same administrator over another application
+//     certificate of the test CA, gets Bad_UserAccessDenied.
+//   - RevokeCertificate of a certificate a renewal replaced: it is still "a
+//     Certificate for the specified application that was issued by the
+//     CertificateManager" (Part 12 §7.9.6, Bad_InvalidArgument otherwise).
+//     UA-.NETStandard 2.0.2 answered Bad_InvalidArgument.
+func TestDotnetGDSPull_GoClient_DotnetServerRequests(t *testing.T) {
+	requireDotnetGDS(t, "serverFeatures")
+	h := startSecureAdapterServerIn(t, dotnetGDSEnv, defaultDotnetGDSImage, "dotnet-server",
+		fixtureDirWithUser(t, gdsAdminUser, gdsAdminPass, "AuthenticatedUser", "DiscoveryAdmin", "CertificateAuthorityAdmin", "SecurityAdmin"))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	// admin connects as the GDS administrator with the consumer identity of the
+	// test PKI and the extra options (another application certificate).
+	admin := func(t *testing.T, extra ...opcua.Option) *gds.PullClient {
+		t.Helper()
+		c, err := connectSecureClient(t, h.endpoint, "Basic256Sha256", "SignAndEncrypt", ua.UserTokenTypeUserName,
+			append([]opcua.Option{opcua.AuthUsername(gdsAdminUser, gdsAdminPass)}, extra...)...)
+		if err != nil {
+			t.Fatalf("connect as %s: %v", gdsAdminUser, err)
+		}
+		return gds.NewPullClient(c)
+	}
+	register := func(t *testing.T, p *gds.PullClient, uri string) *ua.NodeID {
+		t.Helper()
+		appID, err := p.RegisterApplication(ctx, &gds.ApplicationRecord{
+			ApplicationURI:     uri,
+			ApplicationType:    ua.ApplicationTypeServer,
+			ApplicationNames:   []*ua.LocalizedText{ua.NewLocalizedTextWithLocale("go-opcua interop", "en-US")},
+			ProductURI:         "urn:otfabric:go-opcua",
+			DiscoveryURLs:      []string{"opc.tcp://localhost:4851"},
+			ServerCapabilities: []string{"DA"},
+		})
+		if err != nil {
+			t.Fatalf("RegisterApplication: %v", err)
+		}
+		return appID
+	}
+	signing := func(t *testing.T, p *gds.PullClient, appID *ua.NodeID, uri string) *ua.NodeID {
+		t.Helper()
+		key, err := testpki.NewKey(testpki.CurveP256)
+		if err != nil {
+			t.Fatal(err)
+		}
+		csr, err := gds.NewCertificateRequest(key, uri, "CN=go-opcua interop/O=otfabric", []string{"localhost"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reqID, err := p.StartSigningRequest(ctx, appID, nil, gds.EccNistP256ApplicationCertificateType, csr)
+		if err != nil {
+			t.Fatalf("StartSigningRequest: %v", err)
+		}
+		return reqID
+	}
+
+	t.Run("coverage/gds.pull.finish-request-client-certificate/"+dirGoClientToDotnetServer, func(t *testing.T) {
+		uri := "urn:otfabric:interop:gds-pull:go-client-binding"
+		p := admin(t)
+		appID := register(t, p, uri)
+		// Another application certificate the server trusts: one of the test CA.
+		caCert, caKey := loadTestCA(t)
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		der, err := uapolicy.CreateCertificate(rand.Reader,
+			testpki.CertTemplate("go-opcua interop second client", "urn:otfabric:interop:gds-pull:second-client"), caCert, &key.PublicKey, caKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := admin(t, opcua.Certificate(der), opcua.PrivateKey(key))
+
+		for _, c := range []struct {
+			name  string
+			start func() *ua.NodeID
+		}{
+			{"StartSigningRequest", func() *ua.NodeID { return signing(t, p, appID, uri) }},
+			{"StartNewKeyPairRequest", func() *ua.NodeID {
+				reqID, err := p.StartNewKeyPairRequest(ctx, appID, &gds.NewKeyPairRequest{
+					CertificateType: gds.EccNistP256ApplicationCertificateType, SubjectName: "CN=go-opcua interop binding",
+					DomainNames: []string{"localhost"}, PrivateKeyFormat: gds.PrivateKeyFormatPEM})
+				if err != nil {
+					t.Fatalf("StartNewKeyPairRequest: %v", err)
+				}
+				return reqID
+			}},
+		} {
+			name, reqID := c.name, c.start()
+			// The request may wait for its approval first (Bad_NothingToDo).
+			deadline := time.Now().Add(30 * time.Second)
+			for {
+				_, err = other.FinishRequest(ctx, appID, reqID)
+				if !errors.Is(err, ua.StatusBadNothingToDo) || time.Now().After(deadline) {
+					break
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			if !errors.Is(err, ua.StatusBadUserAccessDenied) {
+				t.Fatalf("%s: FinishRequest over another client certificate: %v, want Bad_UserAccessDenied", name, err)
+			}
+			// The client certificate of the request, on its Session.
+			res, err := p.WaitForCertificate(ctx, appID, reqID, 200*time.Millisecond)
+			if err != nil {
+				t.Fatalf("%s: FinishRequest over the client certificate of the request: %v", name, err)
+			}
+			checkIssued(t, res, uri)
+		}
+		if err := p.UnregisterApplication(ctx, appID); err != nil {
+			t.Fatalf("UnregisterApplication: %v", err)
+		}
+	})
+
+	t.Run("coverage/gds.pull.revoke-replaced/"+dirGoClientToDotnetServer, func(t *testing.T) {
+		uri := "urn:otfabric:interop:gds-pull:go-client-renewal"
+		p := admin(t)
+		appID := register(t, p, uri)
+		first, err := p.WaitForCertificate(ctx, appID, signing(t, p, appID, uri), 200*time.Millisecond)
+		if err != nil {
+			t.Fatalf("FinishRequest: %v", err)
+		}
+		// The renewal replaces it.
+		renewed, err := p.WaitForCertificate(ctx, appID, signing(t, p, appID, uri), 200*time.Millisecond)
+		if err != nil {
+			t.Fatalf("FinishRequest (renewal): %v", err)
+		}
+		checkIssued(t, renewed, uri)
+		if err := p.RevokeCertificate(ctx, appID, first.Certificate); err != nil {
+			t.Fatalf("RevokeCertificate of the replaced certificate: %v, want Good", err)
+		}
+		cert, err := x509.ParseCertificate(first.Certificate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tl, err := admin(t).ReadTrustList(ctx, appID, nil)
+		if err != nil {
+			t.Fatalf("reading the TrustList: %v", err)
+		}
+		if !crlsRevoke(tl.TrustedCrls, cert) {
+			t.Fatalf("no CRL of the trust list revokes the replaced certificate, serial %x", cert.SerialNumber)
+		}
+		if err := admin(t).UnregisterApplication(ctx, appID); err != nil {
+			t.Fatalf("UnregisterApplication: %v", err)
+		}
+	})
 }
 
 // testGDSPullPeerServer runs gds.PullClient against the Global Discovery Server of an
