@@ -268,3 +268,29 @@ func TestCall_UnauthorizedInvalidArguments(t *testing.T) {
 		require.Equal(t, 1, calls, tc.name)
 	}
 }
+
+// TestCall_TrimmedString: an input argument of the DataType TrimmedString
+// with leading or trailing whitespace is Bad_TypeMismatch (Part 5 §12.43),
+// which makes the result Bad_InvalidArgument (Part 4 §5.12.2.4); the
+// handler is not called.
+func TestCall_TrimmedString(t *testing.T) {
+	srv := newTestServer()
+	ns, obj := addTestNamespace(srv)
+	calls := 0
+	m := addArgsMethod(srv, ns, obj, "Trimmed", []*ua.Argument{
+		{Name: "name", DataType: ua.NewNumericNodeID(0, id.TrimmedString), ValueRank: -1},
+		{Name: "names", DataType: ua.NewNumericNodeID(0, id.TrimmedString), ValueRank: 1},
+	}, func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		calls++
+		return nil, ua.StatusOK
+	})
+
+	res := call1(t, srv, obj.ID(), m, ua.MustVariant("a"), ua.MustVariant([]string{"b", "c"}))
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+	require.Equal(t, 1, calls)
+
+	res = call1(t, srv, obj.ID(), m, ua.MustVariant("a "), ua.MustVariant([]string{"b", " c"}))
+	require.Equal(t, ua.StatusBadInvalidArgument, res.StatusCode)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadTypeMismatch, ua.StatusBadTypeMismatch}, res.InputArgumentResults)
+	require.Equal(t, 1, calls)
+}

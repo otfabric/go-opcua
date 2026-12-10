@@ -38,6 +38,12 @@ and the ValueRank of its value, and takes values of those. The check comes befor
 `Server.WriteValue`; `Node.SetAttribute` is the server's own and takes values of
 the type of the current one.
 
+A TrimmedString, or a value of one of its subtypes, with leading or trailing
+whitespace is `Bad_TypeMismatch`, written to a Variable or as an input argument
+of a Method, also as an element of an array (Part 5 §12.43). The clause lets a
+server trim it instead; this one refuses it and so never keeps a value the
+client did not send. Whitespace is Unicode White_Space.
+
 Every service checks the number of operations of a request against the
 OperationLimits of the server (`WithOperationLimits`, default 32 each, a zero
 field is no limit) and fails a larger request with `BadTooManyOperations`. A request without operations is `BadNothingToDo`.
@@ -1014,6 +1020,21 @@ RolePermissions, in the namespace of the Node; a Method is the InstanceDeclarati
 itself. A type that needs more than 1000 is `Bad_ResourceUnavailable`. DeleteNodes of
 the Node deletes them as well (§5.8.4.1), except those that another Node has or that
 the user may not delete.
+
+AddReferences between two Nodes of the server checks the NodeClasses of their
+ends against Part 3 §7, for each subtype of the ReferenceType too, and refuses
+a Reference that violates them with `Bad_ReferenceNotAllowed` (§5.8.3.4):
+no hierarchical Reference from a Property (§7.3); HasComponent to a Variable
+from an Object, ObjectType, Variable or VariableType, to an Object or Method
+from an Object or ObjectType only (§7.7); HasProperty to a Variable (§7.8);
+HasSubtype between two types of the same NodeClass, at most one supertype of a
+ReferenceType (§7.10); HasModellingRule from an Object, Variable or Method to
+a ModellingRule, at most one (§7.12); HasTypeDefinition from an Object to an
+ObjectType and from a Variable to a VariableType, at most one, though it
+replaces the default type definition of `NewFolderNode` and `NewVariableNode`
+(§7.13). A hierarchical Reference of a Node to itself is
+`Bad_InvalidSelfReference`. A Reference to a Node of another server is not
+checked: the server does not know its NodeClass.
 
 AddReferences takes a target on another server, by the TargetServerUri or a
 ServerIndex (§5.8.3). The server adds the URI to its ServerArray, at most 1000 of

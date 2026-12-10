@@ -5,6 +5,7 @@ package server
 import (
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -21,10 +22,40 @@ func (s *Server) writableValue(n *Node, v *ua.Variant) (*ua.Variant, bool) {
 	if b, ok := n.byteArrayOf(def, v); ok {
 		v = b
 	}
-	if takes, known := s.takesType(def, v); known && !takes || s.refusesSubtype(n, v) {
+	if takes, known := s.takesType(def, v); known && !takes || s.refusesSubtype(n, v) || s.untrimmed(def, v) {
 		return nil, false
 	}
 	return v, true
+}
+
+// untrimmed reports whether v, written to a Variable or passed as an input
+// argument of the DataType def, is a TrimmedString with leading or trailing
+// whitespace: "the Server shall return a Bad_TypeMismatch error or shall trim
+// the TrimmedString internally before processing it" (Part 5 §12.43). The
+// server returns Bad_TypeMismatch, so it never keeps a value the client did
+// not send. Whitespace is Unicode White_Space ("WSpace=Y"), what
+// strings.TrimSpace removes; each element of an array is checked.
+func (s *Server) untrimmed(def *ua.NodeID, v *ua.Variant) bool {
+	if def == nil || v == nil || !s.isSubtypeOf(def, ua.NewNumericNodeID(0, id.TrimmedString)) {
+		return false
+	}
+	return untrimmedString(reflect.ValueOf(v.Value()))
+}
+
+// untrimmedString reports whether x is a string, or a (nested) slice with a
+// string, that has leading or trailing whitespace.
+func untrimmedString(x reflect.Value) bool {
+	switch x.Kind() {
+	case reflect.String:
+		return x.String() != strings.TrimSpace(x.String())
+	case reflect.Slice:
+		for i := range x.Len() {
+			if untrimmedString(x.Index(i)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // writeOf is the write n of the value v.

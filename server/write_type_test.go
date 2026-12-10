@@ -296,3 +296,41 @@ func TestWrite_OtherTypeSemanticChange(t *testing.T) {
 	require.Equal(t, "x", n.Value().Value.Value())
 	require.True(t, item.semanticsPending)
 }
+
+// TestWrite_TrimmedString: "When a TrimmedString is specified as a Method
+// input argument or written to a Variable and the incoming TrimmedString
+// contains leading or trailing whitespace, the Server shall return a
+// Bad_TypeMismatch error or shall trim the TrimmedString internally" (Part 5
+// §12.43). The server returns Bad_TypeMismatch, also for a subtype and for
+// an element of an array, and keeps the value.
+func TestWrite_TrimmedString(t *testing.T) {
+	s := newTypedServer(t)
+	sub := s.dataType("MyTrimmed", i0(id.TrimmedString), false)
+	ok, bad := ua.StatusOK, ua.StatusBadTypeMismatch
+	for _, x := range []struct {
+		name     string
+		dataType *ua.NodeID
+		rank     int32
+		current  any
+		value    any
+		want     ua.StatusCode
+	}{
+		{"trimmed", i0(id.TrimmedString), -1, "a", "b c", ok},
+		{"empty", i0(id.TrimmedString), -1, "a", "", ok},
+		{"leading space", i0(id.TrimmedString), -1, "a", " b", bad},
+		{"trailing newline", i0(id.TrimmedString), -1, "a", "b\n", bad},
+		{"no-break space", i0(id.TrimmedString), -1, "a", "b ", bad},
+		{"ideographic space", i0(id.TrimmedString), -1, "a", "　b", bad},
+		{"a subtype", sub, -1, "a", "b ", bad},
+		{"a String may have spaces", i0(id.String), -1, "a", " b ", ok},
+		{"an array", i0(id.TrimmedString), 1, []string{"a"}, []string{"b", "c"}, ok},
+		{"an element of an array", i0(id.TrimmedString), 1, []string{"a"}, []string{"b", "c\t"}, bad},
+		{"an element of a matrix", i0(id.TrimmedString), 2, [][]string{{"a"}}, [][]string{{"b"}, {" c"}}, bad},
+	} {
+		n := s.variable("trim "+x.name, x.dataType, x.rank, x.current)
+		require.Equal(t, x.want, s.write(n, x.value), x.name)
+		if x.want == bad {
+			require.Equal(t, x.current, n.Value().Value.Value(), x.name)
+		}
+	}
+}
