@@ -43,14 +43,28 @@ func e2eCall(t *testing.T, resp, req *PubSub, tg ActionTarget) {
 
 // waitResponder waits until the Responder listens for requests: a request
 // sent before is lost on a broker (Part 14 §6.2.11.2.2: the Requestor needs
-// its own timeout).
+// its own timeout). It waits for every writer group with an Action writer:
+// each group of a secured Responder fetches its keys on its own goroutine and
+// is Operational only then, so one group says nothing about another, and a
+// request for a writer of a group that is not Operational yet is not one for
+// the Responder (it is dropped before any writer considers it).
 func waitResponder(t *testing.T, p *PubSub) {
 	t.Helper()
 	require.Eventually(t, func() bool {
 		p.lock()
 		defer p.unlock()
 		c := p.conns[0]
-		return len(c.subscribed) > 0 && len(c.wgs) > 0 && c.wgs[0].state == ua.PubSubStateOperational
+		if len(c.subscribed) == 0 || len(c.wgs) == 0 || c.wgs[0].state != ua.PubSubStateOperational {
+			return false
+		}
+		for _, g := range c.wgs {
+			for _, w := range g.writers {
+				if g.enabled && w.isAction() && w.enabled && (g.state != ua.PubSubStateOperational || !w.running) {
+					return false
+				}
+			}
+		}
+		return true
 	}, 5*time.Second, time.Millisecond)
 }
 
