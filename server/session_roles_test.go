@@ -123,7 +123,7 @@ func TestActivateSession_Roles(t *testing.T) {
 	offerTokens(srv, ua.SecurityPolicyURINone, ua.MessageSecurityModeNone, ua.UserTokenTypeUserName, ua.UserTokenTypeAnonymous)
 	svc, sc, ctx := &SessionService{srv: srv}, scNone(), context.Background()
 	resp, err := svc.CreateSession(ctx, sc, &ua.CreateSessionRequest{
-		RequestHeader: reqHeader(), EndpointURL: "opc.tcp://localhost:4840", RequestedSessionTimeout: 5000, ClientNonce: []byte("n"),
+		RequestHeader: reqHeader(), EndpointURL: "opc.tcp://localhost:4840", RequestedSessionTimeout: 5000, ClientNonce: make([]byte, 32),
 	}, 1)
 	require.NoError(t, err)
 	token := resp.(*ua.CreateSessionResponse).AuthenticationToken

@@ -727,6 +727,9 @@ func (s *NodeManagementService) addReference(item *ua.AddReferencesItem, bound *
 	if remote {
 		return s.addRemoteReference(sourceNode, item, mc)
 	}
+	if st := s.srv.referenceModelStatus(sourceNode, targetNode, item.ReferenceTypeID, item.IsForward); st != ua.StatusOK {
+		return st
+	}
 	if !sourceNode.addRef(targetNode, item.ReferenceTypeID, item.IsForward) {
 		return ua.StatusBadDuplicateReferenceNotAllowed
 	}

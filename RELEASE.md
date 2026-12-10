@@ -1,5 +1,95 @@
 # go-opcua Releases
 
+## v1.57.0
+
+**Date:** 2026-12-10
+**Previous release:** v1.56.0
+
+Specification corrections found by comparing with UA-.NETStandard 2.0.3: the endpoint check of
+the client, the client nonce, FindServersOnNetwork paging, GDS certificate requests, the
+AddReferences data model and TrimmedString; a bound on triggering links; UrisVersion and the
+EventFilter capabilities. Several services now refuse requests they accepted before; each refusal
+is one the cited clause requires, and there is no option to restore the old behaviour.
+
+### Changed
+
+- Client, CreateSession (Part 4 §5.7.2.2): the client compares only the endpoints of its
+  channel's transport profile in the GetEndpoints and CreateSession lists, so a server that lists
+  opc.https or opc.wss endpoints only in one of them is accepted. It no longer compares the
+  server certificates of the endpoints: "Only the recommended parameters shall be verified by the
+  Client", and the certificate is not one of them. The certificate of the chosen endpoint is still
+  checked against the channel (docs/security.md).
+- Server, CreateSession: a clientNonce shorter than 32 or longer than 128 bytes is
+  `Bad_NonceInvalid` (Part 4 §5.7.2.2, §5.7.2.3). Over a channel with SecurityMode None a null
+  nonce is accepted, a library interpretation that matches the client's handling of a null
+  ServerNonce there.
+- Server, FindServersOnNetwork: the records after `startingRecordId` are returned, not that one
+  as well (Part 4 §5.5.3.2), and record ids count from 1. A client pages with the id of the last
+  record it has; `FindServersOnNetworkWithFilter` documents this. open62541 1.5.10 still returns
+  the start record (docs/interop-gaps.md); the paging loop of the client guide skips it.
+- GDS, FinishRequest: "the Client Certificate shall be the same as the one used to call
+  StartSigningRequest or StartNewKeyPairRequest" (Part 12 §7.9.5). A request records the SHA-256
+  digest of the application certificate of its SecureChannel in the new field
+  `gdsserver.Request.ClientCertificateHash`; FinishRequest with another certificate, or none, is
+  `Bad_UserAccessDenied` and changes nothing.
+  - Requests stored by an earlier version have no digest and can no longer be finished; `Attach`
+    logs them. Make them again.
+  - A session over opc.https, whose channel has no certificate, can no longer start a
+    certificate request (`Bad_UserAccessDenied`): §7.2 identifies the application by the
+    certificate of its SecureChannel.
+  - A custom `Store` must keep the new field.
+- GDS, `Config.SelfAdmin` is asked only about certificates the GDS did not issue: a certificate
+  the GDS issued to the application and revoked, or one a CA of the GDS revoked, never manages the
+  application (Part 12 §7.2).
+- Server, AddReferences between two Nodes of the server checks the NodeClasses of the ends
+  against Part 3 §7 (§7.3, §7.7, §7.8, §7.10, §7.12, §7.13), for each subtype of the
+  ReferenceType too: `Bad_ReferenceNotAllowed` (Part 4 §5.8.3.4), and a hierarchical Reference of
+  a Node to itself `Bad_InvalidSelfReference`. An added HasTypeDefinition still replaces the
+  default type definition of `NewFolderNode` and `NewVariableNode`.
+- Server, Write and Call: a TrimmedString (or a subtype) with leading or trailing whitespace is
+  `Bad_TypeMismatch`, also as an element of an array (Part 5 §12.43). The clause allows trimming
+  instead; the server refuses, so it never keeps a value the client did not send.
+- Server, SetTriggering: the triggering links of a subscription are bounded by the new
+  `WithMaxTriggeringLinksPerSubscription`; the default is four per monitored item that
+  `WithMaxMonitoredItemsPerSubscription` allows (40000). A request beyond the bound is refused as
+  a whole with `Bad_TooManyOperations` (Part 4 §5.13.5.3), and one that adds links while the
+  memory of the subscriptions is used up with `Bad_OutOfMemory`; neither changes a link. Links
+  count towards `WithMaxQueuedBytes`, and deleting a monitored item now also frees the links to
+  it. The counter `LimitTriggeringLinkRejected` (`triggering_link_rejected`) counts refused links.
+
+### Added
+
+- Server Object `UrisVersion` (Part 5 §6.3.1, a VersionTime of Part 4 §7.43): the time of the
+  first Start, raised when a namespace or a server is added to NamespaceArray or ServerArray,
+  with a notification of their MonitoredItems. It is not persisted (LIMITATIONS.md).
+- ServerCapabilities `MaxSelectClauseParameters` (1024) and `MaxWhereClauseParameters` (256, the
+  elements of a WhereClause) carry the limits the server applies to an EventFilter (Part 5
+  §6.3.2).
+
+### Documentation
+
+- docs/security.md: the endpoint check per transport and without certificates; the GDS request
+  binding; the status of an EventFilter WhereClause beyond its limits is `Bad_EventFilterInvalid`.
+- Server guide: AddReferences data model, TrimmedString, UrisVersion, the new capacities,
+  FindServersOnNetwork record ids. Client guide: paging FindServersOnNetwork.
+
+### Tests
+
+- `TestTransports` writes and reads 200 KiB over opc.tcp, opc.wss and opc.https, several chunks
+  each way.
+- Unit tests for the endpoint check per transport, the nonce lengths, the record ids, the
+  FinishRequest binding (both request methods, approved and waiting, earlier requests, opc.https),
+  SelfAdmin with revoked issued certificates, the AddReferences data model, TrimmedString in
+  Write and Call, the triggering link bound (refusal changes nothing, removal and deletion free
+  links, memory accounting, out of memory), UrisVersion and the EventFilter capabilities.
+- Interop against UA-.NETStandard 2.0.3: `TestDotnetServer_Transport_WSS` writes and reads 200
+  KiB over opc.wss (2.0.3 sends each chunk as a WebSocket message of its own);
+  `TestDotnetGDSPull_GoClient_DotnetServerRequests` checks that its GDS refuses FinishRequest
+  with another client certificate and that revoking a replaced certificate is Good and listed in
+  the CRL. Ledger rows for both capabilities.
+
+---
+
 ## v1.56.0
 
 **Date:** 2026-12-10

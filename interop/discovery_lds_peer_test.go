@@ -794,6 +794,10 @@ func TestMulticast_GoAndPeers(t *testing.T) {
 			t.Fatalf("Dial: %v", err)
 		}
 		defer c.Close(ctx) //nolint:errcheck
+		// open62541 1.5.10 returns the record of startingRecordId as well,
+		// although "Only records with an identifier greater than this number
+		// will be returned" (Part 4 §5.5.3.2); open62541 master returns only
+		// greater ones (docs/interop-gaps.md).
 		resp, err := c.FindServersOnNetworkWithFilter(ctx, rec.RecordID, 1, []string{"DA"})
 		if err != nil {
 			t.Fatalf("FindServersOnNetwork with filter: %v", err)

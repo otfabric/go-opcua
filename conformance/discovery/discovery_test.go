@@ -721,7 +721,7 @@ func TestDiscovery_FindServersOnNetwork(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"LDS-lds-host", "Press-host0", "Oven-host1", "Robot-host2"}, serverNames(all.Servers))
 	for i, rec := range all.Servers {
-		require.EqualValues(t, i, rec.RecordID, "record ids count up from 0")
+		require.EqualValues(t, i+1, rec.RecordID, "record ids count up from 1: 0 asks for the first record")
 	}
 	require.Equal(t, []string{"LDS"}, all.Servers[0].ServerCapabilities)
 	require.Equal(t, fmt.Sprintf("opc.tcp://lds-host:%d", lds.Port()), all.Servers[0].DiscoveryURL)
@@ -729,16 +729,18 @@ func TestDiscovery_FindServersOnNetwork(t *testing.T) {
 	require.Equal(t, fmt.Sprintf("opc.tcp://host0.local:%d", servers[0].srv.Port()), all.Servers[1].DiscoveryURL)
 	require.WithinDuration(t, time.Now(), all.LastCounterResetTime, 10*time.Minute)
 
-	// paging: starting record id and maximum number of records
+	// paging: starting record id and maximum number of records; "Only
+	// records with an identifier greater than this number will be returned"
+	// (Part 4 §5.5.3.2), so the next page starts at the last id.
 	page, err := c.FindServersOnNetworkWithFilter(ctx, 0, 2, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"LDS-lds-host", "Press-host0"}, serverNames(page.Servers))
-	next := page.Servers[len(page.Servers)-1].RecordID + 1
+	next := page.Servers[len(page.Servers)-1].RecordID
 	page, err = c.FindServersOnNetworkWithFilter(ctx, next, 2, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"Oven-host1", "Robot-host2"}, serverNames(page.Servers))
 	require.Equal(t, all.LastCounterResetTime, page.LastCounterResetTime)
-	page, err = c.FindServersOnNetworkWithFilter(ctx, page.Servers[1].RecordID+1, 2, nil)
+	page, err = c.FindServersOnNetworkWithFilter(ctx, page.Servers[1].RecordID, 2, nil)
 	require.NoError(t, err)
 	require.Empty(t, page.Servers)
 
@@ -749,7 +751,7 @@ func TestDiscovery_FindServersOnNetwork(t *testing.T) {
 	filtered, err = c.FindServersOnNetworkWithFilter(ctx, 0, 1, []string{"HD"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"Press-host0"}, serverNames(filtered.Servers))
-	filtered, err = c.FindServersOnNetworkWithFilter(ctx, 2, 0, []string{"HD"})
+	filtered, err = c.FindServersOnNetworkWithFilter(ctx, 2, 0, []string{"HD"}) // after Press-host0, record 2
 	require.NoError(t, err)
 	require.Equal(t, []string{"Robot-host2"}, serverNames(filtered.Servers))
 	filtered, err = c.FindServersOnNetworkWithFilter(ctx, 0, 0, []string{"LDS", "DA"})
@@ -769,7 +771,7 @@ func TestDiscovery_FindServersOnNetwork(t *testing.T) {
 	all, err = c.FindServersOnNetwork(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []string{"LDS-lds-host", "Press-host0", "Robot-host2"}, serverNames(all.Servers))
-	require.EqualValues(t, 3, all.Servers[2].RecordID)
+	require.EqualValues(t, 4, all.Servers[2].RecordID)
 
 	// the package-level helper reports both views of the discovery server
 	res, err := opcua.DiscoverServers(ctx, ldsURL, discoveryOpts()...)

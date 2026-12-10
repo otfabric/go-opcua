@@ -1833,9 +1833,10 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 			return err
 		}
 		// The same for the whole list the endpoint was selected from, when
-		// the client knows it.
+		// the client knows it: its endpoints of the transport profile of
+		// the channel.
 		if l := c.discoveredEndpoints.Load(); l != nil {
-			if err := verifyEndpointList(*l, res.ServerEndpoints); err != nil {
+			if err := verifyEndpointList(*l, res.ServerEndpoints, c.channelTransport()); err != nil {
 				mismatch = res.AuthenticationToken
 				return err
 			}
@@ -1927,6 +1928,20 @@ func verifyServerEndpoints(ep *ua.EndpointDescription, sc *uasc.SecureChannel, s
 	}
 	return fmt.Errorf("opcua: the server endpoints of CreateSession do not contain the selected endpoint (%s, %s): %w",
 		ep.SecurityPolicyURI, ep.SecurityMode, ua.StatusBadSecurityChecksFailed)
+}
+
+// channelTransport returns the transport profile of the client's channel:
+// the one of the endpoint it connects to, or else the one its URL implies.
+// The endpoints of a client that dials a URL it cannot serve never reach
+// CreateSession; UA TCP stands for that case.
+func (c *Client) channelTransport() string {
+	if p := c.cfg.transportProfile; p != "" {
+		return p
+	}
+	if p := ua.TransportProfileForURL(c.endpointURL); p != "" {
+		return p
+	}
+	return ua.TransportProfileUATCP
 }
 
 // sameEndpointSecurity reports whether the endpoints a and b agree in the

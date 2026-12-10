@@ -162,10 +162,11 @@ func (r *recordIDs) check(sink *chaoskit.ErrSink, who string, resp *ua.FindServe
 }
 
 // traverse pages through the ServerOnNetwork table of the server c is
-// connected to, from record id start on, with pages of at most pageSize
-// records (0: no limit) and the capability filter. It checks every page:
+// connected to, after record id start (0: from the first), with pages of at
+// most pageSize records (0: no limit) and the capability filter; the next page
+// starts after the last record id (Part 4 §5.5.3.2). It checks every page:
 //
-//   - at most pageSize records, none below the starting record id
+//   - at most pageSize records, all after the starting record id
 //   - record ids strictly increasing, within the page and from page to page:
 //     no record is returned twice
 //   - every record has all the capabilities of the filter
@@ -202,8 +203,8 @@ func traverse(sink *chaoskit.ErrSink, who string, c *opcua.Client, ids *recordID
 				sink.Addf("%s: nil record", what)
 				continue
 			}
-			if rec.RecordID < start {
-				sink.Addf("%s: record id %d below the starting record id %d", what, rec.RecordID, start)
+			if rec.RecordID <= start {
+				sink.Addf("%s: record id %d not after the starting record id %d", what, rec.RecordID, start)
 			}
 			if int64(rec.RecordID) <= last {
 				sink.Addf("%s: record id %d after %d: not strictly increasing", what, rec.RecordID, last)
@@ -221,7 +222,7 @@ func traverse(sink *chaoskit.ErrSink, who string, c *opcua.Client, ids *recordID
 			// that nothing follows, which churn can make untrue.
 			return all, time.Now(), nil
 		}
-		start = uint32(last) + 1
+		start = uint32(last)
 	}
 }
 

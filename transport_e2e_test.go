@@ -3,6 +3,7 @@
 package opcua_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 	"time"
@@ -36,6 +37,19 @@ func TestTransports(t *testing.T) {
 			got, err := c.Node(f.Int32).Value(ctx)
 			require.NoError(t, err)
 			require.Equal(t, want, got.Value())
+
+			// A message of several chunks each way (Part 6 §6.7.2): opc.wss
+			// carries each chunk in a WebSocket message of its own (§7.5.2).
+			big := bytes.Repeat([]byte{byte(i), 0x5a, 0xa5}, 200<<10/3)
+			res, err = c.Write(ctx, &ua.WriteRequest{NodesToWrite: []*ua.WriteValue{{
+				NodeID: f.ByteString, AttributeID: ua.AttributeIDValue,
+				Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(big)},
+			}}})
+			require.NoError(t, err)
+			require.Equal(t, ua.StatusOK, res.Results[0])
+			got, err = c.Node(f.ByteString).Value(ctx)
+			require.NoError(t, err)
+			require.Equal(t, big, got.Value())
 
 			v, err := c.Node(ua.NewNumericNodeID(0, id.ServerServerStatusState)).Value(ctx)
 			require.NoError(t, err)

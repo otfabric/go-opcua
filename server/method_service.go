@@ -412,7 +412,7 @@ func validateMethodInputs(srv *Server, methodID *ua.NodeID, inputs []*ua.Variant
 	results := make([]ua.StatusCode, len(inputs))
 	mismatch := false
 	for i, in := range inputs {
-		if !variantMatchesArgument(srv, in, expected[i]) {
+		if !variantMatchesArgument(srv, in, expected[i]) || expected[i] != nil && srv.untrimmed(expected[i].DataType, in) {
 			results[i] = ua.StatusBadTypeMismatch
 			mismatch = true
 		} else {

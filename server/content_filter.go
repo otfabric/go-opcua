@@ -133,7 +133,9 @@ func newFilterEvaluator(srv *Server, filter *ua.ContentFilter) *filterEvaluator 
 // Query or an EventFilter may have, and maxFilterOperands that of the operands
 // of all its elements. A larger filter is rejected with
 // Bad_ContentFilterInvalid or Bad_EventFilterInvalid (Part 4 §7.38.2, Table
-// 179). The limits are those of this server: Part 4 §7.7 names none.
+// 179). The limits are those of this server: Part 4 §7.7 names none. The
+// ServerCapabilities publish maxFilterElements as MaxWhereClauseParameters
+// (bindServerCapabilities).
 const (
 	maxFilterElements = 256
 	maxFilterOperands = 4096

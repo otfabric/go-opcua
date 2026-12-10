@@ -19,7 +19,7 @@ import (
 func guardSession(t *testing.T, svc *SessionService, sc *uasc.SecureChannel) *ua.NodeID {
 	t.Helper()
 	resp, err := svc.CreateSession(context.Background(), sc, &ua.CreateSessionRequest{
-		RequestHeader: reqHeader(), EndpointURL: "opc.tcp://localhost:4840", RequestedSessionTimeout: 60000, ClientNonce: []byte("n"),
+		RequestHeader: reqHeader(), EndpointURL: "opc.tcp://localhost:4840", RequestedSessionTimeout: 60000, ClientNonce: make([]byte, 32),
 	}, 1)
 	require.NoError(t, err)
 	return resp.(*ua.CreateSessionResponse).AuthenticationToken
@@ -128,7 +128,7 @@ func TestCreateSession_RefusedMakesNoRoom(t *testing.T) {
 	})
 	resp := srv.serve(context.Background(), sc, 1, &ua.CreateSessionRequest{
 		RequestHeader: auditHeader(nil), EndpointURL: "opc.tcp://localhost:4840", ClientCertificate: p.IssuedCert,
-		ClientDescription: &ua.ApplicationDescription{ApplicationURI: testpki.ClientAppURI}, ClientNonce: []byte("n"),
+		ClientDescription: &ua.ApplicationDescription{ApplicationURI: testpki.ClientAppURI}, ClientNonce: make([]byte, 32),
 	})
 	require.Equal(t, ua.StatusBadSecurityChecksFailed, resp.Header().ServiceResult)
 	require.NotNil(t, srv.sb.peek(abandoned))

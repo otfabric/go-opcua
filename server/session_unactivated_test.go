@@ -254,7 +254,7 @@ func createOnChannel(t *testing.T, svc *SessionService, sc *uasc.SecureChannel, 
 	t.Helper()
 	ctx := context.WithValue(context.Background(), secureChannelIDKey{}, id)
 	resp, err := svc.CreateSession(ctx, sc, &ua.CreateSessionRequest{
-		RequestHeader: reqHeader(), EndpointURL: "opc.tcp://localhost:4840", RequestedSessionTimeout: 60000, ClientNonce: []byte("n"),
+		RequestHeader: reqHeader(), EndpointURL: "opc.tcp://localhost:4840", RequestedSessionTimeout: 60000, ClientNonce: make([]byte, 32),
 	}, 1)
 	require.NoError(t, err)
 	return resp.(*ua.CreateSessionResponse).AuthenticationToken

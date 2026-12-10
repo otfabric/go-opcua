@@ -34,7 +34,7 @@ func TestSessionBoundToSecureChannel(t *testing.T) {
 		RequestHeader:           reqHeader(),
 		EndpointURL:             "opc.tcp://localhost:4840",
 		RequestedSessionTimeout: 5000,
-		ClientNonce:             []byte("n"),
+		ClientNonce:             make([]byte, 32),
 	}, 1)
 	require.NoError(t, err)
 	token := create.(*ua.CreateSessionResponse).AuthenticationToken

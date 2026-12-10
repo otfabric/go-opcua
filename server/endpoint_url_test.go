@@ -93,7 +93,7 @@ func TestGetEndpointsAndCreateSessionAgree(t *testing.T) {
 				RequestHeader:           reqHeader(),
 				EndpointURL:             tc.url,
 				RequestedSessionTimeout: 5000,
-				ClientNonce:             []byte("n"),
+				ClientNonce:             make([]byte, 32),
 			}, 1)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, resp.(*ua.CreateSessionResponse).ServerEndpoints, "CreateSession")

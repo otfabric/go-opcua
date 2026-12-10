@@ -65,7 +65,9 @@ func newWire(t *testing.T, endpoint string) (*wire, string) {
 				_ = in.Close()
 				return
 			}
-			wg.Go(func() { _, _ = io.Copy(io.MultiWriter(out, w), in); _ = out.Close() })
+			// Recorded before it is forwarded: the server answers, and the
+			// test reads the record, only after the bytes are in it.
+			wg.Go(func() { _, _ = io.Copy(io.MultiWriter(w, out), in); _ = out.Close() })
 			wg.Go(func() { _, _ = io.Copy(in, out); _ = in.Close() })
 		}
 	})

@@ -896,7 +896,7 @@ FindServersOnNetwork finds the servers available at an endpoint.
 func (c *Client) FindServersOnNetworkWithFilter(ctx context.Context, startingRecordID, maxRecordsToReturn uint32, capabilityFilter []string) (*ua.FindServersOnNetworkResponse, error)
 ```
 
-FindServersOnNetworkWithFilter calls FindServersOnNetwork with the parameters of the service (Part 4 §5.5.3). Only records with an id of at least startingRecordID are returned, at most maxRecordsToReturn of them (0 means no limit), and only servers that have all the capabilities in capabilityFilter. To page through a large table, call it again with the id after the last record returned; if LastCounterResetTime of the response has changed, start over.
+FindServersOnNetworkWithFilter calls FindServersOnNetwork with the parameters of the service (Part 4 §5.5.3). "Only records with an identifier greater than" startingRecordID are returned (0 starts with the first record), at most maxRecordsToReturn of them (0 means no limit), and only servers that have all the capabilities in capabilityFilter. To page through a large table, call it again with the RecordID of the last record returned; if LastCounterResetTime of the response has changed, start over. Some servers return the record with the id startingRecordID too (docs/interop-gaps.md): a record that comes twice is the same one.
 
 #### func (Client) FindServersWithFilter
 

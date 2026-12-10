@@ -3275,6 +3275,36 @@
       "fixture": "baseline"
     },
     {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "unsupported",
+      "nextAction": "node-opcua 2.189.0 ships no Global Discovery Server: no Directory / CertificateManager implementation in node-opcua-server or node-opcua-server-configuration (push model of Part 12 §7 only) and no node-opcua GDS package on npm; nothing to test against until it has one",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "node-opcua 2.189 has no GDS pull client; the adapter would need a `client gds-pull` built on its method calls (contract §15)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "go-client-to-node-opcua-server",
+      "status": "unsupported",
+      "nextAction": "node-opcua 2.189.0 ships no Global Discovery Server: no Directory / CertificateManager implementation in node-opcua-server or node-opcua-server-configuration (push model of Part 12 §7 only) and no node-opcua GDS package on npm; nothing to test against until it has one",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "node-opcua 2.189 has no GDS pull client; the adapter would need a `client gds-pull` built on its method calls (contract §15)",
+      "fixture": "baseline"
+    },
+    {
       "capability": "info.server-capabilities",
       "direction": "go-client-to-node-opcua-server",
       "status": "not-applicable",

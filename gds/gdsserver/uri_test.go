@@ -100,6 +100,7 @@ func TestApplicationURI_Stored(t *testing.T) {
 	require.NoError(t, store.PutRequest(ctx, &Request{
 		ID: reqID, ApplicationID: oldID, CertificateType: id.EccNistP256ApplicationCertificateType, State: RequestApproved,
 		Created: time.Now(), PrivateKeyFormat: gds.PrivateKeyFormatPEM,
+		ClientCertificateHash: hashOf(pkiOf(t).ECC.Client[testpki.CurveP256].Cert),
 	}))
 	e := newEnv(t, Config{Store: store, AutoApprove: true, SelfAdmin: selfAdminAll})
 	admin, ca, self := e.admin(), e.caAdmin(), e.anonymous()

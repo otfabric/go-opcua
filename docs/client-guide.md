@@ -373,13 +373,29 @@ found, err := c.FindServersWithFilter(ctx, []string{"de"}, []string{"urn:factory
 var next uint32
 for {
     page, err := c.FindServersOnNetworkWithFilter(ctx, next, 100, []string{"HD"})
-    if err != nil || len(page.Servers) == 0 {
+    if err != nil {
         break
     }
-    // ... use page.Servers; start over if page.LastCounterResetTime changes
-    next = page.Servers[len(page.Servers)-1].RecordID + 1
+    // start over if page.LastCounterResetTime changes
+    last := next
+    for _, s := range page.Servers {
+        if s.RecordID <= last {
+            continue // the start record again, from some servers
+        }
+        // ... use s
+        next = s.RecordID
+    }
+    if next == last {
+        break
+    }
 }
 ```
+
+The server returns the records with an id greater than `startingRecordId`
+(Part 4 §5.5.3.2), so the next page starts at the id of the last record. Some
+servers return that record again (open62541 1.5.10,
+[interop gaps](interop-gaps.md)); the loop above skips it and ends when a page
+brings no greater id.
 
 A discovered server is connected to through one of its discovery URLs:
 `GetEndpoints` there, then `NewClient` with the chosen endpoint. The URL of a

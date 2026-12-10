@@ -40,8 +40,9 @@ func testEndpoints() []*ua.EndpointDescription {
 // TestVerifyEndpointList: the endpoint list the client selected from and the
 // ServerEndpoints of CreateSession differ when an endpoint of one has no
 // endpoint in the other with the same security policy, mode, level,
-// transport profile and user token policies, application URI (when both
-// name the application) and certificate (when both carry one).
+// transport profile and user token policies, and application URI (when both
+// name the application). Only the endpoints of the channel's transport
+// profile are compared, and the certificate is not (Part 4 §5.7.2.2).
 func TestVerifyEndpointList(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -85,6 +86,20 @@ func TestVerifyEndpointList(t *testing.T) {
 		{"nil entries", func(s []*ua.EndpointDescription) []*ua.EndpointDescription {
 			return append([]*ua.EndpointDescription{nil}, append(s, nil)...)
 		}, true},
+		{"a changed certificate", func(s []*ua.EndpointDescription) []*ua.EndpointDescription {
+			s[2].ServerCertificate = []byte{1, 2, 4}
+			return s
+		}, true},
+		{"an endpoint of another transport only in CreateSession", func(s []*ua.EndpointDescription) []*ua.EndpointDescription {
+			e := *s[2]
+			e.TransportProfileURI = ua.TransportProfileWSS
+			e.SecurityLevel = 1
+			return append(s, &e)
+		}, true},
+		{"an endpoint without a transport profile, which is UA TCP", func(s []*ua.EndpointDescription) []*ua.EndpointDescription {
+			s[0].TransportProfileURI = ""
+			return s
+		}, true},
 
 		{"an endpoint missing", func(s []*ua.EndpointDescription) []*ua.EndpointDescription { return s[:2] }, false},
 		{"the first endpoint missing", func(s []*ua.EndpointDescription) []*ua.EndpointDescription { return s[1:] }, false},
@@ -104,14 +119,6 @@ func TestVerifyEndpointList(t *testing.T) {
 		}, false},
 		{"a changed security level", func(s []*ua.EndpointDescription) []*ua.EndpointDescription {
 			s[1].SecurityLevel = 4
-			return s
-		}, false},
-		{"a changed certificate", func(s []*ua.EndpointDescription) []*ua.EndpointDescription {
-			s[2].ServerCertificate = []byte{1, 2, 4}
-			return s
-		}, false},
-		{"a longer certificate", func(s []*ua.EndpointDescription) []*ua.EndpointDescription {
-			s[2].ServerCertificate = []byte{1, 2, 3, 0}
 			return s
 		}, false},
 		{"a changed transport profile", func(s []*ua.EndpointDescription) []*ua.EndpointDescription {
@@ -142,7 +149,7 @@ func TestVerifyEndpointList(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			discovered := newEndpointList(testEndpoints())
-			err := verifyEndpointList(discovered, tt.change(testEndpoints()))
+			err := verifyEndpointList(discovered, tt.change(testEndpoints()), ua.TransportProfileUATCP)
 			if tt.ok {
 				require.NoError(t, err)
 			} else {
@@ -152,13 +159,43 @@ func TestVerifyEndpointList(t *testing.T) {
 	}
 
 	// Without a discovered list there is nothing to compare.
-	require.NoError(t, verifyEndpointList(nil, testEndpoints()[:1]))
-	// A certificate the discovered endpoints do not carry is not compared.
-	noCert := testEndpoints()
-	for _, e := range noCert {
-		e.ServerCertificate = nil
+	require.NoError(t, verifyEndpointList(nil, testEndpoints()[:1], ua.TransportProfileUATCP))
+
+	// The endpoints of another transport are compared on a channel of that
+	// transport only.
+	withWSS := func(level uint8) []*ua.EndpointDescription {
+		s := testEndpoints()
+		e := *s[2]
+		e.TransportProfileURI = ua.TransportProfileWSS
+		e.SecurityLevel = level
+		return append(s, &e)
 	}
-	require.NoError(t, verifyEndpointList(newEndpointList(noCert), testEndpoints()))
+	discovered := newEndpointList(withWSS(1))
+	require.NoError(t, verifyEndpointList(discovered, withWSS(2), ua.TransportProfileUATCP))
+	require.ErrorIs(t, verifyEndpointList(discovered, withWSS(2), ua.TransportProfileWSS), ua.StatusBadSecurityChecksFailed)
+	require.NoError(t, verifyEndpointList(discovered, withWSS(1), ua.TransportProfileWSS))
+	// A discovered list without an endpoint of the channel's transport
+	// matches a response without one.
+	require.NoError(t, verifyEndpointList(newEndpointList(testEndpoints()), testEndpoints(), ua.TransportProfileHTTPS))
+	require.ErrorIs(t, verifyEndpointList(newEndpointList(testEndpoints()), withWSS(1), ua.TransportProfileWSS), ua.StatusBadSecurityChecksFailed)
+}
+
+// TestChannelTransport: the transport profile of the channel is the one of
+// the endpoint, or else the one of the URL.
+func TestChannelTransport(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		url, profile, want string
+	}{
+		{"opc.tcp://server:4840", "", ua.TransportProfileUATCP},
+		{"opc.wss://server:443", "", ua.TransportProfileWSS},
+		{"opc.https://server:443", "", ua.TransportProfileHTTPS},
+		{"opc.wss://server:443", ua.TransportProfileWSSJSON, ua.TransportProfileWSSJSON},
+		{"other://server", "", ua.TransportProfileUATCP},
+	} {
+		c := &Client{endpointURL: tt.url, cfg: &Config{transportProfile: tt.profile}}
+		require.Equal(t, tt.want, c.channelTransport(), tt.url)
+	}
 }
 
 // TestEndpointListIsACopy: the list keeps what the endpoints held when it
@@ -171,7 +208,7 @@ func TestEndpointListIsACopy(t *testing.T) {
 	eps[2].ServerCertificate[0] = 9
 	eps[2].UserIdentityTokens[0].PolicyID = "changed"
 	eps[2].Server.ApplicationURI = "urn:changed"
-	require.NoError(t, verifyEndpointList(l, testEndpoints()))
+	require.NoError(t, verifyEndpointList(l, testEndpoints(), ua.TransportProfileUATCP))
 	require.Nil(t, newEndpointList(nil))
 	require.Nil(t, newEndpointList([]*ua.EndpointDescription{nil}))
 }
@@ -252,14 +289,15 @@ func TestDiscoveredEndpointsAreForgotten(t *testing.T) {
 	require.Zero(t, present(), "entries left after the endpoints were collected")
 }
 
-// TestRefetchedEndpointsReplaceTheList: after a server certificate change the
-// client compares the next CreateSession with the endpoints it fetched again,
-// which carry the new certificate, when it compares a list at all.
+// TestRefetchedEndpointsReplaceTheList: after a change of the server's
+// endpoints the client compares the next CreateSession with the endpoints it
+// fetched again, when it compares a list at all.
 func TestRefetchedEndpointsReplaceTheList(t *testing.T) {
 	t.Parallel()
 	rotated := testEndpoints()
 	for _, e := range rotated {
 		e.ServerCertificate = []byte{4, 5, 6}
+		e.SecurityLevel++
 	}
 	list := func(c *Client) endpointList {
 		if l := c.discoveredEndpoints.Load(); l != nil {
@@ -274,10 +312,10 @@ func TestRefetchedEndpointsReplaceTheList(t *testing.T) {
 	}
 
 	c := newClient(DiscoveredEndpoints(testEndpoints()))
-	require.ErrorIs(t, verifyEndpointList(list(c), rotated), ua.StatusBadSecurityChecksFailed, "the old list has the old certificate")
+	require.ErrorIs(t, verifyEndpointList(list(c), rotated, ua.TransportProfileUATCP), ua.StatusBadSecurityChecksFailed, "the old list has the old levels")
 	c.useRefetchedEndpoints(rotated)
 	require.Equal(t, newEndpointList(rotated), list(c))
-	require.NoError(t, verifyEndpointList(list(c), rotated))
+	require.NoError(t, verifyEndpointList(list(c), rotated, ua.TransportProfileUATCP))
 	c.useRefetchedEndpoints(nil)
 	require.Equal(t, newEndpointList(rotated), list(c), "an empty answer keeps the list")
 

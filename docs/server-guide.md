@@ -38,6 +38,12 @@ and the ValueRank of its value, and takes values of those. The check comes befor
 `Server.WriteValue`; `Node.SetAttribute` is the server's own and takes values of
 the type of the current one.
 
+A TrimmedString, or a value of one of its subtypes, with leading or trailing
+whitespace is `Bad_TypeMismatch`, written to a Variable or as an input argument
+of a Method, also as an element of an array (Part 5 §12.43). The clause lets a
+server trim it instead; this one refuses it and so never keeps a value the
+client did not send. Whitespace is Unicode White_Space.
+
 Every service checks the number of operations of a request against the
 OperationLimits of the server (`WithOperationLimits`, default 32 each, a zero
 field is no limit) and fails a larger request with `BadTooManyOperations`. A request without operations is `BadNothingToDo`.
@@ -474,11 +480,13 @@ application that changes a default documents its own value.
 | Lifetime of a Subscription | 1 hour, PublishingInterval × LifetimeCount; a durable Subscription: 24 hours | `WithMaxSubscriptionLifetime`, `WithDurableSubscriptions` | | gauge `OrphanedSubscriptions` |
 | Publish requests | max(100, MaxSubscriptionsPerSession + 1) queued per Session; the oldest is answered `Bad_TooManyPublishRequests` | follows `WithMaxSubscriptionsPerSession` | | `publish_request_evicted`; gauge `QueuedPublishRequests` |
 | MonitoredItems | 100000 in all, 20000 per Session, 10000 per Subscription | `WithMaxMonitoredItems`, `WithMaxMonitoredItemsPerSession`, `WithMaxMonitoredItemsPerSubscription` | MaxMonitoredItems, MaxMonitoredItemsPerSubscription | `monitored_item_rejected`; gauge `MonitoredItems` |
+| Triggering links (SetTriggering) | 4 per MonitoredItem a Subscription may have, 40000 per Subscription; a SetTriggering request after which its Subscription would have more is `Bad_TooManyOperations` as a whole and changes nothing. Removing links and deleting MonitoredItems (which deletes their links and the links to them) makes room. About 32 bytes each, counted in the memory of the Subscriptions | `WithMaxTriggeringLinksPerSubscription` | | `triggering_link_rejected` |
+| EventFilter | 1024 SelectClauses; a WhereClause of 256 elements with 4096 operands in all; `Bad_EventFilterInvalid` beyond | | MaxSelectClauseParameters, MaxWhereClauseParameters (the elements) | |
 | Retransmission queue | 2 × the Publish requests per Session, at least 200 NotificationMessages, shared by the Subscriptions of the Session; the oldest sent is dropped. The 10 newest are kept as they were sent; older ones in their UA Binary encoding (see below) | follows `WithMaxSubscriptionsPerSession` | | `retransmission_discarded` |
 | Queue of a sampled (data) MonitoredItem | 100; up to 10000 in a durable Subscription | `WithDurableSubscriptions` | MaxMonitoredItemsQueueSize (the larger) | `queue_overflow` |
 | Queue of an event MonitoredItem | 1000 for QueueSize 0, at most 10000 | | | `queue_overflow`, once per EventQueueOverflowEventType event |
 | Queues and raw values of all MonitoredItems | 4194304 fields per Session, half of it per Subscription (a data value is two, 64 bytes of a large one a field more) | `WithMaxQueuedPerSession` | | `queue_overflow`, `queue_starved` |
-| Memory of all Subscriptions: queues, compared and aggregated values, MonitoredItems (2.5 KiB each) and the retransmission queues, also of Subscriptions whose Session ended | about 3 GiB; each Subscription may always use 1/16 of it divided by `WithMaxSubscriptions`. Queues overflow beyond it; while it is used up, CreateSubscription and CreateMonitoredItems items are `Bad_OutOfMemory` and a NotificationMessage has at most 64 KiB of notifications. Kept messages are never dropped for it (see below) | `WithMaxQueuedBytes` | | `queue_overflow`, `admission_rejected`; gauges `QueuedBytes`, `QueuedBytesLimit` |
+| Memory of all Subscriptions: queues, compared and aggregated values, MonitoredItems (2.5 KiB each), triggering links (32 bytes each) and the retransmission queues, also of Subscriptions whose Session ended | about 3 GiB; each Subscription may always use 1/16 of it divided by `WithMaxSubscriptions`. Queues overflow beyond it; while it is used up, CreateSubscription, CreateMonitoredItems items and a SetTriggering request that adds links are `Bad_OutOfMemory` and a NotificationMessage has at most 64 KiB of notifications. Kept messages are never dropped for it (see below) | `WithMaxQueuedBytes` | | `queue_overflow`, `admission_rejected`; gauges `QueuedBytes`, `QueuedBytesLimit` |
 | QueryFirst | 100 NodeTypes, 1000 DataToReturn in all; about 1 MiB of values in a response | | | |
 | `MemoryFile` | 16 MiB | `MemoryFile.MaxSize` | | |
 | `MemoryDirectory` | 4096 files and directories, 64 MiB of files | `MemoryDirectory.MaxEntries`, `MaxBytes`, `MaxFileSize` | | |
@@ -744,6 +752,21 @@ for what reverse connect means for security see
 ## Namespaces
 
 The server's address space is split into namespaces. Namespace 0 is the standard OPC-UA namespace (auto-populated). Your application data lives in custom namespaces (index 1+).
+
+The UrisVersion of the Server Object is the version of the NamespaceArray and
+the ServerArray: "Everytime the ServerArray or the NamespaceArray is changed,
+the value of the UrisVersion shall be updated to a value greater than the
+previous value" (OPC 10000-5 §6.3.1). It is a VersionTime, the seconds since
+the year 2000 (OPC 10000-4 §7.43). It is 0, "no version information", until
+the server starts; `Start` sets it to the time of the Start, and each
+namespace added and each server added to the server table (AddReferences to a
+remote server) after that raises it to the time of the change, or by one when
+that is not greater. The MonitoredItems of the array and of the UrisVersion are
+told. The server does not persist it: after a restart of the program it starts
+from the clock again, which is greater than the last value of the run before
+when the clock of the host is synchronized and that run did not change the
+arrays more often than once a second until it ended (a library interpretation;
+the spec says nothing of restarts).
 
 Two implementations are provided:
 
@@ -1014,6 +1037,21 @@ RolePermissions, in the namespace of the Node; a Method is the InstanceDeclarati
 itself. A type that needs more than 1000 is `Bad_ResourceUnavailable`. DeleteNodes of
 the Node deletes them as well (§5.8.4.1), except those that another Node has or that
 the user may not delete.
+
+AddReferences between two Nodes of the server checks the NodeClasses of their
+ends against Part 3 §7, for each subtype of the ReferenceType too, and refuses
+a Reference that violates them with `Bad_ReferenceNotAllowed` (§5.8.3.4):
+no hierarchical Reference from a Property (§7.3); HasComponent to a Variable
+from an Object, ObjectType, Variable or VariableType, to an Object or Method
+from an Object or ObjectType only (§7.7); HasProperty to a Variable (§7.8);
+HasSubtype between two types of the same NodeClass, at most one supertype of a
+ReferenceType (§7.10); HasModellingRule from an Object, Variable or Method to
+a ModellingRule, at most one (§7.12); HasTypeDefinition from an Object to an
+ObjectType and from a Variable to a VariableType, at most one, though it
+replaces the default type definition of `NewFolderNode` and `NewVariableNode`
+(§7.13). A hierarchical Reference of a Node to itself is
+`Bad_InvalidSelfReference`. A Reference to a Node of another server is not
+checked: the server does not know its NodeClass.
 
 AddReferences takes a target on another server, by the TargetServerUri or a
 ServerIndex (§5.8.3). The server adds the URI to its ServerArray, at most 1000 of
@@ -2414,8 +2452,8 @@ The server announces itself as a DNS-SD service of type `_opcua-tcp._tcp`
 (instance `<server name>-<host name>`, SRV target `<host name>.local`, TXT
 keys `path` and `caps`), browses for the announcements of others and answers
 `FindServersOnNetwork` from the resulting table: record ids that count up
-from 0 and are never reused, `startingRecordId` / `maxRecordsToReturn` for
-paging, a case-insensitive capability filter, and `lastCounterResetTime`.
+from 1 and are never reused, `startingRecordId` (the records with a greater
+id, Part 4 §5.5.3.2; 0 for the first) / `maxRecordsToReturn` for paging, a case-insensitive capability filter, and `lastCounterResetTime`.
 `Server.ServersOnNetwork()` returns the table.
 
 Combined with `WithLocalDiscoveryServer` this is an LDS-ME: every registered

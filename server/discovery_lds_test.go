@@ -565,10 +565,11 @@ func TestMulticast_AnnouncesItselfAndRegisteredServers(t *testing.T) {
 	seen := browseLink(t, link)
 	s := multicastServer(t, link, WithMulticastDiscovery(MulticastHostname("lds-host.example.com"), MulticastServerName("Plant LDS")))
 
-	// The server itself: record 0, announced with its own host name.
+	// The server itself: record 1 (0 asks for the first record), announced
+	// with its own host name.
 	require.Equal(t, []string{"Plant LDS-lds-host"}, onNetworkNames(s))
 	self := s.ServersOnNetwork()[0]
-	require.Zero(t, self.RecordID)
+	require.EqualValues(t, 1, self.RecordID)
 	require.Equal(t, "opc.tcp://lds-host:4840", self.DiscoveryURL)
 	require.Equal(t, []string{"LDS"}, self.ServerCapabilities)
 	require.Eventually(t, func() bool { _, ok := seen()["Plant LDS-lds-host"]; return ok }, wait, 5*time.Millisecond)
@@ -600,7 +601,7 @@ func TestMulticast_AnnouncesItselfAndRegisteredServers(t *testing.T) {
 	require.Eventually(t, func() bool { return len(seen()) == 4 }, wait, 5*time.Millisecond)
 
 	rec := s.ServersOnNetwork()[1]
-	require.EqualValues(t, 1, rec.RecordID)
+	require.EqualValues(t, 2, rec.RecordID)
 	require.Equal(t, "opc.tcp://press7:4841/ua/server", rec.DiscoveryURL, "the URL as registered")
 	require.Equal(t, []string{"DA", "HD"}, rec.ServerCapabilities)
 
@@ -616,7 +617,7 @@ func TestMulticast_AnnouncesItselfAndRegisteredServers(t *testing.T) {
 	status, _ = s.disc.register(nil, rs, mdnsCfg)
 	require.Equal(t, ua.StatusOK, status)
 	require.Equal(t, want, onNetworkNames(s))
-	require.EqualValues(t, 1, s.ServersOnNetwork()[1].RecordID)
+	require.EqualValues(t, 2, s.ServersOnNetwork()[1].RecordID)
 
 	rs.DiscoveryURLs = rs.DiscoveryURLs[:1]
 	status, _ = s.disc.register(nil, rs, []*ua.ExtensionObject{ua.NewExtensionObject(&ua.MdnsDiscoveryConfiguration{
@@ -639,7 +640,7 @@ func TestMulticast_AnnouncesItselfAndRegisteredServers(t *testing.T) {
 	require.Equal(t, ua.StatusOK, status)
 	require.Eventually(t, func() bool { _, ok := seen()["Oven-oven1"]; return ok }, wait, 5*time.Millisecond)
 	require.Equal(t, []string{"path=/", "caps=NA"}, seen()["Oven-oven1"].Text)
-	require.EqualValues(t, 4, s.ServersOnNetwork()[2].RecordID, "record ids are not reused")
+	require.EqualValues(t, 5, s.ServersOnNetwork()[2].RecordID, "record ids are not reused")
 
 	// Another server cannot take an instance name that is in use.
 	clash := regServer("urn:test:impostor")
@@ -689,7 +690,7 @@ func TestMulticast_DiscoversServersOnNetwork(t *testing.T) {
 	announce("Robot-cell3", "cell3.local.", 4840, "path=/robot", "caps=DA,AC")
 	require.Eventually(t, has("Robot-cell3"), wait, 5*time.Millisecond)
 	rec := s.ServersOnNetwork()[1]
-	require.EqualValues(t, 1, rec.RecordID)
+	require.EqualValues(t, 2, rec.RecordID)
 	require.Equal(t, "opc.tcp://cell3.local:4840/robot", rec.DiscoveryURL)
 	require.Equal(t, []string{"DA", "AC"}, rec.ServerCapabilities)
 
@@ -700,7 +701,7 @@ func TestMulticast_DiscoversServersOnNetwork(t *testing.T) {
 		return len(r) == 2 && r[1].DiscoveryURL == "opc.tcp://cell3.local:4841/robot2"
 	}, wait, 5*time.Millisecond)
 	rec = s.ServersOnNetwork()[1]
-	require.EqualValues(t, 1, rec.RecordID)
+	require.EqualValues(t, 2, rec.RecordID)
 	require.Equal(t, []string{"da", "hd"}, rec.ServerCapabilities)
 
 	// Announcements that are not usable OPC UA servers are ignored; the
@@ -757,17 +758,19 @@ func TestMulticast_FindServersOnNetwork(t *testing.T) {
 		}
 		return out
 	}
-	require.Equal(t, []string{"0:Self", "1:A", "2:B", "3:C"}, find(0, 0))
-	require.Equal(t, []string{"0:Self", "1:A"}, find(0, 2))
-	require.Equal(t, []string{"2:B", "3:C"}, find(2, 2))
-	require.Equal(t, []string{"3:C"}, find(3, 0))
+	// The records are numbered from 1, and "Only records with an identifier
+	// greater than" startingRecordId are returned (Part 4 §5.5.3.2).
+	require.Equal(t, []string{"1:Self", "2:A", "3:B", "4:C"}, find(0, 0))
+	require.Equal(t, []string{"1:Self", "2:A"}, find(0, 2))
+	require.Equal(t, []string{"3:B", "4:C"}, find(2, 2))
+	require.Equal(t, []string{"4:C"}, find(3, 0))
 	require.Empty(t, find(4, 0))
-	require.Equal(t, []string{"1:A", "2:B", "3:C"}, find(0, 0, "DA"))
-	require.Equal(t, []string{"1:A", "3:C"}, find(0, 0, "HD", "da"))
-	require.Equal(t, []string{"1:A"}, find(0, 1, "HD"))
-	require.Equal(t, []string{"3:C"}, find(2, 5, "HD"))
+	require.Equal(t, []string{"2:A", "3:B", "4:C"}, find(0, 0, "DA"))
+	require.Equal(t, []string{"2:A", "4:C"}, find(0, 0, "HD", "da"))
+	require.Equal(t, []string{"2:A"}, find(0, 1, "HD"))
+	require.Equal(t, []string{"4:C"}, find(2, 5, "HD"))
 	require.Empty(t, find(0, 0, "LDS", "DA"))
-	require.Equal(t, []string{"0:Self"}, find(0, 0, "lds"))
+	require.Equal(t, []string{"1:Self"}, find(0, 0, "lds"))
 
 	// through the service handler
 	svc := &DiscoveryService{srv: s}
@@ -787,7 +790,7 @@ func TestMulticast_FindServersOnNetwork(t *testing.T) {
 	d.dropRecordLocked("Self", "") // wrong owner: stays
 	d.putRecordLocked("SELF", "", "opc.tcp://impostor:1", nil)
 	d.mu.Unlock()
-	require.Equal(t, []string{"0:Self", "1:A", "3:C"}, find(0, 0))
+	require.Equal(t, []string{"1:Self", "2:A", "4:C"}, find(0, 0))
 	require.Equal(t, "opc.tcp://self:4840", s.ServersOnNetwork()[0].DiscoveryURL)
 
 	// When the record id counter wraps around, the reset time tells clients
@@ -802,7 +805,7 @@ func TestMulticast_FindServersOnNetwork(t *testing.T) {
 	resetAfter, _ := d.findServersOnNetwork(&ua.FindServersOnNetworkRequest{})
 	require.True(t, resetAfter.After(resetBefore))
 	require.Equal(t, clock.Now(), resetAfter)
-	require.EqualValues(t, 0, s.ServersOnNetwork()[4].RecordID)
+	require.EqualValues(t, 1, s.ServersOnNetwork()[4].RecordID, "0 stays the start")
 }
 
 func TestMulticast_StartErrors(t *testing.T) {

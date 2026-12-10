@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto"
 	"crypto/elliptic"
+	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -87,10 +89,17 @@ func (g *GDS) pruneRequestsLocked(ctx context.Context) {
 	}
 }
 
-// addRequestLocked stores a new request of the application and returns
-// its RequestId. What the certificate gets of the record is fixed now
-// (Request.ApplicationURI, ApplicationName).
-func (g *GDS) addRequestLocked(ctx context.Context, app *Application, req *Request) (*ua.NodeID, ua.StatusCode) {
+// addRequestLocked stores a new request of the application, made by the
+// caller c, and returns its RequestId. What the certificate gets of the record
+// is fixed now (Request.ApplicationURI, ApplicationName), and so is the client
+// certificate that FinishRequest must be called with (Request.ClientCertificateHash,
+// Part 12 §7.9.5). A caller without one, a session of opc.https, whose channel
+// carries no certificate, could never finish the request: it is refused with
+// Bad_UserAccessDenied.
+func (g *GDS) addRequestLocked(ctx context.Context, c *caller, app *Application, req *Request) (*ua.NodeID, ua.StatusCode) {
+	if c.cert == nil {
+		return nil, ua.StatusBadUserAccessDenied
+	}
 	g.pruneRequestsLocked(ctx)
 	n := 0
 	for _, r := range g.reqs {
@@ -106,6 +115,7 @@ func (g *GDS) addRequestLocked(ctx context.Context, app *Application, req *Reque
 	req.Created = g.now()
 	req.ApplicationURI = app.Record.ApplicationURI
 	req.ApplicationName = firstName(app.Record)
+	req.ClientCertificateHash = certBinding(c.cert)
 	if g.cfg.AutoApprove && g.authorizedLocked(app, req) {
 		req.State, req.Approval = RequestApproved, ApprovalRenewal
 	}
@@ -224,7 +234,7 @@ func (g *GDS) startSigningRequest(ctx context.Context, c *caller, args []*ua.Var
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	rid, sc := g.addRequestLocked(ctx, app, &Request{
+	rid, sc := g.addRequestLocked(ctx, c, app, &Request{
 		CertificateType:    ct.id,
 		CertificateGroup:   gr.key,
 		CertificateRequest: slices.Clone(der),
@@ -327,7 +337,7 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 			return nil, sc
 		}
 	}
-	rid, sc := g.addRequestLocked(ctx, app, &Request{
+	rid, sc := g.addRequestLocked(ctx, c, app, &Request{
 		CertificateType:    ct.id,
 		CertificateGroup:   gr.key,
 		SubjectName:        subject,
@@ -344,7 +354,10 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 
 // finishRequest is FinishRequest (OPC 10000-12 §7.9.5): the
 // CertificateAuthorityAdmin role or the application itself, over an
-// encrypted channel. It issues the certificate of an approved request and
+// encrypted channel, with the client certificate the request was made with
+// ("the Client Certificate shall be the same as the one used to call
+// StartSigningRequest or StartNewKeyPairRequest"), otherwise
+// Bad_UserAccessDenied. It issues the certificate of an approved request and
 // removes the request: Bad_NothingToDo while the request waits for
 // approval, Bad_RequestNotAllowed when it was rejected (or is of a record that
 // gets no certificate, see isNormal) and
@@ -416,8 +429,8 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 }
 
 // startIssuing checks, under the lock, that the caller of FinishRequest may
-// complete the request rid of the application appID now, and marks it as
-// being issued. It returns a copy of the request. The lock is released with
+// complete the request rid of the application appID now, with the client
+// certificate the request was made with, and marks it as being issued. It returns a copy of the request. The lock is released with
 // defer: the checks call Config.SelfAdmin, which may panic or end the
 // goroutine.
 func (g *GDS) startIssuing(ctx context.Context, c *caller, appID *ua.NodeID, rid string) (*Request, ua.StatusCode) {
@@ -436,6 +449,10 @@ func (g *GDS) startIssuing(ctx context.Context, c *caller, appID *ua.NodeID, rid
 	switch {
 	case req == nil || req.ApplicationID != app.ID:
 		return nil, outOfRange(ctx, gdsmethod.CertificateDirectoryTypeFinishRequest, "RequestId")
+	case !req.boundTo(c.cert):
+		// Part 12 §7.9.5; a request stored by an earlier version, which
+		// recorded no client certificate, is refused as well.
+		return nil, ua.StatusBadUserAccessDenied
 	case req.State == RequestPending || g.issuing[rid]:
 		return nil, ua.StatusBadNothingToDo
 	case req.State == RequestRejected || !isNormal(app.Record.ApplicationURI):
@@ -443,6 +460,21 @@ func (g *GDS) startIssuing(ctx context.Context, c *caller, appID *ua.NodeID, rid
 	}
 	g.issuing[rid] = true
 	return cloneRequest(req), ua.StatusOK
+}
+
+// certBinding returns what Request.ClientCertificateHash records of a client
+// certificate: the SHA-256 digest of its DER encoding.
+func certBinding(cert *x509.Certificate) []byte {
+	sum := sha256.Sum256(cert.Raw)
+	return sum[:]
+}
+
+// boundTo reports whether the request was made with the client certificate
+// cert (Part 12 §7.9.5). A request without a recorded certificate, or a caller
+// without one, is bound to none.
+func (r *Request) boundTo(cert *x509.Certificate) bool {
+	return cert != nil && len(r.ClientCertificateHash) == sha256.Size &&
+		subtle.ConstantTimeCompare(r.ClientCertificateHash, certBinding(cert)) == 1
 }
 
 // newKey makes the key of a new key pair request: of the certificate type,
