@@ -158,6 +158,8 @@ type httpConns struct {
 	check func([]*x509.Certificate) error
 	// limits counts the connections refused and closed at max.
 	limits *limitCounters
+	// clock times refusedDrainTimeout: the system clock, another in tests.
+	clock Clock
 
 	mu    sync.Mutex
 	conns map[net.Conn]httpConn
@@ -175,7 +177,7 @@ type httpConn struct {
 }
 
 func newHTTPConns(limit, share int, check func([]*x509.Certificate) error) *httpConns {
-	return &httpConns{max: limit, share: share, check: check, conns: make(map[net.Conn]httpConn)}
+	return &httpConns{max: limit, share: share, check: check, clock: systemClock{}, conns: make(map[net.Conn]httpConn)}
 }
 
 // state is the ConnState hook of the HTTP server.
@@ -265,7 +267,7 @@ func (h *httpConns) refuse(c net.Conn) {
 	case hc.active:
 		hc.refused = true
 		h.conns[c] = hc
-		time.AfterFunc(refusedDrainTimeout, func() { h.close(c) })
+		h.clock.AfterFunc(refusedDrainTimeout, func() { h.close(c) })
 	default:
 		h.closeLocked(c)
 	}
