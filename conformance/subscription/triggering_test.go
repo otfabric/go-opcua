@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -183,4 +184,46 @@ func TestMonitoredItem_TriggeringOfEvents(t *testing.T) {
 		return len(triggered) > 0
 	}, "the triggered data item")
 	require.Equal(t, []uint32{3}, handles(triggered))
+}
+
+// TestMonitoredItem_TriggeringLinkLimit verifies the bound of
+// server.WithMaxTriggeringLinksPerSubscription: a SetTriggering request after
+// which the subscription would have more links is refused as a whole with
+// Bad_TooManyOperations (Part 4 §5.13.5.3, Table 73) and changes nothing;
+// removing a link makes room for another.
+func TestMonitoredItem_TriggeringLinkLimit(t *testing.T) {
+	srv, url := newServer(t, server.WithMaxTriggeringLinksPerSubscription(2))
+	f := testutil.AddFixture(t, srv)
+	c := newClient(t, url)
+	sub := newRawSub(t, c, rawSubParams{keepAlive: 1})
+	ids := sub.mustCreateItems(ua.TimestampsToReturnNeither,
+		itemSpec{node: f.Int32, handle: 1, queue: 1, discard: true},
+		itemSpec{node: f.Double, handle: 2, queue: 1, discard: true},
+		itemSpec{node: f.String, handle: 3, queue: 1, discard: true},
+		itemSpec{node: f.Bool, handle: 4, queue: 1, discard: true},
+	)
+	set := func(add, remove []uint32) (*ua.SetTriggeringResponse, error) {
+		return sendRaw[ua.SetTriggeringResponse](t, c, &ua.SetTriggeringRequest{
+			SubscriptionID: sub.id, TriggeringItemID: ids[0], LinksToAdd: add, LinksToRemove: remove,
+		})
+	}
+
+	res, err := set(ids[1:3], nil)
+	require.NoError(t, err)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK, ua.StatusOK}, res.AddResults)
+
+	// A third link: refused.
+	_, err = set(ids[3:4], nil)
+	require.ErrorIs(t, err, ua.StatusBadTooManyOperations)
+
+	// Replacing one link by another stays within the bound.
+	res, err = set(ids[3:4], ids[1:2])
+	require.NoError(t, err)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK}, res.RemoveResults)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK}, res.AddResults)
+
+	// The link removed above is gone: removing it again is an invalid id.
+	res, err = set(nil, ids[1:2])
+	require.NoError(t, err)
+	require.Equal(t, []ua.StatusCode{ua.StatusBadMonitoredItemIDInvalid}, res.RemoveResults)
 }
