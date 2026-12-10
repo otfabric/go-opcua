@@ -2319,6 +2319,7 @@ Size the limits to the clients you expect: an engineering tool and a few HMIs ne
 | `WithMaxMonitoredItems(n)` | 100000 (server) | CreateMonitoredItems: `Bad_TooManyMonitoredItems` per item beyond the limit |
 | `WithMaxMonitoredItemsPerSubscription(n)` | 10000 | as above |
 | `WithMaxMonitoredItemsPerSession(n)` | 20000 | as above |
+| `WithMaxTriggeringLinksPerSubscription(n)` | 4 per monitored item of `WithMaxMonitoredItemsPerSubscription` (40000) | SetTriggering: `Bad_TooManyOperations` for the whole request after which the subscription would have more links (Part 4 §5.13.5.3, Table 73); nothing is changed |
 | `WithMaxQueuedPerSession(n)` | 4194304 fields per session, half of it per subscription | The queues of event and data items overflow, see below |
 | `WithMaxQueuedBytes(n)` | about 3 GiB for the memory of all subscriptions | The queues overflow; CreateSubscription and CreateMonitoredItems items: `Bad_OutOfMemory`; see below |
 | `WithMaxBrowseContinuationPoints(n)` | 10 per session | Browse, BrowseNext: see below |

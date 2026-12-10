@@ -2642,6 +2642,11 @@ const (
 	// LimitMonitoredItemRejected: an item of CreateMonitoredItems got
 	// Bad_TooManyMonitoredItems.
 	LimitMonitoredItemRejected LimitKind = "monitored_item_rejected"
+	// LimitTriggeringLinkRejected: a SetTriggering request failed with
+	// Bad_TooManyOperations because the subscription would have had more
+	// triggering links than WithMaxTriggeringLinksPerSubscription allows.
+	// Counted once per link the request would have added.
+	LimitTriggeringLinkRejected LimitKind = "triggering_link_rejected"
 	// LimitContinuationPointRejected: an operation of Browse or HistoryRead
 	// got Bad_NoContinuationPoints, or a QueryFirst got Bad_OutOfMemory
 	// because its continuation point did not fit
@@ -2676,9 +2681,10 @@ const (
 	// Bad_TooManyOperations: it has FileConfig.MaxHandles open.
 	LimitFileHandleRejected LimitKind = "file_handle_rejected"
 	// LimitAdmissionRejected: a request was refused because accepting it
-	// would exceed a resource budget of the server: CreateSubscription, or
-	// an item of CreateMonitoredItems, was Bad_OutOfMemory because the
-	// memory of the subscriptions (WithMaxQueuedBytes) was used up.
+	// would exceed a resource budget of the server: CreateSubscription, an
+	// item of CreateMonitoredItems, or a SetTriggering request that adds
+	// links (once per link), was Bad_OutOfMemory because the memory of the
+	// subscriptions (WithMaxQueuedBytes) was used up.
 	LimitAdmissionRejected LimitKind = "admission_rejected"
 	// LimitRequestBackpressure: a request waited before it was served
 	// because the requests in flight had reached WithMaxRequestsInFlight or
@@ -4857,6 +4863,16 @@ func WithMaxSubscriptionsPerSession(n int) Option
 WithMaxSubscriptionsPerSession sets how many subscriptions one session may own. CreateSubscription fails with Bad\_TooManySubscriptions when the session has that many (Part 4 §5.14.2.3), and TransferSubscriptions does not move more subscriptions into a session than that: the excess ones get Bad\_TooManySubscriptions in their TransferResult and stay where they are. The limit is published as ServerCapabilities.MaxSubscriptionsPerSession (Part 5 §6.3.2).
 
 The default is 64. Zero or a negative value selects the default.
+
+#### func WithMaxTriggeringLinksPerSubscription
+
+```go
+func WithMaxTriggeringLinksPerSubscription(n int) Option
+```
+
+WithMaxTriggeringLinksPerSubscription sets how many triggering links the monitored items of one subscription may have together (SetTriggering, Part 4 §5.13.1.6 and §5.13.5). A link is one item to report of one triggering item. A SetTriggering request after which the subscription would have more links than that is refused as a whole with Bad\_TooManyOperations (Part 4 §5.13.5.3, Table 73) and changes nothing; removing links, and deleting monitored items, which deletes their links and the links to them, makes room again. The links also count towards WithMaxQueuedBytes, about 32 bytes each. The spec defines no ServerCapabilities variable for this limit.
+
+The default is four links per monitored item that WithMaxMonitoredItemsPerSubscription allows: 40000 with its default. Zero or a negative value selects the default.
 
 #### func WithMaxUnactivatedSessionsPerChannel
 
@@ -8081,6 +8097,11 @@ type Subscription struct {
 
 	// poolBytes is what the subscription holds of the memory budget of the
 	// server (queue_pool.go).
+
+	// triggerLinks is the number of the triggering links of the items of the
+	// subscription (SetTriggering), which
+	// WithMaxTriggeringLinksPerSubscription bounds. Guarded by
+	// MonitoredItemService.Mu.
 
 	// durable is set by SetSubscriptionDurable (subscription_durable.go):
 	// the subscription has the lifetime and queue sizes of a durable

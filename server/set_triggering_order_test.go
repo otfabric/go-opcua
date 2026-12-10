@@ -32,6 +32,7 @@ func TestSetTriggering_RemoveBeforeAdd(t *testing.T) {
 		{"replace one of two links", []uint32{42, 43}, []uint32{42}, []uint32{44}, []ua.StatusCode{ok}, []ua.StatusCode{ok}, []uint32{43, 44}},
 		{"add only", []uint32{42}, nil, []uint32{43}, []ua.StatusCode{}, []ua.StatusCode{ok}, []uint32{42, 43}},
 		{"remove only", []uint32{42}, []uint32{42}, nil, []ua.StatusCode{ok}, []ua.StatusCode{}, nil},
+		{"remove a link twice", []uint32{42, 43}, []uint32{42, 42}, nil, []ua.StatusCode{ok, bad}, []ua.StatusCode{}, []uint32{43}},
 		{"results in request order", []uint32{43}, []uint32{99, 43, 42}, []uint32{44, 99, 42}, []ua.StatusCode{bad, ok, bad}, []ua.StatusCode{ok, bad, ok}, []uint32{42, 44}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -49,6 +50,7 @@ func TestSetTriggering_RemoveBeforeAdd(t *testing.T) {
 				}
 				trigger.triggers[id] = struct{}{}
 			}
+			sub.chargeTriggerLinks(len(c.initial))
 			svc.Mu.Unlock()
 
 			resp, err := svc.SetTriggering(context.Background(), nil, &ua.SetTriggeringRequest{
@@ -63,8 +65,10 @@ func TestSetTriggering_RemoveBeforeAdd(t *testing.T) {
 
 			svc.Mu.Lock()
 			final := slices.Sorted(maps.Keys(trigger.triggers))
+			links := sub.triggerLinks
 			svc.Mu.Unlock()
 			require.Equal(t, c.final, final)
+			require.Equal(t, len(c.final), links, "the links the subscription counts")
 		})
 	}
 }

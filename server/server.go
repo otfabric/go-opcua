@@ -370,6 +370,7 @@ type serverConfig struct {
 	maxQueuedPerSession              int
 	maxQueuedBytes                   int64
 	maxMonitoredItemsPerSubscription int
+	maxTriggeringLinksPerSub         int
 	maxBrowseContinuationPoints      int
 	maxQueryContinuationPoints       int
 	maxContinuationPointBytes        int

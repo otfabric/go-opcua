@@ -50,6 +50,11 @@ const (
 	// LimitMonitoredItemRejected: an item of CreateMonitoredItems got
 	// Bad_TooManyMonitoredItems.
 	LimitMonitoredItemRejected LimitKind = "monitored_item_rejected"
+	// LimitTriggeringLinkRejected: a SetTriggering request failed with
+	// Bad_TooManyOperations because the subscription would have had more
+	// triggering links than WithMaxTriggeringLinksPerSubscription allows.
+	// Counted once per link the request would have added.
+	LimitTriggeringLinkRejected LimitKind = "triggering_link_rejected"
 	// LimitContinuationPointRejected: an operation of Browse or HistoryRead
 	// got Bad_NoContinuationPoints, or a QueryFirst got Bad_OutOfMemory
 	// because its continuation point did not fit
@@ -84,9 +89,10 @@ const (
 	// Bad_TooManyOperations: it has FileConfig.MaxHandles open.
 	LimitFileHandleRejected LimitKind = "file_handle_rejected"
 	// LimitAdmissionRejected: a request was refused because accepting it
-	// would exceed a resource budget of the server: CreateSubscription, or
-	// an item of CreateMonitoredItems, was Bad_OutOfMemory because the
-	// memory of the subscriptions (WithMaxQueuedBytes) was used up.
+	// would exceed a resource budget of the server: CreateSubscription, an
+	// item of CreateMonitoredItems, or a SetTriggering request that adds
+	// links (once per link), was Bad_OutOfMemory because the memory of the
+	// subscriptions (WithMaxQueuedBytes) was used up.
 	LimitAdmissionRejected LimitKind = "admission_rejected"
 	// LimitRequestBackpressure: a request waited before it was served
 	// because the requests in flight had reached WithMaxRequestsInFlight or
@@ -184,6 +190,7 @@ const (
 	limRejectionNotReported
 	limSessionSourceRefused
 	limConnectionSourceRefused
+	limTriggeringLinkRejected
 	numLimits
 )
 
@@ -215,6 +222,7 @@ var limitKinds = [numLimits]LimitKind{
 	LimitRejectionNotReported,
 	LimitSessionSourceRefused,
 	LimitConnectionSourceRefused,
+	LimitTriggeringLinkRejected,
 }
 
 // ResourceMetrics is told every time a limit of the server is reached. The
