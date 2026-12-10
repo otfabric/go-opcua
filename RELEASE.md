@@ -1,5 +1,35 @@
 # go-opcua Releases
 
+## v1.57.2
+
+**Date:** 2026-12-10
+**Previous release:** v1.57.1
+
+A Read of a node that is deleted while the Read is decided is `Bad_NodeIdUnknown`, not
+`Bad_UserAccessDenied`. No API changes.
+
+### Fixed
+
+- server, Read (Part 4 §5.11.2.4, Table 179): a node deleted between the access decision of a
+  Read and the Read itself, with no other node in its place, was refused with
+  `Bad_UserAccessDenied`, as if the session had been denied it; it is now `Bad_NodeIdUnknown`,
+  the result of a Read of the node once it is deleted, for every user. The window exists also
+  with the `DefaultAccessController`: an application that removes nodes while clients read them,
+  such as the objects of a removed PubSub component and their Diagnostics, hit it
+  (`TestChaosDiagnostics` in `chaos/pubsub`). Nothing of the node is returned, as before; a node
+  that another node replaced meanwhile, and every other change that overtakes a decision, is
+  still `Bad_UserAccessDenied` (v1.54.2). docs/security.md describes the binding of decisions.
+
+### Tests
+
+- `TestPubSubDiagnosticsReadWhileRemoved` (`server`): the Read of the StateError, DiagnosticsLevel
+  and TotalError Variables of the Diagnostics of a PubSub connection that is removed while the Read
+  is decided is `Bad_NodeIdUnknown` for each. `TestReadOfNodeDeletedWhileDecided` and
+  `TestHoldsForRead`: a node deleted, replaced, deleted and added again, or added where there was
+  none while a Read is decided, and a closed session.
+
+---
+
 ## v1.57.1
 
 **Date:** 2026-12-10

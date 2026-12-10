@@ -72,7 +72,7 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 			allowed = s.srv.stillAsked(ctx, sess)
 		}
 		if allowed == ua.StatusOK {
-			allowed = s.srv.holds(&bound, readPermission(n.AttributeID))
+			allowed = s.srv.holdsForRead(&bound, readPermission(n.AttributeID))
 		}
 		if allowed != ua.StatusOK {
 			// Error DataValues must not receive fabricated timestamps.

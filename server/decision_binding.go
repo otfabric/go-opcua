@@ -25,8 +25,9 @@ import (
 // another with the same NodeId. Otherwise the operation is refused with
 // Bad_UserAccessDenied (Bad_SessionClosed for a closed session), "the user
 // does not have permission to perform the requested operation" (Part 4
-// §7.39), and is applied to no other Node. What was carried out before stays
-// done.
+// §7.39), and is applied to no other Node. A Read of a Node that was deleted
+// meanwhile, with no other in its place, is Bad_NodeIdUnknown instead
+// (holdsForRead). What was carried out before stays done.
 //
 // The NodeVersion Property cannot tell this: a Node need not have one, and a
 // Node put in place of another may have the same. The server numbers the
@@ -153,6 +154,33 @@ func (s *Server) holds(b *decisionBinding, op ua.PermissionType) ua.StatusCode {
 		}
 	}
 	return ua.StatusOK
+}
+
+// deleted reports whether the i-th Node of b was in the address space when
+// the decision was made and no Node has its NodeId now: it was deleted
+// meanwhile, and no other took its place.
+func (s *Server) deleted(b *decisionBinding, i int) bool {
+	if !b.bound || i >= b.n || !b.nodes[i].tracked || b.nodes[i].n == nil {
+		return false
+	}
+	return s.nodeRefOf(b.nids[i]).n == nil
+}
+
+// holdsForRead is holds for the Read of an Attribute of the first Node of b.
+// When that Node was deleted after the decision was made, and none took its
+// NodeId, the Read is Bad_NodeIdUnknown: "The node id refers to a node that
+// does not exist in the Server address space" (Part 4 §5.11.2.4, Table 179),
+// the result of a Read of it for every user once it is deleted (a node that
+// does not exist has no RolePermissions to refuse it, checkRolePermission). It
+// is not Bad_UserAccessDenied: the node was not refused to the session, it is
+// gone. Nothing of the Node is returned either way. A binding made for
+// another operation still refuses with Bad_UserAccessDenied.
+func (s *Server) holdsForRead(b *decisionBinding, op ua.PermissionType) ua.StatusCode {
+	st := s.holds(b, op)
+	if st == ua.StatusBadUserAccessDenied && b.op == op && s.deleted(b, 0) {
+		return ua.StatusBadNodeIDUnknown
+	}
+	return st
 }
 
 // maxRedecisions is how often a decision that changes overtook is made again
