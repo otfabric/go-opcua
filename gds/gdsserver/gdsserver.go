@@ -135,7 +135,9 @@ type Config struct {
 	// that of the record but that the GDS did not issue — typically the
 	// self-signed certificate of an application that asks for its first
 	// certificate. nil allows only the certificates the GDS issued to the
-	// application and did not revoke. It is called with the lock of the GDS
+	// application and did not revoke. It is not called for a certificate
+	// the GDS issued to the application and revoked, or one that a CA of the
+	// GDS revoked: those never manage the application. It is called with the lock of the GDS
 	// held, which is released when it panics or ends the goroutine; the
 	// call it was asked for then fails and changes nothing.
 	SelfAdmin func(app *gds.ApplicationRecord, cert *x509.Certificate) bool
@@ -329,6 +331,12 @@ func (g *GDS) load(ctx context.Context) error {
 			// waits for an administrator.
 			r.State, r.Approval = RequestPending, ApprovalNone
 			g.log.Warn("gds: an approved certificate request of an earlier version waits for approval again",
+				"application_id", r.ApplicationID, "request_id", r.ID)
+		}
+		if len(r.ClientCertificateHash) == 0 {
+			// Part 12 §7.9.5: FinishRequest needs the client certificate of
+			// the request, which an earlier version did not record.
+			g.log.Warn("gds: a certificate request of an earlier version records no client certificate: FinishRequest refuses it",
 				"application_id", r.ApplicationID, "request_id", r.ID)
 		}
 		g.reqs[r.ID] = r

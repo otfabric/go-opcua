@@ -21,7 +21,8 @@ import (
 // §7.9.3 to §7.9.5) work over opc.https with a policy that SignAndEncrypt is
 // enabled for, and are refused there with one that has Sign alone and with None.
 // Those that need an authenticated one take the mode Sign. A session there has no
-// certificate of its channel, which ApplicationSelfAdmin needs.
+// certificate of its channel, which ApplicationSelfAdmin needs, and which
+// FinishRequest is bound to: certificate requests are made over a SecureChannel.
 func TestHTTPS(t *testing.T) {
 	t.Parallel()
 	const full, signAlone = ua.SecurityPolicyURIECCNistP256, ua.SecurityPolicyURIBasic256Sha256
@@ -77,14 +78,21 @@ func TestHTTPS(t *testing.T) {
 	_, err = gds.NewPullClient(dial(ua.SecurityPolicyURINone, userDiscoveryAdmin)).RegisterApplication(ctx, record("urn:test:https3"))
 	require.ErrorIs(t, err, ua.StatusBadSecurityModeInsufficient)
 
+	// A session there has no client certificate of its channel, which
+	// FinishRequest is bound to (Part 12 §7.9.5): it makes no request, and
+	// finishes none that a SecureChannel made.
 	csr := csrFor(t, newKey(t, testpki.CurveP256), "urn:test:https")
 	ca := gds.NewPullClient(dial(full, userCAAdmin))
-	req, err := ca.StartSigningRequest(ctx, appID, nil, nil, csr)
+	_, err = ca.StartSigningRequest(ctx, appID, nil, nil, csr)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	_, err = ca.StartNewKeyPairRequest(ctx, appID, nil)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	req, err := e.caAdmin().StartSigningRequest(ctx, appID, nil, nil, csr)
 	require.NoError(t, err)
 	e.approve(req)
 	_, err = ca.FinishRequest(ctx, appID, req)
-	require.NoError(t, err)
-	_, err = ca.StartNewKeyPairRequest(ctx, appID, nil)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	_, err = e.caAdmin().FinishRequest(ctx, appID, req)
 	require.NoError(t, err)
 	_, err = gds.NewPullClient(dial(full, "")).StartSigningRequest(ctx, appID, nil, nil, csr)
 	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied, "ApplicationSelfAdmin")

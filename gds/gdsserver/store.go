@@ -34,7 +34,8 @@ import (
 // A Store keeps every field, those added in later versions too:
 // Request.Approval and IssuedCertificate.Approval are what Config.AutoApprove
 // decides with. One that loses them makes the GDS hold the requests for
-// GDS.ApproveRequest; it never approves more.
+// GDS.ApproveRequest; it never approves more. One that loses
+// Request.ClientCertificateHash makes FinishRequest refuse the request.
 type Store interface {
 	// Load returns the complete state, the zero State for a new store.
 	Load(ctx context.Context) (*State, error)
@@ -200,6 +201,15 @@ type Request struct {
 	// A request that an earlier version approved has none and waits for
 	// GDS.ApproveRequest again.
 	Approval Approval
+
+	// ClientCertificateHash is the SHA-256 digest of the DER encoding of the
+	// application instance certificate of the SecureChannel that made the
+	// request. FinishRequest must be called with the same certificate ("the
+	// Client Certificate shall be the same as the one used to call
+	// StartSigningRequest or StartNewKeyPairRequest", OPC 10000-12 §7.9.5).
+	// A request stored by an earlier version has none, and FinishRequest
+	// refuses it with Bad_UserAccessDenied.
+	ClientCertificateHash []byte
 }
 
 // Issuer is a certificate authority of the GDS.
@@ -417,6 +427,7 @@ func cloneRequest(r *Request) *Request {
 	out := *r
 	out.CertificateRequest = slices.Clone(r.CertificateRequest)
 	out.DomainNames = slices.Clone(r.DomainNames)
+	out.ClientCertificateHash = slices.Clone(r.ClientCertificateHash)
 	return &out
 }
 

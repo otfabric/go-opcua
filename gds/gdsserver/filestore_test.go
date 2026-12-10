@@ -24,8 +24,8 @@ func newFileStore(t *testing.T) (*FileStore, string) {
 	return s, dir
 }
 
-// TestFileStore_RoundTrip: what is put is loaded, in RecordID order; the
-// files are private.
+// TestFileStore_RoundTrip: what is put is loaded, in RecordID order, the
+// client certificate of a request too; the files are private.
 func TestFileStore_RoundTrip(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -46,7 +46,7 @@ func TestFileStore_RoundTrip(t *testing.T) {
 	require.NoError(t, s.DeleteApplication(ctx, "c"), "deleting a missing file is no error")
 	created := time.Now().UTC().Truncate(time.Second)
 	req := &Request{ID: "r-1", ApplicationID: "b", CertificateType: 2, CertificateGroup: GroupHTTPS, Created: created,
-		PrivateKeyFormat: "PFX", PrivateKeyPassword: "secret", DomainNames: []string{"a"}}
+		PrivateKeyFormat: "PFX", PrivateKeyPassword: "secret", DomainNames: []string{"a"}, ClientCertificateHash: hashOf([]byte{1})}
 	require.NoError(t, s.PutRequest(ctx, req))
 	require.NoError(t, s.PutRequest(ctx, &Request{ID: "r-2"}))
 	require.NoError(t, s.DeleteRequest(ctx, "r-2"))
@@ -70,6 +70,7 @@ func TestFileStore_RoundTrip(t *testing.T) {
 	require.Equal(t, rec.ServerCapabilities, b.Record.ServerCapabilities)
 	require.Nil(t, st.Applications[0].Record)
 	require.Equal(t, []*Request{req}, st.Requests)
+	require.Equal(t, hashOf([]byte{1}), st.Requests[0].ClientCertificateHash, "the client certificate of the request")
 	require.Equal(t, []*Issuer{iss}, st.Issuers)
 	require.Equal(t, meta, st.Meta)
 

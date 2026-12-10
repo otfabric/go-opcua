@@ -391,7 +391,7 @@ trusted like the server. The other operations go by the mode.
 | UAFX ConnectionManagerConfiguration file, with an inline credential in what is read or written | none in Part 81 F.3; this library | encryption; without a credential any channel | yes ¹ |
 | GetSecurityGroup | none in Part 14 §8.3.3; this library | encryption | yes ¹ |
 | SecurityGroups, folders and push targets of an SKS | Part 14 §8.4.2, §8.4.3, §8.5.2, §8.5.3, §8.6.3, §8.7.2 | signed channel | yes, with the mode Sign |
-| GDS: StartSigningRequest, StartNewKeyPairRequest, FinishRequest | Part 12 §7.9.3 to §7.9.5 | encrypted SecureChannel | yes ¹, for CertificateAuthorityAdmin; not as ApplicationSelfAdmin, which needs the certificate of the channel |
+| GDS: StartSigningRequest, StartNewKeyPairRequest, FinishRequest | Part 12 §7.9.3 to §7.9.5 | encrypted SecureChannel; FinishRequest with the application certificate of the channel that made the request (§7.9.5) | no, since v1.57.0: a request is bound to the certificate of its SecureChannel, and a session of opc.https has none (Part 12 §7.2: "The Certificate used to create the SecureChannel is used to determine the identity of the OPC UA Application."), so the GDS refuses these requests there with `Bad_UserAccessDenied` |
 | `gds.PullClient` and `gds.Client`: calls of the Methods that need an encrypted channel | Part 12 §7.9.3 to §7.9.5, §7.10.5, §7.10.10, §8.6.3, §8.6.6 to §8.6.8 | encrypted SecureChannel; `gds.ErrNotEncrypted` before anything is sent | yes, with a policy other than None: whether it has SignAndEncrypt enabled is the check of the server |
 | GDS: Writes of the TrustLists | Part 12 §7.8.2.2 asks for an authenticated channel; this library | encrypted channel | yes ¹ |
 | GDS: the other Methods that need a secured channel | Part 12 §6.5.6 to §6.5.8, §7.9.6 to §7.9.11 | authenticated SecureChannel | yes, with the mode Sign |
@@ -749,12 +749,31 @@ CertificateAuthorityAdmin too:
   for a certificate;
 - another subject, another certificate type, or the other certificate group.
 
+FinishRequest is bound to the client: "the Client Certificate shall be the same as
+the one used to call StartSigningRequest or StartNewKeyPairRequest" (Part 12
+§7.9.5). The GDS records the SHA-256 digest of the application certificate of the
+SecureChannel that makes a request (`Request.ClientCertificateHash`) and refuses
+FinishRequest over another certificate, or over none, with `Bad_UserAccessDenied`,
+before the request changes and before a certificate or key is returned. The
+request stays; the client that made it finishes it, also on a new Session over the
+same certificate. Requests stored before v1.57.0 record no certificate and are
+refused: make them again. A session of opc.https, which has no certificate of its
+SecureChannel, makes no request.
+
+An application manages itself (ApplicationSelfAdmin, Part 12 §7.2) with a
+certificate the GDS issued to it and did not revoke, or with one the GDS did not
+issue that `Config.SelfAdmin` accepts. A certificate the GDS issued to the
+application and revoked, or that a CA of the GDS revoked, never does:
+`Config.SelfAdmin` is not asked about it.
+
 Certificates issued before v1.50.0 do not record how they were approved and
 authorize nothing, and requests approved before v1.50.0 wait for approval again.
 After one approval of an application's request its renewals are approved again. A
 `Store` other than `MemoryStore` and `FileStore` keeps `Request.Approval`,
-`Request.ApplicationURI`, `Request.ApplicationName` and `IssuedCertificate.Approval`;
-one that loses them makes the GDS hold requests, never approve more.
+`Request.ApplicationURI`, `Request.ApplicationName`, `Request.ClientCertificateHash`
+and `IssuedCertificate.Approval`; one that loses them makes the GDS hold requests,
+never approve more, and FinishRequest refuse the requests that lost their
+certificate.
 
 ### Inline credentials
 

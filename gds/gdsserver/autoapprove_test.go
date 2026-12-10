@@ -186,6 +186,7 @@ func TestAutoApprove_Holds(t *testing.T) {
 
 	// The application may change its DiscoveryUrls; the names it gets that
 	// way are not authorized.
+	admin := e.caAdmin()
 	for _, c := range []struct {
 		urls []string
 		host string
@@ -207,11 +208,17 @@ func TestAutoApprove_Holds(t *testing.T) {
 			"https signing": func() (*ua.NodeID, error) {
 				return self.StartSigningRequest(ctx, appID, https, httpsType, csr("CN=App "+uri))
 			},
-			"administrator": func() (*ua.NodeID, error) { return e.caAdmin().StartNewKeyPairRequest(ctx, appID, nil) },
+			"administrator": func() (*ua.NodeID, error) { return admin.StartNewKeyPairRequest(ctx, appID, nil) },
 		} {
 			rid, err := start()
 			require.NoError(t, err, name)
-			r := e.held(self, appID, rid)
+			// FinishRequest is called with the client certificate of the
+			// request (Part 12 §7.9.5).
+			finisher := self
+			if name == "administrator" {
+				finisher = admin
+			}
+			r := e.held(finisher, appID, rid)
 			require.Contains(t, r.DomainNames, c.host, name)
 			require.NoError(t, e.gds.ApproveRequest(ctx, r.ID, false))
 		}
@@ -268,9 +275,10 @@ func TestAutoApprove_RevokedExpired(t *testing.T) {
 
 // TestAutoApprove_EarlierVersion: what a Store of an earlier version holds
 // authorizes nothing: its certificates do not record their approval, and its
-// approved requests wait for GDS.ApproveRequest again. One approval of the
-// CertificateAuthority authorizes the renewals again. The files of a FileStore
-// of an earlier version load.
+// approved requests wait for GDS.ApproveRequest again. They record no client
+// certificate either, so FinishRequest refuses them (Part 12 §7.9.5), approved
+// or not. One approval of the CertificateAuthority authorizes the renewals
+// again. The files of a FileStore of an earlier version load.
 func TestAutoApprove_EarlierVersion(t *testing.T) {
 	t.Parallel()
 	s, dir := newFileStore(t)
@@ -322,27 +330,28 @@ func TestAutoApprove_EarlierVersion(t *testing.T) {
 	self := e.pull(dialOpts{cert: cert, key: key})
 	require.Equal(t, ApprovalNone, e.issued(appID, cert).Approval)
 	for rid := range legacy {
-		e.held(self, appID, e.gds.guidNode(rid))
+		r := e.pending(e.gds.guidNode(rid))
+		require.Equal(t, RequestPending, r.State)
+		require.Equal(t, ApprovalNone, r.Approval)
+		_, err := self.FinishRequest(ctx, appID, e.gds.guidNode(rid))
+		require.ErrorIs(t, err, ua.StatusBadUserAccessDenied, "no client certificate recorded")
 	}
 	rid, err := self.StartNewKeyPairRequest(ctx, appID, nil)
 	require.NoError(t, err)
 	e.held(self, appID, rid)
 
 	// An approved request of an earlier version gets the record as it is when
-	// it is approved.
+	// it is approved; FinishRequest still refuses it, and it stays.
 	legacyID := e.gds.guidNode("0d7c8a7e-9a52-4c5b-9a8d-222222222222")
 	e.approve(legacyID)
-	rec, err := self.GetApplication(ctx, appID)
-	require.NoError(t, err)
-	rec.ApplicationNames = []*ua.LocalizedText{ua.NewLocalizedText("renamed")}
-	require.NoError(t, self.UpdateApplication(ctx, rec))
-	res, err := self.FinishRequest(ctx, appID, legacyID)
-	require.NoError(t, err)
-	c, err := x509.ParseCertificate(res.Certificate)
-	require.NoError(t, err)
-	require.Equal(t, "App "+uri, c.Subject.CommonName)
-	require.Equal(t, []string{uri}, certURIs(c))
-	require.Equal(t, []string{"victim.example"}, c.DNSNames)
+	e.gds.mu.Lock()
+	approved := cloneRequest(e.gds.reqs[e.gds.guidOf(legacyID)])
+	e.gds.mu.Unlock()
+	require.Equal(t, uri, approved.ApplicationURI)
+	require.Equal(t, "App "+uri, approved.ApplicationName)
+	_, err = self.FinishRequest(ctx, appID, legacyID)
+	require.ErrorIs(t, err, ua.StatusBadUserAccessDenied)
+	require.Equal(t, RequestApproved, e.pending(legacyID).State)
 
 	// One approval of a request for the names of the record authorizes them.
 	e.approve(rid)

@@ -73,7 +73,9 @@ func (g *GDS) isCAAdmin(c *caller) bool        { return c.hasRole(g.CertificateA
 // ApplicationSelfAdmin privilege of Part 12 §6.2): its channel
 // certificate carries the application URI of the record and is a
 // certificate the GDS issued to the application and did not revoke, or one
-// that Config.SelfAdmin accepts.
+// that the GDS did not issue and that Config.SelfAdmin accepts. A certificate
+// the GDS issued to the application and revoked (or that a CA of the GDS
+// revoked) is never one: Config.SelfAdmin is not asked about it.
 func (g *GDS) selfLocked(c *caller, app *Application) bool {
 	if c.cert == nil || app == nil || !c.signed() || !isNormal(app.Record.ApplicationURI) {
 		return false
@@ -84,8 +86,29 @@ func (g *GDS) selfLocked(c *caller, app *Application) bool {
 	if g.issuedLocked(app, c.cert) {
 		return true
 	}
+	if g.revokedLocked(app, c.cert) {
+		return false
+	}
 	if f := g.cfg.SelfAdmin; f != nil {
 		return f(cloneRecord(app.Record), c.cert)
+	}
+	return false
+}
+
+// revokedLocked reports whether cert is a certificate the GDS issued to the
+// application and revoked, or one that a CA of the GDS revoked: issuedLocked
+// refuses it, and Config.SelfAdmin, which decides about the certificates the
+// GDS did not issue, is not asked about it.
+func (g *GDS) revokedLocked(app *Application, cert *x509.Certificate) bool {
+	if slices.ContainsFunc(app.Certificates, func(ic *IssuedCertificate) bool {
+		return ic.Revoked && bytes.Equal(ic.Certificate, cert.Raw)
+	}) {
+		return true
+	}
+	for _, ca := range g.cas {
+		if ca.issues(cert) && ca.isRevoked(cert) {
+			return true
+		}
 	}
 	return false
 }
