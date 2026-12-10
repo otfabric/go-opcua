@@ -260,12 +260,12 @@ type sksPersistence struct {
 	url    string
 }
 
-func newSKSPersistence(t *testing.T) *sksPersistence {
+func newSKSPersistence(t *testing.T, opts ...server.Option) *sksPersistence {
 	t.Helper()
 	x := &sksPersistence{groups: &memGroups{}, st: &gvStore{}, w: newWire(t), hook: &revertHook{}}
 	ks, err := pubsubsec.OpenKeyService(context.Background(), x.groups)
 	require.NoError(t, err)
-	x.cfgSKS = startCfgSKS(t, ks, pubsubsec.KeyPusherConfig{}, server.WithPubSubStore(x.st))
+	x.cfgSKS = startCfgSKS(t, ks, pubsubsec.KeyPusherConfig{}, append([]server.Option{server.WithPubSubStore(x.st)}, opts...)...)
 	gvSetUp(t, x.srv, x.w.url, gvGroup(10, 1))
 	x.w.wait(t, 10, 1)
 	x.srv.SetPubSubConfigurationHook(x.hook)
@@ -314,7 +314,9 @@ var errDisk = errors.New("disk full")
 // refuses leaves everything as it was, its ConfigurationVersion included, also
 // if it refuses it after the rest was stored (OPC 10000-14 §9.1.2, §9.1.3.7.6).
 func TestPubSubConfigurationSKS_Commit(t *testing.T) {
-	x := newSKSPersistence(t)
+	t.Parallel()
+	clk := newSettleClock()
+	x := newSKSPersistence(t, clk.option())
 	// Refused before anything changes.
 	ids, before := x.srv.PubSub().Components(), x.srv.PubSub().Configuration()
 	server.SetPubSubBeforeReconcile(x.srv, func() {
@@ -347,14 +349,14 @@ func TestPubSubConfigurationSKS_Commit(t *testing.T) {
 	require.Equal(t, ua.StatusBadInternalError, sc)
 	require.Equal(t, uint32(10), gvOf(t, x.srv.PubSub()))
 	x.w.quiet(t)
-	require.Eventually(t, func() bool { return x.st.tries.Load() == 4 }, 20*time.Second, 5*time.Millisecond)
+	clk.eventually(t, func() bool { return x.st.tries.Load() == 4 })
 	x.w.resumes(t)
 	same()
 
 	// The store of the SecurityGroups is written again as well.
 	n := x.groups.writes()
 	x.groups.set(nil)
-	require.Eventually(t, func() bool { return x.groups.writes() > n }, 60*time.Second, 10*time.Millisecond)
+	clk.eventually(t, func() bool { return x.groups.writes() > n })
 	n = x.groups.writes()
 	_, sc = x.update(t)
 	require.Equal(t, ua.StatusOK, sc)
@@ -368,6 +370,7 @@ func TestPubSubConfigurationSKS_Commit(t *testing.T) {
 // TestPubSubConfigurationSKS_RevertFails: a Revert that the store or the Security
 // Key Service refuses leaves the update as it is, and can be tried again.
 func TestPubSubConfigurationSKS_RevertFails(t *testing.T) {
+	t.Parallel()
 	x := newSKSPersistence(t)
 	before := x.srv.PubSub().Configuration()
 	u, sc := x.update(t)

@@ -143,6 +143,7 @@ func TestPushBatchStore(t *testing.T) {
 // trust list and group of it; ResetToServerDefaults that cannot be stored
 // changes nothing.
 func TestPushBatchStoreFailure(t *testing.T) {
+	t.Parallel()
 	p := pushPKI(t)
 	st := &batchStore{}
 	s := newPushServer(t, PushManagement{Store: st})

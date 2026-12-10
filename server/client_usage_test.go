@@ -20,6 +20,7 @@ import (
 // validation of a client application instance certificate (OPC 10000-4 §6.1.3
 // Table 100), which a ClientCertificateValidator makes for itself.
 func TestClientUsageOptions(t *testing.T) {
+	t.Parallel()
 	trust := WithClientCertificateTrustList(pushPKI(t).ClientCert)
 	for _, tc := range []struct {
 		name string

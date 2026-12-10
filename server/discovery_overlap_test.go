@@ -47,6 +47,7 @@ func (h *logTrigger) Handle(_ context.Context, r slog.Record) error {
 // announced again they never came back. The expiry of a registration that
 // races with its renewal had the same effect.
 func TestMulticast_OverlappingRegistrationsStayAnnounced(t *testing.T) {
+	t.Parallel()
 	link := mdns.NewMemNetwork()
 	seen := browseLink(t, link)
 

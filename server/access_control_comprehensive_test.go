@@ -63,6 +63,7 @@ func (readOnlyController) CheckCall(_ context.Context, _ *Session, _ *ua.NodeID)
 }
 
 func TestAccessControl_NodeSpecific_ReadAllowed(t *testing.T) {
+	t.Parallel()
 	srv := newTestServer()
 	ns, _ := addTestNamespace(srv)
 

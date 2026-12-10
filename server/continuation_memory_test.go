@@ -282,6 +282,7 @@ func TestQuery_ContinuationPointBytes(t *testing.T) {
 // folder, each of many sessions asking for as many as it may, hold no more
 // than the limit of the server.
 func TestBrowse_ContinuationPointBytesInAll(t *testing.T) {
+	t.Parallel()
 	srv := newTestServer()
 	svc := &ViewService{srv: srv}
 	srv.view = svc

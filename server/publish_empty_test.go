@@ -23,6 +23,7 @@ import (
 //     that is gone when the request comes answers it with a keep-alive
 //     (§5.14.1.2, state table row 11).
 func TestPublish_NothingToSend(t *testing.T) {
+	t.Parallel()
 	srv, err := New(EndPoint("localhost", 0),
 		InsecureNoSecurity(),
 		EnableAuthMode(ua.UserTokenTypeAnonymous))

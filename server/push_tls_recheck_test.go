@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/fakeclock"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/ua"
@@ -309,6 +310,8 @@ func TestHTTPS_untrustedRequest(t *testing.T) {
 func TestHTTPConns_refuse(t *testing.T) {
 	t.Parallel()
 	h := newHTTPConns(8, 0, nil)
+	clk := fakeclock.New(time.Unix(1_700_000_000, 0))
+	h.clock = clk
 	answered, stuck, idle, gone := newStateConn(), newStateConn(), newStateConn(), newStateConn()
 	for _, c := range []*stateConn{answered, stuck} {
 		h.state(c, http.StateNew)
@@ -323,7 +326,11 @@ func TestHTTPConns_refuse(t *testing.T) {
 	require.False(t, answered.isClosed())
 	h.state(answered, http.StateIdle)
 	require.True(t, answered.isClosed())
-	<-stuck.closed
+	// The one whose request is not answered goes after refusedDrainTimeout.
+	clk.Advance(refusedDrainTimeout - time.Nanosecond)
+	require.False(t, stuck.isClosed())
+	clk.Advance(time.Nanosecond)
+	require.True(t, stuck.isClosed())
 	h.recheck()
 	require.Empty(t, h.conns)
 }

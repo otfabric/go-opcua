@@ -21,6 +21,7 @@ import (
 // the Methods add are in the address space of the next server, and a Method
 // the store refuses is Bad_InternalError and changes nothing.
 func TestSKS_Store(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	backend := storetest.NewFaulty(&fxstore.MemoryStore{})
 	start := func() *pushSKS {

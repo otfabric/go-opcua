@@ -22,6 +22,7 @@ type wrapper struct{ server.AccessController }
 // AccessController (OPC 10000-3 §5.2.9), and what the application sets to keep
 // an access.
 func TestNativePermissionsE2E(t *testing.T) {
+	t.Parallel()
 	const everything = ^ua.PermissionType(0)
 	for name, ac := range map[string]server.AccessController{
 		"default": server.DefaultAccessController{},

@@ -402,6 +402,7 @@ func TestSKSPush_GoAPI(t *testing.T) {
 // Bad_NotSupported (OPC 10000-4 §5.12.2.4 Table 61), for every caller, and change
 // nothing; those of the keys go on.
 func TestSKSClosed(t *testing.T) {
+	t.Parallel()
 	ks := newKeyService(t)
 	p, err := pubsubsec.NewKeyPusher(ks, pubsubsec.KeyPusherConfig{Dial: noDial})
 	require.NoError(t, err)
@@ -528,6 +529,7 @@ func TestSKSKeyPusher_OtherKeyService(t *testing.T) {
 // a SignAndEncrypt channel, as Anonymous with its application identity,
 // which the target grants the Role SecurityKeyServerPush (§8.6.1, §8.8).
 func TestSKSPush_EndToEnd(t *testing.T) {
+	t.Parallel()
 	pki, err := testpki.Get()
 	require.NoError(t, err)
 	role := ua.RoleSecurityKeyServerPush.NodeID()

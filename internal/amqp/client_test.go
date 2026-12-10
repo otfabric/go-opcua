@@ -480,9 +480,13 @@ func TestBrokerDetachesReceiver(t *testing.T) {
 	require.NoError(t, pub.Send(bg, "d", dataMsg("back"), false))
 	require.Equal(t, []byte("back"), in.next(t).Payload())
 
-	// A sender detached by the broker: the next Send attaches again.
+	// A sender detached by the broker: the next Send attaches again. The
+	// broker's count says the receiver is back; the Send waits until the
+	// publisher has read the detach of its sender, or it would go out on
+	// the detached link.
 	require.Equal(t, 2, b.DetachLinks("d", nil))
 	require.Eventually(t, func() bool { return b.LinkCount("d") == 1 }, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return !amqp.HasSender(pub, "d", false) }, 5*time.Second, time.Millisecond)
 	require.NoError(t, pub.Send(bg, "d", dataMsg("again"), false))
 	require.Equal(t, []byte("again"), in.next(t).Payload())
 }

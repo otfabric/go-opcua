@@ -48,6 +48,7 @@ var goldenNodeSets = []struct{ name, path string }{
 // Values the server sets itself (ServerStatus and the like) differ between
 // two reads or two servers and are left out.
 func TestImportedAddressSpaceGolden(t *testing.T) {
+	t.Parallel()
 	var got strings.Builder
 	// Two of each server: a value that differs between them, or between
 	// two reads, is one the server sets itself (StartTime, CurrentTime).

@@ -68,6 +68,7 @@ func newChainPKI(t *testing.T) chainPKI {
 // Regression: a certificate whose issuer is not in the list, or which a CRL of
 // it revokes, was accepted.
 func TestTrustListMethods_CloseAndUpdate(t *testing.T) {
+	t.Parallel()
 	c := newChainPKI(t)
 	list := func(certs ...[]byte) [][]byte { return certs }
 	for _, tc := range []struct {

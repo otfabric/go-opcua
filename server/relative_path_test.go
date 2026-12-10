@@ -368,6 +368,7 @@ func TestTranslate_Declared(t *testing.T) {
 // TestTranslate_Bounds: Bad_TooManyMatches and Bad_QueryTooComplex (Part 4
 // §5.9.4.4).
 func TestTranslate_Bounds(t *testing.T) {
+	t.Parallel()
 	p := newPathTest(t)
 	top := p.object("top", "top", nil)
 	for i := range maxPathTargets {

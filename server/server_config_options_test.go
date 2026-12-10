@@ -112,6 +112,7 @@ func TestServerOption_WithRoleMapper(t *testing.T) {
 }
 
 func TestServerOption_WithClientCertificateTrustList(t *testing.T) {
+	t.Parallel()
 	_, caDER := genTestKeyAndCert(t)
 	srv, err := New(InsecureNoSecurity(), WithClientCertificateTrustList(caDER))
 	require.NoError(t, err)
@@ -133,6 +134,7 @@ func TestServerOption_WithClientCertificateTrustList(t *testing.T) {
 // when the leaf chains to the trust list, and an issuer the client sends
 // along does not become a trust anchor.
 func TestServerOption_WithClientCertificateTrustList_Chain(t *testing.T) {
+	t.Parallel()
 	newCA := func(cn string) (*rsa.PrivateKey, *x509.Certificate) {
 		key, err := rsa.GenerateKey(rand.Reader, 2048)
 		require.NoError(t, err)

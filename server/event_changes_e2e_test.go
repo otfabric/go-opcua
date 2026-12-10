@@ -19,6 +19,7 @@ import (
 // The ModelChangeEvents that a user receives have the changes of the nodes that the
 // user may browse, those of deleted nodes among them.
 func TestModelChangeEvents_Browse(t *testing.T) {
+	t.Parallel()
 	var plant, secret *server.Node
 	f := newEnforcement(t, func(f *enforcement) {
 		folder := func(name string) *server.Node {

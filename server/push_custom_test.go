@@ -268,6 +268,7 @@ func TestPushCustomGroups(t *testing.T) {
 // TestPushCustomGroupTypes: the types of a group of the application and
 // the keys CreateSelfSignedCertificate makes for them.
 func TestPushCustomGroupTypes(t *testing.T) {
+	t.Parallel()
 	p := pushPKI(t)
 	types := []*ua.NodeID{rsaType, userCertType, httpsType, ua.NewNumericNodeID(0, id.TLSServerCertificateType)}
 	s := newPushServer(t, PushManagement{ApplyImmediately: true, CertificateGroups: []CertificateGroup{{

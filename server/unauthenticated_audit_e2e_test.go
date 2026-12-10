@@ -468,6 +468,7 @@ func (o *blockingObserver) OnRejected(Rejection) {
 // CreateSession on the request dispatcher are reported on a goroutine of
 // their own. At most 64 wait; the others are counted.
 func TestRejectionObserver_OffDispatcher(t *testing.T) {
+	t.Parallel()
 	o := &blockingObserver{release: make(chan struct{})}
 	srv, _, _ := pacedServer(t, WithSessionObserver(o))
 	var once sync.Once

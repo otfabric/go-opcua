@@ -59,6 +59,7 @@ func TestDrainQueuedNotificationsLimitBoundaries(t *testing.T) {
 // unsigned number; a length they cannot hold, or shorter than the server
 // nonce, is Bad_IdentityTokenInvalid.
 func TestDecryptUserPasswordLengthBoundaries(t *testing.T) {
+	t.Parallel()
 	rsaKey, rsaCert := testUserCert(t)
 	srv := newTestServer()
 	srv.cfg.certificate = rsaCert

@@ -61,6 +61,7 @@ func requireRevision(t *testing.T, pi float64, life, ka uint32, limit float64, m
 // count when three of it no longer fit, the publishing interval when not
 // even the smallest counts fit.
 func TestReviseSubscriptionParams_Lifetime(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name             string
 		pi               float64

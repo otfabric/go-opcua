@@ -51,6 +51,7 @@ func callEncrypted(t *testing.T, s *Server, object, method uint32, args []*ua.Va
 // (Part 3 §4.9.3), these do not stand in for what the Authorizer refuses, and
 // a Role that both know works as the well-known one (Part 6 §F.3).
 func TestAuthorizersAndNativePermissions(t *testing.T) {
+	t.Parallel()
 	anonymous, custom := ua.RoleAnonymous.NodeID(), ua.NewStringNodeID(7, "Maintainer")
 	str := ua.MustVariant
 	for _, c := range []struct {

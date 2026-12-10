@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/fakeclock"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
@@ -35,9 +36,9 @@ func versionedConfig(url string, v uint32, writers ...uint16) *ua.PubSubConfigur
 		versionedConn(url, v, writers...))
 }
 
-func versionedServer(t *testing.T, cfg *ua.PubSubConfigurationDataType, st PubSubConfigurationStore) *Server {
+func versionedServer(t *testing.T, cfg *ua.PubSubConfigurationDataType, st PubSubConfigurationStore, more ...Option) *Server {
 	t.Helper()
-	opts := []Option{EndPoint("localhost", 0), InsecureNoSecurity(), WithPubSub(cfg)}
+	opts := append([]Option{EndPoint("localhost", 0), InsecureNoSecurity(), WithPubSub(cfg)}, more...)
 	if st != nil {
 		opts = append(opts, WithPubSubStore(st))
 	}
@@ -146,20 +147,28 @@ func replace2(rt *pubsub.PubSub) error {
 // A closed server does not settle its store any more.
 func TestPubSubSettleClosed(t *testing.T) {
 	t.Parallel()
-	st := &fakeStore{}
-	s := versionedServer(t, versionedConfig("opc.udp://127.0.0.1:4853", 10, 1), st)
+	st, clk := &fakeStore{}, fakeclock.New(time.Unix(1_700_000_000, 0))
+	s := versionedServer(t, versionedConfig("opc.udp://127.0.0.1:4853", 10, 1), st, WithPubSubSettleClock(clk))
 	require.NotNil(t, s.PubSub())
 	s.ps.txn.Lock()
 	s.settlePubSubLater()
 	s.settlePubSubLater()
 	require.Equal(t, 2*settleMin, s.ps.wait)
-	time.Sleep(2*settleMin + 100*time.Millisecond) // it waits for the transaction
+	require.Equal(t, 1, clk.Pending(), "the second takes the place of the first")
+	fired := make(chan struct{})
+	go func() {
+		defer close(fired)
+		clk.Advance(2 * settleMin)
+	}()
+	// It runs, and waits for the transaction.
+	require.Eventually(t, func() bool { return clk.Pending() == 0 }, 10*time.Second, time.Millisecond)
 	s.closePubSub()
 	s.ps.unsettled = true
 	s.settlePubSubLater()
 	require.Equal(t, 2*settleMin, s.ps.wait)
+	require.Zero(t, clk.Pending())
 	s.ps.txn.Unlock()
-	time.Sleep(50 * time.Millisecond)
+	<-fired
 	s.ps.txn.Lock()
 	defer s.ps.txn.Unlock()
 	require.True(t, s.ps.unsettled)

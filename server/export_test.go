@@ -48,3 +48,16 @@ func Settle(s *Server) { settle(s) }
 
 // NodeReferences returns the References of n.
 func NodeReferences(n *Node) []*ua.ReferenceDescription { return n.allRefs() }
+
+// PubSubSettleMin is the least time between two attempts to settle the PubSub
+// store.
+const PubSubSettleMin = settleMin
+
+// WithPubSubSettleClock makes clock the clock of the attempts to settle the
+// PubSub store, so that a test runs them instead of waiting for them.
+func WithPubSubSettleClock(clock Clock) Option {
+	return func(c *serverConfig) error {
+		c.settleClock = clock
+		return nil
+	}
+}

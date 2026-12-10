@@ -53,6 +53,7 @@ func queuedFields(sub *Subscription) (fields, markers int) {
 // bounded number of fields together, also those of a ConditionRefresh; a queue
 // without room overflows.
 func TestEventQueueBudget(t *testing.T) {
+	t.Parallel()
 	srv, _, src := alarmTestServer(t)
 	_, err := srv.AddCondition(ConditionConfig{Name: "A", Source: src.ID()})
 	require.NoError(t, err)

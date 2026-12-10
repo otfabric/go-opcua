@@ -22,6 +22,7 @@ import (
 // Regression: under an RSA policy issued tokens were taken as they came and
 // passwords in clear text were accepted.
 func TestRSASecretsOfIdentityTokens(t *testing.T) {
+	t.Parallel()
 	key, cert := testUserCert(t)
 	_, otherCert := testUserCert(t)
 	srv := newTestServer()
@@ -107,6 +108,7 @@ func TestRSASecretsOfIdentityTokens(t *testing.T) {
 //
 // Regression: what followed the secret was not looked at.
 func TestLegacyPasswordPadding(t *testing.T) {
+	t.Parallel()
 	key, cert := testUserCert(t)
 	srv := newTestServer()
 	srv.cfg.certificate = cert

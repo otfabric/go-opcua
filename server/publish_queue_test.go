@@ -206,6 +206,7 @@ func TestPublishQueueSize(t *testing.T) {
 // one returns Bad_TooManyPublishRequests; the others stay queued, in their
 // order, and the Publish request of another session is not touched.
 func TestPublish_FullQueueAnswersOldest(t *testing.T) {
+	t.Parallel()
 	srv, err := New(EndPoint("localhost", 0), InsecureNoSecurity(), EnableAuthMode(ua.UserTokenTypeAnonymous))
 	require.NoError(t, err)
 	require.NoError(t, srv.Start(context.Background()))

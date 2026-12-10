@@ -18,6 +18,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/fakeclock"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -29,6 +30,29 @@ import (
 	"github.com/otfabric/go-opcua/uafx/fxstore"
 	"github.com/otfabric/go-opcua/uafx/fxstore/storetest"
 )
+
+// settleClock is a manual clock of the attempts to settle the PubSub store
+// (server.WithPubSubSettleClock): the test runs them instead of waiting the
+// second, or more, before each.
+type settleClock struct{ *fakeclock.Clock }
+
+func newSettleClock() settleClock { return settleClock{fakeclock.New(time.Unix(1_700_000_000, 0))} }
+
+func (c settleClock) option() server.Option { return server.WithPubSubSettleClock(c.Clock) }
+
+// eventually waits for cond, and lets the next attempt to settle fall due
+// before each try: one Advance of PubSubSettleMin runs one at most, as the
+// time between two is at least that.
+func (c settleClock) eventually(t *testing.T, cond func() bool) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		if cond() {
+			return true
+		}
+		c.Advance(server.PubSubSettleMin)
+		return false
+	}, 20*time.Second, 5*time.Millisecond)
+}
 
 // wire records the GroupVersion and the DataSetWriterIds of the data messages
 // that arrive at a UDP port.
@@ -680,8 +704,8 @@ func TestHoldPubSubConfiguration(t *testing.T) {
 	require.ErrorIs(t, err, storetest.ErrInjected)
 	require.NoError(t, srv.Close())
 
-	st := &gvStore{}
-	srv = startGVServer(t, st)
+	st, clk := &gvStore{}, newSettleClock()
+	srv = startGVServer(t, st, clk.option())
 	w, other := newWire(t), newWire(t)
 	gvSetUp(t, srv, w.url, gvGroup(10, 1))
 	g := gvGroup(20, 5)
@@ -730,7 +754,7 @@ func TestHoldPubSubConfiguration(t *testing.T) {
 	release(settled.Load)
 	w.quiet(t)
 	settled.Store(true)
-	require.Eventually(t, func() bool { return gvOf(t, srv.PubSub()) > v }, 10*time.Second, 5*time.Millisecond)
+	clk.eventually(t, func() bool { return gvOf(t, srv.PubSub()) > v })
 	w.oneLayout(t)
 }
 
@@ -809,26 +833,26 @@ func TestGroupVersionUnknownOutcome(t *testing.T) {
 		fail []error
 		// held: the store is not settled in the call; then settles it.
 		held bool
-		then func(t *testing.T, srv *server.Server, st *gvStore)
+		then func(t *testing.T, srv *server.Server, st *gvStore, clk settleClock)
 	}{
 		"at once": {fail: []error{unknown}},
-		"later": {fail: []error{unknown, unknown, errors.New("still")}, held: true, then: func(t *testing.T, _ *server.Server, st *gvStore) {
-			require.Eventually(t, func() bool { return st.tries.Load() == 4 }, 10*time.Second, 5*time.Millisecond)
+		"later": {fail: []error{unknown, unknown, errors.New("still")}, held: true, then: func(t *testing.T, _ *server.Server, st *gvStore, clk settleClock) {
+			clk.eventually(t, func() bool { return st.tries.Load() == 4 })
 		}},
-		"with the next change": {fail: []error{unknown, unknown}, held: true, then: func(t *testing.T, srv *server.Server, _ *gvStore) {
+		"with the next change": {fail: []error{unknown, unknown}, held: true, then: func(t *testing.T, srv *server.Server, _ *gvStore, _ settleClock) {
 			require.NoError(t, srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error {
 				_, err := rt.AddConnection(psConn("other", 9))
 				return err
 			}))
 		}},
-		"with PersistPubSubConfiguration": {fail: []error{unknown, unknown}, held: true, then: func(t *testing.T, srv *server.Server, _ *gvStore) {
+		"with PersistPubSubConfiguration": {fail: []error{unknown, unknown}, held: true, then: func(t *testing.T, srv *server.Server, _ *gvStore, _ settleClock) {
 			require.NoError(t, srv.PersistPubSubConfiguration(context.Background()))
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			st := &gvStore{}
-			srv := startGVServer(t, st)
+			st, clk := &gvStore{}, newSettleClock()
+			srv := startGVServer(t, st, clk.option())
 			w := newWire(t)
 			gvSetUp(t, srv, w.url, gvGroup(10, 1))
 			w.wait(t, 10, 1)
@@ -841,7 +865,7 @@ func TestGroupVersionUnknownOutcome(t *testing.T) {
 			require.Equal(t, uint32(10), gvOf(t, srv.PubSub()))
 			if c.held {
 				w.quiet(t)
-				c.then(t, srv, st)
+				c.then(t, srv, st, clk)
 			}
 			w.resumes(t)
 			require.Equal(t, uint32(10), gvOf(t, srv.PubSub()))
@@ -856,7 +880,7 @@ func TestGroupVersionUnknownOutcome(t *testing.T) {
 					return err
 				}), server.ErrPubSubOutcomeUnknown)
 				w.resumes(t)
-				require.Eventually(t, func() bool { return st.tries.Load() == tries }, 10*time.Second, 5*time.Millisecond)
+				clk.eventually(t, func() bool { return st.tries.Load() == tries })
 				cfg, _ := st.stored()
 				requireConfig(t, srv.PubSub().Configuration(), cfg)
 			}
@@ -901,7 +925,8 @@ func TestGroupVersionCrash(t *testing.T) {
 // the records of a hook are not settled.
 func TestGroupVersionUnsettled(t *testing.T) {
 	t.Parallel()
-	srv := startGVServer(t, nil)
+	clk := newSettleClock()
+	srv := startGVServer(t, nil, clk.option())
 	w := newWire(t)
 	gvSetUp(t, srv, w.url, gvGroup(10, 1))
 	w.wait(t, 10, 1)
@@ -914,7 +939,7 @@ func TestGroupVersionUnsettled(t *testing.T) {
 	w.quiet(t)
 	require.Equal(t, uint32(10), gvOf(t, srv.PubSub()))
 	settled.Store(true)
-	require.Eventually(t, func() bool { return gvOf(t, srv.PubSub()) > 10 }, 10*time.Second, 5*time.Millisecond)
+	clk.eventually(t, func() bool { return gvOf(t, srv.PubSub()) > 10 })
 	w.wait(t, gvOf(t, srv.PubSub()), 1, 2)
 	// A hook that runs outside of a change of the server.
 	(&server.PubSubChange{}).Unsettled(settled.Load)

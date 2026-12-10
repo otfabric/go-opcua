@@ -109,6 +109,7 @@ func importPaths() []importPath {
 // as suppressed and logged. A certificate that is accepted so is accepted by
 // the SecureChannel too. A valid import works after a refused one.
 func TestPushImportCertificateUsage(t *testing.T) {
+	t.Parallel()
 	p := pushPKI(t)
 	rsaKey, eccKey := p.StrangerKey, mustECDSA(t, elliptic.P256())
 	uri := testpki.ClientAppURI
@@ -259,6 +260,7 @@ func TestPushImportUsageTransaction(t *testing.T) {
 // issuer in the chain of another certificate is refused with
 // Bad_CertificateIssuerUseNotAllowed. AddCertificate takes no CA certificate.
 func TestPushImportCAUsage(t *testing.T) {
+	t.Parallel()
 	p := pushPKI(t)
 	root := mustParse(t, p.CACert)
 	interKey, leafKey := mustECDSA(t, elliptic.P256()), mustECDSA(t, elliptic.P256())

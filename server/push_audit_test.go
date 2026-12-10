@@ -49,6 +49,7 @@ func auditMessage(ev *HistoricalEvent) string {
 // Regression: it was validated by UpdateCertificate only, with the trust list
 // of the transaction at that time.
 func TestPushApplyChangesValidates(t *testing.T) {
+	t.Parallel()
 	p := pushPKI(t)
 	ca, err := x509.ParseCertificate(p.CACert)
 	require.NoError(t, err)
@@ -265,6 +266,7 @@ func TestPushAudit_ApplyImmediately(t *testing.T) {
 // subtypes of it", "for both successful and failed service invocations" (Part 4
 // §6.5.9).
 func TestPushAudit_Methods(t *testing.T) {
+	t.Parallel()
 	s := newPushServer(t, PushManagement{})
 	_, audits := auditHistory(t, s)
 	ctx, _ := adminCtx(s)
@@ -390,6 +392,7 @@ func TestPushAudit_TrustList(t *testing.T) {
 // encountered a validation issue" (Part 5 §6.4.12), and "Suppressed validation
 // errors are always reported via auditing" (Part 4 §6.1.3).
 func TestPushAudit_Certificates(t *testing.T) {
+	t.Parallel()
 	p := pushPKI(t)
 	ca, err := x509.ParseCertificate(p.CACert)
 	require.NoError(t, err)

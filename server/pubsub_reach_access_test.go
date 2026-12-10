@@ -22,6 +22,7 @@ import (
 // has when the client changes whom it reaches (OPC 10000-14 §9.1.3.7.6,
 // §9.1.6.4).
 func TestPubSubReachAccess(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	url, other := pubsubUDPURL(t), pubsubUDPURL(t)
 	// A configuration of the operator.

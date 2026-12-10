@@ -64,6 +64,7 @@ func (b *unactivatedBroker) mustActivate(t *testing.T, s *session) {
 // WithMaxUnactivatedSessionsPerChannel is 4, also for zero and a negative
 // value.
 func TestUnactivatedSessionsPerChannel_Option(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		opts []Option

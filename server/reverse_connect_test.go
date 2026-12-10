@@ -163,6 +163,7 @@ func TestReverseConnectBeforeStart(t *testing.T) {
 // channel on it; the server reports the connection as in use and opens the
 // next idle one.
 func TestReverseConnectServesConnection(t *testing.T) {
+	t.Parallel()
 	l, clientURL := rcListener(t)
 	s := rcServer(t)
 	require.NoError(t, s.Start(context.Background()))

@@ -159,6 +159,7 @@ func TestPushGetCertificates(t *testing.T) {
 }
 
 func TestPushCreateSelfSignedCertificate(t *testing.T) {
+	t.Parallel()
 	p := pushPKI(t)
 	ids := []Option{}
 	for _, c := range testpki.Curves {
@@ -334,6 +335,7 @@ func pushStateOf(s *Server, st *groupStore) pushState {
 // call (Part 12 §7.10.6). One of less than two days, which the clause does not
 // name, is refused (minCertLifetime), and nothing changes.
 func TestPushSelfSignedLifetime(t *testing.T) {
+	t.Parallel()
 	const day = 24 * time.Hour
 	p := pushPKI(t)
 	p256 := p.ECC.Server[testpki.CurveP256]
@@ -653,6 +655,7 @@ func TestPushGroupTrustListFiles(t *testing.T) {
 }
 
 func TestPushPFX(t *testing.T) {
+	t.Parallel()
 	p := pushPKI(t)
 	var mu sync.Mutex
 	var asked []*ua.NodeID
@@ -707,6 +710,7 @@ func TestPushPFX(t *testing.T) {
 }
 
 func TestPushResetToServerDefaults(t *testing.T) {
+	t.Parallel()
 	p := pushPKI(t)
 	p256 := p.ECC.Server[testpki.CurveP256]
 	st := &groupStore{}
@@ -839,6 +843,7 @@ func gdsThumb(der []byte) string {
 }
 
 func TestPushGroupStore(t *testing.T) {
+	t.Parallel()
 	p := pushPKI(t)
 	st := &groupStore{}
 	s := newPushServer(t, PushManagement{Store: st})
@@ -1150,6 +1155,7 @@ func TestPushMethodNodes(t *testing.T) {
 // TestPushBrainpoolEd448CRLs: CRLs of Brainpool and Ed448 CAs revoke the
 // certificates they issued.
 func TestPushBrainpoolEd448CRLs(t *testing.T) {
+	t.Parallel()
 	for _, curve := range []string{testpki.CurveBrainpoolP256r1, testpki.CurveBrainpoolP384r1, testpki.CurveEd448} {
 		t.Run(curve, func(t *testing.T) {
 			ca, err := testpki.NewCA(curve, "ca "+curve)
@@ -1233,6 +1239,7 @@ func TestPushEd448SigningRequest(t *testing.T) {
 // with a TLS session saved while it was trusted: crypto/tls resumes such a
 // session without calling VerifyPeerCertificate.
 func TestPushHTTPSTrustOnResumedConnection(t *testing.T) {
+	t.Parallel()
 	for name, version := range map[string]uint16{"TLS 1.2": tls.VersionTLS12, "TLS 1.3": tls.VersionTLS13} {
 		t.Run(name, func(t *testing.T) {
 			ca, err := testpki.NewCA(testpki.CurveP256, "tls ca")

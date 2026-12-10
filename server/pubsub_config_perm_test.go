@@ -22,6 +22,7 @@ import (
 // §6.2.12.3), the RolePermissions for GetSecurityKeys (§8.3.2), and all of them
 // after a restart.
 func TestPubSubConfigurationSKS_Permissions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	backend := &fxstore.MemoryStore{}
 	var st *sksstore.Store

@@ -399,6 +399,7 @@ func TestHTTPSRequestGone(t *testing.T) {
 // TestHTTPSRefusedBody: the body of a request that is refused is read within
 // the read timeout too.
 func TestHTTPSRefusedBody(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(&httpsServer{srv: newTestServer(), readTimeout: 200 * time.Millisecond})
 	cleanup.Register(t, srv.Close)
 	for _, tc := range []struct{ head, status string }{

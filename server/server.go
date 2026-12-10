@@ -415,6 +415,9 @@ type serverConfig struct {
 	changeAuditOff bool
 	// alarmClock is the clock of the alarm timers (WithAlarmClock).
 	alarmClock Clock
+	// settleClock is the clock of the retries that settle the PubSub store
+	// (settlePubSubLater); nil is the system clock. Only tests set it.
+	settleClock Clock
 	// push is the configuration of WithPushManagement (nil: none).
 	push *PushManagement
 	// durable are the limits of durable subscriptions

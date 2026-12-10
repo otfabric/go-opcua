@@ -287,6 +287,7 @@ func mustGroupNode(t *testing.T, s *cfgSKS, name string) *ua.NodeID {
 // TestPubSubConfigurationSKS_Errors: the results of elements that are refused
 // (OPC 10000-14 §9.1.3.7.2, §9.1.3.7.6), which change nothing.
 func TestPubSubConfigurationSKS_Errors(t *testing.T) {
+	t.Parallel()
 	ks := newKeyService(t)
 	s := startCfgSKS(t, ks, pubsubsec.KeyPusherConfig{})
 	r := s.remote(t, signAndEncrypt, "alice")
@@ -686,6 +687,7 @@ func TestPubSubConfigurationSKS_Rollback(t *testing.T) {
 // TestPubSubConfigurationSKS_Revert: the Revert of an update undoes its
 // SecurityGroups, push targets and top-level fields too.
 func TestPubSubConfigurationSKS_Revert(t *testing.T) {
+	t.Parallel()
 	ks := newKeyService(t)
 	s := startCfgSKS(t, ks, pubsubsec.KeyPusherConfig{})
 	url := pubsubUDPURL(t)
@@ -746,6 +748,7 @@ func TestPubSubConfigurationSKS_Revert(t *testing.T) {
 // DefaultSecurityKeyServices are those of the groups that have none
 // (§6.2.12.4), for SetSecurityKeys (§9.1.3.3) too.
 func TestPubSubConfigurationTopLevel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	var err error
 	backend := storetest.NewFaulty(&fxstore.MemoryStore{})

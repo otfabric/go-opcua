@@ -536,6 +536,7 @@ func TestCheckPubSubEnable(t *testing.T) {
 // TestCheckPubSubDisableRemove: the checks of the Disable and Remove Methods, for the
 // caller, with the name the PubSubAuthorizer gets for a call of each.
 func TestCheckPubSubDisableRemove(t *testing.T) {
+	t.Parallel()
 	var deny atomic.Bool
 	var asked atomic.Pointer[string]
 	b := newBridgeServer(t, server.WithPubSub(nil), server.WithPubSubAuthorizer(func(_ context.Context, _ *server.MethodCaller, method string) ua.StatusCode {
