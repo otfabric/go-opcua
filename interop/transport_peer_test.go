@@ -329,21 +329,22 @@ func TestDotnetServer_Transport_HTTPS(t *testing.T) {
 
 // startGoTransportServer starts the interop go-opcua server with opc.https
 // and opc.wss endpoints next to opc.tcp; TLS uses the go-server identity of
-// the test PKI. It returns the endpoint URLs as dialed from the host.
-func startGoTransportServer(t *testing.T) *transportServerHandle {
+// the test PKI. It returns the endpoint URLs as dialed from the host. extra
+// are further server options.
+func startGoTransportServer(t *testing.T, extra ...server.Option) *transportServerHandle {
 	t.Helper()
 	pki := pkiDir(t)
 	cert, err := tls.LoadX509KeyPair(filepath.Join(pki, "go-server", "cert.crt"), filepath.Join(pki, "go-server", "cert.key"))
 	if err != nil {
 		capabilityUnavailable(t, "go-server TLS identity: %v", err)
 	}
-	_, s := startGoServerWithOptions(t,
+	_, s := startGoServerWithOptions(t, append([]server.Option{
 		server.WebSocketEndPoint("host.docker.internal", 0),
 		server.ListenWebSocketOn("0.0.0.0:0"),
 		server.HTTPSEndPoint("host.docker.internal", 0),
 		server.ListenHTTPSOn("0.0.0.0:0"),
 		server.TLSConfig(&tls.Config{Certificates: []tls.Certificate{cert}}),
-	)
+	}, extra...)...)
 	port := func(a interface{ String() string }) string {
 		return a.String()[strings.LastIndex(a.String(), ":")+1:]
 	}

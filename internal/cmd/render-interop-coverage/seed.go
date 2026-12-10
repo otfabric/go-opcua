@@ -22,7 +22,7 @@ import (
 	"path/filepath"
 )
 
-const pin = "v0.25.0"
+const pin = "v0.26.0"
 
 var dirs = []string{
 	"go-client-to-open62541-server",

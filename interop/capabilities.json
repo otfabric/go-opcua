@@ -23,6 +23,17 @@
       ]
     },
     {
+      "id": "session.verify-server-endpoints",
+      "title": "CreateSession serverEndpoints checked by the client against the GetEndpoints list (Part 4 §5.7.2.2): opc.tcp None and Basic256Sha256 SignAndEncrypt, opc.https, opc.wss",
+      "profile": "session",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server",
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
       "id": "discovery.endpoints",
       "title": "GetEndpoints",
       "profile": "discovery",
@@ -798,6 +809,28 @@
     {
       "id": "security.username.invalid",
       "title": "Username invalid credentials",
+      "profile": "security",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server",
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "security.x509-user-token.valid",
+      "title": "X.509 user identity token with a trusted user certificate, Basic256Sha256 and Aes256_Sha256_RsaPss SignAndEncrypt (Part 4 §5.7.3, §7.40.5)",
+      "profile": "security",
+      "applicableDirections": [
+        "go-client-to-open62541-server",
+        "go-client-to-milo-server",
+        "open62541-client-to-go-server",
+        "milo-client-to-go-server"
+      ]
+    },
+    {
+      "id": "security.x509-user-token.untrusted",
+      "title": "X.509 user identity token with an untrusted user certificate rejected (Bad_IdentityTokenRejected, Part 4 §5.7.3.3)",
       "profile": "security",
       "applicableDirections": [
         "go-client-to-open62541-server",

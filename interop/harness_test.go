@@ -18,7 +18,7 @@
 //	MILO_IMAGE                 Docker image for the Milo adapter      (default: digest pin below)
 //	OPCUA_INTEROP_FIXTURE_DIR  Directory containing baseline.json     (default: testdata)
 //	OPCUA_INTEROP_PKI_DIR      Root of the test PKI tree, with the ECC certificates of
-//	                           opcua-interop v0.25.0 certs/generate.sh (default: ../../opcua-interop/certs/test-pki)
+//	                           opcua-interop v0.26.0 certs/generate.sh (default: ../../opcua-interop/certs/test-pki)
 //	OPCUA_INTEROP_REQUIRE_CAPABILITIES=1
 //	                           Fail instead of skip when the image lacks an operation or
 //	                           feature the suite has evidence for, or the PKI is missing.
@@ -70,18 +70,18 @@ const (
 	// opcua-interop tags are immutable: on a new release update the version
 	// and the digests below in lockstep (harness defaults, interop.yml,
 	// INTEROP.md, coverage.json, render-interop-coverage).
-	interopVersion = "v0.25.0"
+	interopVersion = "v0.26.0"
 
-	// Digests are the GHCR multi-arch indexes of the v0.25.0 publication
+	// Digests are the GHCR multi-arch indexes of the v0.26.0 publication
 	// (the async-opcua, dotnet, node-opcua, asyncua and o6-python defaults are in their
 	// *_harness_test.go files):
-	// https://github.com/otfabric/opcua-interop/releases/tag/v0.25.0
-	// https://github.com/otfabric/opcua-interop/actions/runs/48225250176
+	// https://github.com/otfabric/opcua-interop/releases/tag/v0.26.0
+	// https://github.com/otfabric/opcua-interop/actions/runs/48453010371
 	// A capability-gated test fails (it does not skip) when a default image
 	// is not the release named by interopVersion: see requirePinnedVersion.
 
-	defaultOpen62541Image = "ghcr.io/otfabric/opcua-interop-open62541@sha256:938bb32a8eeed50f6663fa3ac42f7f41d2b112c2a938e2baee5b7ebb96abf9e1"
-	defaultMiloImage      = "ghcr.io/otfabric/opcua-interop-milo@sha256:375ac5008d7a3bc9c2074262cb7da2bf6af5592378e61f6cac254e90fd7a8948"
+	defaultOpen62541Image = "ghcr.io/otfabric/opcua-interop-open62541@sha256:7ee2ec9459395a357d78b9f5e5535127a45467d70149761684d7ef6e25ccafb6"
+	defaultMiloImage      = "ghcr.io/otfabric/opcua-interop-milo@sha256:21204bd60953969313fddf3aa364daf25c1cb0d3558b2e5c20a304f2e68aa4a0"
 	defaultFixtureDir     = "testdata"
 
 	interopNamespaceURI = "urn:otfabric:opcua-interop:model"
@@ -1850,6 +1850,14 @@ func runSecureAdapterClient(t *testing.T, imageEnvVar, defaultImage, clientPKINa
 // connection or service failure.
 func runSecureAdapterClientResult(t *testing.T, imageEnvVar, defaultImage, clientPKIName, endpoint, subcmd, policy, mode string, extraArgs ...string) adapterResult {
 	t.Helper()
+	return runSecureAdapterClientResultWith(t, imageEnvVar, defaultImage, clientPKIName, nil, endpoint, subcmd, policy, mode, extraArgs...)
+}
+
+// runSecureAdapterClientResultWith is runSecureAdapterClientResult with
+// further arguments of `docker run` before the image (volumes of files the
+// client arguments name).
+func runSecureAdapterClientResultWith(t *testing.T, imageEnvVar, defaultImage, clientPKIName string, dockerArgs []string, endpoint, subcmd, policy, mode string, extraArgs ...string) adapterResult {
+	t.Helper()
 	requireOptionalPeer(t, imageEnvVar, defaultImage)
 
 	pki := pkiDir(t)
@@ -1871,6 +1879,9 @@ func runSecureAdapterClientResult(t *testing.T, imageEnvVar, defaultImage, clien
 		"-v", certFile + ":/certs/cert.crt:ro",
 		"-v", keyFile + ":/certs/cert.key:ro",
 		"-v", caCert + ":/certs/ca.crt:ro",
+	}
+	cmdArgs = append(cmdArgs, dockerArgs...)
+	cmdArgs = append(cmdArgs,
 		image,
 		"client", subcmd,
 		"--endpoint", dockerEndpoint,
@@ -1879,7 +1890,7 @@ func runSecureAdapterClientResult(t *testing.T, imageEnvVar, defaultImage, clien
 		"--trust-list", "/certs/ca.crt",
 		"--security-policy", policy,
 		"--security-mode", mode,
-	}
+	)
 	cmdArgs = append(cmdArgs, extraArgs...)
 
 	// Do not fatal on non-zero exit — the adapter may exit non-zero when the
