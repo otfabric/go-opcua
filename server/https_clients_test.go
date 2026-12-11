@@ -23,7 +23,7 @@ import (
 
 // taken acquires a slot and returns the request id, 0 if there is none.
 func taken(ctx context.Context, c *virtualChannel, client requestClient) uint32 {
-	id, err := c.acquire(ctx, client, 0, "")
+	id, err := c.acquire(ctx, client, 0, 0, "")
 	if err != nil {
 		return 0
 	}
@@ -46,7 +46,7 @@ func TestVirtualChannelClients(t *testing.T) {
 	require.NotZero(t, second)
 	ended, cancel := context.WithCancel(ctx)
 	cancel()
-	_, err := c.acquire(ended, a, 0, "")
+	_, err := c.acquire(ended, a, 0, 0, "")
 	require.ErrorIs(t, err, errRequestEnded, "two are in flight")
 	other := taken(ctx, c, b)
 	require.NotZero(t, other, "another client")
@@ -61,7 +61,7 @@ func TestVirtualChannelClients(t *testing.T) {
 		}, 5*time.Second, time.Millisecond)
 	}
 	require.Empty(t, got, "two are in flight")
-	_, err = c.acquire(ctx, a, 0, "")
+	_, err = c.acquire(ctx, a, 0, 0, "")
 	require.ErrorIs(t, err, errTooManyRequests, "two are in flight, and two wait")
 	// The answer to a request whose client has gone frees its slot too, as
 	// a parked Publish request does.
@@ -98,7 +98,7 @@ func TestVirtualChannelClients_channelFull(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			got := make(chan error, 1)
 			go func() {
-				_, err := c.acquire(ctx, a, 0, "")
+				_, err := c.acquire(ctx, a, 0, 0, "")
 				got <- err
 			}()
 			require.Eventually(t, func() bool {
@@ -130,7 +130,7 @@ func TestVirtualChannelClients_kinds(t *testing.T) {
 		for i := range n {
 			require.NotZero(t, taken(context.Background(), c, requestClient{session: session, name: strconv.Itoa(i)}))
 		}
-		_, err := c.acquire(ended, requestClient{session: session, name: "one more"}, 0, "")
+		_, err := c.acquire(ended, requestClient{session: session, name: "one more"}, 0, 0, "")
 		require.ErrorIs(t, err, errRequestEnded)
 		require.NotZero(t, taken(context.Background(), c, requestClient{session: !session, name: "0"}))
 
@@ -138,7 +138,7 @@ func TestVirtualChannelClients_kinds(t *testing.T) {
 		waited := make(chan error, n)
 		for i := range n {
 			go func() {
-				_, err := c.acquire(ctx, requestClient{session: session, name: "more " + strconv.Itoa(i)}, 0, "")
+				_, err := c.acquire(ctx, requestClient{session: session, name: "more " + strconv.Itoa(i)}, 0, 0, "")
 				waited <- err
 			}()
 		}
@@ -151,7 +151,7 @@ func TestVirtualChannelClients_kinds(t *testing.T) {
 			defer c.mu.Unlock()
 			return pool.users == 2*n
 		}, 5*time.Second, time.Millisecond)
-		_, err = c.acquire(ctx, requestClient{session: session, name: "too many"}, 0, "")
+		_, err = c.acquire(ctx, requestClient{session: session, name: "too many"}, 0, 0, "")
 		require.ErrorIs(t, err, errTooManyRequests)
 		stop()
 		for range n {

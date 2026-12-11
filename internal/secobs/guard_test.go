@@ -137,13 +137,13 @@ var guardPackages = []struct {
 		emitters: []string{
 			"Server.security", "Server.securityChannel", "Server.securityChannelClosed",
 			"Server.securityConnection", "Server.securityResponseSent", "Server.securitySession",
-			"channelEvent", "channelKeys",
+			"channelEvent", "channelKeys", "ordinarySecurityEvent",
 		},
 		selfGuarded: []string{
 			"Server.ReportSecurityEvent", "Server.Start", "Server.activateSessionDone",
 			"Server.certificateWarning", "Server.createSessionDone", "Server.decision", "Server.securityLimit", "Server.securityMethod",
 			"Server.securityReported", "Server.securityResponse", "Server.securitySessionClosed",
-			"Server.serveConn", "Server.withRequestObs", "authorizedBy", "newVirtualChannels",
+			"Server.reportAuditingLocked", "Server.serveConn", "Server.startSecurityObserver", "Server.withRequestObs", "authorizedBy", "newVirtualChannels",
 			"wssJSONServer.serve",
 		},
 	},
@@ -172,7 +172,7 @@ var guardPackages = []struct {
 			observers: []string{"securityObserver"},
 			consumers: []string{"ObserveSecurity"},
 		},
-		emitters: []string{"PubSub.flushTallies", "PubSub.reportTallies", "actionKeys", "claimed"},
+		emitters: []string{"PubSub.flushTallies", "PubSub.reportTallies", "actionKeys", "claimed", "ordinarySecurityEvent"},
 		selfGuarded: []string{
 			"PubSub.ReportSecurityEvent", "PubSub.admittedAction", "PubSub.dropped", "PubSub.refusedAction",
 			"PubSub.startSecurityObserver",

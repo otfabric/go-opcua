@@ -491,6 +491,12 @@ type ResourceUsage struct {
 	// memory they hold (WithMaxRequestBytesInFlight).
 	RequestsInFlight     int
 	RequestBytesInFlight int64
+	// AuditsInFlight is the audit records the requests in flight reserved
+	// and those generated that wait for the event queues
+	// (WithMaxAuditsInFlight).
+	AuditsInFlight int64
+	// Auditing is the auditing state ([Server.AuditingStatus]).
+	Auditing AuditingState
 
 	// Subscriptions are all subscriptions (WithMaxSubscriptions), the
 	// OrphanedSubscriptions of them those whose session has ended: they
@@ -535,7 +541,8 @@ func (s *Server) ResourceUsage() ResourceUsage {
 	if wj != nil {
 		u.UAJSONConnections = wj.count()
 	}
-	u.RequestsInFlight, u.RequestBytesInFlight = s.inflight.usage()
+	u.RequestsInFlight, u.RequestBytesInFlight, u.AuditsInFlight = s.inflight.usage()
+	u.Auditing = s.AuditingStatus().State
 
 	sessions := s.sb.all()
 	live := make(map[*session]bool, len(sessions))

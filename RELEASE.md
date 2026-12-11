@@ -1,5 +1,69 @@
 # go-opcua Releases
 
+## v1.60.0
+
+**Date:** 2026-12-11
+**Previous release:** v1.59.2
+
+The audits of the server (OPC 10000-4 §6.5) have capacity of their own, reserved before a
+request is admitted, and the server says when it could not generate all of them
+([design](docs/design/callback-isolation.md) §7.3, WS2b-2). The security facts of the
+SecurityObserver queues have room that ordinary observations cannot take (OBS-R03). See
+[upgrading](docs/upgrading.md#to-v1600).
+
+### Added
+
+- server: `WithMaxAuditsInFlight` (default 65536). While auditing is on, a request of an
+  audited service (Write, Call, HistoryUpdate, the NodeManagement services,
+  TransferSubscriptions and the session services) reserves, before its handler starts, the
+  audit records it can generate: one for each operation (two for each method of a Call), one
+  for the request, and the certificate audits of the session services. Past the limit it
+  waits, with the fair share of `WithMaxRequestsInFlight`, and is not refused. The audits no
+  request makes (the end of a channel or a session, actions of the server on a Condition, the
+  requests that fail before admission) never wait; they count against the limit.
+  `ResourceUsage.AuditsInFlight` counts the reserved records and those that wait for the event
+  queues; while a request runs, its reservation and the records it generated both count, so
+  the count is an upper bound.
+- server: `Server.AuditingStatus`, `AuditingState` (`complete`, `degraded`, `lost`) and
+  `ResourceUsage.Auditing`. A request that fails before it is admitted and exceeds
+  `WithUnauthenticatedAuditRate` is counted as lost when it comes: a summary is not its audit
+  (OPC 10000-4 §6.5). The state is `degraded` while such requests are counted and `lost`
+  after the window of their summary; audits that `Close` could not deliver count as
+  `shutdown`. The counts never reset and the state never returns to `complete`. Each change is
+  an Error log line and a `SecurityAuditing` event, in the order of the changes.
+- server: `Server.SecurityFactsDropped`; pubsub: `PubSub.SecurityFactsDropped`. The security
+  facts lost by the observer queue, apart from the ordinary observations.
+
+### Changed
+
+- server: an audit the server generates itself is not dropped for the bound of the
+  undelivered events (v1.59.0); the audits of `ReportAuditEvent` are events of the application
+  and stay within it. An event queue of a MonitoredItem still overflows as Part 4 §5.13.1.5
+  says.
+- server, pubsub: the ordinary observations of a SecurityObserver queue (on the server an
+  allowed `SecurityDecision`, `SecurityResponsePrepared` and `SecurityResponseSent`, in PubSub
+  `SecurityActionAdmitted`) are queued only while a quarter of the queue is free; the rest is
+  kept for the security facts. `SecurityEventsDropped` still counts every loss.
+- server: `Close` reports the summaries of the audits not generated one by one before the
+  event journal closes, so they are delivered.
+
+### Tests
+
+- `TestAuditReservation`, `TestInflightAuditBackpressure`, `TestInflightRequestsAudits`,
+  `TestAuditingState`, `TestAuditingStateNoAuditing`, `TestJournalNativeAudits`,
+  `TestApplicationAuditBound`, `TestOrdinarySecurityEvent`, `TestAuditReservationAuditing` and
+  `TestAuditingShutdownKeepsDegraded` (`server`): the reservation of each service and none
+  without auditing, back pressure on the audit records, the states and their events, no loss of
+  a native audit for the bound of the events, losses at Close counted without ending the
+  degraded state, and a fact admitted and delivered through a flood with the observer blocked.
+- `TestReservedAdmission`, `TestReservedFlood` and `TestReservedDeliveryAndClose`
+  (`internal/secobs`): ordinary observations stop at the reserve, also from concurrent pushers
+  with the observer blocked; a fact takes it; the facts are delivered in order after a flood;
+  Close delivers what is queued and counts later pushes in their class.
+  `TestOrdinarySecurityEvent` and `TestSecurityFactsReserved` (`pubsub`).
+
+---
+
 ## v1.59.2
 
 **Date:** 2026-12-11

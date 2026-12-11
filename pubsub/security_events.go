@@ -194,8 +194,22 @@ func WithSecurityObserver(o SecurityObserver, opts SecurityObserverOptions) Opti
 
 // SecurityEventsDropped is the number of security events that were not
 // delivered because the queue of the SecurityObserver was full or the
-// runtime was closed.
+// runtime was closed: the security facts ([PubSub.SecurityFactsDropped])
+// and the admitted actions together.
+//
+// An admitted action (SecurityActionAdmitted) is an ordinary observation: it
+// is queued only while a quarter of the queue is free, which is kept for the
+// other events, the security facts, so a flood of admitted actions never
+// takes their room.
 func (p *PubSub) SecurityEventsDropped() uint64 { return p.sec.Dropped() }
+
+// SecurityFactsDropped is the number of the security facts among
+// SecurityEventsDropped: every event but SecurityActionAdmitted.
+func (p *PubSub) SecurityFactsDropped() uint64 { return p.sec.DroppedFacts() }
+
+// ordinarySecurityEvent reports whether e is an ordinary observation, which
+// does not take the reserve of the queue.
+func ordinarySecurityEvent(e SecurityEvent) bool { return e.Kind == SecurityActionAdmitted }
 
 // ReportSecurityEvent hands e to the SecurityObserver of the runtime, as a
 // SecurityApplication event when its Kind is empty; pubsub/sks reports its
@@ -241,7 +255,7 @@ func (p *PubSub) startSecurityObserver() {
 	if so.FlushInterval <= 0 {
 		so.FlushInterval = DefaultSecurityFlushInterval
 	}
-	p.sec = secobs.New(so.QueueSize, o.ObserveSecurity, p.log, "pubsub: the SecurityObserver")
+	p.sec = secobs.NewReserved(so.QueueSize, o.ObserveSecurity, p.log, "pubsub: the SecurityObserver", ordinarySecurityEvent)
 	p.tally = secobs.NewTally[tallied](so.MaxKeys)
 	p.secStop, p.secDone = make(chan struct{}), make(chan struct{})
 	go p.reportTallies(so.FlushInterval, time.Now())

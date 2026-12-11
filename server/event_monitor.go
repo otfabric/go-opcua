@@ -139,6 +139,10 @@ type BaseEvent struct {
 	// audit marks an audit event: only the sessions an
 	// EventAccessController allows receive it.
 	audit bool
+	// native marks an audit the server generates itself (not one of
+	// ReportAuditEvent): mandatory, it has capacity of its own and is never
+	// dropped for the bound of the events (audit_capacity.go).
+	native bool
 	// receiveTime is the ReceiveTime of an event whose Fields have none;
 	// completeEvent sets it.
 	receiveTime time.Time

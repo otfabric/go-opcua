@@ -5,6 +5,9 @@ package server
 import (
 	"context"
 	"sync"
+	"sync/atomic"
+
+	"github.com/otfabric/go-opcua/ua"
 )
 
 // defaultMaxRequestBytesInFlight is the default of WithMaxRequestBytesInFlight:
@@ -62,6 +65,46 @@ func WithMaxRequestBytesInFlight(n int64) Option {
 	}
 }
 
+// defaultMaxAuditsInFlight is the default of WithMaxAuditsInFlight.
+const defaultMaxAuditsInFlight int64 = 1 << 16
+
+// WithMaxAuditsInFlight sets how many audit records (Part 4 §6.5) the
+// requests in flight may reserve, together with the audit records the server
+// generated and has not handed to the event queues yet. While auditing is on
+// ([WithAuditing]), a request of a service the server audits reserves, before
+// its handler starts, the records it can generate: one for each operation
+// (two for each method of a Call), one for the request, and the certificate
+// audits of the session services. The audits the server generates are not
+// dropped for the bound of the undelivered events; those that Close cannot
+// deliver in time are counted ([Server.AuditingStatus]).
+//
+// It is enforced by back pressure, with the fair share and the bound of
+// WithMaxRequestsInFlight ([LimitRequestBackpressure]): a request waits, it
+// is not refused. As there, the first request of a connection is always
+// admitted, so the records may exceed the limit by one request per
+// connection. A request counts its reservation and the records it generated
+// until it is answered, so the count is an upper bound. The audits that no
+// request makes (the end of a channel or a session, actions of the server on
+// a Condition, the requests that fail before admission) never wait: they are
+// bounded by the limits of channels, sessions and conditions and by
+// WithUnauthenticatedAuditRate, and they count against the limit.
+//
+// The default is 65536. Zero or a negative value selects the default.
+func WithMaxAuditsInFlight(n int64) Option {
+	return func(s *serverConfig) error {
+		s.maxAuditsInFlight = n
+		return nil
+	}
+}
+
+// auditsInFlightLimit is the limit of WithMaxAuditsInFlight.
+func (s *serverConfig) auditsInFlightLimit() int64 {
+	if s.maxAuditsInFlight > 0 {
+		return s.maxAuditsInFlight
+	}
+	return defaultMaxAuditsInFlight
+}
+
 // requestsInFlightLimit is the limit of WithMaxRequestsInFlight.
 func (s *serverConfig) requestsInFlightLimit() int {
 	if s.maxRequestsInFlight > 0 {
@@ -84,6 +127,12 @@ func (s *serverConfig) requestBytesInFlightLimit() int64 {
 type inflightLimiter struct {
 	maxRequests int
 	maxBytes    int64
+	maxAudits   int64
+	// pending counts the audit records generated and not yet handed to the
+	// event queues (model_journal.go); they count against maxAudits.
+	pending *atomic.Int64
+	// auditing is whether the server audits: without, nothing is reserved.
+	auditing *atomic.Bool
 	// backpressure counts a request that waits (LimitRequestBackpressure).
 	backpressure func(transport string)
 
@@ -92,6 +141,7 @@ type inflightLimiter struct {
 	// with a request in flight or waiting, waiters the requests that wait.
 	requests int
 	bytes    int64
+	audits   int64 // reserved by the requests in flight
 	active   int
 	waiters  int
 	// wake is closed, and replaced, when a request ends while others wait.
@@ -102,38 +152,46 @@ type inflightLimiter struct {
 type inflightHolder struct {
 	requests int
 	bytes    int64
+	audits   int64
 	waiting  int
 }
 
 func (h *inflightHolder) idle() bool { return h.requests == 0 && h.waiting == 0 }
 
-func newInflightLimiter(cfg *serverConfig, backpressure func(transport string)) *inflightLimiter {
+func newInflightLimiter(cfg *serverConfig, pending *atomic.Int64, auditing *atomic.Bool, backpressure func(transport string)) *inflightLimiter {
 	return &inflightLimiter{
 		maxRequests:  cfg.requestsInFlightLimit(),
 		maxBytes:     cfg.requestBytesInFlightLimit(),
+		maxAudits:    cfg.auditsInFlightLimit(),
+		pending:      pending,
+		auditing:     auditing,
 		backpressure: backpressure,
 		wake:         make(chan struct{}),
 	}
 }
 
-// admissibleLocked reports whether h may have one more request of size bytes in
-// flight. The caller holds l.mu and counts h as active.
-func (l *inflightLimiter) admissibleLocked(h *inflightHolder, size int64) bool {
+// admissibleLocked reports whether h may have one more request of size bytes
+// and audits audit records in flight. The caller holds l.mu and counts h as
+// active.
+func (l *inflightLimiter) admissibleLocked(h *inflightHolder, size, audits int64) bool {
 	if h.requests == 0 {
 		return true
 	}
 	fairRequests := max(1, l.maxRequests/l.active)
 	fairBytes := l.maxBytes / int64(l.active)
+	fairAudits := l.maxAudits / int64(l.active)
 	overRequests := l.requests + 1 - l.maxRequests
 	overBytes := l.bytes + size - l.maxBytes
+	overAudits := l.audits + l.pending.Load() + audits - l.maxAudits
 	return (overRequests <= 0 || h.requests < fairRequests && overRequests <= l.maxRequests) &&
-		(overBytes <= 0 || h.bytes < fairBytes && overBytes <= l.maxBytes)
+		(overBytes <= 0 || h.bytes < fairBytes && overBytes <= l.maxBytes) &&
+		(audits == 0 || overAudits <= 0 || h.audits < fairAudits && overAudits <= l.maxAudits)
 }
 
-// admit takes a place for a request of h of size bytes, waiting while there is
-// none. transport names the connection for LimitRequestBackpressure. It
+// admit takes a place for a request of h of size bytes that reserves audits
+// audit records, waiting while there is none. transport names the connection for LimitRequestBackpressure. It
 // reports false if ctx or done ended first. A nil limiter admits everything.
-func (l *inflightLimiter) admit(ctx context.Context, done <-chan struct{}, h *inflightHolder, size int64, transport string) bool {
+func (l *inflightLimiter) admit(ctx context.Context, done <-chan struct{}, h *inflightHolder, size, audits int64, transport string) bool {
 	if l == nil {
 		return true
 	}
@@ -142,7 +200,7 @@ func (l *inflightLimiter) admit(ctx context.Context, done <-chan struct{}, h *in
 		l.active++
 	}
 	waited := false
-	for !l.admissibleLocked(h, size) {
+	for !l.admissibleLocked(h, size, audits) {
 		if !waited {
 			waited = true
 			h.waiting++
@@ -172,8 +230,10 @@ func (l *inflightLimiter) admit(ctx context.Context, done <-chan struct{}, h *in
 	}
 	h.requests++
 	h.bytes += size
+	h.audits += audits
 	l.requests++
 	l.bytes += size
+	l.audits += audits
 	l.mu.Unlock()
 	return true
 }
@@ -191,8 +251,10 @@ func (l *inflightLimiter) abandon(h *inflightHolder) {
 	l.wakeLocked()
 }
 
-// release ends a request of h of size bytes that admit admitted.
-func (l *inflightLimiter) release(h *inflightHolder, size int64) {
+// release ends a request of h of size bytes and audits audit records that
+// admit admitted. The audit records the request generated count as pending
+// until they are handed to the event queues.
+func (l *inflightLimiter) release(h *inflightHolder, size, audits int64) {
 	if l == nil {
 		return
 	}
@@ -200,12 +262,41 @@ func (l *inflightLimiter) release(h *inflightHolder, size int64) {
 	defer l.mu.Unlock()
 	h.requests--
 	h.bytes -= size
+	h.audits -= audits
 	l.requests--
 	l.bytes -= size
+	l.audits -= audits
 	if h.idle() {
 		l.active--
 	}
 	l.wakeLocked()
+}
+
+// reservation returns the audit records req reserves: none while the server
+// does not audit.
+func (l *inflightLimiter) reservation(req ua.Request) int64 {
+	if l == nil || l.auditing == nil || !l.auditing.Load() {
+		return 0
+	}
+	return auditReservation(req)
+}
+
+// reservation is inflightLimiter.reservation.
+func (r *inflightRequests) reservation(req ua.Request) int64 {
+	if r == nil {
+		return 0
+	}
+	return r.lim.reservation(req)
+}
+
+// wakeAudits wakes the requests that wait: audit records left the journal.
+func (l *inflightLimiter) wakeAudits() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.wakeLocked()
+	l.mu.Unlock()
 }
 
 // wakeLocked wakes the requests that wait. The caller holds l.mu.
@@ -216,14 +307,15 @@ func (l *inflightLimiter) wakeLocked() {
 	}
 }
 
-// usage returns the requests in flight and their bytes.
-func (l *inflightLimiter) usage() (int, int64) {
+// usage returns the requests in flight, their bytes, and the audit records
+// they reserved and that are pending.
+func (l *inflightLimiter) usage() (int, int64, int64) {
 	if l == nil {
-		return 0, 0
+		return 0, 0, 0
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.requests, l.bytes
+	return l.requests, l.bytes, l.audits + l.pending.Load()
 }
 
 // inflightRequests are the requests of one channel that a limiter admitted, by
@@ -239,14 +331,16 @@ type inflightRequests struct {
 type inflightEntry struct {
 	requests int
 	bytes    int64
+	audits   int64
 }
 
-// admit admits request reqID of size bytes; see inflightLimiter.admit.
-func (r *inflightRequests) admit(ctx context.Context, done <-chan struct{}, reqID uint32, size int64, transport string) bool {
+// admit admits request reqID of size bytes and audits audit records; see
+// inflightLimiter.admit.
+func (r *inflightRequests) admit(ctx context.Context, done <-chan struct{}, reqID uint32, size, audits int64, transport string) bool {
 	if r == nil {
 		return true
 	}
-	if !r.lim.admit(ctx, done, &r.holder, size, transport) {
+	if !r.lim.admit(ctx, done, &r.holder, size, audits, transport) {
 		return false
 	}
 	r.mu.Lock()
@@ -257,6 +351,7 @@ func (r *inflightRequests) admit(ctx context.Context, done <-chan struct{}, reqI
 	e := r.ids[reqID]
 	e.requests++
 	e.bytes += size
+	e.audits += audits
 	r.ids[reqID] = e
 	return true
 }
@@ -273,15 +368,16 @@ func (r *inflightRequests) release(reqID uint32) {
 		r.mu.Unlock()
 		return
 	}
-	size := e.bytes / int64(e.requests)
+	size, audits := e.bytes/int64(e.requests), e.audits/int64(e.requests)
 	e.requests--
 	if e.requests == 0 {
-		size = e.bytes
+		size, audits = e.bytes, e.audits
 		delete(r.ids, reqID)
 	} else {
 		e.bytes -= size
+		e.audits -= audits
 		r.ids[reqID] = e
 	}
 	r.mu.Unlock()
-	r.lim.release(&r.holder, size)
+	r.lim.release(&r.holder, size, audits)
 }

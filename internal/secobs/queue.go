@@ -6,6 +6,12 @@
 // panic of the observer and is started again when the observer ends it
 // (runtime.Goexit). An event that does not fit in the queue is dropped and
 // counted.
+//
+// A Queue may carry optional, ordinary observations (an allowed decision, a
+// response sent) alongside the security-relevant facts (a refusal, a limit,
+// a change of the auditing state). The ordinary ones are admitted only while
+// a reserve of the capacity is free, so a flood of them never takes the room
+// the facts need (OBS-R03). Their losses are counted apart.
 package secobs
 
 import (
@@ -19,6 +25,10 @@ import (
 // DefaultCapacity is the number of events a Queue holds when none is given.
 const DefaultCapacity = 1024
 
+// reserveOf is the part of capacity that only the security-relevant facts
+// may take: a quarter, at least one event.
+func reserveOf(capacity int) int { return max(1, capacity/4) }
+
 // Queue delivers events of type T to a function, in the order they were
 // pushed, on one goroutine.
 type Queue[T any] struct {
@@ -26,10 +36,20 @@ type Queue[T any] struct {
 	log     *slog.Logger
 	what    string
 
-	ch      chan T
+	ch chan T
+	// ordinary tells the optional observations, nil for none; they are
+	// admitted while more than reserve places are free.
+	ordinary func(T) bool
+	reserve  int
+	// omu serialises the ordinary pushes: the check of the free places and
+	// the send are one step for them, so together they never take the
+	// reserve. Facts and the delivery only make more of it free.
+	omu     sync.Mutex
 	dropped atomic.Uint64
-	panics  atomic.Uint64
-	exits   atomic.Uint64
+	// droppedOrdinary counts the ordinary observations among dropped.
+	droppedOrdinary atomic.Uint64
+	panics          atomic.Uint64
+	exits           atomic.Uint64
 
 	// mu orders Push and Close: an event that Push queued before Close is
 	// delivered, one after it is dropped and counted.
@@ -43,10 +63,19 @@ type Queue[T any] struct {
 // not positive) that calls deliver for each, and starts its goroutine. what
 // names the observer in the log; log may be nil.
 func New[T any](capacity int, deliver func(T), log *slog.Logger, what string) *Queue[T] {
+	return NewReserved(capacity, deliver, log, what, nil)
+}
+
+// NewReserved is New for a queue that also carries ordinary observations:
+// ordinary reports which events are; they never take the last quarter of
+// capacity, at least one place, which is kept for the others. With a
+// capacity of 1 no ordinary observation is queued.
+func NewReserved[T any](capacity int, deliver func(T), log *slog.Logger, what string, ordinary func(T) bool) *Queue[T] {
 	if capacity <= 0 {
 		capacity = DefaultCapacity
 	}
-	q := &Queue[T]{deliver: deliver, log: log, what: what, ch: make(chan T, capacity), done: make(chan struct{})}
+	q := &Queue[T]{deliver: deliver, log: log, what: what, ch: make(chan T, capacity), done: make(chan struct{}),
+		ordinary: ordinary, reserve: reserveOf(capacity)}
 	q.wg.Add(1)
 	go q.run()
 	return q
@@ -59,18 +88,31 @@ func (q *Queue[T]) Push(e T) bool {
 	if q == nil {
 		return false
 	}
+	ordinary := q.ordinary != nil && q.ordinary(e)
+	if ordinary {
+		q.omu.Lock()
+		defer q.omu.Unlock()
+	}
 	q.mu.RLock()
 	defer q.mu.RUnlock()
-	if q.stopped {
-		q.dropped.Add(1)
+	if q.stopped || ordinary && cap(q.ch)-len(q.ch) <= q.reserve {
+		q.drop(ordinary)
 		return false
 	}
 	select {
 	case q.ch <- e:
 		return true
 	default:
-		q.dropped.Add(1)
+		q.drop(ordinary)
 		return false
+	}
+}
+
+// drop counts an event that was not queued.
+func (q *Queue[T]) drop(ordinary bool) {
+	q.dropped.Add(1)
+	if ordinary {
+		q.droppedOrdinary.Add(1)
 	}
 }
 
@@ -81,6 +123,23 @@ func (q *Queue[T]) Dropped() uint64 {
 		return 0
 	}
 	return q.dropped.Load()
+}
+
+// DroppedOrdinary is the number of the ordinary observations among Dropped.
+func (q *Queue[T]) DroppedOrdinary() uint64 {
+	if q == nil {
+		return 0
+	}
+	return q.droppedOrdinary.Load()
+}
+
+// DroppedFacts is the number of security-relevant facts among Dropped: those
+// that are not ordinary observations.
+func (q *Queue[T]) DroppedFacts() uint64 {
+	if q == nil {
+		return 0
+	}
+	return q.dropped.Load() - q.droppedOrdinary.Load()
 }
 
 // Panics is the number of calls of the observer that panicked.

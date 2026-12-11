@@ -638,6 +638,51 @@ type AudibleSound struct {
 
 AudibleSound is the AudibleSound of an alarm (AudioVariableType, Part 9 §5.8.2, Part 3 AudioDataType).
 
+### type AuditingState
+
+```go
+type AuditingState string
+```
+
+AuditingState says whether the server generated every audit that OPC 10000-4 §6.5 requires.
+
+```go
+const (
+	// AuditingComplete: every mandatory audit was generated.
+	AuditingComplete AuditingState = "complete"
+	// AuditingDegraded: the budget of the requests that fail before they are
+	// admitted (WithUnauthenticatedAuditRate) is exhausted, and those
+	// requests are counted instead of audited one by one.
+	AuditingDegraded AuditingState = "degraded"
+	// AuditingLost: mandatory audits were not generated one by one. Lost
+	// says how many of each class. A summary audit event
+	// (AuditSecurityEventType, SourceName System/AuditSummary) counts the
+	// requests that failed before admission, but a summary is not the
+	// audit of each (OPC 10000-4 §6.5), so they count as lost, from the
+	// request on, and the state never returns to complete. Under a
+	// sustained flood the state is degraded during each window of the
+	// summaries and lost after it.
+	AuditingLost AuditingState = "lost"
+)
+```
+
+### type AuditingStatus
+
+```go
+type AuditingStatus struct {
+	State AuditingState
+	// Lost counts the mandatory audits that were not generated, by class
+	// (the AggregatedKind of their summary, "shutdown" for those that Close
+	// could not deliver). It never resets while the server lives.
+	Lost map[string]uint64
+	// First and Last are when the first and the last of them were not
+	// generated; zero without any.
+	First, Last time.Time
+}
+```
+
+AuditingStatus is the auditing state of a server ([Server.AuditingStatus](#func-server-auditingstatus)).
+
 ### type BaseEvent
 
 ```go
@@ -658,6 +703,10 @@ type BaseEvent struct {
 
 	// audit marks an audit event: only the sessions an
 	// EventAccessController allows receive it.
+
+	// native marks an audit the server generates itself (not one of
+	// ReportAuditEvent): mandatory, it has capacity of its own and is never
+	// dropped for the bound of the events (audit_capacity.go).
 
 	// receiveTime is the ReceiveTime of an event whose Fields have none;
 	// completeEvent sets it.
@@ -4660,6 +4709,18 @@ A connection that is open stays so after UpdateCredential and DeleteCredential, 
 
 With auditing on ([WithAuditing](#func-withauditing)) the calls, those that are refused included, report an AuditUpdateMethodEventType, KeyCredentialUpdatedAuditEventType (§8.6.9) or KeyCredentialDeletedAuditEventType (§8.6.10) event without the secret. They are for "Clients which are authorized to view such information": the RolePermissions of the EventTypes keep them from others than SecurityAdmin, with any AccessController; one that is an [EventAccessController](#type-eventaccesscontroller) may withhold more.
 
+#### func WithMaxAuditsInFlight
+
+```go
+func WithMaxAuditsInFlight(n int64) Option
+```
+
+WithMaxAuditsInFlight sets how many audit records (Part 4 §6.5) the requests in flight may reserve, together with the audit records the server generated and has not handed to the event queues yet. While auditing is on ([WithAuditing](#func-withauditing)), a request of a service the server audits reserves, before its handler starts, the records it can generate: one for each operation (two for each method of a Call), one for the request, and the certificate audits of the session services. The audits the server generates are not dropped for the bound of the undelivered events; those that Close cannot deliver in time are counted ([Server.AuditingStatus](#func-server-auditingstatus)).
+
+It is enforced by back pressure, with the fair share and the bound of WithMaxRequestsInFlight (LimitRequestBackpressure): a request waits, it is not refused. As there, the first request of a connection is always admitted, so the records may exceed the limit by one request per connection. A request counts its reservation and the records it generated until it is answered, so the count is an upper bound. The audits that no request makes (the end of a channel or a session, actions of the server on a Condition, the requests that fail before admission) never wait: they are bounded by the limits of channels, sessions and conditions and by WithUnauthenticatedAuditRate, and they count against the limit.
+
+The default is 65536. Zero or a negative value selects the default.
+
 #### func WithMaxBrowseContinuationPoints
 
 ```go
@@ -5993,6 +6054,12 @@ type ResourceUsage struct {
 	// memory they hold (WithMaxRequestBytesInFlight).
 	RequestsInFlight     int
 	RequestBytesInFlight int64
+	// AuditsInFlight is the audit records the requests in flight reserved
+	// and those generated that wait for the event queues
+	// (WithMaxAuditsInFlight).
+	AuditsInFlight int64
+	// Auditing is the auditing state ([Server.AuditingStatus]).
+	Auditing AuditingState
 
 	// Subscriptions are all subscriptions (WithMaxSubscriptions), the
 	// OrphanedSubscriptions of them those whose session has ended: they
@@ -6511,6 +6578,11 @@ const (
 	// application reported with [Server.ReportAuditEvent] (auditing on or
 	// off); and what the application reports with [Server.ReportSecurityEvent].
 	SecurityApplication SecurityEventKind = "application"
+	// SecurityAuditing: the auditing state of the server changed
+	// ([Server.AuditingStatus]); Reason is the new [AuditingState], Detail
+	// has the previous one ("previous") and the audits not generated per
+	// class ("lost:<class>").
+	SecurityAuditing SecurityEventKind = "auditing"
 )
 ```
 
@@ -6762,6 +6834,11 @@ type Server struct {
 	// inflight bounds the requests in flight over all transports
 	// (WithMaxRequestsInFlight, WithMaxRequestBytesInFlight).
 
+	// auditPending counts the native audit records committed to the journal
+	// and not yet handed to the event queues (audit_capacity.go).
+
+	// auditState is the auditing state (AuditingStatus).
+
 	// handshakes is the token bucket of WithHandshakeRate.
 
 	// histEventsAll marks the notifiers whose event history stores whole
@@ -6940,6 +7017,14 @@ func (s *Server) Auditing() bool
 ```
 
 Auditing reports whether the server reports audit events.
+
+#### func (Server) AuditingStatus
+
+```go
+func (s *Server) AuditingStatus() AuditingStatus
+```
+
+AuditingStatus returns the auditing state of the server: whether every mandatory audit was generated (OPC 10000-4 §6.5) and, if not, how many of each class were not. Each change of the state is reported to the SecurityObserver (SecurityAuditing) and logged as an error.
 
 #### func (Server) BuildPubSubModel
 
@@ -7470,7 +7555,17 @@ RoleSet returns the managed RoleSet, nil without [WithRoleManagement](#func-with
 func (s *Server) SecurityEventsDropped() uint64
 ```
 
-SecurityEventsDropped is the number of security events that were not delivered because the queue of the SecurityObserver was full or the server was closed.
+SecurityEventsDropped is the number of security events that were not delivered because the queue of the SecurityObserver was full or the server was closed: the security facts ([Server.SecurityFactsDropped](#func-server-securityfactsdropped)) and the ordinary observations together.
+
+The ordinary observations are what SecurityObserverOptions asks for in addition: an allowed SecurityDecision, SecurityResponsePrepared and SecurityResponseSent. They are queued only while a quarter of the queue is free, which is kept for the security facts (refusals, limits, sessions, channels, the auditing state), so a flood of them never takes the room of the facts.
+
+#### func (Server) SecurityFactsDropped
+
+```go
+func (s *Server) SecurityFactsDropped() uint64
+```
+
+SecurityFactsDropped is the number of the security facts among SecurityEventsDropped: the events that are not ordinary observations.
 
 #### func (Server) ServeFile
 

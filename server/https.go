@@ -131,8 +131,9 @@ type clientShare struct {
 // heldRequest is a request that holds a slot of its client, and the bytes it
 // holds of those of the server in flight.
 type heldRequest struct {
-	share *clientShare
-	size  int64
+	share  *clientShare
+	size   int64
+	audits int64
 }
 
 var (
@@ -170,7 +171,7 @@ func newVirtualChannel(sc *uasc.SecureChannel, logger *slog.Logger, timeout time
 // request its id. It returns errTooManyRequests if too many wait for one, and
 // errRequestEnded if ctx ended first. transport names the connection for
 // LimitRequestBackpressure.
-func (c *virtualChannel) acquire(ctx context.Context, client requestClient, size int64, transport string) (uint32, error) {
+func (c *virtualChannel) acquire(ctx context.Context, client requestClient, size, audits int64, transport string) (uint32, error) {
 	pool := &c.others
 	if client.session {
 		pool = &c.sessions
@@ -207,7 +208,7 @@ func (c *virtualChannel) acquire(ctx context.Context, client requestClient, size
 		c.mu.Unlock()
 		return 0, errRequestEnded
 	}
-	if !c.lim.admit(ctx, nil, &sh.holder, size, transport) {
+	if !c.lim.admit(ctx, nil, &sh.holder, size, audits, transport) {
 		c.mu.Lock()
 		<-pool.slots
 		<-sh.slots
@@ -217,7 +218,7 @@ func (c *virtualChannel) acquire(ctx context.Context, client requestClient, size
 	}
 	c.mu.Lock()
 	reqID := c.newIDLocked()
-	c.held[reqID] = heldRequest{share: sh, size: size}
+	c.held[reqID] = heldRequest{share: sh, size: size, audits: audits}
 	c.mu.Unlock()
 	if !c.w.acquire(ctx) {
 		c.releaseShare(reqID)
@@ -259,7 +260,7 @@ func (c *virtualChannel) releaseShare(reqID uint32) {
 	<-h.share.slots
 	<-h.share.pool.slots
 	c.unuse(h.share)
-	c.lim.release(&h.share.holder, h.size)
+	c.lim.release(&h.share.holder, h.size, h.audits)
 }
 
 // deliver hands resp to the request reqID if it still waits for it. It never
@@ -442,7 +443,7 @@ func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req 
 	// Take an in-flight slot like a request on a secure conversation; it
 	// is released when the response has been handed over, also when the
 	// client has gone: until then the request occupies the server.
-	reqID, err := c.acquire(ctx, v.clientOf(c.sc, req, remote), size, v.transport)
+	reqID, err := c.acquire(ctx, v.clientOf(c.sc, req, remote), size, c.lim.reservation(req), v.transport)
 	if stderrors.Is(err, errTooManyRequests) {
 		v.srv.cfg.logger.Warn("request refused: too many wait to be served", "remote_addr", remote)
 		v.srv.limitHit(limRequestRefused, v.transport, 1)

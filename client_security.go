@@ -155,7 +155,8 @@ func WithSecurityObserver(o ClientSecurityObserver, queueSize int) Option {
 
 // SecurityEventsDropped is the number of security events that were not
 // delivered because the queue of the ClientSecurityObserver was full or the
-// client was closed.
+// client was closed. Every event of the client is a security fact: none is an
+// ordinary observation that could take their room.
 func (c *Client) SecurityEventsDropped() uint64 { return c.secq.Dropped() }
 
 // clientSessionObsIDs gives the sessions their observation identifier.

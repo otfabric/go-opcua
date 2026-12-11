@@ -488,7 +488,7 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 				if !w.acquire(ctx) {
 					return
 				}
-				if !w.inflight.admit(ctx, w.done, msg.RequestID, 0, w.transport) {
+				if !w.inflight.admit(ctx, w.done, msg.RequestID, 0, 0, w.transport) {
 					w.release()
 					return
 				}
@@ -534,7 +534,7 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 		}
 		// Then a place among the requests in flight of all channels
 		// (WithMaxRequestsInFlight): the channel is not read meanwhile.
-		if !w.inflight.admit(ctx, w.done, msg.RequestID, int64(msg.Memory()), w.transport) {
+		if !w.inflight.admit(ctx, w.done, msg.RequestID, int64(msg.Memory()), w.inflight.reservation(msg.Request()), w.transport) {
 			w.release()
 			return
 		}

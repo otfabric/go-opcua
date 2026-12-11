@@ -1448,7 +1448,7 @@ SecureChannel returns the active secure channel. During reconnect this value can
 func (c *Client) SecurityEventsDropped() uint64
 ```
 
-SecurityEventsDropped is the number of security events that were not delivered because the queue of the ClientSecurityObserver was full or the client was closed.
+SecurityEventsDropped is the number of security events that were not delivered because the queue of the ClientSecurityObserver was full or the client was closed. Every event of the client is a security fact: none is an ordinary observation that could take their room.
 
 #### func (Client) SecurityMode
 
