@@ -502,32 +502,32 @@ type stagedEvent struct {
 
 // authStage returns the authorization stage of the subscription, created at
 // first use. A stage of a deleted subscription is closed and refuses.
-func (sub *Subscription) authStage(s *Server) *callback.Stage[stagedEvent] {
-	sub.authMu.Lock()
-	defer sub.authMu.Unlock()
-	if sub.auth == nil {
-		sub.auth = callback.NewStage(s.callbacks(), callback.Authorization, "events", sessionKey(sub.Session), authStageSize,
+func (s *Subscription) authStage(srv *Server) *callback.Stage[stagedEvent] {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	if s.auth == nil {
+		s.auth = callback.NewStage(srv.callbacks(), callback.Authorization, "events", sessionKey(s.Session), authStageSize,
 			func(ctx context.Context, e stagedEvent) {
 				// ctx ends at the execution limit of the category, when the
 				// subscription is deleted and when the server closes. A
 				// refused, failed or timed-out decision denies the item the
 				// event (deliverToItem fails closed).
-				s.deliverToItemCtx(ctx, e.item, e.event, false, false, &filterBudget{})
+				srv.deliverToItemCtx(ctx, e.item, e.event, false, false, &filterBudget{})
 			})
-		if sub.authClosed {
-			sub.auth.Close()
+		if s.authClosed {
+			s.auth.Close()
 		}
 	}
-	return sub.auth
+	return s.auth
 }
 
 // closeAuthStage closes the authorization stage of a deleted subscription.
-func (sub *Subscription) closeAuthStage() {
-	sub.authMu.Lock()
-	defer sub.authMu.Unlock()
-	sub.authClosed = true
-	if sub.auth != nil {
-		sub.auth.Close()
+func (s *Subscription) closeAuthStage() {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	s.authClosed = true
+	if s.auth != nil {
+		s.auth.Close()
 	}
 }
 
