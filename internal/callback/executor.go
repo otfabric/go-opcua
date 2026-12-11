@@ -263,10 +263,15 @@ func (e *Executor) admit(ctx context.Context, c Category, resource, session stri
 	return j, Outcome{}
 }
 
-// worker runs the executions of category c until the Executor closes. A
-// callback that ends the goroutine (runtime.Goexit) ends the worker; it is
-// replaced once, so the number of workers never grows. finish counts the
-// worker idle again when its execution ends, in either case.
+// workerIdle is how long a worker waits for an execution before it ends, so
+// that an Executor that is not used holds no goroutine.
+var workerIdle = 2 * time.Second
+
+// worker runs the executions of category c until the Executor closes, or
+// until it waited workerIdle for one. A callback that ends the goroutine
+// (runtime.Goexit) ends the worker; it is replaced once, so the number of
+// workers never grows. finish counts the worker idle again when its
+// execution ends, in either case.
 func (e *Executor) worker(c Category) {
 	normal := false
 	defer func() {
@@ -274,14 +279,35 @@ func (e *Executor) worker(c Category) {
 			go e.worker(c)
 		}
 	}()
-	for j := range e.jobs[c] {
-		e.run(j)
+	idle := time.NewTimer(workerIdle)
+	defer idle.Stop()
+	for {
+		select {
+		case j, ok := <-e.jobs[c]:
+			if !ok {
+				e.mu.Lock()
+				e.live[c]--
+				e.idle[c]--
+				e.mu.Unlock()
+				normal = true
+				return
+			}
+			e.run(j)
+		case <-idle.C:
+			e.mu.Lock()
+			// An execution admitted meanwhile is in the channel, for this
+			// worker or another idle one: it is taken first.
+			if e.idle[c] > 0 && len(e.jobs[c]) == 0 {
+				e.live[c]--
+				e.idle[c]--
+				e.mu.Unlock()
+				normal = true
+				return
+			}
+			e.mu.Unlock()
+		}
+		idle.Reset(workerIdle)
 	}
-	e.mu.Lock()
-	e.live[c]--
-	e.idle[c]--
-	e.mu.Unlock()
-	normal = true
 }
 
 // run executes j on the calling worker and ends it with its outcome.

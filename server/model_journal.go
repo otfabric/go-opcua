@@ -10,6 +10,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/goid"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -42,11 +43,26 @@ import (
 // merged update is reported with a BaseModelChangeEvent ("re-read this
 // source", §9.32.5) and no Changes. Every source keeps its own event: one
 // event never stands in for events required at different sources.
+//
+// The other events of the server (the events of Conditions, audits, the
+// events of the application, §6.6, workstream 2b) are committed the same way,
+// as one record with a complete event and its notifiers, and so are the
+// events of a ConditionRefresh with the items they go to: in commit order
+// with the model changes, after the locks of the update are released. They
+// are never merged. The merged record of the model changes takes the place of
+// the last one it merges, so no event is delivered before its commit. Past
+// their own bound (journalMaxEvents, journalMaxEventBytes) events are not
+// kept: each item that would receive one gets an overflow of its event queue
+// instead (Part 4 §5.13.1.5), and the loss is counted.
 
 const (
 	journalMaxRecords = 1024
 	journalMaxEntries = 1 << 16
 	journalMaxBytes   = 16 << 20
+	// journalMaxEvents and journalMaxEventBytes bound the undelivered
+	// complete events.
+	journalMaxEvents     = 1 << 16
+	journalMaxEventBytes = 64 << 20
 	// journalCloseBound is how long Close lets the dispatcher deliver what
 	// was committed before the server closed.
 	journalCloseBound = 5 * time.Second
@@ -54,6 +70,12 @@ const (
 	// subscription, in (event, item) pairs.
 	authStageSize = 1024
 )
+
+// waitForCommits makes a commit of an event wait until the dispatcher
+// delivered it, unless the dispatcher commits it. It is set by the tests of
+// this package only, so that a test reads the events of a change right after
+// it; delivery still runs on the dispatcher.
+var waitForCommits bool
 
 // journalKind is the EventType family of an obligation.
 type journalKind uint8
@@ -76,13 +98,39 @@ type journalSource struct {
 	gone    []*Node
 }
 
-// journalRecord is one committed update.
+// journalRecord is one committed update: the model change obligations of its
+// sources, or one complete event.
 type journalRecord struct {
 	seq     uint64
 	at      time.Time
 	sources []journalSource
+	event   *eventRecord
 	entries int
 	bytes   int64
+}
+
+// eventRecord is a complete event and where it goes: the event items of its
+// notifiers, or for a ConditionRefresh the items that asked for it.
+type eventRecord struct {
+	nodes       []*ua.NodeID
+	event       *BaseEvent
+	items       []refreshTarget
+	bypassWhere bool // RefreshStart and RefreshEnd pass every filter (Part 9 §5.5.7)
+	// overflow marks the record of events that were not kept: its items get
+	// an overflow of their event queue, in order with the events before.
+	overflow bool
+	// staged counts the deliveries of the event in authorization stages,
+	// for a commit that waits for them (waitForCommits); nil otherwise.
+	staged *sync.WaitGroup
+}
+
+// counted reports whether the record counts against the bound of the events:
+// an overflow record does not, it is what the bound leaves.
+func (e *eventRecord) counted() bool { return !e.overflow }
+
+// size estimates the bytes the event retains.
+func (e *eventRecord) size() int64 {
+	return int64(512 + 64*(len(e.nodes)+len(e.items)) + 96*len(e.event.Fields))
 }
 
 // journalStats are the counters of the journal.
@@ -93,6 +141,7 @@ type journalStats struct {
 	Degraded   uint64 // sources reported with a BaseModelChangeEvent at a bound
 	Panicked   uint64 // deliveries of a source that panicked (recovered)
 	Dropped    uint64 // records not delivered because the server closed first
+	Overflowed uint64 // events not kept past their bound, an overflow of the items
 }
 
 // modelJournal is the commit journal of a server.
@@ -101,8 +150,13 @@ type modelJournal struct {
 
 	mu      sync.Mutex
 	records []*journalRecord // undelivered, in sequence order
-	entries int
-	bytes   int64
+	entries int              // of the model records
+	bytes   int64            // of the model records
+	models  int              // model records
+	events  int              // event records
+	evBytes int64            // of the event records
+	flight  int              // event records of the batch being delivered
+	flBytes int64            // of the event records of the batch being delivered
 	next    uint64
 	running bool      // a dispatcher runs; it returns when nothing is left
 	closed  bool      // close was called
@@ -110,6 +164,10 @@ type modelJournal struct {
 	stats   journalStats
 
 	deliverFn func(*journalRecord) // deliver; replaced by tests
+	waits     bool                 // waitForCommits when the journal was made
+	stageWait time.Duration        // the longest a commit that waits waits for the stages
+	delivered uint64               // the sequence number of the last record delivered or dropped
+	runner    uint64               // the goroutine of the dispatcher, when waits
 	closeWait time.Duration        // the longest close waits for the dispatcher
 
 	wg   sync.WaitGroup // the dispatcher
@@ -119,6 +177,8 @@ type modelJournal struct {
 func newModelJournal(s *Server) *modelJournal {
 	j := &modelJournal{s: s}
 	j.deliverFn = j.deliver
+	j.waits = waitForCommits
+	j.stageWait = journalCloseBound
 	j.closeWait = 2 * journalCloseBound
 	j.idle = sync.NewCond(&j.mu)
 	return j
@@ -152,10 +212,97 @@ func (j *modelJournal) commit(r *journalRecord) {
 	j.records = append(j.records, r)
 	j.entries += r.entries
 	j.bytes += r.bytes
+	j.models++
 	j.stats.Committed++
-	if len(j.records) > journalMaxRecords || j.entries > journalMaxEntries || j.bytes > journalMaxBytes {
+	if j.models > journalMaxRecords || j.entries > journalMaxEntries || j.bytes > journalMaxBytes {
 		j.compressLocked()
 	}
+	j.startLocked()
+	j.mu.Unlock()
+}
+
+// commitEvent appends the complete event e. Like commit it never blocks and
+// runs no application code. Past the bound of the events, e is not kept and
+// each item that would receive it gets an overflow of its event queue.
+func (j *modelJournal) commitEvent(e *eventRecord) {
+	size := e.size()
+	j.mu.Lock()
+	if j.closed {
+		j.stats.Dropped++
+		j.mu.Unlock()
+		return
+	}
+	if j.events+j.flight >= journalMaxEvents || j.evBytes+j.flBytes+size > journalMaxEventBytes {
+		// Not kept: its items get an overflow, after the events committed
+		// before it. Consecutive overflows are one record.
+		j.stats.Overflowed++
+		if n := len(j.records); n > 0 && j.records[n-1].event != nil && j.records[n-1].event.overflow {
+			last := j.records[n-1].event
+			last.nodes = append(last.nodes, e.nodes...)
+			last.items = append(last.items, e.items...)
+		} else {
+			j.next++
+			j.records = append(j.records, &journalRecord{seq: j.next, at: time.Now(),
+				event: &eventRecord{overflow: true, nodes: slices.Clone(e.nodes), items: slices.Clone(e.items)}})
+		}
+		j.startLocked()
+		j.mu.Unlock()
+		return
+	}
+	if j.waits {
+		e.staged = &sync.WaitGroup{}
+	}
+	j.next++
+	seq := j.next
+	j.records = append(j.records, &journalRecord{seq: seq, at: time.Now(), event: e})
+	j.events++
+	j.evBytes += size
+	j.stats.Committed++
+	j.startLocked()
+	wait := j.waits && goid.ID() != j.runner
+	if wait {
+		// Bounded: a hook of the application that waits for the caller
+		// must not hang the tests.
+		expired := false
+		t := time.AfterFunc(j.stageWait, func() {
+			j.mu.Lock()
+			expired = true
+			j.idle.Broadcast()
+			j.mu.Unlock()
+		})
+		for j.delivered < seq && j.running && !expired {
+			j.idle.Wait()
+		}
+		t.Stop()
+	}
+	j.mu.Unlock()
+	if wait {
+		waitBounded(e.staged, j.stageWait)
+	}
+}
+
+// waitBounded waits for wg, at most for d.
+func waitBounded(wg *sync.WaitGroup, d time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(d):
+	}
+}
+
+// position returns the sequence number of the last record committed.
+func (j *modelJournal) position() uint64 {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.next
+}
+
+// startLocked starts the dispatcher if none runs. j.mu must be held.
+func (j *modelJournal) startLocked() {
 	if !j.running {
 		// The dispatcher runs while there is something to deliver, so a
 		// server without model changes has none (C11).
@@ -163,20 +310,46 @@ func (j *modelJournal) commit(r *journalRecord) {
 		j.wg.Add(1)
 		go j.run()
 	}
-	j.mu.Unlock()
 }
 
-// compressLocked merges the undelivered records into one. j.mu must be held.
+// recountLocked computes the counters of the undelivered records. j.mu must
+// be held.
+func (j *modelJournal) recountLocked() {
+	j.entries, j.bytes, j.models, j.events, j.evBytes = 0, 0, 0, 0, 0
+	for _, r := range j.records {
+		if r.event != nil {
+			if r.event.counted() {
+				j.events++
+				j.evBytes += r.event.size()
+			}
+			continue
+		}
+		j.models++
+		j.entries += r.entries
+		j.bytes += r.bytes
+	}
+}
+
+// compressLocked merges the undelivered model records into one, which takes
+// the place of the last of them; the event records keep theirs. j.mu must be
+// held.
 func (j *modelJournal) compressLocked() {
 	j.stats.Compressed++
-	merged := &journalRecord{seq: j.records[len(j.records)-1].seq, at: j.records[len(j.records)-1].at}
+	var models []*journalRecord
+	for _, r := range j.records {
+		if r.event == nil {
+			models = append(models, r)
+		}
+	}
+	last := models[len(models)-1]
+	merged := &journalRecord{seq: last.seq, at: last.at}
 	type key struct {
 		node string
 		kind journalKind
 	}
 	index := map[key]*sourceMerge{}
 	var order []*sourceMerge
-	for _, r := range j.records {
+	for _, r := range models {
 		for i := range r.sources {
 			src := &r.sources[i]
 			k := key{src.node.String(), src.kind}
@@ -216,8 +389,17 @@ func (j *modelJournal) compressLocked() {
 			merged.bytes += sourceSize(&merged.sources[i])
 		}
 	}
-	j.records = []*journalRecord{merged}
-	j.entries, j.bytes = merged.entries, merged.bytes
+	records := make([]*journalRecord, 0, len(j.records)-len(models)+1)
+	for _, r := range j.records {
+		switch {
+		case r == last:
+			records = append(records, merged)
+		case r.event != nil:
+			records = append(records, r)
+		}
+	}
+	j.records = records
+	j.recountLocked()
 }
 
 // sourceMerge merges the obligations of one source and kind: the union of
@@ -306,6 +488,12 @@ func nodeIDSize(n *ua.NodeID) int64 {
 // After close it delivers what was committed before until j.until and drops
 // the rest.
 func (j *modelJournal) run() {
+	if j.waits {
+		id := goid.ID()
+		j.mu.Lock()
+		j.runner = id
+		j.mu.Unlock()
+	}
 	var rest []*journalRecord // of the batch, not yet delivered
 	returned := false
 	defer func() {
@@ -320,6 +508,8 @@ func (j *modelJournal) run() {
 			j.mu.Lock()
 			j.stats.Panicked++
 			j.records = append(rest, j.records...)
+			j.flight, j.flBytes = 0, 0
+			j.recountLocked()
 			j.wg.Add(1)
 			go j.run()
 			j.mu.Unlock()
@@ -329,7 +519,11 @@ func (j *modelJournal) run() {
 	for {
 		j.mu.Lock()
 		batch := j.records
-		j.records, j.entries, j.bytes = nil, 0, 0
+		j.records = nil
+		// The batch counts against the bound of the events until each of
+		// its records is delivered.
+		j.flight, j.flBytes = j.events, j.evBytes
+		j.recountLocked()
 		if len(batch) == 0 {
 			j.running = false
 			j.idle.Broadcast()
@@ -347,7 +541,18 @@ func (j *modelJournal) run() {
 			}
 			rest = batch[i+1:]
 			j.deliverFn(r)
+			j.mu.Lock()
+			j.delivered = r.seq
+			if r.event != nil && r.event.counted() {
+				j.flight--
+				j.flBytes -= r.event.size()
+			}
+			j.idle.Broadcast()
+			j.mu.Unlock()
 		}
+		j.mu.Lock()
+		j.flight, j.flBytes = 0, 0
+		j.mu.Unlock()
 		rest = nil
 	}
 }
@@ -363,8 +568,17 @@ func (j *modelJournal) expired() bool {
 // event history, PubSub, the MonitoredItems) recovers on its own; a panic
 // of the library fails the record (run).
 func (j *modelJournal) deliver(r *journalRecord) {
-	for i := range r.sources {
-		j.deliverSource(r, &r.sources[i])
+	switch {
+	case r.event == nil:
+		for i := range r.sources {
+			j.deliverSource(r, &r.sources[i])
+		}
+	case r.event.overflow:
+		j.s.overflowItems(r.seq, r.event)
+	case r.event.items != nil:
+		j.s.refreshAt(r.event)
+	default:
+		j.s.dispatchAt(r.seq, r.event.nodes, r.event.event, r.event.staged)
 	}
 	j.mu.Lock()
 	j.stats.Delivered++
@@ -376,12 +590,12 @@ func (j *modelJournal) deliverSource(r *journalRecord, src *journalSource) {
 	ev := src.event(r.at)
 	server := ua.NewNumericNodeID(0, id.Server)
 	if !src.view {
-		j.s.dispatchAt([]*ua.NodeID{server}, j.s.completeEvent(server, ev))
+		j.s.dispatchAt(r.seq, []*ua.NodeID{server}, j.s.completeEvent(server, ev), nil)
 		return
 	}
 	ev.SourceNode, ev.SourceName = src.node, src.name
 	// The Server Object provides the event of a View too, as one Event.
-	j.s.dispatchAt([]*ua.NodeID{src.node, server}, j.s.completeEvent(src.node, ev))
+	j.s.dispatchAt(r.seq, []*ua.NodeID{src.node, server}, j.s.completeEvent(src.node, ev), nil)
 }
 
 // event returns the event of the obligation, at the time of its commit.
@@ -440,21 +654,83 @@ func (j *modelJournal) statsSnapshot() journalStats {
 // dispatcher: like emitAt, but an item whose event needs a decision of the
 // application gets it through the authorization stage of its subscription,
 // so the dispatcher never waits for the application.
-func (s *Server) dispatchAt(nodes []*ua.NodeID, event *BaseEvent) {
+// seq is the sequence number of the record: an item created after it does
+// not get the event. done, when not nil, counts the deliveries left to the
+// stages.
+func (s *Server) dispatchAt(seq uint64, nodes []*ua.NodeID, event *BaseEvent, done *sync.WaitGroup) {
 	budget := &filterBudget{}
 	staged := s.asksApplication()
 	for _, n := range nodes {
 		s.forwardPubSubEvent(n, event)
 		s.recordEventHistory(n, event)
 		for _, item := range s.eventTargets(n) {
+			if seq <= item.since {
+				// Created after the commit of the event.
+				continue
+			}
 			if !staged {
 				s.deliverToItem(item, event, false, false, budget)
 				continue
 			}
-			if !item.Sub.authStage(s).Append(stagedEvent{item: item, event: event}) {
-				// A full stage is an overflow of the items it serves.
-				item.Sub.loseEvent(item)
-				s.MonitoredItemService.trigger(item)
+			s.stage(stagedEvent{item: item, event: event, done: done})
+		}
+	}
+}
+
+// stage hands e to the authorization stage of the subscription of its item.
+// A full stage is an overflow of the event queue of the item.
+func (s *Server) stage(e stagedEvent) {
+	if e.done != nil {
+		e.done.Add(1)
+	}
+	if !e.item.Sub.authStage(s).Append(e) {
+		if !e.item.Sub.authStageClosed() {
+			s.overflow(e.item)
+		}
+		if e.done != nil {
+			e.done.Done()
+		}
+	}
+}
+
+// overflow counts a lost event for item (Part 4 §5.13.1.5).
+func (s *Server) overflow(item *MonitoredItem) {
+	item.Sub.loseEvent(item)
+	s.MonitoredItemService.trigger(item)
+}
+
+// refreshAt delivers the event of a ConditionRefresh to the items that asked
+// for it (Part 9 §5.5.7), each through the authorization stage of its
+// subscription when the application decides.
+func (s *Server) refreshAt(e *eventRecord) {
+	budget := &filterBudget{}
+	staged := s.asksApplication()
+	for _, t := range e.items {
+		if !staged {
+			s.deliverToItem(t.item, e.event, e.bypassWhere, true, budget)
+			continue
+		}
+		s.stage(stagedEvent{item: t.item, event: e.event, bypassWhere: e.bypassWhere, refresh: true, done: e.staged})
+	}
+}
+
+// overflowItems gives each item that would have received the events of the
+// overflow record e (seq) an overflow of its event queue, once.
+func (s *Server) overflowItems(seq uint64, e *eventRecord) {
+	done := map[*MonitoredItem]bool{}
+	once := func(item *MonitoredItem) {
+		if !done[item] {
+			done[item] = true
+			s.overflow(item)
+		}
+	}
+	for _, t := range e.items {
+		once(t.item)
+	}
+	for _, n := range e.nodes {
+		for _, item := range s.eventTargets(n) {
+			if seq > item.since {
+				once(item)
 			}
 		}
 	}
@@ -482,8 +758,11 @@ func (s *Server) eventTargets(nodeID *ua.NodeID) []*MonitoredItem {
 // stagedEvent is an event waiting in the authorization stage of a
 // subscription for the decision of the application.
 type stagedEvent struct {
-	item  *MonitoredItem
-	event *BaseEvent
+	item        *MonitoredItem
+	event       *BaseEvent
+	bypassWhere bool // of a ConditionRefresh: RefreshStart, RefreshEnd
+	refresh     bool // of a ConditionRefresh
+	done        *sync.WaitGroup
 }
 
 // authStage returns the authorization stage of the subscription, created at
@@ -494,17 +773,27 @@ func (s *Subscription) authStage(srv *Server) *callback.Stage[stagedEvent] {
 	if s.auth == nil {
 		s.auth = callback.NewStage(srv.callbacks(), callback.Authorization, "events", sessionKey(s.Session), authStageSize,
 			func(ctx context.Context, e stagedEvent) {
+				if e.done != nil {
+					defer e.done.Done()
+				}
 				// ctx ends at the execution limit of the category, when the
 				// subscription is deleted and when the server closes. A
 				// refused, failed or timed-out decision denies the item the
 				// event (deliverToItem fails closed).
-				srv.deliverToItemCtx(ctx, e.item, e.event, false, false, &filterBudget{})
+				srv.deliverToItemCtx(ctx, e.item, e.event, e.bypassWhere, e.refresh, &filterBudget{})
 			})
 		if s.authClosed {
 			s.auth.Close()
 		}
 	}
 	return s.auth
+}
+
+// authStageClosed reports whether the subscription was deleted.
+func (s *Subscription) authStageClosed() bool {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	return s.authClosed
 }
 
 // closeAuthStage closes the authorization stage of a deleted subscription.

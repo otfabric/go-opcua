@@ -10,4 +10,10 @@ import (
 
 // TestMain fails the test binary if goroutines of this module are still
 // running after all tests finished (a Close that did not stop everything).
-func TestMain(m *testing.M) { leakcheck.Main(m) }
+//
+// A commit of an event waits for its delivery (waitForCommits), so that a
+// test reads the events of a change right after it.
+func TestMain(m *testing.M) {
+	waitForCommits = true
+	leakcheck.Main(m)
+}

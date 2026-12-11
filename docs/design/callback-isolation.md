@@ -14,8 +14,12 @@ journal of §6 (`server/model_journal.go`) with its per-subscription
 authorization stage, ships in v1.58.0: model and semantic change events
 are committed in order and delivered by a dispatcher with no library lock
 held, and an application-owned NodeVersion or ConfigurationVersion is no
-longer read or overwritten. Conditions, audits and the other emitters
-(WS2b) and workstreams 3b to 8 are not implemented yet.
+longer read or overwritten. WS2b-1 ships in v1.59.0: every other event
+of the server (Conditions, audits, the events of the application,
+ConditionRefresh) is committed to the same journal and delivered the same
+way (§6.6). The audit capacity of §7.3 (lifecycle, request and boundary
+parts, the auditing state) is WS2b-2; workstreams 3b to 8 are not
+implemented yet.
 
 Target release: **v1.55.0**, which this work gates (§15). v1.54.0 to
 v1.54.2 were released independently of it (§12.2). v1.53.0 shipped
@@ -340,11 +344,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 1574 |
-| Under an internal lock (static or dispatch path) | 584 |
-| On an essential worker (static or dispatch path) | 655 |
-| Violating R1 | 547 |
-| Violating R2 | 905 |
-| R1? (lock only on a function-value path, or reach possible; review) | 455 |
+| Under an internal lock (static or dispatch path) | 579 |
+| On an essential worker (static or dispatch path) | 653 |
+| Violating R1 | 542 |
+| Violating R2 | 903 |
+| R1? (lock only on a function-value path, or reach possible; review) | 460 |
 | R2? (reach possible; review) | 53 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 103 |
 | Category hand classified (kinds.go) | 1574 |
@@ -353,9 +357,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Category | Sites | R1 | R2 | Execution model |
 |---|---:|---:|---:|---|
-| authorization | 114 | 28 | 39 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
+| authorization | 114 | 25 | 39 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 420 | 190 | 232 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 420 | 188 | 230 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 45 | 10 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 711 | 264 | 488 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -365,10 +369,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Remediation | Sites |
 |---|---:|
-| isolated decision + revalidation | 75 |
-| isolated execution with deadline | 222 |
-| move out of lock; isolated decision + revalidation | 39 |
-| move out of lock; isolated execution with deadline | 198 |
+| isolated decision + revalidation | 78 |
+| isolated execution with deadline | 224 |
+| move out of lock; isolated decision + revalidation | 36 |
+| move out of lock; isolated execution with deadline | 196 |
 | move out of lock; observational lane | 264 |
 | move out of lock; post-commit dispatch | 10 |
 | move out of lock; staged persistence | 31 |
@@ -383,9 +387,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
-| 2 | 37 | 18 | 18 |
+| 2 | 37 | 16 | 18 |
 | 3 | 631 | 217 | 432 |
-| 4 | 318 | 123 | 132 |
+| 4 | 318 | 120 | 130 |
 | 5 | 132 | 9 | 63 |
 | 6 | 142 | 82 | 87 |
 | 7 | 314 | 98 | 173 |
