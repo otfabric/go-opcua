@@ -13,6 +13,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
@@ -236,7 +237,7 @@ var registerPanicOnDecode sync.Once
 func TestRegressionPanicsAreContained(t *testing.T) {
 	t.Parallel()
 	logs := &logCapture{}
-	e := newEnv(t, 1, server.SetLogger(slog.New(logs)))
+	e := newEnv(t, 1, server.SetLogger(slog.New(callback.SyncHandler{Handler: logs})))
 	ns := e.namespace()
 
 	// a variable whose value function panics

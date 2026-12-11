@@ -15,6 +15,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testhook"
 	"github.com/otfabric/go-opcua/internal/testutil/chaoskit"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -66,7 +67,7 @@ func newTokenServer(t *testing.T, anonymous bool) *tokenServer {
 			return time.Now().Add(time.Hour)
 		}),
 		server.WithAccessController(usersOnly{}),
-		server.SetLogger(slog.New(&s.logs)),
+		server.SetLogger(slog.New(callback.SyncHandler{Handler: &s.logs})),
 	}
 	if anonymous {
 		opts = append(opts, server.EnableAuthMode(ua.UserTokenTypeAnonymous))

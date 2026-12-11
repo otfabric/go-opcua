@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/mdns"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
@@ -75,7 +76,7 @@ func TestMulticast_OverlappingRegistrationsStayAnnounced(t *testing.T) {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}}
-	s = multicastServer(t, link, WithMulticastDiscovery(MulticastHostname("lds-host")), SetLogger(slog.New(trigger)))
+	s = multicastServer(t, link, WithMulticastDiscovery(MulticastHostname("lds-host")), SetLogger(slog.New(callback.SyncHandler{Handler: trigger})))
 
 	status, _ := s.disc.register(nil, rs, nil)
 	require.Equal(t, ua.StatusOK, status)

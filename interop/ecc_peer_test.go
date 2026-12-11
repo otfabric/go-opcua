@@ -33,6 +33,7 @@ import (
 	"time"
 
 	opcua "github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/server/attrs"
@@ -536,7 +537,7 @@ func startECCGoServer(t *testing.T) (string, *atomic.Int64) {
 			}
 			return ua.StatusBadUserAccessDenied
 		}),
-		server.SetLogger(slog.New(openChannelCounter{n: renewals})),
+		server.SetLogger(slog.New(callback.SyncHandler{Handler: openChannelCounter{n: renewals}})),
 	}
 	opts = append(opts, goServerECCOptions(t)...)
 

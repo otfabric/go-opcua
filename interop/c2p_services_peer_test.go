@@ -39,6 +39,7 @@ import (
 
 	opcua "github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -170,7 +171,7 @@ func assertPeerChunkedSecure(t *testing.T, endpoint string) {
 		t.Run(policy, func(t *testing.T) {
 			rec := newChunkRecorder()
 			c, err := connectSecureClient(t, endpoint, policy, "SignAndEncrypt", ua.UserTokenTypeAnonymous,
-				opcua.AuthAnonymous(), opcua.WithLogger(slog.New(rec)))
+				opcua.AuthAnonymous(), opcua.WithLogger(slog.New(callback.SyncHandler{Handler: rec})))
 			if err != nil {
 				t.Fatalf("connect %s/SignAndEncrypt: %v", policy, err)
 			}
