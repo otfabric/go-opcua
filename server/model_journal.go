@@ -110,6 +110,7 @@ type modelJournal struct {
 	stats   journalStats
 
 	deliverFn func(*journalRecord) // deliver; replaced by tests
+	closeWait time.Duration        // the longest close waits for the dispatcher
 
 	wg   sync.WaitGroup // the dispatcher
 	idle *sync.Cond     // signalled when the dispatcher returns
@@ -118,15 +119,13 @@ type modelJournal struct {
 func newModelJournal(s *Server) *modelJournal {
 	j := &modelJournal{s: s}
 	j.deliverFn = j.deliver
+	j.closeWait = 2 * journalCloseBound
 	j.idle = sync.NewCond(&j.mu)
 	return j
 }
 
-// modelJournal returns the journal of s, nil without a server.
+// modelJournal returns the journal of s.
 func (s *Server) modelJournal() *modelJournal {
-	if s == nil {
-		return nil
-	}
 	s.journalOnce.Do(func() { s.journal = newModelJournal(s) })
 	return s.journal
 }
@@ -169,9 +168,6 @@ func (j *modelJournal) commit(r *journalRecord) {
 
 // compressLocked merges the undelivered records into one. j.mu must be held.
 func (j *modelJournal) compressLocked() {
-	if len(j.records) == 0 {
-		return
-	}
 	j.stats.Compressed++
 	merged := &journalRecord{seq: j.records[len(j.records)-1].seq, at: j.records[len(j.records)-1].at}
 	type key struct {
@@ -275,9 +271,6 @@ func (m *sourceMerge) add(src *journalSource) {
 
 // changeOf returns the Affected Node and the Verb of a change entry.
 func changeOf(c *ua.ExtensionObject) (*ua.NodeID, uint8) {
-	if c == nil {
-		return nil, 0
-	}
 	switch v := c.Value.(type) {
 	case *ua.ModelChangeStructureDataType:
 		return v.Affected, v.Verb
@@ -316,10 +309,14 @@ func (j *modelJournal) run() {
 	var rest []*journalRecord // of the batch, not yet delivered
 	returned := false
 	defer func() {
-		if !returned {
-			// Delivery ended the goroutine (runtime.Goexit): the record it
-			// delivered counts as failed, the later ones go to a new
-			// dispatcher, ahead of those committed meanwhile.
+		r := recover()
+		if r != nil {
+			logPanic(j.s.cfg.logger, "delivering a model change event", r)
+		}
+		if r != nil || !returned {
+			// Delivery panicked or ended the goroutine (runtime.Goexit):
+			// the record it delivered counts as failed, the later ones go
+			// to a new dispatcher, ahead of those committed meanwhile.
 			j.mu.Lock()
 			j.stats.Panicked++
 			j.records = append(rest, j.records...)
@@ -362,8 +359,9 @@ func (j *modelJournal) expired() bool {
 	return j.closed && time.Now().After(j.until)
 }
 
-// deliver delivers the events of r, each source on its own: a panic of one
-// is logged and counted and does not keep the others from theirs.
+// deliver delivers the events of r. The application code it reaches (the
+// event history, PubSub, the MonitoredItems) recovers on its own; a panic
+// of the library fails the record (run).
 func (j *modelJournal) deliver(r *journalRecord) {
 	for i := range r.sources {
 		j.deliverSource(r, &r.sources[i])
@@ -373,15 +371,8 @@ func (j *modelJournal) deliver(r *journalRecord) {
 	j.mu.Unlock()
 }
 
+// deliverSource delivers the event of one source of r.
 func (j *modelJournal) deliverSource(r *journalRecord, src *journalSource) {
-	defer func() {
-		if p := recover(); p != nil {
-			j.mu.Lock()
-			j.stats.Panicked++
-			j.mu.Unlock()
-			logPanic(j.s.cfg.logger, "delivering a model change event", p, "seq", r.seq)
-		}
-	}()
 	ev := src.event(r.at)
 	server := ua.NewNumericNodeID(0, id.Server)
 	if !src.view {
@@ -409,11 +400,9 @@ func (src *journalSource) event(at time.Time) *BaseEvent {
 
 // close stops the journal: what was committed before is delivered within
 // journalCloseBound, later commits are dropped. It returns when the
-// dispatcher returned, or at twice the bound.
+// dispatcher returned, or after closeWait (twice the bound), when a delivery
+// does not return.
 func (j *modelJournal) close() {
-	if j == nil {
-		return
-	}
 	j.mu.Lock()
 	if !j.closed {
 		j.closed = true
@@ -427,15 +416,12 @@ func (j *modelJournal) close() {
 	}()
 	select {
 	case <-done:
-	case <-time.After(2 * journalCloseBound):
+	case <-time.After(j.closeWait):
 	}
 }
 
 // waitIdle waits until every record committed so far was delivered.
 func (j *modelJournal) waitIdle() {
-	if j == nil {
-		return
-	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	for j.running {

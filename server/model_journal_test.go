@@ -302,30 +302,34 @@ func TestModelJournalHistoryFails(t *testing.T) {
 	}
 }
 
-// TestModelJournalDispatcherExits: a delivery that ends the goroutine of the
-// dispatcher (runtime.Goexit) fails its record only: a new dispatcher
-// delivers the later ones in order, and the journal goes idle.
+// TestModelJournalDispatcherExits: a delivery that panics or ends the
+// goroutine of the dispatcher (runtime.Goexit) fails its record only: a new
+// dispatcher delivers the later ones in order, and the journal goes idle.
 func TestModelJournalDispatcherExits(t *testing.T) {
-	s := newTestServer()
-	rec := recordChanges(t, s)
-	j := s.modelJournal()
-	release := holdDispatcher(j)
-	var once sync.Once
-	j.deliverFn = func(r *journalRecord) {
-		once.Do(runtime.Goexit)
-		j.deliver(r)
+	for _, how := range bothFailures {
+		t.Run(string(how), func(t *testing.T) {
+			s := newTestServer()
+			rec := recordChanges(t, s)
+			j := s.modelJournal()
+			release := holdDispatcher(j)
+			var once sync.Once
+			j.deliverFn = func(r *journalRecord) {
+				once.Do(how.fail)
+				j.deliver(r)
+			}
+			for i := range uint32(3) {
+				j.commit(changeRecord(i, ua.ModelChangeStructureVerbMaskNodeAdded))
+			}
+			release()
+			evs := rec.take(t)
+			require.Len(t, evs, 2)
+			require.Equal(t, uint32(1), evs[0].changes[0].Affected.IntID())
+			require.Equal(t, uint32(2), evs[1].changes[0].Affected.IntID())
+			st := j.statsSnapshot()
+			require.Equal(t, uint64(1), st.Panicked)
+			require.Equal(t, uint64(2), st.Delivered)
+		})
 	}
-	for i := range uint32(3) {
-		j.commit(changeRecord(i, ua.ModelChangeStructureVerbMaskNodeAdded))
-	}
-	release()
-	evs := rec.take(t)
-	require.Len(t, evs, 2)
-	require.Equal(t, uint32(1), evs[0].changes[0].Affected.IntID())
-	require.Equal(t, uint32(2), evs[1].changes[0].Affected.IntID())
-	st := j.statsSnapshot()
-	require.Equal(t, uint64(1), st.Panicked)
-	require.Equal(t, uint64(2), st.Delivered)
 }
 
 // ctxBrowse is an AccessController whose CheckBrowse waits for its context.
@@ -365,4 +369,112 @@ func TestModelJournalDecisionTimesOut(t *testing.T) {
 	require.Eventually(t, func() bool { return stage.Stats().TimedOut == 2 }, 5*time.Second, time.Millisecond)
 	require.Empty(t, rec.takeQueued(), "a decision that timed out denies")
 	require.GreaterOrEqual(t, ctrl.calls.Load(), int32(2))
+}
+
+// TestModelJournalMerge: merging per source unions the deleted Nodes, ORs
+// the verbs of a Node, keeps one semantic change per Node and entries
+// without a Node, and a base event absorbs the changes of its source.
+func TestModelJournalMerge(t *testing.T) {
+	s := newTestServer()
+	j := s.modelJournal()
+	server := ua.NewNumericNodeID(0, id.Server)
+	view := ua.NewNumericNodeID(1, 500)
+	g1, g2 := NewFolderNode(ua.NewNumericNodeID(1, 1), "g1"), NewFolderNode(ua.NewNumericNodeID(1, 2), "g2")
+	model := func(n uint32, verb ua.ModelChangeStructureVerbMask) *ua.ExtensionObject {
+		return ua.NewExtensionObject(&ua.ModelChangeStructureDataType{Affected: ua.NewNumericNodeID(1, n), Verb: uint8(verb)})
+	}
+	semantic := func(n uint32) *ua.ExtensionObject {
+		return ua.NewExtensionObject(&ua.SemanticChangeStructureDataType{Affected: ua.NewNumericNodeID(1, n)})
+	}
+	j.mu.Lock()
+	j.records = []*journalRecord{
+		{sources: []journalSource{
+			{node: server, kind: journalModel, changes: []*ua.ExtensionObject{model(10, ua.ModelChangeStructureVerbMaskReferenceAdded)}, gone: []*Node{g1}},
+			{node: server, kind: journalSemantic, changes: []*ua.ExtensionObject{semantic(10)}},
+			{node: view, view: true, kind: journalModel, changes: []*ua.ExtensionObject{model(10, ua.ModelChangeStructureVerbMaskNodeAdded)}},
+		}},
+		{sources: []journalSource{
+			{node: server, kind: journalModel, changes: []*ua.ExtensionObject{
+				model(10, ua.ModelChangeStructureVerbMaskReferenceDeleted),
+				model(10, ua.ModelChangeStructureVerbMaskReferenceDeleted),
+				ua.NewExtensionObject(nil), ua.NewExtensionObject(nil),
+			}, gone: []*Node{g1, g2}},
+			{node: server, kind: journalSemantic, changes: []*ua.ExtensionObject{semantic(10), semantic(11)}},
+			{node: view, view: true, kind: journalModel, base: true},
+			{node: view, view: true, kind: journalModel, changes: []*ua.ExtensionObject{model(12, ua.ModelChangeStructureVerbMaskNodeAdded)}},
+		}},
+	}
+	j.compressLocked()
+	merged := j.records
+	j.mu.Unlock()
+	require.Len(t, merged, 1)
+	srcs := merged[0].sources
+	require.Len(t, srcs, 3)
+
+	require.Equal(t, []*Node{g1, g2}, srcs[0].gone)
+	require.Len(t, srcs[0].changes, 3, "one change of the Node and the two without one")
+	mc := srcs[0].changes[0].Value.(*ua.ModelChangeStructureDataType)
+	require.Equal(t, uint8(ua.ModelChangeStructureVerbMaskReferenceAdded|ua.ModelChangeStructureVerbMaskReferenceDeleted), mc.Verb)
+
+	require.Len(t, srcs[1].changes, 2, "one semantic change per Node")
+
+	require.True(t, srcs[2].base)
+	require.Empty(t, srcs[2].changes, "the base event absorbs the changes of the View")
+}
+
+// TestModelJournalCloseBound: what is left when the delivery bound of close
+// has passed is dropped; close returns at its wait when a delivery does not.
+func TestModelJournalCloseBound(t *testing.T) {
+	s := newTestServer()
+	j := s.modelJournal()
+	release := holdDispatcher(j)
+	for i := range uint32(2) {
+		j.commit(changeRecord(i, ua.ModelChangeStructureVerbMaskNodeAdded))
+	}
+	j.mu.Lock()
+	j.closed, j.until = true, time.Now().Add(-time.Second)
+	j.mu.Unlock()
+	release()
+	j.waitIdle()
+	require.Equal(t, uint64(2), j.statsSnapshot().Dropped)
+
+	s2 := newTestServer()
+	j2 := s2.modelJournal()
+	block := make(chan struct{})
+	j2.deliverFn = func(*journalRecord) { <-block }
+	j2.closeWait = 10 * time.Millisecond
+	j2.commit(changeRecord(1, ua.ModelChangeStructureVerbMaskNodeAdded))
+	start := time.Now()
+	j2.close()
+	require.Less(t, time.Since(start), time.Second, "close does not wait for a delivery that does not return")
+	close(block)
+	j2.waitIdle()
+}
+
+// TestModelJournalStageFull: an event that the authorization stage of a
+// subscription cannot take is an overflow of the MonitoredItem; a stage of
+// a deleted subscription takes none.
+func TestModelJournalStageFull(t *testing.T) {
+	ctrl := &blockingBrowse{release: make(chan struct{})}
+	s, ns := newModelChangeServer(t, WithAccessController(ctrl))
+	defer s.closeModelEvents()
+	defer close(ctrl.release)
+	a := NewFolderNode(ua.NewStringNodeID(ns.ID(), "A"), "A")
+	ns.AddNode(a)
+	rec := recordChanges(t, s)
+	server := ua.NewNumericNodeID(0, id.Server)
+	// A change of a Node, which the session must be allowed to browse.
+	ev := s.completeEvent(server, modelChangeEvent([]*ua.ExtensionObject{ua.NewExtensionObject(
+		&ua.ModelChangeStructureDataType{Affected: a.ID(), Verb: uint8(ua.ModelChangeStructureVerbMaskNodeAdded)})}, nil, false))
+	for range authStageSize + 2 {
+		s.dispatchAt([]*ua.NodeID{server}, ev)
+	}
+	stage := rec.sub.authStage(s)
+	require.Positive(t, stage.Stats().Dropped)
+
+	rec.sub.closeAuthStage()
+	require.False(t, rec.sub.authStage(s).Append(stagedEvent{}), "closed with the subscription")
+	fresh := &Subscription{Session: rec.sub.Session}
+	fresh.closeAuthStage()
+	require.False(t, fresh.authStage(s).Append(stagedEvent{}), "created after the subscription was deleted")
 }

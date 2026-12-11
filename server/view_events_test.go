@@ -230,8 +230,6 @@ func TestViewEvents(t *testing.T) {
 	e.a.AddRef(plain, id.Organizes, true)
 	require.Empty(t, e.atView.take())
 	require.Empty(t, e.s.viewTracker.views)
-	e.s.emitViewEvent(e.view.ID(), changeEvent(id.BaseModelChangeEventType, ""))
-	require.Empty(t, e.atView.take())
 	e.s.bumpViewVersion(e.view.ID())
 	_, after := e.s.lookAtView(e.view.ID())
 	require.Nil(t, after)

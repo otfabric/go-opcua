@@ -43,7 +43,8 @@ held: the first step of moving application code out of the server's locks
 - `TestModelJournalOrder`, `TestModelJournalNoLostSequence`, `TestModelJournalCompression`,
   `TestModelJournalDegrade`, `TestModelJournalControllerBlocks`,
   `TestModelJournalDecisionTimesOut`, `TestModelJournalHistoryFails`,
-  `TestModelJournalDispatcherExits`, `TestModelJournalClose` and `TestModelJournalNoGoroutine`
+  `TestModelJournalDispatcherExits`, `TestModelJournalMerge`, `TestModelJournalCloseBound`,
+  `TestModelJournalStageFull`, `TestModelJournalClose` and `TestModelJournalNoGoroutine`
   (`server`): commit order, no lost update after a failure of an update, of the history or of
   the dispatcher, merging and degrading at the bounds per source, a decision that waits holds up
   only its subscription and denies at its limit, delivery at Close, and no dispatcher without
