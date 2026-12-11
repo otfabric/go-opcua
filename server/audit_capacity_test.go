@@ -306,3 +306,37 @@ func TestAuditingShutdownKeepsDegraded(t *testing.T) {
 	s.auditsRecovered()
 	require.Equal(t, AuditingLost, s.AuditingStatus().State)
 }
+
+// TestJournalNativeAuditPanics: a native audit whose delivery panics left
+// the journal: its capacity is released, and the requests that wait for it
+// are woken when the dispatcher starts again.
+func TestJournalNativeAuditPanics(t *testing.T) {
+	s := newTestServer()
+	j := s.modelJournal()
+	j.waits = false
+	var once sync.Once
+	j.deliverFn = func(r *journalRecord) {
+		once.Do(func() { panic("delivery") })
+		j.deliver(r)
+	}
+	s.emitEvent(ua.NewNumericNodeID(0, id.Server), nativeAudit(s), false)
+	j.waitIdle()
+	require.Zero(t, s.auditPending.Load())
+	require.Equal(t, uint64(1), j.statsSnapshot().Panicked)
+}
+
+// TestJournalExpiredWithoutAudits: events that Close cannot deliver in time
+// and that are no audits lose no audit.
+func TestJournalExpiredWithoutAudits(t *testing.T) {
+	s := newTestServer()
+	j := s.modelJournal()
+	j.waits = false
+	hold := holdDispatcher(j)
+	s.ReportEvent(baseEvent())
+	j.mu.Lock()
+	j.closed, j.until = true, time.Now().Add(-time.Second)
+	j.mu.Unlock()
+	hold()
+	j.waitIdle()
+	require.Equal(t, AuditingComplete, s.AuditingStatus().State)
+}

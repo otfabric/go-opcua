@@ -52,10 +52,12 @@ SecurityObserver queues have room that ordinary observations cannot take (OBS-R0
 - `TestAuditReservation`, `TestInflightAuditBackpressure`, `TestInflightRequestsAudits`,
   `TestAuditingState`, `TestAuditingStateNoAuditing`, `TestJournalNativeAudits`,
   `TestApplicationAuditBound`, `TestOrdinarySecurityEvent`, `TestAuditReservationAuditing` and
-  `TestAuditingShutdownKeepsDegraded` (`server`): the reservation of each service and none
+  `TestAuditingShutdownKeepsDegraded`, `TestJournalNativeAuditPanics` and
+  `TestJournalExpiredWithoutAudits` (`server`): the reservation of each service and none
   without auditing, back pressure on the audit records, the states and their events, no loss of
   a native audit for the bound of the events, losses at Close counted without ending the
-  degraded state, and a fact admitted and delivered through a flood with the observer blocked.
+  degraded state, capacity released when a delivery panics, and a fact admitted and delivered
+  through a flood with the observer blocked.
 - `TestReservedAdmission`, `TestReservedFlood` and `TestReservedDeliveryAndClose`
   (`internal/secobs`): ordinary observations stop at the reserve, also from concurrent pushers
   with the observer blocked; a fact takes it; the facts are delivered in order after a flood;
