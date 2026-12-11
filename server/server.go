@@ -207,6 +207,9 @@ type Server struct {
 	// histEventsAll marks the notifiers whose event history stores whole
 	// events (EnableEventHistory without a filter), keyed by NodeID.String().
 	histEventsAll sync.Map
+	// histEventsSince holds the position of the journal when the event
+	// history of a notifier was enabled (string → uint64).
+	histEventsSince sync.Map
 
 	// overTLS has the channelsec.Security of the virtual channels
 	// (newVirtualChannels) by their *uasc.SecureChannel, as long as they are

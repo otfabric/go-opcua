@@ -247,17 +247,17 @@ func TestPubSubCov_EventSource(t *testing.T) {
 	require.NoError(t, err)
 
 	ev := &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType), Severity: 300}
-	s.forwardPubSubEvent(nil, ev)
-	s.forwardPubSubEvent(notifier, nil)
-	s.forwardPubSubEvent(ua.NewNumericNodeID(0, id.ObjectsFolder), ev) // other notifier
+	s.forwardPubSubEvent(s.modelJournal().position()+1, nil, ev)
+	s.forwardPubSubEvent(s.modelJournal().position()+1, notifier, nil)
+	s.forwardPubSubEvent(s.modelJournal().position()+1, ua.NewNumericNodeID(0, id.ObjectsFolder), ev) // other notifier
 	require.Empty(t, got)
 
-	s.forwardPubSubEvent(notifier, ev)
+	s.forwardPubSubEvent(s.modelJournal().position()+1, notifier, ev)
 	require.Len(t, got, 1)
 	require.Equal(t, uint16(300), got[0][0].Value())
 
 	cancel()
-	s.forwardPubSubEvent(notifier, ev)
+	s.forwardPubSubEvent(s.modelJournal().position()+1, notifier, ev)
 	require.Len(t, got, 1, "no delivery after unsubscribing")
 }
 
@@ -288,7 +288,7 @@ func TestPubSubEventSourceAuditMark(t *testing.T) {
 	}
 	forward := func(typ uint32, audit bool) map[string]int {
 		clear(got)
-		s.forwardPubSubEvent(notifier, &BaseEvent{EventType: ua.NewNumericNodeID(0, typ), Severity: 100, audit: audit})
+		s.forwardPubSubEvent(s.modelJournal().position()+1, notifier, &BaseEvent{EventType: ua.NewNumericNodeID(0, typ), Severity: 100, audit: audit})
 		return got
 	}
 	require.Equal(t, map[string]int{"unfiltered": 1, "base": 1, "system": 1}, forward(id.SystemEventType, false))

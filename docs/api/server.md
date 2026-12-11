@@ -6767,6 +6767,9 @@ type Server struct {
 	// histEventsAll marks the notifiers whose event history stores whole
 	// events (EnableEventHistory without a filter), keyed by NodeID.String().
 
+	// histEventsSince holds the position of the journal when the event
+	// history of a notifier was enabled (string → uint64).
+
 	// overTLS has the channelsec.Security of the virtual channels
 	// (newVirtualChannels) by their *uasc.SecureChannel, as long as they are
 	// open. Nothing else enters it: no header, no URL and no option of the

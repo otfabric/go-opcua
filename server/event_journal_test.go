@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -267,4 +268,36 @@ func TestEventJournalCommitWaitBounded(t *testing.T) {
 	require.Less(t, time.Since(start), time.Second)
 	release()
 	j.waitIdle()
+}
+
+// TestEventJournalHistoryEnabledLater: the event history of a notifier and
+// a PubSub subscription to its events keep the events committed after they
+// were enabled, not those committed before and delivered later.
+func TestEventJournalHistoryEnabledLater(t *testing.T) {
+	s, _, src := alarmTestServer(t)
+	h := NewHistorian()
+	h.EnableEvents(src.ID(), 0)
+	s.SetHistorian(h)
+	j, release := asyncJournal(s)
+	ev := func(name string) *BaseEvent {
+		return &BaseEvent{EventID: []byte(name), EventType: ua.NewNumericNodeID(0, id.BaseEventType), Time: time.Now()}
+	}
+	require.NoError(t, s.EmitBaseEvent(src.ID(), ev("before")))
+	require.NoError(t, s.EnableEventHistory(src.ID(), EventHistoryOptions{}))
+	var got int
+	stop, err := serverEventSource{s}.SubscribeEvents(context.Background(),
+		&ua.PublishedEventsDataType{EventNotifier: src.ID(), SelectedFields: []*ua.SimpleAttributeOperand{{
+			TypeDefinitionID: ua.NewNumericNodeID(0, id.BaseEventType), BrowsePath: []*ua.QualifiedName{{Name: "EventType"}}, AttributeID: ua.AttributeIDValue}}},
+		func([]*ua.Variant) { got++ })
+	require.NoError(t, err)
+	defer stop()
+	require.NoError(t, s.EmitBaseEvent(src.ID(), ev("after")))
+	release()
+	j.waitIdle()
+	settle(s)
+	evs, _, st := h.ReadEvents(src.ID(), time.Time{}, time.Now().Add(time.Hour), 0, nil, nil)
+	require.Equal(t, ua.StatusOK, st)
+	require.Len(t, evs, 1)
+	require.Equal(t, "after", string(evs[0].EventID()))
+	require.Equal(t, 1, got)
 }

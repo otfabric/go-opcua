@@ -481,6 +481,7 @@ type pubsubEventSub struct {
 	events  *ua.PublishedEventsDataType
 	deliver func([]*ua.Variant)
 	like    likePatterns // those of the Filter
+	since   uint64       // the position of the journal when it subscribed
 }
 
 // serverEventSource delivers the events emitted with EmitBaseEvent.
@@ -490,7 +491,8 @@ func (e serverEventSource) SubscribeEvents(_ context.Context, ev *ua.PublishedEv
 	if ev == nil || ev.EventNotifier == nil {
 		return nil, errors.New("server: PublishedEvents without EventNotifier")
 	}
-	sub := &pubsubEventSub{events: ev, deliver: deliver}
+	// It gets the events committed after it subscribed (model_journal.go).
+	sub := &pubsubEventSub{events: ev, deliver: deliver, since: e.s.modelJournal().position()}
 	ps := &e.s.ps
 	ps.evMu.Lock()
 	if ps.evSubs == nil {
@@ -507,14 +509,15 @@ func (e serverEventSource) SubscribeEvents(_ context.Context, ev *ua.PublishedEv
 
 // forwardPubSubEvent hands an event emitted on a node to the PublishedEvents
 // whose EventNotifier is that node and whose filter it passes.
-func (s *Server) forwardPubSubEvent(nodeID *ua.NodeID, event *BaseEvent) {
+// seq is the sequence number of the record of the event in the journal.
+func (s *Server) forwardPubSubEvent(seq uint64, nodeID *ua.NodeID, event *BaseEvent) {
 	if nodeID == nil || event == nil {
 		return
 	}
 	s.ps.evMu.Lock()
 	var subs []*pubsubEventSub
 	for sub := range s.ps.evSubs {
-		if sub.events.EventNotifier.Equal(nodeID) {
+		if seq > sub.since && sub.events.EventNotifier.Equal(nodeID) {
 			subs = append(subs, sub)
 		}
 	}

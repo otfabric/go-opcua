@@ -119,7 +119,7 @@ func TestHistoryReadOfNodeDeletedWhileRead(t *testing.T) {
 			require.NoError(t, s.EnableEventHistory(obj.ID(), EventHistoryOptions{}))
 			h.EnableEvents(obj.ID(), 100)
 			for i := range 3 {
-				s.recordEventHistory(obj.ID(), &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType), SourceNode: obj.ID(),
+				s.recordEventHistory(s.modelJournal().position()+1, obj.ID(), &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType), SourceNode: obj.ID(),
 					Message: ua.NewLocalizedText("e"), Severity: uint16(i + 1), Time: time.Now()})
 			}
 			s.SetHistorian(hookedHistory{Historian: h, read: func() {
