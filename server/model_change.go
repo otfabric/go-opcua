@@ -179,10 +179,11 @@ func (n *Node) reportModelChange(verb ua.ModelChangeStructureVerbMask, nodes ...
 	if mc == nil {
 		return
 	}
+	// The update is committed also when a note panics or ends the goroutine.
+	defer mc.flush()
 	for _, o := range nodes {
 		mc.note(o, verb)
 	}
-	mc.flush()
 }
 
 // modelChanges collects the changes of one update. A nil *modelChanges
@@ -233,8 +234,11 @@ func (mc *modelChanges) noteStructure(n *Node) {
 	mc.base = true
 }
 
-// flush changes the NodeVersion of the nodes recorded that have one and
-// reports them in one ModelChangeEvent.
+// flush commits the update: it changes the library-managed NodeVersion of
+// the nodes recorded that have one and the ViewVersion of the Views the
+// update changes, and appends the events of the update to the commit
+// journal (model_journal.go), which delivers them. It runs no application
+// code and never blocks.
 func (mc *modelChanges) flush() {
 	if mc == nil || len(mc.nodes) == 0 {
 		return
@@ -259,14 +263,19 @@ func (mc *modelChanges) flush() {
 			Verb:         uint8(verb),
 		})
 	}
+	rec := &journalRecord{at: time.Now()}
 	if len(changes) > 0 {
-		list := make([]*ua.ExtensionObject, len(changes))
-		for i, c := range changes {
-			list[i] = ua.NewExtensionObject(c)
+		src := journalSource{node: ua.NewNumericNodeID(0, id.Server), kind: journalModel, gone: gone, base: mc.base}
+		if !mc.base {
+			src.changes = make([]*ua.ExtensionObject, len(changes))
+			for i, c := range changes {
+				src.changes[i] = ua.NewExtensionObject(c)
+			}
 		}
-		mc.s.emitEvent(ua.NewNumericNodeID(0, id.Server), modelChangeEvent(list, gone, mc.base), false)
+		rec.sources = append(rec.sources, src)
 	}
-	mc.reportToViews(changes, gone)
+	rec.sources = append(rec.sources, mc.viewSources(changes, gone)...)
+	mc.s.modelJournal().commit(rec)
 	mc.nodes, mc.verbs = nil, nil
 }
 
@@ -314,13 +323,14 @@ func affectedType(n *Node) *ua.NodeID {
 // notifies its monitored items.
 func (s *Server) bumpNodeVersion(vid *ua.NodeID) {
 	p := s.Node(vid)
-	if p == nil {
+	if p == nil || p.appValue() {
+		// A NodeVersion whose value is the application's (Node.SetValueFunc)
+		// is the application's: the server neither reads nor replaces it, and
+		// the application changes it for every change it makes.
 		return
 	}
 	func() {
-		// Two updates of one node must not both read the same version. The
-		// value function of p may be the application's
-		// (Node.SetValueFunc), which may panic or end the goroutine.
+		// Two updates of one node must not both read the same version.
 		s.nsMeta.versionMu.Lock()
 		defer s.nsMeta.versionMu.Unlock()
 		next := "1"
@@ -492,20 +502,21 @@ func (s *Server) semanticChange(p *Node) {
 	if owner == nil {
 		return
 	}
-	event := func() *BaseEvent {
-		ev := changeEvent(id.SemanticChangeEventType, "The semantics of a node changed")
-		ev.Fields = map[string]*ua.Variant{changesField: ua.MustVariant([]*ua.ExtensionObject{
-			ua.NewExtensionObject(&ua.SemanticChangeStructureDataType{Affected: owner.ID(), AffectedType: affectedType(owner)}),
-		})}
-		return ev
-	}
 	if m := s.monitoredItems(); m != nil {
 		m.semanticsChanged(owner.ID())
 	}
-	s.emitEvent(ua.NewNumericNodeID(0, id.Server), event(), false)
-	for _, view := range s.viewsWith(func(c *viewContent) bool { return c.hasNode(owner.ID()) }) {
-		s.emitViewEvent(view, event())
+	changes := []*ua.ExtensionObject{
+		ua.NewExtensionObject(&ua.SemanticChangeStructureDataType{Affected: owner.ID(), AffectedType: affectedType(owner)}),
 	}
+	rec := &journalRecord{at: time.Now(), sources: []journalSource{
+		{node: ua.NewNumericNodeID(0, id.Server), kind: journalSemantic, changes: changes},
+	}}
+	for _, view := range s.viewsWith(func(c *viewContent) bool { return c.hasNode(owner.ID()) }) {
+		if n := s.Node(view); n != nil {
+			rec.sources = append(rec.sources, journalSource{node: view, view: true, name: n.BrowseName().Name, kind: journalSemantic, changes: changes})
+		}
+	}
+	s.modelJournal().commit(rec)
 }
 
 // sourceChange reports a semantic change of the Property nid, and a change

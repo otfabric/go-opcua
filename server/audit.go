@@ -128,12 +128,17 @@ func (ac *RBACAccessController) CheckReceiveEventsFrom(_ context.Context, sess *
 // event: by the AccessController and, for the channel it uses, by the
 // AccessRestrictions of the notifier, the EventType and the SourceNode.
 func (s *Server) mayReceive(item *MonitoredItem, event *BaseEvent) bool {
+	return s.mayReceiveCtx(context.Background(), item, event)
+}
+
+// mayReceiveCtx is mayReceive with the AccessController asked under ctx.
+func (s *Server) mayReceiveCtx(ctx context.Context, item *MonitoredItem, event *BaseEvent) bool {
 	sess, sc := item.Sub.access()
 	ch := s.requestSecurity(sess, sc)
 	if item.Req != nil && item.Req.ItemToMonitor != nil && s.restrictionsOf(ch, item.Req.ItemToMonitor.NodeID) != ua.StatusOK {
 		return false
 	}
-	return s.mayReceiveEvent(context.Background(), sess, ch, event.EventType, event.SourceNode, event.audit)
+	return s.mayReceiveEvent(ctx, sess, ch, event.EventType, event.SourceNode, event.audit)
 }
 
 // mayReceiveEvent asks the AccessController whether sess may receive an event

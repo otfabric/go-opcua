@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.58.0
+
+| Change | What to do |
+|---|---|
+| server: GeneralModelChangeEvents, SemanticChangeEvents and the ModelChangeEvents of Views are delivered by a dispatcher of the server after the change is committed, in commit order, no longer on the goroutine of the change. An event can reach a MonitoredItem after the call that changed the address space returned. Under a burst the server merges the changes not yet delivered into one event per source, and past its bounds sends a BaseModelChangeEvent without Changes (Part 3 §9.32.5) | A client that refreshes its view of the address space on these events needs no change. A test that read the events right after a change waits for them: they arrive within the publishing interval as before, unless an `AccessController` or guard is slow to decide; one that does not decide within 5 seconds denies the event |
+| server: the server no longer reads or replaces the value function of a NodeVersion or ConfigurationVersion Property that the application set with `SetValueFunc`: the application owns that version and keeps it current. The server still advances the version it sets itself | Keep the version properties to the server (do not call `SetValueFunc` on them), or advance them in your value function when the model changes |
+
 ## To v1.54.0
 
 | Change | What to do |

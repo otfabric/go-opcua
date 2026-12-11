@@ -8,8 +8,14 @@ Revision 3.1 applies the maintainer's decisions on the qualified points
 and the conditions on WS3a (§17.1, §17.2). §17 maps each finding to the
 section that resolves it.
 
-Nothing in this document is implemented. It is the inventory and the plan
-that workstreams 2 to 8 implement, each in its own pull request.
+Implementation, one pull request per step: WS3a (`internal/callback`)
+shipped in v1.55.0, unused by the library. WS2a, the model-change commit
+journal of §6 (`server/model_journal.go`) with its per-subscription
+authorization stage, ships in v1.58.0: model and semantic change events
+are committed in order and delivered by a dispatcher with no library lock
+held, and an application-owned NodeVersion or ConfigurationVersion is no
+longer read or overwritten. Conditions, audits and the other emitters
+(WS2b) and workstreams 3b to 8 are not implemented yet.
 
 Target release: **v1.55.0**, which this work gates (§15). v1.54.0 to
 v1.54.2 were released independently of it (§12.2). v1.53.0 shipped

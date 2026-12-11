@@ -15,12 +15,15 @@ import (
 // changeRecorder is an event item on the Server Object that selects the
 // EventType and the Changes of the events.
 type changeRecorder struct {
+	s    *Server
 	sub  *Subscription
 	item *MonitoredItem
 }
 
 func recordChanges(t *testing.T, s *Server) *changeRecorder {
 	t.Helper()
+	// The events of the updates before the recorder are not its.
+	s.modelJournal().waitIdle()
 	sub := &Subscription{EventNotifyChannel: make(chan *ua.EventFieldList), shutdown: make(chan struct{})}
 	item := &MonitoredItem{ID: 77, Sub: sub, isEvent: true, evQueueSize: 100, Mode: ua.MonitoringModeReporting,
 		Req: &ua.MonitoredItemCreateRequest{
@@ -36,7 +39,7 @@ func recordChanges(t *testing.T, s *Server) *changeRecorder {
 	s.MonitoredItemService.Mu.Lock()
 	s.MonitoredItemService.Nodes[key] = append(s.MonitoredItemService.Nodes[key], item)
 	s.MonitoredItemService.Mu.Unlock()
-	return &changeRecorder{sub: sub, item: item}
+	return &changeRecorder{s: s, sub: sub, item: item}
 }
 
 // recorded is an event the recorder saw.
@@ -49,6 +52,8 @@ type recorded struct {
 // take returns the events recorded since the last call.
 func (r *changeRecorder) take(t *testing.T) []recorded {
 	t.Helper()
+	// The events of the updates so far are delivered by the journal.
+	r.s.modelJournal().waitIdle()
 	r.sub.evMu.Lock()
 	defer r.sub.evMu.Unlock()
 	var out []recorded
@@ -231,7 +236,7 @@ func TestModelChangeAttributes(t *testing.T) {
 
 	// A NodeVersion that is not a number starts again at 1.
 	p := s.Node(v.nodeVersionID())
-	p.SetValueFunc(func() *ua.DataValue { return DataValueFromValue("v7") })
+	require.NoError(t, p.SetAttribute(ua.AttributeIDValue, DataValueFromValue("v7")))
 	require.NoError(t, v.SetAttribute(ua.AttributeIDDataType, DataValueFromValue(ua.NewNumericExpandedNodeID(0, id.Float))))
 	require.Equal(t, "1", nodeVersion(t, s, v))
 	// A NodeVersion Property that is gone is not changed; the change is
