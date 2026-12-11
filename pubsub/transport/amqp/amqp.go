@@ -68,13 +68,14 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	iamqp "github.com/otfabric/go-opcua/internal/amqp"
 	"github.com/otfabric/go-opcua/internal/credentials"
@@ -138,7 +139,7 @@ type Conn struct {
 	client      *iamqp.Client
 	maxSize     int
 	contentType string
-	log         *slog.Logger
+	log         *callback.Logger
 
 	mu     sync.Mutex
 	closed bool
@@ -150,19 +151,18 @@ var _ transport.Connection = (*Conn)(nil)
 // backoff until ctx ends, except refusals a retry cannot fix (bad
 // credentials, ...), so ctx should carry a deadline.
 func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
+	// One lane for the transport and its client: their records in order.
+	cfg.Logger = callback.NewLogger(cfg.Logger).Slog()
 	opts, err := options(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("pubsub/transport/amqp: %w", err)
 	}
-	c := &Conn{maxSize: cfg.MaxMessageSize, log: cfg.Logger, contentType: ContentTypeUADP}
+	c := &Conn{maxSize: cfg.MaxMessageSize, log: callback.NewLogger(cfg.Logger), contentType: ContentTypeUADP}
 	if cfg.ProfileURI == transport.ProfileAMQPJSON {
 		c.contentType = ContentTypeJSON
 	}
 	if c.maxSize <= 0 {
 		c.maxSize = DefaultMaxMessageSize
-	}
-	if c.log == nil {
-		c.log = slog.New(slog.DiscardHandler)
 	}
 	if opts.MaxMessageSize == 0 {
 		// Room for the sections around the NetworkMessage.

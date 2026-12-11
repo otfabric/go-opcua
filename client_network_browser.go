@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/internal/mdns"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -44,7 +46,7 @@ type NetworkBrowserConfig struct {
 // hint, and the security of the connection is that of its certificates.
 type NetworkBrowser struct {
 	node *mdns.Node
-	log  *slog.Logger
+	log  *callback.Logger
 
 	mu     sync.Mutex
 	nextID uint32
@@ -72,7 +74,7 @@ func NewNetworkBrowser(cfg NetworkBrowserConfig) (*NetworkBrowser, error) {
 // newNetworkBrowser browses with conns. skipped are the errors of the
 // interfaces that are not used.
 func newNetworkBrowser(conns []mdns.PacketConn, skipped []error, cfg NetworkBrowserConfig) (*NetworkBrowser, error) {
-	b := &NetworkBrowser{log: cfg.Logger}
+	b := &NetworkBrowser{log: callback.NewLogger(cfg.Logger)}
 	if b.log == nil {
 		b.log = silentLogger()
 	}
@@ -83,7 +85,7 @@ func newNetworkBrowser(conns []mdns.PacketConn, skipped []error, cfg NetworkBrow
 		cfg.MaxServers = DefaultMaxServersOnNetwork
 	}
 	var err error
-	if b.node, err = mdns.New(mdns.Config{Conns: conns, Logger: b.log, MaxInstances: cfg.MaxServers}); err != nil {
+	if b.node, err = mdns.New(mdns.Config{Conns: conns, Logger: b.log.Slog(), MaxInstances: cfg.MaxServers}); err != nil {
 		return nil, fmt.Errorf("opcua: network browser: %w", err)
 	}
 	// The service types of Part 12 §C.1, Table C.1.

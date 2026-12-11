@@ -28,7 +28,16 @@ end of a channel or a session, like the actions of the server on a
 Condition, never wait and are not dropped for the bound of the events;
 they are bounded by the limits of channels, sessions and conditions and
 count against `WithMaxAuditsInFlight`, which only requests wait for.
-Workstreams 3b to 8 are not implemented yet.
+WS3b ships in v1.61.0: the library logs through `internal/callback.Logger`
+(§4.3): a level snapshot that the lane refreshes, owned and redacted
+records, one lane per logger and its derived loggers, `WithAttrs` and
+`WithGroup` applied in the lane, failures and drops counted and never
+logged, and the `slog.Default()` records of the codec through a logger of
+their own. The hot paths count by message (PubSub `Counters`, the server's
+`ResourceUsage` and limit reports); their per-message records are at Debug
+level and go through the lane like the others. The SecurityObserver and
+SessionObserver are not log handlers: the first has its queue (`internal/secobs`),
+the second is WS4. Workstreams 4 to 8 are not implemented yet.
 
 Target release: **v1.55.0**, which this work gates (§15). v1.54.0 to
 v1.54.2 were released independently of it (§12.2). v1.53.0 shipped
@@ -352,15 +361,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 1575 |
-| Under an internal lock (static or dispatch path) | 580 |
-| On an essential worker (static or dispatch path) | 654 |
-| Violating R1 | 543 |
-| Violating R2 | 904 |
-| R1? (lock only on a function-value path, or reach possible; review) | 460 |
-| R2? (reach possible; review) | 53 |
-| Reach possible: application code only through an interface or function-value call inside the standard library | 103 |
-| Category hand classified (kinds.go) | 1575 |
+| Application execution points | 899 |
+| Under an internal lock (static or dispatch path) | 322 |
+| On an essential worker (static or dispatch path) | 301 |
+| Violating R1 | 286 |
+| Violating R2 | 432 |
+| R1? (lock only on a function-value path, or reach possible; review) | 335 |
+| R2? (reach possible; review) | 52 |
+| Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
+| Category hand classified (kinds.go) | 899 |
 
 ### By category
 
@@ -370,7 +379,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 420 | 188 | 230 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 45 | 10 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 712 | 265 | 489 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 36 | 8 | 17 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 24 | 94 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
@@ -382,12 +391,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | isolated execution with deadline | 224 |
 | move out of lock; isolated decision + revalidation | 36 |
 | move out of lock; isolated execution with deadline | 196 |
-| move out of lock; observational lane | 265 |
+| move out of lock; observational lane | 8 |
 | move out of lock; post-commit dispatch | 10 |
 | move out of lock; staged persistence | 31 |
 | move out of lock; transport deadlines | 37 |
 | none (construction time) | 1 |
-| observational lane | 447 |
+| observational lane | 28 |
 | post-commit dispatch | 35 |
 | staged persistence | 33 |
 | transport deadlines | 182 |
@@ -396,11 +405,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
-| 2 | 37 | 16 | 18 |
-| 3 | 632 | 218 | 433 |
+| 2 | 29 | 8 | 10 |
+| 3 | 5 | 0 | 0 |
 | 4 | 318 | 120 | 130 |
 | 5 | 132 | 9 | 63 |
-| 6 | 142 | 82 | 87 |
+| 6 | 101 | 51 | 56 |
 | 7 | 314 | 98 | 173 |
 
 <!-- END generated -->

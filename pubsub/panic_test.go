@@ -101,15 +101,6 @@ func within(t *testing.T, f func()) {
 func TestRecoversLogPanic(t *testing.T) {
 	t.Parallel()
 	l := slog.New(panicHandler{})
-	s := safeHandler{h: panicHandler{}, panics: new(atomic.Uint64)}
-	require.Equal(t, s, s.WithAttrs(nil))
-	require.Equal(t, s, s.WithGroup("g"))
-	require.NoError(t, s.Handle(context.Background(), slog.Record{}))
-	require.False(t, s.Enabled(context.Background(), slog.LevelError))
-	require.Equal(t, uint64(4), s.panics.Load())
-	inner := slog.DiscardHandler
-	require.Equal(t, safeHandler{h: inner}, safeHandler{h: inner}.WithAttrs(nil))
-	require.Equal(t, safeHandler{h: inner}, safeHandler{h: inner}.WithGroup("g"))
 
 	f := publisherOnly(t, func(url string) *ua.PubSubConnectionDataType {
 		return AttachWriterGroups(memConnection("c", url, uint16(1)), WriterGroup("wg", 1, 20*time.Millisecond, DataSetWriter("w", 1, "pds")))

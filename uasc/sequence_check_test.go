@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/stretchr/testify/require"
@@ -58,7 +59,7 @@ func TestCheckSequenceNumber(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := &SecureChannel{cfg: &Config{SecurityPolicyURI: tt.policy, SecurityMode: tt.mode, Logger: testLogger}}
+			s := &SecureChannel{cfg: &Config{SecurityPolicyURI: tt.policy, SecurityMode: tt.mode, Logger: testLogger}, log: callback.NewLogger(testLogger)}
 			s.receivedAny = !tt.first
 			s.lastReceivedSequenceNumber.Store(tt.last)
 			err := s.checkSequenceNumber(tt.got)

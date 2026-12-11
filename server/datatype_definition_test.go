@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/nodeset"
@@ -393,7 +395,7 @@ func itoa(i int) string { return strconv.Itoa(i) }
 func importDefinitions(t *testing.T, doc []byte, at int) (*Server, uint16, *bytes.Buffer) {
 	t.Helper()
 	var log bytes.Buffer
-	s, err := New(SetLogger(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn}))))
+	s, err := New(SetLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn})})))
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = s.Close() })
 	for len(s.Namespaces()) < at {

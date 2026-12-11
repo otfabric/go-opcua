@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
@@ -126,7 +128,7 @@ func testManagedKeyCredentials(t *testing.T, ctrl server.AccessController) {
 			return roles
 		}),
 		server.WithAccessController(ctrl), server.WithAuditing(true),
-		server.WithSlogLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
+		server.WithSlogLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})})),
 		server.WithPubSub(pubsub.NewConfiguration(nil, conn), pubsub.WithRetryInterval(20*time.Millisecond)),
 		server.WithManagedKeyCredentials(func(_ context.Context, creds []server.KeyCredential) error {
 			saved = creds

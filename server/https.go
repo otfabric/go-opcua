@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/ua"
@@ -145,7 +147,7 @@ var (
 	errRequestEnded = stderrors.New("server: request ended before its turn")
 )
 
-func newVirtualChannel(sc *uasc.SecureChannel, logger *slog.Logger, timeout time.Duration, maxPending int) *virtualChannel {
+func newVirtualChannel(sc *uasc.SecureChannel, logger *callback.Logger, timeout time.Duration, maxPending int) *virtualChannel {
 	if maxPending <= 0 {
 		maxPending = defaultMaxPendingResponses
 	}
@@ -357,7 +359,7 @@ func newVirtualChannels(s *Server, modes map[string]ua.MessageSecurityMode) *vir
 // virtualConfig is the configuration of a channel without secure conversation,
 // with the application instance certificate in use now.
 func (s *serverConfig) virtualConfig(policy string, mode ua.MessageSecurityMode) *uasc.Config {
-	cfg := &uasc.Config{SecurityPolicyURI: policy, SecurityMode: mode, Logger: s.logger}
+	cfg := &uasc.Config{SecurityPolicyURI: policy, SecurityMode: mode, Logger: s.logger.Slog()}
 	if cert, key, ok := s.identityFor(policy); ok {
 		cfg.Certificate, cfg.LocalPrivateKey = s.withIssuers(cert), key
 	}

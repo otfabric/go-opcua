@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
@@ -163,7 +165,7 @@ func TestAudit_Panic(t *testing.T) {
 func TestRegisterServer_AuditEntries(t *testing.T) {
 	var logs bytes.Buffer
 	srv := discoveryServer(t, WithLocalDiscoveryServer(LDSAllowInsecureRegistration()),
-		SetLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+		SetLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&logs, nil)})))
 	svc := &DiscoveryService{srv: srv}
 	register := func(rs *ua.RegisteredServer) string {
 		logs.Reset()

@@ -4,9 +4,10 @@ package server
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 	"sync/atomic"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 )
 
 // LimitKind names what the server did when one of its limits was reached:
@@ -268,7 +269,7 @@ type limitCounters struct {
 
 // newLimitCounters returns the counters of a server whose WithMetrics value
 // is m and whose logger is l (nil: none).
-func newLimitCounters(m ServerMetrics, l *slog.Logger) *limitCounters {
+func newLimitCounters(m ServerMetrics, l *callback.Logger) *limitCounters {
 	c := &limitCounters{}
 	if rm, ok := m.(ResourceMetrics); ok {
 		if l == nil {
@@ -326,7 +327,7 @@ type limitReport struct {
 // limit has no goroutine for it.
 type limitReports struct {
 	hook   ResourceMetrics
-	logger *slog.Logger
+	logger *callback.Logger
 	// dropped counts the calls not made because the queue was full.
 	dropped atomic.Uint64
 
@@ -498,6 +499,14 @@ type ResourceUsage struct {
 	// Auditing is the auditing state ([Server.AuditingStatus]).
 	Auditing AuditingState
 
+	// LogRecordsDropped is the log records the lane of the logger
+	// (SetLogger) had no room for; LogHandlerFailures the calls of its
+	// handler that panicked, ended their goroutine or returned an error.
+	// The server never waits for the handler: it runs on a goroutine of its
+	// own, and its failures are counted, never logged.
+	LogRecordsDropped  uint64
+	LogHandlerFailures uint64
+
 	// Subscriptions are all subscriptions (WithMaxSubscriptions), the
 	// OrphanedSubscriptions of them those whose session has ended: they
 	// live until their lifetime expires or a client transfers them.
@@ -543,6 +552,8 @@ func (s *Server) ResourceUsage() ResourceUsage {
 	}
 	u.RequestsInFlight, u.RequestBytesInFlight, u.AuditsInFlight = s.inflight.usage()
 	u.Auditing = s.AuditingStatus().State
+	ls := s.cfg.logger.Stats()
+	u.LogRecordsDropped, u.LogHandlerFailures = ls.Dropped, ls.Panics+ls.Exits+ls.Failures
 
 	sessions := s.sb.all()
 	live := make(map[*session]bool, len(sessions))

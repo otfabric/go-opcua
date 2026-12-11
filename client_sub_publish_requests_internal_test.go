@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
@@ -103,7 +105,7 @@ func TestPublish_TooManyPublishRequestsLowersLimit(t *testing.T) {
 func TestPublish_DeletesOrphanSubscription(t *testing.T) {
 	var logs bytes.Buffer
 	c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity(),
-		WithLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+		WithLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})})))
 	require.NoError(t, err)
 	c.setSession(&Session{})
 	c.subCreatesLost.Store(1)

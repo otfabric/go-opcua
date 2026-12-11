@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -177,7 +179,7 @@ func TestMonitorObserverExits(t *testing.T) {
 	var exits atomic.Bool
 	exits.Store(true)
 	found := make(chan struct{}, 16)
-	m, err := New(Options{Dialer: offline{}, ApplicationURI: cmURI, Logger: slog.New(slog.NewTextHandler(logs, nil)),
+	m, err := New(Options{Dialer: offline{}, ApplicationURI: cmURI, Logger: slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(logs, nil)}),
 		Observer: ObserverFunc(func(e Event) {
 			if e.Kind != EventMonitor {
 				return

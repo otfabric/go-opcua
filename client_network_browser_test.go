@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/internal/mdns"
 	"github.com/otfabric/go-opcua/internal/testhook"
@@ -115,7 +117,7 @@ func TestNewNetworkBrowser(t *testing.T) {
 
 	var logs bytes.Buffer
 	b, err := opcua.TestingNewNetworkBrowser([]mdns.PacketConn{mdns.NewMemNetwork().Conn()}, []error{errors.New("down")},
-		opcua.NetworkBrowserConfig{Logger: slog.New(slog.NewTextHandler(&logs, nil)), MaxServers: 1})
+		opcua.NetworkBrowserConfig{Logger: slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&logs, nil)}), MaxServers: 1})
 	require.NoError(t, err)
 	require.NoError(t, b.Close())
 	require.Contains(t, logs.String(), "interface not used")

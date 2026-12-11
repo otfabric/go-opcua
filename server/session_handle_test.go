@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -40,7 +42,7 @@ func TestSessionHandle(t *testing.T) {
 }
 
 func TestServerSession(t *testing.T) {
-	srv := &Server{sb: newSessionBroker(slog.New(slog.DiscardHandler))}
+	srv := &Server{sb: newSessionBroker(callback.NewLogger(slog.New(slog.DiscardHandler)))}
 	s := srv.sb.NewSession()
 
 	require.Nil(t, srv.Session(nil))

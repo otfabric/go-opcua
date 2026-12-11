@@ -199,7 +199,7 @@ func (p *PubSub) connectionConfig(c *connection, url, iface string) (openConfig,
 		ProfileURI: c.cfg.TransportProfileURI,
 		URL:        url,
 		Interface:  iface,
-		Logger:     p.log,
+		Logger:     p.log.Slog(),
 	}}
 	if len(c.cfg.ConnectionProperties) > 0 {
 		cfg.Properties = connectionProperties(c.cfg.ConnectionProperties)

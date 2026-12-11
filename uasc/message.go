@@ -4,8 +4,9 @@ package uasc
 
 import (
 	"fmt"
-	"log/slog"
 	"math"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/ua"
@@ -190,7 +191,7 @@ func (m *Message) encodeChunks(maxBodySize, maxMessageSize, maxChunkCount uint32
 	// maxBodySize can be 0 if the channel instance is not yet fully negotiated
 	// (e.g. during OPN exchange). Default to 4096 to avoid division by zero.
 	if maxBodySize == 0 {
-		slog.Default().Warn("maxBodySize == 0, defaulting to 4096")
+		callback.DefaultLogger().Warn("maxBodySize == 0, defaulting to 4096")
 		maxBodySize = 1 << 12
 	}
 

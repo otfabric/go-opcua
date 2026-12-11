@@ -48,7 +48,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"net"
 	"net/netip"
@@ -59,6 +58,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/internal/goid"
@@ -94,7 +95,7 @@ func init() {
 // Conn is a UDP PubSub connection.
 type Conn struct {
 	cfg     transport.Config
-	log     *slog.Logger
+	log     *callback.Logger
 	dest    netip.AddrPort // invalid: cannot send
 	group   bool
 	bcast   bool
@@ -127,10 +128,7 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Conn{cfg: cfg, log: cfg.Logger, ttl: 1, loop: true}
-	if c.log == nil {
-		c.log = slog.New(slog.DiscardHandler)
-	}
+	c := &Conn{cfg: cfg, log: callback.NewLogger(cfg.Logger), ttl: 1, loop: true}
 	// One byte on the wire, and of the socket option of some systems.
 	if cfg.MulticastTTL > math.MaxUint8 {
 		return nil, fmt.Errorf("pubsub/transport/udp: MulticastTTL %d is above %d", cfg.MulticastTTL, math.MaxUint8)

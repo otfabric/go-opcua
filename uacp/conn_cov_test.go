@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
@@ -157,11 +159,11 @@ func TestHandshake_UnexpectedMessageType(t *testing.T) {
 func TestDialer_LogsAndErrors(t *testing.T) {
 	var logs bytes.Buffer
 	var mu sync.Mutex
-	logger := slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+	logger := slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		return logs.Write(p)
-	}), &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}), &slog.HandlerOptions{Level: slog.LevelDebug})})
 	logged := func() string {
 		mu.Lock()
 		defer mu.Unlock()

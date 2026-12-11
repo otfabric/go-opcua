@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -23,7 +24,8 @@ func TestServerConfigOptions(t *testing.T) {
 	require.Equal(t, "OTFabric", srv.cfg.manufacturerName)
 	require.Equal(t, "go-opcua", srv.cfg.productName)
 	require.Equal(t, "1.0", srv.cfg.softwareVersion)
-	require.Equal(t, logger, srv.cfg.logger)
+	require.Same(t, srv.cfg.logger, callback.NewLogger(srv.cfg.logger.Slog()), "the logger of logger")
+	require.NotNil(t, srv.cfg.logger)
 }
 
 func TestServerConfigEnableSecurityAndAuth(t *testing.T) {

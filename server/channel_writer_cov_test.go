@@ -149,7 +149,7 @@ func newCWPair(t *testing.T, timeout time.Duration, maxPending int) *cwPair {
 	sconn := a.c
 
 	scfg := defaultChannelConfig()
-	scfg.Logger = silentLogger()
+	scfg.Logger = silentLogger().Slog()
 	ssc, err := uasc.NewServerSecureChannel(endpoint, sconn, scfg, make(chan error, 1), 1, 1, 1)
 	require.NoError(t, err)
 	csc, err := uasc.NewSecureChannel(endpoint, cconn, &uasc.Config{
@@ -157,7 +157,7 @@ func newCWPair(t *testing.T, timeout time.Duration, maxPending int) *cwPair {
 		SecurityMode:      ua.MessageSecurityModeNone,
 		Lifetime:          uint32(time.Hour / time.Millisecond),
 		RequestTimeout:    30 * time.Second,
-		Logger:            silentLogger(),
+		Logger:            silentLogger().Slog(),
 	}, make(chan error, 1))
 	require.NoError(t, err)
 
@@ -294,7 +294,7 @@ var invalidNodeID = func() ua.NodeID {
 
 func TestChannelWriterCov_Defaults(t *testing.T) {
 	w := newChannelWriter(nil, nil, nil, 0, 0)
-	require.NotNil(t, w.logger)
+	require.Nil(t, w.logger, "the default discards")
 	require.Equal(t, defaultResponseWriteTimeout, w.timeout)
 	require.Equal(t, defaultMaxPendingResponses, cap(w.slots))
 	require.Equal(t, defaultMaxPendingResponses+publishBacklog, cap(w.queue))
@@ -562,7 +562,7 @@ func TestChannelWriterCov_NoActiveToken(t *testing.T) {
 	require.NotNil(t, sconn)
 
 	scfg := defaultChannelConfig()
-	scfg.Logger = silentLogger()
+	scfg.Logger = silentLogger().Slog()
 	ssc, err := uasc.NewServerSecureChannel("opc.tcp://"+l.Addr().String(), sconn, scfg, make(chan error, 1), 1, 1, 1)
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = ssc.Close() })

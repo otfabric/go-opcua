@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -14,7 +16,7 @@ import (
 // are sent again, the newest of them when there are many.
 func TestPendingAcksBounded(t *testing.T) {
 	c := newNotifyTestClient(t)
-	c.cfg.logger = slog.Default()
+	c.cfg.logger = callback.NewLogger(slog.Default())
 	const rounds = 10_000
 	ack := func(i int) *ua.SubscriptionAcknowledgement {
 		return &ua.SubscriptionAcknowledgement{SubscriptionID: 1, SequenceNumber: uint32(i + 1)}

@@ -911,8 +911,10 @@ func TestOptions(t *testing.T) {
 			} else {
 				require.Nil(t, cfg.stateFunc)
 			}
-			// Logger is not comparable via reflect.DeepEqual, so we verify it's set and clear for comparison.
-			require.NotNil(t, cfg.logger)
+			// A logger is not compared: the default discards (nil).
+			if !strings.HasPrefix(tt.name, "WithLogger") {
+				require.Nil(t, cfg.logger)
+			}
 			cfg.logger = nil
 
 			// certValidator contains *x509.CertPool and []*x509.Certificate which

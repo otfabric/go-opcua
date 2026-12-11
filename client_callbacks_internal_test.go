@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/errors"
@@ -42,7 +44,7 @@ func (b *syncBuffer) String() string {
 func callbackClient(t *testing.T, opts ...Option) (*Client, *syncBuffer) {
 	t.Helper()
 	logs := &syncBuffer{}
-	c, err := NewClient("opc.tcp://localhost:4840", append([]Option{InsecureNoSecurity(), WithLogger(slog.New(slog.NewTextHandler(logs, nil)))}, opts...)...)
+	c, err := NewClient("opc.tcp://localhost:4840", append([]Option{InsecureNoSecurity(), WithLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(logs, nil)}))}, opts...)...)
 	require.NoError(t, err)
 	return c, logs
 }

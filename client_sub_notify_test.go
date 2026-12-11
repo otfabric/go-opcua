@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/assert"
@@ -192,7 +194,7 @@ func TestNotifyAllSubscriptionsOfError(t *testing.T) {
 func TestHandleAcksNeedsSubMuxLock(t *testing.T) {
 	t.Parallel()
 	c := newNotifyTestClient(t)
-	c.cfg.logger = slog.Default()
+	c.cfg.logger = callback.NewLogger(slog.Default())
 	ackOK := &ua.SubscriptionAcknowledgement{SubscriptionID: 1, SequenceNumber: 1}
 	ackRetry := &ua.SubscriptionAcknowledgement{SubscriptionID: 1, SequenceNumber: 2}
 	ackBadSub := &ua.SubscriptionAcknowledgement{SubscriptionID: 9, SequenceNumber: 3}

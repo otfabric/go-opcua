@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -73,7 +75,7 @@ func (p *plainGuard) CheckCall(ctx context.Context, s *Session, oid, mid *ua.Nod
 
 func TestGuards(t *testing.T) {
 	var logs bytes.Buffer
-	srv, err := New(InsecureNoSecurity(), EndPoint("localhost", 4840), SetLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+	srv, err := New(InsecureNoSecurity(), EndPoint("localhost", 4840), SetLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&logs, nil)})))
 	require.NoError(t, err)
 	ctx := context.Background()
 	a, b := ua.NewNumericNodeID(1, 1), ua.NewNumericNodeID(1, 2)

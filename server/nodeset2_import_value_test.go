@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/nodeset"
 	"github.com/otfabric/go-opcua/ua"
@@ -256,7 +258,7 @@ const rangeNodeSet = `<?xml version="1.0" encoding="utf-8"?>
 func TestImportNodeSetXML_OutOfRange(t *testing.T) {
 	srv := newTestServer()
 	var logs bytes.Buffer
-	srv.cfg.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	srv.cfg.logger = callback.NewLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&logs, nil)}))
 	require.NoError(t, srv.ImportNodeSetXML([]byte(rangeNodeSet)))
 
 	value := func(i uint32, a ua.AttributeID) (any, bool) {

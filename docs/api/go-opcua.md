@@ -1058,6 +1058,22 @@ func (c *Client) LoadDataTypes(ctx context.Context, dataTypeIDs ...*ua.NodeID) e
 
 LoadDataTypes reads the DataTypeDefinition of the DataTypes dataTypeIDs, and of the DataTypes of their fields, from the server into [Client.DynamicTypes](#func-client-dynamictypes). A DataType without a StructureDefinition or EnumDefinition is resolved to the built-in type of its supertypes (OPC 10000-3 §5.8.2). It returns the first DataType it could not resolve; the others are added.
 
+#### func (Client) LogHandlerFailures
+
+```go
+func (c *Client) LogHandlerFailures() uint64
+```
+
+LogHandlerFailures is the number of calls of the handler of the logger (WithLogger) that panicked, ended their goroutine or returned an error. They are counted, never logged.
+
+#### func (Client) LogRecordsDropped
+
+```go
+func (c *Client) LogRecordsDropped() uint64
+```
+
+LogRecordsDropped is the number of log records the lane of the logger (WithLogger) had no room for. The client never waits for the handler: it runs on a goroutine of its own.
+
 #### func (Client) MethodArguments
 
 ```go

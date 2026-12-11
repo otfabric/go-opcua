@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil"
@@ -774,11 +776,11 @@ func TestSecurity_OnlyEnabledSecurityAccepted(t *testing.T) {
 func TestSecurity_NoValidatorRejects(t *testing.T) {
 	var logBuf bytes.Buffer
 	var logMu sync.Mutex
-	logger := slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+	logger := slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
 		logMu.Lock()
 		defer logMu.Unlock()
 		return logBuf.Write(p)
-	}), nil))
+	}), nil)})
 	_, url := newServer(t,
 		server.SetLogger(logger),
 		server.EnableAuthMode(ua.UserTokenTypeUserName),

@@ -8,15 +8,15 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | | Sites |
 |---|---:|
-| Application execution points | 1575 |
-| Under an internal lock (static or dispatch path) | 580 |
-| On an essential worker (static or dispatch path) | 654 |
-| Violating R1 | 543 |
-| Violating R2 | 904 |
-| R1? (lock only on a function-value path, or reach possible; review) | 460 |
-| R2? (reach possible; review) | 53 |
-| Reach possible: application code only through an interface or function-value call inside the standard library | 103 |
-| Category hand classified (kinds.go) | 1575 |
+| Application execution points | 899 |
+| Under an internal lock (static or dispatch path) | 322 |
+| On an essential worker (static or dispatch path) | 301 |
+| Violating R1 | 286 |
+| Violating R2 | 432 |
+| R1? (lock only on a function-value path, or reach possible; review) | 335 |
+| R2? (reach possible; review) | 52 |
+| Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
+| Category hand classified (kinds.go) | 899 |
 
 ## By category
 
@@ -26,7 +26,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 420 | 188 | 230 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 45 | 10 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 712 | 265 | 489 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 36 | 8 | 17 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 24 | 94 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
@@ -38,12 +38,12 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | isolated execution with deadline | 224 |
 | move out of lock; isolated decision + revalidation | 36 |
 | move out of lock; isolated execution with deadline | 196 |
-| move out of lock; observational lane | 265 |
+| move out of lock; observational lane | 8 |
 | move out of lock; post-commit dispatch | 10 |
 | move out of lock; staged persistence | 31 |
 | move out of lock; transport deadlines | 37 |
 | none (construction time) | 1 |
-| observational lane | 447 |
+| observational lane | 28 |
 | post-commit dispatch | 35 |
 | staged persistence | 33 |
 | transport deadlines | 182 |
@@ -52,11 +52,11 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
-| 2 | 37 | 16 | 18 |
-| 3 | 632 | 218 | 433 |
+| 2 | 29 | 8 | 10 |
+| 3 | 5 | 0 | 0 |
 | 4 | 318 | 120 | 130 |
 | 5 | 132 | 9 | 63 |
-| 6 | 142 | 82 | 87 |
+| 6 | 101 | 51 | 56 |
 | 7 | 314 | 98 | 173 |
 
 ## Locks held at application execution points
@@ -65,98 +65,88 @@ Static or dispatch paths only.
 
 | Lock | Sites | Categories reached |
 |---|---:|---|
-| `uafx/fxserver.Connections.call` | 140 | authorization, data provider, notification, observational, persistence, transport |
-| `server.Server.importMu` | 107 | authorization, data provider, observational |
-| `opcua.Client.deliverMu` | 104 | authorization, data provider, observational, transport |
-| `server.pubsubState.txn` | 101 | authorization, data provider, notification, observational, persistence, transport |
-| `opcua.Client.subMux` | 93 | authorization, data provider, observational, transport |
-| `monitor.Subscription.mu` | 76 | authorization, data provider, observational, transport |
-| `opcua.Session.activateMu` | 76 | authorization, data provider, observational, transport |
-| `gds.PullClient.mu` | 75 | authorization, data provider, observational, transport |
-| `opcua.dynamicTypes.mu` | 75 | authorization, data provider, observational, transport |
-| `server.Server.serviceMu` | 71 | authorization, data provider, observational, transport |
-| `server.FileDirectory.mu` | 68 | authorization, data provider, observational |
-| `server.keyCredentials.change` | 68 | authorization, data provider, observational, transport |
-| `uafx/fxserver.persistence.mu` | 68 | authorization, data provider, observational, persistence, transport |
-| `gds/gdsserver.GDS.mu` | 66 | authorization, data provider, observational, persistence, transport |
-| `uafx/fxserver.ConnectionManager.amu` | 65 | authorization, data provider, observational |
-| `uafx/fxserver.ConnectionManager.mu` | 62 | authorization, data provider, observational, persistence, transport |
-| `server.Condition.emitMu` | 60 | authorization, data provider, observational |
-| `server.certAlarms.evalMu` | 60 | authorization, data provider, observational |
-| `server.groupState.evalMu` | 60 | authorization, data provider, observational |
-| `server.pubsubState.mu` | 56 | authorization, data provider, observational |
-| `server.RoleSet.opMu` | 52 | authorization, data provider, observational, persistence, transport |
-| `server.Node.valueMu` | 50 | authorization, data provider, observational |
-| `server.serverDiagnostics.mu` | 47 | authorization, data provider, observational |
-| `uasc.channelInstance.Mutex` | 46 | authorization, data provider, observational, transport |
-| `server.pushManager.mu` | 45 | authorization, data provider, observational, persistence |
-| `uafx/fxserver.Connections.health` | 44 | authorization, data provider, observational |
-| `server.SecurityKeyService.mu` | 43 | authorization, data provider, observational |
-| `server.namespaceMeta.mu` | 42 | authorization, data provider, observational |
-| `uafx/fxserver.Connections.mu` | 42 | authorization, data provider, observational |
-| `uasc.SecureChannel.sendGate` | 42 | authorization, data provider, observational, transport |
-| `server.Server.histSetMu` | 40 | authorization, data provider, observational |
-| `uasc.SecureChannel.openingMu` | 40 | authorization, data provider, observational, transport |
-| `pubsub.PubSub.mu` | 34 | data provider, observational, transport |
-| `server.TrustListObject.mu` | 33 | authorization, data provider, notification, observational |
-| `uafx/fxcm.Manager.sksStep` | 21 | observational, persistence, transport |
-| `opcua.Client.trustMu` | 18 | authorization, data provider, observational |
+| `uafx/fxserver.Connections.call` | 74 | authorization, data provider, notification, persistence, transport |
+| `server.pubsubState.txn` | 59 | authorization, data provider, notification, persistence, transport |
+| `gds.PullClient.mu` | 53 | authorization, data provider, observational, transport |
+| `monitor.Subscription.mu` | 53 | authorization, data provider, observational, transport |
+| `opcua.Client.deliverMu` | 53 | authorization, data provider, observational, transport |
+| `opcua.Client.subMux` | 53 | authorization, data provider, observational, transport |
+| `opcua.Session.activateMu` | 53 | authorization, data provider, transport |
+| `opcua.dynamicTypes.mu` | 53 | authorization, data provider, observational, transport |
+| `gds/gdsserver.GDS.mu` | 48 | authorization, data provider, persistence, transport |
+| `server.Server.importMu` | 48 | authorization, data provider |
+| `server.Server.serviceMu` | 47 | authorization, data provider, observational, transport |
+| `server.keyCredentials.change` | 46 | authorization, data provider, transport |
+| `server.FileDirectory.mu` | 45 | authorization, data provider |
+| `server.Condition.emitMu` | 42 | authorization, data provider |
+| `server.groupState.evalMu` | 42 | authorization, data provider |
+| `server.certAlarms.evalMu` | 41 | authorization, data provider |
+| `uafx/fxserver.ConnectionManager.amu` | 40 | authorization, data provider |
+| `uafx/fxserver.ConnectionManager.mu` | 33 | authorization, data provider, observational, persistence, transport |
+| `uafx/fxserver.persistence.mu` | 33 | authorization, data provider, persistence, transport |
+| `server.RoleSet.opMu` | 32 | authorization, data provider, persistence, transport |
+| `server.pushManager.mu` | 32 | authorization, data provider, persistence |
+| `server.Node.valueMu` | 31 | authorization, data provider |
+| `server.pubsubState.mu` | 31 | authorization, data provider |
+| `uasc.SecureChannel.openingMu` | 31 | authorization, data provider, transport |
+| `uasc.SecureChannel.sendGate` | 31 | authorization, data provider, transport |
+| `uasc.channelInstance.Mutex` | 31 | authorization, data provider, transport |
+| `server.serverDiagnostics.mu` | 28 | authorization, data provider |
+| `server.SecurityKeyService.mu` | 25 | authorization, data provider |
+| `server.TrustListObject.mu` | 25 | authorization, data provider, notification |
+| `uafx/fxserver.Connections.health` | 25 | authorization, data provider |
+| `uafx/fxserver.Connections.mu` | 25 | authorization, data provider |
+| `server.namespaceMeta.mu` | 24 | authorization, data provider |
+| `server.Server.histSetMu` | 23 | authorization, data provider |
 | `server.Condition.mu` | 18 | authorization, data provider |
-| `uafx/fxcm.persistence.mu` | 18 | data provider, observational, persistence, transport |
-| `uafx/fxcm.set.mu` | 18 | data provider, observational, persistence, transport |
-| `pubsub/security.KeyPusher.mu` | 16 | data provider, observational, persistence, transport |
-| `server.MonitoredItemService.Mu` | 16 | data provider, observational |
 | `internal/appcert.mu` | 15 | data provider, transport |
-| `pubsub/security.KeyService.mu` | 15 | data provider, notification, observational, persistence, transport |
-| `server.pubsubState.background` | 15 | authorization, data provider, observational, persistence |
-| `server.SubscriptionService.Mu` | 14 | data provider, observational, transport |
-| `pubsub/uadp.rawTypes.mu` | 10 | data provider, observational |
-| `server.configFile.mu` | 10 | authorization, data provider, observational |
+| `opcua.Client.trustMu` | 14 | authorization, data provider |
+| `pubsub/security.KeyPusher.mu` | 13 | data provider, persistence, transport |
+| `pubsub.PubSub.mu` | 12 | data provider, transport |
+| `pubsub/security.KeyService.mu` | 12 | data provider, notification, persistence, transport |
+| `server.SubscriptionService.Mu` | 10 | data provider, transport |
 | `server.httpsServer.mu` | 10 | data provider |
 | `server.sessionObs.mu` | 10 | data provider, transport |
+| `server.MonitoredItemService.Mu` | 9 | data provider |
 | `server.serverConfig.idMu` | 9 | data provider |
-| `uafx/fxcm.Manager.mu` | 8 | data provider, observational |
-| `server.fileHandle.mu` | 7 | data provider, observational |
-| `pubsub.nonceTracker.mu` | 6 | data provider, observational |
+| `uafx/fxcm.Manager.sksStep` | 8 | persistence, transport |
 | `pubsub/sksstore.Store.mu` | 6 | persistence, transport |
-| `server.Subscription.evMu` | 6 | authorization, data provider, observational |
-| `server.discoveryManager.annMu` | 6 | observational |
+| `server.fileHandle.mu` | 6 | data provider |
 | `server/pubsubstore.Store.mu` | 6 | persistence, transport |
 | `server/pushstore.Store.mu` | 6 | persistence, transport |
 | `server/rolestore.Store.mu` | 6 | persistence, transport |
-| `(*uafx/fxcm.Manager).verifyLoop.mu` | 5 | observational |
 | `internal/websocket.Conn.wmu` | 5 | authorization, transport |
+| `pubsub/uadp.rawTypes.mu` | 5 | data provider |
 | `uafx/fxstore.Domain.mu` | 5 | persistence, transport |
-| `server.Historian.mu` | 4 | authorization, observational |
-| `server.Server.mu` | 4 | data provider, observational |
-| `server.wssJSONConn.wmu` | 4 | authorization, observational, transport |
-| `uafx/fxcm.persistence.owedMu` | 4 | observational |
-| `uafx/fxcm.set.monitorMu` | 4 | observational |
-| `uafx/fxserver.Log.mu` | 4 | data provider, observational |
-| `internal/amqp.Client.mu` | 3 | observational |
+| `pubsub.nonceTracker.mu` | 4 | data provider |
+| `server.pubsubState.background` | 4 | authorization, data provider, persistence |
+| `uafx/fxcm.persistence.mu` | 4 | data provider, persistence, transport |
+| `uafx/fxcm.set.mu` | 4 | data provider, persistence, transport |
 | `internal/websocket.Conn.dlmu` | 3 | transport |
-| `pubsub/sks.Puller.mu` | 3 | data provider, observational |
+| `server.Server.mu` | 3 | data provider |
+| `server.Subscription.evMu` | 3 | authorization, data provider |
 | `server.cpMemory.mu` | 3 | authorization |
 | `server.cpStore.mu` | 3 | authorization |
-| `server.retransmissionQueue.mu` | 3 | observational |
-| `uafx/fxcm.Manager.obs.mu` | 3 | observational |
-| `internal/mdns.Node.mu` | 2 | observational |
+| `server.wssJSONConn.wmu` | 3 | authorization, transport |
 | `server.MapNamespace.Mu` | 2 | data provider |
-| `server.Node.mu` | 2 | data provider, observational |
-| `server.discoveryManager.mu` | 2 | observational |
+| `server.configFile.mu` | 2 | authorization, data provider |
 | `server.httpConns.mu` | 2 | transport |
 | `server.namespaceMeta.versionMu` | 2 | data provider |
 | `uacp.ReverseListener.mu` | 2 | transport |
-| `internal/mqtt.Client.mu` | 1 | observational |
+| `(*uafx/fxcm.Manager).verifyLoop.mu` | 1 | observational |
 | `opcua.Client.connMu` | 1 | transport |
+| `pubsub/sks.Puller.mu` | 1 | data provider |
 | `pubsub/transport/udp.Conn.mu` | 1 | transport |
-| `server.channelBroker.mu` | 1 | observational |
+| `server.Historian.mu` | 1 | authorization |
+| `server.Node.mu` | 1 | data provider |
 | `server.handshakeLimiter.mu` | 1 | data provider |
 | `server.wssJSONConn.mu` | 1 | transport |
-| `server.wssJSONServer.mu` | 1 | observational |
 | `uacp.Conn.openMu` | 1 | transport |
+| `uafx/fxcm.Manager.mu` | 1 | data provider |
+| `uafx/fxcm.Manager.obs.mu` | 1 | observational |
+| `uafx/fxcm.set.monitorMu` | 1 | observational |
+| `uafx/fxserver.Log.mu` | 1 | data provider |
 | `uafx/fxstore.FileStore.mu` | 1 | transport |
-| `uasc.SecureChannel.instancesMu` | 1 | observational |
 
 ## Lock regions reaching application code
 
@@ -164,153 +154,108 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 
 | Lock | Taken at | R1 sites | Workstreams |
 |---|---|---:|---|
-| `server.Server.importMu` | server/nodeset2_import.go:46 locked in (*server.Server).ImportNodeSetXML | 107 | 2 3 4 7 |
-| `opcua.Client.deliverMu` | client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo | 83 | 3 4 5 7 |
-| `opcua.Client.subMux` | client_sub.go:240 locked in (*opcua.Client).recreateSubscription | 78 | 3 4 5 7 |
-| `gds.PullClient.mu` | gds/pull.go:53 locked in (*gds.PullClient).Namespace | 69 | 3 4 5 7 |
-| `opcua.dynamicTypes.mu` | client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic | 68 | 3 4 5 7 |
-| `opcua.Session.activateMu` | client.go:2143 locked in (*opcua.Client).sendActivateSession | 67 | 3 4 5 7 |
-| `server.Server.serviceMu` | server/service_handlers.go:155 locked in (*server.Server).serve | 66 | 2 3 4 7 |
-| `uafx/fxserver.ConnectionManager.amu` | uafx/fxserver/cm.go:677 locked in (*uafx/fxserver.ConnectionManager).drain | 61 | 2 3 4 7 |
-| `monitor.Subscription.mu` | monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems | 56 | 3 5 7 |
-| `uafx/fxserver.Connections.call` | uafx/fxserver/restore.go:858 locked in (*uafx/fxserver.Connections).RetryRestore | 56 | 2 3 4 5 6 7 |
-| `server.certAlarms.evalMu` | server/push_alarms.go:212 locked in (*server.certAlarms).evaluate | 55 | 2 3 4 7 |
-| `server.pubsubState.txn` | server/pubsub_group_version.go:89 locked in (*server.Server).HoldPubSubConfiguration | 46 | 2 3 4 5 6 7 |
-| `uafx/fxserver.Connections.health` | uafx/fxserver/endpoint.go:379 locked in (*uafx/fxserver.Connections).writeHealth | 44 | 2 3 4 |
-| `server.FileDirectory.mu` | server/file_directory.go:456 locked in (*server.FileDirectory).delete$1 | 43 | 2 3 4 |
-| `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:697 locked in (*uafx/fxserver.ConnectionManager).apply | 42 | 2 3 4 7 |
-| `server.Node.valueMu` | server/write_value.go:78 locked in (*server.Server).updateNodeValue | 41 | 2 3 4 |
-| `server.RoleSet.opMu` | server/roleset.go:1078 locked in (*server.RoleSet).removeRole$1 | 41 | 2 3 4 |
-| `server.namespaceMeta.mu` | server/roleset.go:1166 locked in (*server.Server).deleteRolePermissions | 41 | 2 3 4 |
-| `server.Server.histSetMu` | server/historian.go:200 locked in (*server.Server).SetHistorian | 40 | 2 3 4 |
-| `server.groupState.evalMu` | server/alarms_groups.go:203 locked in (*server.Server).RemoveAlarmGroup | 39 | 2 3 4 |
-| `server.keyCredentials.change` | server/pubsub_credentials_push.go:442 locked in (*server.pubsubModel).deleteCredential | 39 | 2 3 4 |
-| `server.serverDiagnostics.mu` | server/diagnostics.go:939 locked in (*server.serverDiagnostics).sessionRemoved | 38 | 2 3 4 |
-| `uafx/fxserver.Connections.call` | uafx/fxserver/endpoint.go:295 locked in (*uafx/fxserver.Connections).expireDue | 37 | 2 3 4 7 |
-| `uafx/fxserver.Connections.mu` | uafx/fxserver/txn.go:132 locked in (*uafx/fxserver.Connections).followMoved | 35 | 2 3 4 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:914 locked in (*uafx/fxserver.Connections).RetryRestore | 33 | 2 3 4 |
-| `uasc.SecureChannel.openingMu` | uasc/secure_channel.go:1097 locked in (*uasc.SecureChannel).open | 32 | 3 7 |
-| `server.pubsubState.mu` | server/pubsub_model.go:255 locked in (*server.Server).onPubSubEvent | 30 | 2 3 4 |
-| `server.Condition.emitMu` | server/alarms_branches.go:166 locked in (*server.Condition).DeleteBranch | 28 | 2 3 4 7 |
-| `server.SecurityKeyService.mu` | server/pubsub_sks_groups.go:148 locked in (*server.SecurityKeyService).removeFolders | 27 | 2 3 4 |
-| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1864 locked in (*uasc.SecureChannel).SendMsgWithContext | 25 | 3 7 |
-| `uasc.SecureChannel.sendGate` | uasc/secure_channel.go:1717 locked in (*uasc.SecureChannel).SendRequestWithTimeout | 22 | 3 7 |
-| `uafx/fxserver.Connections.call` | uafx/fxserver/close.go:49 locked in (*uafx/fxserver.Connections).closeCall | 21 | 3 4 6 |
-| `server.pubsubState.txn` | server/pubsub_bridge.go:615 locked in (*server.Server).UpdatePubSubConfiguration | 20 | 2 3 4 5 6 |
-| `server.pubsubState.mu` | server/pubsub_model.go:157 locked in (*server.Server).buildPubSubModel | 19 | 2 3 4 5 |
-| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:830 locked in (*gds/gdsserver.GDS).checkRevocationStatus | 17 | 3 4 6 7 |
-| `server.pushManager.mu` | server/push_methods.go:964 locked in (*server.pushManager).resetDefaults | 17 | 3 4 6 7 |
-| `server.FileDirectory.mu` | server/file_directory.go:411 locked in (*server.FileDirectory).createFile$1 | 16 | 3 4 |
-| `server.groupState.evalMu` | server/alarms_groups.go:256 locked in (*server.AlarmGroup).AddMember | 16 | 2 3 4 7 |
-| `uafx/fxcm.Manager.sksStep` | uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS | 16 | 3 6 7 |
-| `server.pubsubState.background` | server/pubsub_config_version.go:160 locked in (*server.Server).notePubSubThen | 15 | 3 4 5 6 |
-| `monitor.Subscription.mu` | monitor/subscription.go:374 locked in (*monitor.Subscription).AddMonitorItems | 13 | 3 4 5 7 |
-| `server.SecurityKeyService.mu` | server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode | 13 | 2 3 4 |
-| `server.pubsubState.txn` | server/pubsub_model.go:972 locked in (*server.pubsubModel).change$1 | 13 | 3 4 6 |
-| `uafx/fxserver.Connections.call` | uafx/fxserver/establish.go:73 locked in (*uafx/fxserver.Connections).establish | 12 | 3 4 6 |
-| `uasc.SecureChannel.sendGate` | uasc/secure_channel.go:1562 locked in (*uasc.SecureChannel).renew | 12 | 3 7 |
+| `server.Server.importMu` | server/nodeset2_import.go:46 locked in (*server.Server).ImportNodeSetXML | 48 | 4 7 |
+| `gds.PullClient.mu` | gds/pull.go:53 locked in (*gds.PullClient).Namespace | 47 | 4 5 7 |
+| `opcua.Client.deliverMu` | client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo | 47 | 4 5 7 |
+| `opcua.Client.subMux` | client_sub.go:240 locked in (*opcua.Client).recreateSubscription | 47 | 4 5 7 |
+| `opcua.dynamicTypes.mu` | client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic | 47 | 4 5 7 |
+| `opcua.Session.activateMu` | client.go:2146 locked in (*opcua.Client).sendActivateSession | 44 | 4 5 7 |
+| `monitor.Subscription.mu` | monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems | 43 | 5 7 |
+| `server.Server.serviceMu` | server/service_handlers.go:156 locked in (*server.Server).serve | 42 | 4 7 |
+| `server.certAlarms.evalMu` | server/push_alarms.go:212 locked in (*server.certAlarms).evaluate | 36 | 2 4 7 |
+| `uafx/fxserver.ConnectionManager.amu` | uafx/fxserver/cm.go:679 locked in (*uafx/fxserver.ConnectionManager).drain | 36 | 4 7 |
+| `server.pubsubState.txn` | server/pubsub_group_version.go:89 locked in (*server.Server).HoldPubSubConfiguration | 30 | 2 4 5 6 7 |
+| `server.Node.valueMu` | server/write_value.go:78 locked in (*server.Server).updateNodeValue | 27 | 4 |
+| `server.FileDirectory.mu` | server/file_directory.go:456 locked in (*server.FileDirectory).delete$1 | 26 | 4 |
+| `uafx/fxserver.Connections.call` | uafx/fxserver/endpoint.go:295 locked in (*uafx/fxserver.Connections).expireDue | 26 | 4 7 |
+| `uafx/fxserver.Connections.call` | uafx/fxserver/restore.go:858 locked in (*uafx/fxserver.Connections).RetryRestore | 25 | 2 4 5 6 7 |
+| `uafx/fxserver.Connections.health` | uafx/fxserver/endpoint.go:379 locked in (*uafx/fxserver.Connections).writeHealth | 25 | 4 |
+| `server.RoleSet.opMu` | server/roleset.go:1078 locked in (*server.RoleSet).removeRole$1 | 23 | 4 |
+| `server.Server.histSetMu` | server/historian.go:200 locked in (*server.Server).SetHistorian | 23 | 4 |
+| `server.namespaceMeta.mu` | server/roleset.go:1166 locked in (*server.Server).deleteRolePermissions | 23 | 4 |
+| `uafx/fxserver.Connections.mu` | uafx/fxserver/txn.go:132 locked in (*uafx/fxserver.Connections).followMoved | 23 | 4 |
+| `uasc.SecureChannel.openingMu` | uasc/secure_channel.go:1110 locked in (*uasc.SecureChannel).open | 23 | 7 |
+| `server.groupState.evalMu` | server/alarms_groups.go:203 locked in (*server.Server).RemoveAlarmGroup | 22 | 4 |
+| `server.keyCredentials.change` | server/pubsub_credentials_push.go:442 locked in (*server.pubsubModel).deleteCredential | 22 | 4 |
+| `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:914 locked in (*uafx/fxserver.Connections).RetryRestore | 22 | 4 |
+| `server.serverDiagnostics.mu` | server/diagnostics.go:939 locked in (*server.serverDiagnostics).sessionRemoved | 21 | 4 |
+| `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:699 locked in (*uafx/fxserver.ConnectionManager).apply | 20 | 4 7 |
+| `server.Condition.emitMu` | server/alarms_branches.go:166 locked in (*server.Condition).DeleteBranch | 17 | 4 7 |
+| `server.pubsubState.mu` | server/pubsub_model.go:255 locked in (*server.Server).onPubSubEvent | 17 | 4 |
+| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1877 locked in (*uasc.SecureChannel).SendMsgWithContext | 17 | 7 |
+| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:830 locked in (*gds/gdsserver.GDS).checkRevocationStatus | 16 | 4 6 7 |
+| `server.SecurityKeyService.mu` | server/pubsub_sks_groups.go:148 locked in (*server.SecurityKeyService).removeFolders | 16 | 4 |
+| `server.groupState.evalMu` | server/alarms_groups.go:256 locked in (*server.AlarmGroup).AddMember | 15 | 2 4 7 |
+| `uasc.SecureChannel.sendGate` | uasc/secure_channel.go:1730 locked in (*uasc.SecureChannel).SendRequestWithTimeout | 14 | 7 |
+| `server.pushManager.mu` | server/push_methods.go:964 locked in (*server.pushManager).resetDefaults | 13 | 4 6 7 |
 | `internal/appcert.mu` | internal/appcert/appcert.go:76 locked in internal/appcert.Load | 11 | 7 |
-| `server.Condition.emitMu` | server/alarms.go:792 locked in (*server.Server).RemoveCondition | 11 | 2 3 4 |
-| `server.keyCredentials.change` | server/pubsub_credentials_push.go:399 locked in (*server.pubsubModel).updateCredential | 11 | 3 4 7 |
+| `server.FileDirectory.mu` | server/file_directory.go:411 locked in (*server.FileDirectory).createFile$1 | 11 | 4 |
 | `opcua.Client.trustMu` | client_trust.go:593 locked in (*opcua.Client).checkCandidate | 10 | 7 |
-| `pubsub/uadp.rawTypes.mu` | pubsub/uadp/rawtypes.go:274 locked in (*pubsub/uadp.rawTypes).field | 10 | 3 4 5 7 |
-| `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:848 locked in (*uafx/fxserver.ConnectionManager).dropAll | 10 | 3 4 |
-| `server.SubscriptionService.Mu` | server/subscription_service.go:689 locked in (*server.SubscriptionService).transfer | 9 | 3 7 |
-| `server.TrustListObject.mu` | server/trustlist_object.go:397 locked in (*server.TrustListObject).addCertificate | 9 | 3 4 7 |
-| `server.configFile.mu` | server/pubsub_config_file.go:358 locked in (*server.configFile).reservedElsewhere | 9 | 3 5 |
-| `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:478 locked in (*uafx/fxserver.ConnectionManager).editSet | 9 | 3 6 7 |
-| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:397 locked in (*gds/gdsserver.GDS).finishRequest | 8 | 6 |
-| `opcua.Client.deliverMu` | client_sub_received.go:109 locked in (*opcua.Client).deliverAllReceived | 8 | 3 |
-| `server.Node.valueMu` | server/write_value.go:118 locked in server.writeValueRange | 8 | 2 4 |
-| `server.RoleSet.opMu` | server/roleset.go:768 locked in (*server.RoleSet).addRole$1 | 8 | 3 4 6 |
+| `server.pubsubState.txn` | server/pubsub_bridge.go:615 locked in (*server.Server).UpdatePubSubConfiguration | 9 | 4 5 6 |
+| `uafx/fxserver.Connections.call` | uafx/fxserver/close.go:49 locked in (*uafx/fxserver.Connections).closeCall | 9 | 4 6 |
+| `uasc.SecureChannel.sendGate` | uasc/secure_channel.go:1575 locked in (*uasc.SecureChannel).renew | 9 | 7 |
 | `server.keyCredentials.change` | server/pubsub_credentials_push.go:317 locked in (*server.pubsubModel).getEncryptingKey | 8 | 7 |
-| `server.pushManager.mu` | server/push_file.go:221 locked in (*server.pushManager).addCertificate | 8 | 3 7 |
-| `uafx/fxcm.Manager.mu` | uafx/fxcm/store.go:1044 locked in (*uafx/fxcm.persistence).follow | 8 | 3 7 |
-| `opcua.Client.deliverMu` | client_sub_gap.go:103 locked in (*opcua.Client).fillGap | 7 | 3 |
-| `pubsub.PubSub.mu` | pubsub/subscriber.go:922 locked in (*pubsub.PubSub).applyMetaData | 7 | 3 |
-| `server.TrustListObject.mu` | server/trustlist_object.go:365 locked in (*server.TrustListObject).closeAndUpdate | 7 | 3 4 |
-| `server.httpsServer.mu` | server/https.go:581 locked in (*server.httpsServer).start | 7 | 7 |
-| `server.pubsubState.txn` | server/pubsub_group_version.go:188 locked in (*server.Server).publishRestored | 7 | 3 5 6 |
-| `server.serverDiagnostics.mu` | server/diagnostics.go:960 locked in (*server.serverDiagnostics).sessionNamespace | 7 | 3 4 |
-| `uafx/fxcm.persistence.mu` | uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts | 7 | 3 6 |
-| `uafx/fxcm.set.mu` | uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts | 7 | 3 6 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/persist.go:873 locked in (*uafx/fxserver.Connections).closePersistent | 7 | 2 3 4 6 |
+| `server.pubsubState.mu` | server/pubsub_model.go:157 locked in (*server.Server).buildPubSubModel | 8 | 2 4 5 |
+| `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:850 locked in (*uafx/fxserver.ConnectionManager).dropAll | 8 | 4 |
+| `server.RoleSet.opMu` | server/roleset.go:768 locked in (*server.RoleSet).addRole$1 | 7 | 4 6 |
+| `server.SecurityKeyService.mu` | server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode | 7 | 4 |
+| `server.httpsServer.mu` | server/https.go:583 locked in (*server.httpsServer).start | 7 | 7 |
+| `server.keyCredentials.change` | server/pubsub_credentials_push.go:399 locked in (*server.pubsubModel).updateCredential | 7 | 4 7 |
+| `server.pubsubState.txn` | server/pubsub_model.go:972 locked in (*server.pubsubModel).change$1 | 7 | 4 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:885 locked in (*gds/gdsserver.GDS).Requests | 6 | 7 |
-| `opcua.Client.subMux` | client_sub_received.go:147 locked in (*opcua.Client).processResponse | 6 | 3 |
-| `pubsub.PubSub.mu` | pubsub/publisher.go:181 locked in (*pubsub.PubSub).publishLayout | 6 | 3 4 5 7 |
-| `pubsub.nonceTracker.mu` | pubsub/nonce.go:238 locked in (*pubsub.nonceTracker).accept | 6 | 3 5 |
-| `pubsub/security.KeyPusher.mu` | pubsub/security/store.go:254 locked in (*pubsub/security.KeyPusher).restore | 6 | 3 6 |
 | `server.Condition.emitMu` | server/alarms_methods.go:425 locked in (*server.Condition).shelveMethod$1 | 6 | 7 |
 | `server.Condition.mu` | server/alarms_methods.go:427 locked in (*server.Condition).shelveMethod$1 | 6 | 7 |
 | `server.MonitoredItemService.Mu` | server/subscription_service.go:686 locked in (*server.SubscriptionService).transfer | 6 | 7 |
+| `server.SubscriptionService.Mu` | server/subscription_service.go:689 locked in (*server.SubscriptionService).transfer | 6 | 7 |
+| `server.TrustListObject.mu` | server/trustlist_object.go:397 locked in (*server.TrustListObject).addCertificate | 6 | 4 7 |
 | `server.TrustListObject.mu` | server/trustlist_object.go:418 locked in (*server.TrustListObject).removeCertificate | 6 | 7 |
-| `server.pubsubState.mu` | server/pubsub_credentials_push.go:455 locked in (*server.pubsubModel).deleteCredential | 6 | 3 4 |
-| `server.serverConfig.idMu` | server/server_config.go:149 locked in (*server.serverConfig).identityFor | 6 | 7 |
+| `server.serverConfig.idMu` | server/server_config.go:151 locked in (*server.serverConfig).identityFor | 6 | 7 |
 | `server.sessionObs.mu` | server/session_observer.go:161 locked in (*server.sessionObs).activate | 6 | 7 |
-| `uafx/fxserver.Connections.call` | uafx/fxserver/storedvars.go:193 locked in (*uafx/fxserver.Connections).storedHandler$1 | 6 | 3 4 |
-| `uafx/fxserver.Connections.mu` | uafx/fxserver/endpoint.go:242 locked in (*uafx/fxserver.Connections).refresh | 6 | 2 3 4 |
-| `(*uafx/fxcm.Manager).verifyLoop.mu` | uafx/fxcm/verify.go:1274 locked in (*uafx/fxcm.Manager).verifyLoop$1 | 5 | 3 7 |
-| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:290 locked in (*gds/gdsserver.GDS).startNewKeyPairRequest | 5 | 6 |
-| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:632 locked in (*gds/gdsserver.GDS).revokeCertificate | 5 | 6 |
-| `server.FileDirectory.mu` | server/file_directory.go:502 locked in (*server.FileDirectory).moveOrCopy$1 | 5 | 3 4 7 |
-| `server.TrustListObject.mu` | server/trustlist_object.go:287 locked in (*server.TrustListObject).open | 5 | 3 4 7 |
-| `server.keyCredentials.change` | server/pubsub_credentials_push.go:236 locked in (*server.pubsubModel).createCredential | 5 | 3 4 7 |
-| `server.pubsubState.txn` | server/pubsub_config_file.go:442 locked in (*server.configFile).closeAndUpdate | 5 | 3 4 7 |
-| `server.pushManager.mu` | server/push_file.go:143 locked in (*server.pushManager).fileCloseAndUpdate | 5 | 3 4 |
-| `server.pushManager.mu` | server/push_file.go:94 locked in (*server.pushManager).fileOpen | 5 | 3 4 7 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/persist.go:1009 locked in (*uafx/fxserver.persistence).settle | 5 | 6 |
-| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1575 locked in (*uasc.SecureChannel).renew | 5 | 3 7 |
-| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1745 locked in (*uasc.SecureChannel).sendAsyncWithTimeout | 5 | 3 7 |
-| `opcua.Client.trustMu` | client_trust.go:363 locked in (*opcua.Client).checkSessionPeer | 4 | 3 7 |
-| `pubsub.PubSub.mu` | pubsub/action.go:863 locked in (*pubsub.PubSub).actionRequests | 4 | 3 5 |
-| `pubsub/security.KeyService.mu` | pubsub/security/update.go:130 locked in (*pubsub/security.KeyService).planUpdate | 4 | 3 6 |
-| `server.MonitoredItemService.Mu` | server/monitored_item_service.go:671 locked in (*server.MonitoredItemService).createItems | 4 | 3 |
-| `server.Server.mu` | server/server.go:916 locked in (*server.Server).addNamespace | 4 | 3 4 |
+| `uafx/fxcm.Manager.sksStep` | uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS | 6 | 6 7 |
+| `pubsub/uadp.rawTypes.mu` | pubsub/uadp/rawtypes.go:274 locked in (*pubsub/uadp.rawTypes).field | 5 | 4 5 7 |
+| `server.Condition.emitMu` | server/alarms.go:792 locked in (*server.Server).RemoveCondition | 5 | 4 |
+| `server.pubsubState.mu` | server/pubsub_credentials_push.go:455 locked in (*server.pubsubModel).deleteCredential | 5 | 4 |
+| `server.pushManager.mu` | server/push_file.go:221 locked in (*server.pushManager).addCertificate | 5 | 7 |
+| `server.serverDiagnostics.mu` | server/diagnostics.go:960 locked in (*server.serverDiagnostics).sessionNamespace | 5 | 4 |
+| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:397 locked in (*gds/gdsserver.GDS).finishRequest | 4 | 6 |
+| `monitor.Subscription.mu` | monitor/subscription.go:374 locked in (*monitor.Subscription).AddMonitorItems | 4 | 4 5 7 |
+| `pubsub.PubSub.mu` | pubsub/publisher.go:181 locked in (*pubsub.PubSub).publishLayout | 4 | 4 5 7 |
+| `pubsub.nonceTracker.mu` | pubsub/nonce.go:238 locked in (*pubsub.nonceTracker).accept | 4 | 5 |
+| `server.FileDirectory.mu` | server/file_directory.go:502 locked in (*server.FileDirectory).moveOrCopy$1 | 4 | 4 7 |
+| `server.TrustListObject.mu` | server/trustlist_object.go:287 locked in (*server.TrustListObject).open | 4 | 4 7 |
 | `server.TrustListObject.mu` | server/trustlist_object.go:315 locked in (*server.TrustListObject).openWithMasks | 4 | 4 |
-| `server.discoveryManager.annMu` | server/discovery_mdns.go:380 locked in (*server.discoveryManager).onNetworkEvent | 4 | 3 |
+| `server.keyCredentials.change` | server/pubsub_credentials_push.go:236 locked in (*server.pubsubModel).createCredential | 4 | 4 7 |
+| `server.pubsubState.background` | server/pubsub_config_version.go:160 locked in (*server.Server).notePubSubThen | 4 | 4 5 6 |
+| `server.pubsubState.txn` | server/pubsub_config_file.go:442 locked in (*server.configFile).closeAndUpdate | 4 | 4 7 |
 | `server.pushManager.mu` | server/push_file.go:118 locked in (*server.pushManager).fileOpenWithMasks | 4 | 4 |
-| `uafx/fxcm.Manager.sksStep` | uafx/fxcm/skspush.go:446 locked in (*uafx/fxcm.run).addPush | 4 | 3 7 |
-| `uafx/fxcm.persistence.mu` | uafx/fxcm/journal.go:429 locked in (*uafx/fxcm.run).sync | 4 | 3 |
-| `uafx/fxcm.persistence.owedMu` | uafx/fxcm/store.go:898 locked in (*uafx/fxcm.persistence).refreshOwed | 4 | 3 |
-| `uafx/fxcm.set.monitorMu` | uafx/fxcm/monitor.go:142 locked in (*uafx/fxcm.Manager).monitorFound | 4 | 3 7 |
-| `uafx/fxcm.set.mu` | uafx/fxcm/manager.go:1503 locked in (*uafx/fxcm.Manager).commitLocked | 4 | 3 7 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:866 locked in (*uafx/fxserver.Connections).RetryRestore | 4 | 3 4 |
-| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:437 locked in (*gds/gdsserver.GDS).startIssuing | 3 | 6 |
-| `gds/gdsserver.GDS.mu` | gds/gdsserver/directory.go:232 locked in (*gds/gdsserver.GDS).findApplications | 3 | 3 |
-| `gds/gdsserver.GDS.mu` | gds/gdsserver/directory.go:359 locked in (*gds/gdsserver.GDS).unregisterApplication | 3 | 6 |
-| `internal/amqp.Client.mu` | internal/amqp/client.go:987 locked in (*internal/amqp.Client).serve | 3 | 3 |
-| `pubsub.PubSub.mu` | pubsub/components.go:651 locked in (*pubsub.PubSub).AddConnection | 3 | 3 5 |
+| `server.pushManager.mu` | server/push_file.go:94 locked in (*server.pushManager).fileOpen | 4 | 4 7 |
+| `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:480 locked in (*uafx/fxserver.ConnectionManager).editSet | 4 | 6 7 |
+| `uafx/fxserver.Connections.call` | uafx/fxserver/storedvars.go:193 locked in (*uafx/fxserver.Connections).storedHandler$1 | 4 | 4 |
+| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:290 locked in (*gds/gdsserver.GDS).startNewKeyPairRequest | 3 | 6 |
 | `pubsub.PubSub.mu` | pubsub/publisher.go:258 locked in (*pubsub.PubSub).publishLayout | 3 | 5 7 |
+| `pubsub/security.KeyPusher.mu` | pubsub/security/store.go:254 locked in (*pubsub/security.KeyPusher).restore | 3 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/update.go:563 locked in (*pubsub/security.KeyService).undoUpdate$1 | 3 | 5 6 |
 | `pubsub/security.KeyService.mu` | pubsub/security/update.go:79 locked in (*pubsub/security.KeyService).UpdateConfiguration | 3 | 6 |
-| `pubsub/sks.Puller.mu` | pubsub/sks/puller.go:166 locked in (*pubsub/sks.Puller).Sync | 3 | 3 5 |
 | `pubsub/sksstore.Store.mu` | pubsub/sksstore/sksstore.go:233 locked in (*pubsub/sksstore.Store).write | 3 | 6 |
 | `server.Condition.emitMu` | server/alarms.go:889 locked in (*server.Condition).Update | 3 | 2 4 |
 | `server.Condition.mu` | server/alarms.go:891 locked in (*server.Condition).Update | 3 | 2 4 |
-| `server.Historian.mu` | server/historian_events.go:89 locked in (*server.Historian).recordEvent | 3 | 3 |
-| `server.MonitoredItemService.Mu` | server/monitored_item_service.go:1012 locked in (*server.MonitoredItemService).modifyItems | 3 | 3 |
-| `server.SecurityKeyService.mu` | server/pubsub_sks.go:909 locked in (*server.SecurityKeyService).addGroupNode | 3 | 3 4 |
-| `server.Subscription.evMu` | server/event_queue.go:363 locked in (*server.Subscription).takeQueued | 3 | 3 |
-| `server.pubsubState.txn` | server/pubsub_bridge.go:112 locked in (*server.PubSubConfigurationUpdate).RevertMoves | 3 | 3 |
-| `server.retransmissionQueue.mu` | server/retransmission.go:230 locked in (*server.retransmissionQueue).putCompact | 3 | 3 |
+| `server.Node.valueMu` | server/write_value.go:118 locked in server.writeValueRange | 3 | 4 |
+| `server.Server.mu` | server/server.go:919 locked in (*server.Server).addNamespace | 3 | 4 |
+| `server.TrustListObject.mu` | server/trustlist_object.go:365 locked in (*server.TrustListObject).closeAndUpdate | 3 | 4 |
+| `server.pubsubState.txn` | server/pubsub_group_version.go:188 locked in (*server.Server).publishRestored | 3 | 5 6 |
 | `server/pubsubstore.Store.mu` | server/pubsubstore/pubsubstore.go:240 locked in (*server/pubsubstore.Store).StorePubSubConfiguration | 3 | 6 |
 | `server/pushstore.Store.mu` | server/pushstore/pushstore.go:230 locked in (*server/pushstore.Store).write | 3 | 6 |
 | `server/rolestore.Store.mu` | server/rolestore/rolestore.go:217 locked in (*server/rolestore.Store).StoreRoleSet | 3 | 6 |
-| `uafx/fxcm.Manager.obs.mu` | uafx/fxcm/run.go:252 locked in (*uafx/fxcm.Manager).observeAdded | 3 | 3 7 |
-| `uafx/fxcm.persistence.mu` | uafx/fxcm/journal.go:218 locked in (*uafx/fxcm.run).intend$1 | 3 | 3 |
-| `uafx/fxcm.set.mu` | uafx/fxcm/journal.go:218 locked in (*uafx/fxcm.run).intend$1 | 3 | 3 |
+| `uafx/fxcm.persistence.mu` | uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts | 3 | 6 |
+| `uafx/fxcm.set.mu` | uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts | 3 | 6 |
 | `uafx/fxserver.Connections.call` | uafx/fxserver/restore.go:995 locked in (*uafx/fxserver.Connections).Discard | 3 | 6 |
-| `uafx/fxserver.Log.mu` | uafx/fxserver/logstore.go:172 locked in (*uafx/fxserver.logStore).restore | 3 | 3 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/group_version.go:200 locked in (*uafx/fxserver.persistence).restoreVersions | 3 | 3 5 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/hook.go:49 locked in (*uafx/fxserver.persistence).PubSubConfigurationChanged | 3 | 3 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:1000 locked in (*uafx/fxserver.Connections).Discard | 3 | 6 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:435 locked in (*uafx/fxserver.Connections).quarantine | 3 | 3 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/storedvars.go:317 locked in (*uafx/fxserver.Connections).clearLocked | 3 | 3 4 |
 | `uafx/fxstore.Domain.mu` | uafx/fxstore/domain.go:251 locked in (*uafx/fxstore.Domain).Apply | 3 | 6 |
+| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1588 locked in (*uasc.SecureChannel).renew | 3 | 7 |
+| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1758 locked in (*uasc.SecureChannel).sendAsyncWithTimeout | 3 | 7 |
+| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:437 locked in (*gds/gdsserver.GDS).startIssuing | 2 | 6 |
+| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:632 locked in (*gds/gdsserver.GDS).revokeCertificate | 2 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:769 locked in (*gds/gdsserver.GDS).getCertificateStatus | 2 | 6 7 |
-| `gds/gdsserver.GDS.mu` | gds/gdsserver/gdsserver.go:718 locked in (*gds/gdsserver.GDS).updateTrustList | 2 | 3 4 |
-| `internal/mdns.Node.mu` | internal/mdns/node.go:404 locked in (*internal/mdns.Node).run | 2 | 3 |
-| `pubsub.PubSub.mu` | pubsub/lifecycle.go:954 locked in (*pubsub.PubSub).checkReaderKeys | 2 | 3 |
 | `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:798 locked in (*pubsub/security.serviceSource).KeysForToken | 2 | 5 |
 | `pubsub/security.KeyService.mu` | pubsub/security/update.go:111 locked in (*pubsub/security.KeyService).SettleUpdate | 2 | 6 |
 | `pubsub/security.KeyService.mu` | pubsub/security/update.go:563 locked in (*pubsub/security.KeyService).undoUpdate$1 | 2 | 6 |
@@ -322,37 +267,31 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.Condition.mu` | server/alarms_timing.go:219 locked in (*server.Condition).reAlarm | 2 | 2 |
 | `server.FileDirectory.mu` | server/file_directory.go:110 locked in (*server.Server).AddFileDirectory | 2 | 4 |
 | `server.FileDirectory.mu` | server/file_directory.go:387 locked in (*server.FileDirectory).createDirectory$1 | 2 | 4 |
-| `server.MapNamespace.Mu` | server/namespace_map.go:411 locked in (*server.MapNamespace).write | 2 | 4 |
-| `server.RoleSet.opMu` | server/roleset.go:575 locked in (*server.RoleSet).updateLocked | 2 | 6 |
+| `server.MapNamespace.Mu` | server/namespace_map.go:414 locked in (*server.MapNamespace).write | 2 | 4 |
+| `server.SecurityKeyService.mu` | server/pubsub_sks.go:909 locked in (*server.SecurityKeyService).addGroupNode | 2 | 4 |
 | `server.Subscription.evMu` | server/event_queue.go:256 locked in (*server.Subscription).loseEvent | 2 | 4 |
-| `server.fileHandle.mu` | server/file.go:390 locked in (*server.FileObject).closeHandle | 2 | 3 4 |
 | `server.fileHandle.mu` | server/file.go:740 locked in (*server.FileObject).Read | 2 | 4 |
 | `server.pubsubState.txn` | server/pubsub_bridge.go:209 locked in (*server.Server).changePubSub | 2 | 4 |
-| `server.pushManager.mu` | server/push_methods.go:352 locked in (*server.pushManager).updateCertificate | 2 | 3 7 |
+| `server.pushManager.mu` | server/push_file.go:143 locked in (*server.pushManager).fileCloseAndUpdate | 2 | 4 |
 | `server.serverDiagnostics.mu` | server/diagnostics_nodes.go:144 locked in (*server.serverDiagnostics).addSession | 2 | 4 |
 | `server/pubsubstore.Store.mu` | server/pubsubstore/pubsubstore.go:179 locked in (*server/pubsubstore.Store).Settle | 2 | 6 |
 | `server/pushstore.Store.mu` | server/pushstore/pushstore.go:181 locked in (*server/pushstore.Store).Settle | 2 | 6 |
 | `server/rolestore.Store.mu` | server/rolestore/rolestore.go:162 locked in (*server/rolestore.Store).Settle | 2 | 6 |
+| `uafx/fxcm.Manager.sksStep` | uafx/fxcm/skspush.go:446 locked in (*uafx/fxcm.run).addPush | 2 | 7 |
+| `uafx/fxserver.Connections.call` | uafx/fxserver/establish.go:73 locked in (*uafx/fxserver.Connections).establish | 2 | 4 |
+| `uafx/fxserver.persistence.mu` | uafx/fxserver/persist.go:1009 locked in (*uafx/fxserver.persistence).settle | 2 | 6 |
+| `uafx/fxserver.persistence.mu` | uafx/fxserver/storedvars.go:317 locked in (*uafx/fxserver.Connections).clearLocked | 2 | 4 |
 | `uafx/fxstore.Domain.mu` | uafx/fxstore/domain.go:428 locked in (*uafx/fxstore.Domain).Settle | 2 | 6 |
-| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1931 locked in (*uasc.SecureChannel).sendResponseWithContext | 2 | 3 |
+| `(*uafx/fxcm.Manager).verifyLoop.mu` | uafx/fxcm/verify.go:1274 locked in (*uafx/fxcm.Manager).verifyLoop$1 | 1 | 7 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/auth.go:184 locked in (*gds/gdsserver.GDS).isSelf | 1 | 4 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:709 locked in (*gds/gdsserver.GDS).getCertificates | 1 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:935 locked in (*gds/gdsserver.GDS).ApproveRequest | 1 | 6 |
-| `gds/gdsserver.GDS.mu` | gds/gdsserver/directory.go:271 locked in (*gds/gdsserver.GDS).registerApplication | 1 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/directory.go:308 locked in (*gds/gdsserver.GDS).updateApplication | 1 | 7 |
-| `internal/mqtt.Client.mu` | internal/mqtt/client.go:1729 locked in (*internal/mqtt.Client).noteGrant | 1 | 3 |
-| `monitor.Subscription.mu` | monitor/subscription.go:531 locked in (*monitor.Subscription).ModifyMonitorItems | 1 | 3 |
-| `opcua.Client.subMux` | client_sub.go:578 locked in (*opcua.Client).markSilentSubscriptions | 1 | 3 |
-| `opcua.Client.subMux` | client_sub.go:652 locked in (*opcua.Client).notifyAllSubscriptionsOfError | 1 | 3 |
-| `opcua.Client.subMux` | client_sub_received.go:199 locked in (*opcua.Client).deliverInOrder | 1 | 3 |
-| `opcua.Client.trustMu` | client.go:1248 locked in (*opcua.Client).installDirectChannel | 1 | 3 |
-| `opcua.dynamicTypes.mu` | client_datatypes.go:360 locked in (*opcua.Client).jsonTypes | 1 | 3 |
-| `pubsub.PubSub.mu` | pubsub/action.go:1275 locked in (*pubsub.PubSub).actionDone | 1 | 3 |
-| `pubsub.PubSub.mu` | pubsub/action.go:1602 locked in (*pubsub.PubSub).sendAction | 1 | 3 |
-| `pubsub.PubSub.mu` | pubsub/exit.go:32 locked in (*pubsub.PubSub).connectionExited | 1 | 3 |
-| `pubsub.PubSub.mu` | pubsub/exit.go:54 locked in (*pubsub.PubSub).writerGroupExited | 1 | 3 |
-| `pubsub.PubSub.mu` | pubsub/group_version.go:429 locked in (*pubsub.Change).End | 1 | 3 |
-| `pubsub.PubSub.mu` | pubsub/reader_layout.go:89 locked in (*pubsub.PubSub).applyWriterConfig | 1 | 3 |
+| `gds/gdsserver.GDS.mu` | gds/gdsserver/directory.go:359 locked in (*gds/gdsserver.GDS).unregisterApplication | 1 | 6 |
+| `gds/gdsserver.GDS.mu` | gds/gdsserver/gdsserver.go:720 locked in (*gds/gdsserver.GDS).updateTrustList | 1 | 4 |
+| `opcua.Client.trustMu` | client_trust.go:363 locked in (*opcua.Client).checkSessionPeer | 1 | 7 |
+| `pubsub.PubSub.mu` | pubsub/action.go:863 locked in (*pubsub.PubSub).actionRequests | 1 | 5 |
+| `pubsub.PubSub.mu` | pubsub/components.go:651 locked in (*pubsub.PubSub).AddConnection | 1 | 5 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:550 locked in (*pubsub/security.KeyPusher).TriggerKeyUpdate | 1 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:660 locked in (*pubsub/security.KeyPusher).schedule | 1 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:699 locked in (*pubsub/security.KeyPusher).retryLater | 1 | 6 |
@@ -360,18 +299,15 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `pubsub/security.KeyPusher.mu` | pubsub/security/update.go:111 locked in (*pubsub/security.KeyService).SettleUpdate | 1 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/update.go:130 locked in (*pubsub/security.KeyService).planUpdate | 1 | 6 |
 | `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:669 locked in (*pubsub/security.KeyService).locked | 1 | 6 |
+| `pubsub/security.KeyService.mu` | pubsub/security/update.go:130 locked in (*pubsub/security.KeyService).planUpdate | 1 | 6 |
+| `pubsub/sks.Puller.mu` | pubsub/sks/puller.go:166 locked in (*pubsub/sks.Puller).Sync | 1 | 5 |
 | `pubsub/sksstore.Store.mu` | pubsub/sksstore/sksstore.go:153 locked in (*pubsub/sksstore.Store).Close | 1 | 6 |
-| `server.Condition.emitMu` | server/alarms_methods.go:569 locked in (*server.Server).refreshFrom | 1 | 3 |
-| `server.Node.mu` | server/node.go:488 locked in (*server.Node).setAttribute | 1 | 4 |
-| `server.Node.mu` | server/node.go:658 locked in (*server.Node).typeDefinition | 1 | 3 |
+| `server.Node.mu` | server/node.go:489 locked in (*server.Node).setAttribute | 1 | 4 |
 | `server.Node.valueMu` | server/write_value.go:107 locked in server.writeNodeValue | 1 | 4 |
-| `server.SubscriptionService.Mu` | server/subscription_service.go:161 locked in (*server.SubscriptionService).CreateSubscription | 1 | 3 |
-| `server.channelBroker.mu` | server/channel_broker.go:622 locked in (*server.channelBroker).refuseChannel | 1 | 3 |
+| `server.RoleSet.opMu` | server/roleset.go:575 locked in (*server.RoleSet).updateLocked | 1 | 6 |
 | `server.configFile.mu` | server/pubsub_config_file.go:313 locked in (*server.configFile).reserve | 1 | 4 |
-| `server.discoveryManager.annMu` | server/discovery_lds.go:291 locked in (*server.discoveryManager).cleanup | 1 | 3 |
-| `server.discoveryManager.annMu` | server/discovery_lds.go:485 locked in (*server.discoveryManager).register | 1 | 3 |
-| `server.discoveryManager.mu` | server/discovery_lds.go:293 locked in (*server.discoveryManager).cleanup | 1 | 3 |
-| `server.discoveryManager.mu` | server/discovery_mdns.go:398 locked in (*server.discoveryManager).onNetworkEvent | 1 | 3 |
+| `server.configFile.mu` | server/pubsub_config_file.go:358 locked in (*server.configFile).reservedElsewhere | 1 | 5 |
+| `server.fileHandle.mu` | server/file.go:390 locked in (*server.FileObject).closeHandle | 1 | 4 |
 | `server.fileHandle.mu` | server/file.go:770 locked in (*server.FileObject).Write | 1 | 4 |
 | `server.fileHandle.mu` | server/file.go:803 locked in (*server.FileObject).SetPosition | 1 | 4 |
 | `server.fileHandle.mu` | server/file.go:850 locked in (*server.FileObject).handleRead | 1 | 7 |
@@ -383,32 +319,25 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.namespaceMeta.versionMu` | server/model_change.go:334 locked in (*server.Server).bumpNodeVersion$1 | 1 | 4 |
 | `server.pubsubState.mu` | server/pubsub_model.go:1052 locked in (*server.pubsubModel).refusedNode | 1 | 4 |
 | `server.pubsubState.txn` | server/pubsub_config_file.go:310 locked in (*server.configFile).reserve | 1 | 4 |
-| `server.pubsubState.txn` | server/pubsub_store.go:168 locked in (*server.Server).PersistPubSubConfiguration | 1 | 3 |
-| `server.pushManager.mu` | server/push_methods.go:872 locked in (*server.pushManager).applyChanges | 1 | 6 |
-| `server.wssJSONServer.mu` | server/wss_json.go:91 locked in (*server.wssJSONServer).add | 1 | 3 |
+| `server.pushManager.mu` | server/push_methods.go:352 locked in (*server.pushManager).updateCertificate | 1 | 7 |
 | `server/pubsubstore.Store.mu` | server/pubsubstore/pubsubstore.go:157 locked in (*server/pubsubstore.Store).Close | 1 | 6 |
 | `server/pushstore.Store.mu` | server/pushstore/pushstore.go:159 locked in (*server/pushstore.Store).Close | 1 | 6 |
 | `server/rolestore.Store.mu` | server/rolestore/rolestore.go:140 locked in (*server/rolestore.Store).Close | 1 | 6 |
-| `uacp.ReverseListener.mu` | uacp/reverse.go:586 locked in (*uacp.ReverseListener).offer | 1 | 7 |
-| `uacp.ReverseListener.mu` | uacp/reverse.go:703 locked in (*uacp.ReverseListener).AcceptSince | 1 | 7 |
-| `uafx/fxcm.Manager.sksStep` | uafx/fxcm/sks.go:555 locked in (*uafx/fxcm.run).configureSKS | 1 | 3 |
-| `uafx/fxcm.persistence.mu` | uafx/fxcm/journal.go:183 locked in (*uafx/fxcm.run).setPhase | 1 | 3 |
-| `uafx/fxcm.persistence.mu` | uafx/fxcm/manager.go:838 locked in (*uafx/fxcm.Manager).endRuns | 1 | 3 |
-| `uafx/fxcm.persistence.mu` | uafx/fxcm/recover.go:128 locked in (*uafx/fxcm.run).endOwedRuns | 1 | 3 |
+| `uacp.ReverseListener.mu` | uacp/reverse.go:584 locked in (*uacp.ReverseListener).offer | 1 | 7 |
+| `uacp.ReverseListener.mu` | uacp/reverse.go:701 locked in (*uacp.ReverseListener).AcceptSince | 1 | 7 |
+| `uafx/fxcm.Manager.mu` | uafx/fxcm/store.go:1044 locked in (*uafx/fxcm.persistence).follow | 1 | 7 |
+| `uafx/fxcm.Manager.obs.mu` | uafx/fxcm/run.go:252 locked in (*uafx/fxcm.Manager).observeAdded | 1 | 7 |
 | `uafx/fxcm.persistence.mu` | uafx/fxcm/store.go:1496 locked in (*uafx/fxcm.persistence).putConfig | 1 | 7 |
-| `uafx/fxcm.set.mu` | uafx/fxcm/journal.go:183 locked in (*uafx/fxcm.run).setPhase | 1 | 3 |
-| `uafx/fxcm.set.mu` | uafx/fxcm/journal.go:429 locked in (*uafx/fxcm.run).sync | 1 | 3 |
-| `uafx/fxcm.set.mu` | uafx/fxcm/recover.go:128 locked in (*uafx/fxcm.run).endOwedRuns | 1 | 3 |
-| `uafx/fxcm.set.mu` | uafx/fxcm/store.go:1069 locked in (*uafx/fxcm.persistence).follow | 1 | 3 |
+| `uafx/fxcm.set.monitorMu` | uafx/fxcm/monitor.go:142 locked in (*uafx/fxcm.Manager).monitorFound | 1 | 7 |
+| `uafx/fxcm.set.mu` | uafx/fxcm/manager.go:1505 locked in (*uafx/fxcm.Manager).commitLocked | 1 | 7 |
+| `uafx/fxserver.Connections.mu` | uafx/fxserver/endpoint.go:242 locked in (*uafx/fxserver.Connections).refresh | 1 | 4 |
 | `uafx/fxserver.Connections.mu` | uafx/fxserver/establish.go:992 locked in (*uafx/fxserver.Connections).setPreconfigured | 1 | 4 |
 | `uafx/fxserver.Log.mu` | uafx/fxserver/logobject.go:345 locked in (*uafx/fxserver.Log).getRecords | 1 | 7 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/group_version.go:175 locked in (*uafx/fxserver.persistence).follow | 1 | 3 |
+| `uafx/fxserver.persistence.mu` | uafx/fxserver/group_version.go:200 locked in (*uafx/fxserver.persistence).restoreVersions | 1 | 5 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/persist.go:1115 locked in (*uafx/fxserver.Connections).Persistence | 1 | 6 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:377 locked in (*uafx/fxserver.Connections).restoreAll | 1 | 3 |
-| `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:929 locked in (*uafx/fxserver.Connections).RetryRestore | 1 | 6 |
+| `uafx/fxserver.persistence.mu` | uafx/fxserver/persist.go:873 locked in (*uafx/fxserver.Connections).closePersistent | 1 | 4 |
+| `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:866 locked in (*uafx/fxserver.Connections).RetryRestore | 1 | 4 |
 | `uafx/fxstore.FileStore.mu` | uafx/fxstore/file.go:178 locked in (*uafx/fxstore.FileStore).Apply | 1 | 6 |
-| `uasc.SecureChannel.instancesMu` | uasc/secure_channel.go:1229 locked in (*uasc.SecureChannel).handleOpenSecureChannelResponse | 1 | 3 |
-| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:2111 locked in (*uasc.SecureChannel).sendCloseError | 1 | 3 |
 
 ## Kinds of application code
 
@@ -453,6 +382,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `(*uapolicy.EphemeralKey).DecryptSecret param 1` | 1 | data provider |
 | `(*uasc.SecureChannel).SendRequest param 3` | 4 | data provider |
 | `(*uasc.SecureChannel).SendRequestWithTimeout param 4` | 4 | data provider |
+| `crypto.Signer.Decrypt` | 1 | data provider |
 | `crypto.Signer.Public` | 66 | data provider |
 | `crypto.Signer.Sign` | 43 | data provider |
 | `crypto/elliptic.Curve.Add` | 16 | data provider |
@@ -493,9 +423,9 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `io.ReadCloser.Read` | 72 | transport |
 | `io.Reader.Read` | 116 | transport |
 | `io.Writer.Write` | 2 | transport |
-| `log/slog.Handler.Enabled` | 677 | observational |
-| `log/slog.Handler.Handle` | 674 | observational |
-| `log/slog.Handler.WithAttrs` | 2 | observational |
+| `log/slog.Handler.Enabled` | 2 | observational |
+| `log/slog.Handler.Handle` | 1 | observational |
+| `log/slog.Handler.WithAttrs` | 1 | observational |
 | `log/slog.Handler.WithGroup` | 1 | observational |
 | `net.Addr.Network` | 12 | transport |
 | `net.Conn.Close` | 88 | transport |
@@ -792,7 +722,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 
 By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = not released by defer). Workers: essential workers that reach the site (static or dispatch path).
 
-### Workstream 2 (18 sites)
+### Workstream 2 (10 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -804,454 +734,8 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/alarms_timing.go:206 | `(*server.Condition).stopReAlarmLocked` | `server.Clock.AfterFunc result 0` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.Condition.mu` s*, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s | server certificate expiry alarms |
 | server/audit.go:191 | `(*server.Server).decideReceiveEvent` | `server.EventAccessController.CheckReceiveEvents` | authorization | R1? R2 |  | server subscription publish loop |
 | server/audit.go:197 | `(*server.Server).decideReceiveEvent` | `server.EventSourceAccessController.CheckReceiveEventsFrom` | authorization | R1? R2 |  | server subscription publish loop |
-| server/namespace_map.go:143 | `(*server.MapNamespace).Browse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d*, `uafx/fxserver.persistence.mu` d* | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/namespace_map.go:214 | `(*server.MapNamespace).Attribute` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d, `uafx/fxserver.persistence.mu` d | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/namespace_map.go:266 | `(*server.MapNamespace).Attribute` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d, `uafx/fxserver.persistence.mu` d | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/namespace_map.go:289 | `(*server.MapNamespace).Attribute` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d, `uafx/fxserver.persistence.mu` d | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/namespace_map.go:360 | `(*server.MapNamespace).Attribute` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d, `uafx/fxserver.persistence.mu` d | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/namespace_map.go:362 | `(*server.MapNamespace).Attribute` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d, `uafx/fxserver.persistence.mu` d | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/namespace_map.go:370 | `(*server.MapNamespace).SetAttribute` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Node.valueMu` d |  |
 | server/pubsub_model.go:89 | `(*server.Server).ownNode` | `server.NameSpace.AddNode` | data provider | R1 R2 | `server.pubsubState.mu` s |  |
 | server/pubsub_model.go:148 | `(*server.Server).pubsubNamespace` | `server.NameSpace.Name` | data provider | R1 R2 | `server.pubsubState.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| server/pubsub_model.go:516 | `(*server.pubsubModel).add` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.mu` s |  |
-
-### Workstream 3 (433 sites)
-
-| Site | Function | Application code | Category | Violates | Locks | Workers, resources |
-|---|---|---|---|---|---|---|
-| client.go:528 | `(*opcua.Client).monitor` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:529 | `(*opcua.Client).monitor` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:622 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:631 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:637 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:640 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:647 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:711 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:716 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:744 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:756 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:762 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:767 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:773 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:781 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:791 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:796 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:799 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:803 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:807 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:812 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:814 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:817 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:822 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:841 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:861 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:866 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:872 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:883 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:891 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:896 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:899 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:904 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:907 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:912 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:917 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:937 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:952 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:957 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:976 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:991 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:996 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1005 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1026 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1036 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1038 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1048 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1051 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1053 | `(*opcua.Client).monitorConnection` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:1068 | `(*opcua.Client).Dial` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client.go:2195 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
-| client.go:2206 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
-| client.go:2223 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
-| client.go:2242 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
-| client.go:2250 | `(*opcua.Client).sendActivateSession` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Session.activateMu` s | client connection monitor (reconnect, recovery) |
-| client_callbacks.go:34 | `(*opcua.Client).logCallbackPanic` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Client.trustMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| client_callbacks.go:86 | `(*opcua.Client).goWorker$1$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client keep-alive, server-state and delivery workers |
-| client_callbacks.go:109 | `(*opcua.Client).monitorExited` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_datatypes.go:310 | `(*opcua.Client).decodeResponse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
-| client_datatypes.go:378 | `(*opcua.Client).jsonTypes` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.dynamicTypes.mu` s |  |
-| client_operation_limits.go:95 | `(*opcua.Client).operationLimits` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
-| client_operation_limits.go:411 | `(*opcua.Client).releaseBrowse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
-| client_recovery.go:160 | `(*opcua.Client).republishSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_recovery.go:171 | `(*opcua.Client).republishSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_server_state.go:235 | `(*opcua.Client).serverStateChanged` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_server_state.go:281 | `(*opcua.Client).leaveServer` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_server_state.go:303 | `(*opcua.Client).stillShutDown` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_server_state.go:380 | `(*opcua.Client).waitPause` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_sub.go:186 | `(*opcua.Client).deleteOrphanSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:193 | `(*opcua.Client).deleteOrphanSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:362 | `(*opcua.Client).republishSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_sub.go:367 | `(*opcua.Client).republishSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_sub.go:407 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:418 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:422 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:428 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:436 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:440 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:444 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:454 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:469 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:479 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:482 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:494 | `(*opcua.Client).sendRepublishRequestsUpTo` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:597 | `(*opcua.Client).markSilentSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| client_sub.go:809 | `(*opcua.Client).monitorSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:821 | `(*opcua.Client).monitorSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:828 | `(*opcua.Client).monitorSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:856 | `(*opcua.Client).monitorSubscriptions$2` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:903 | `(*opcua.Client).lowerPublishLimit` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:919 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:958 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:960 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:964 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:968 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:972 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:976 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:980 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:988 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:998 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:1013 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:1019 | `(*opcua.Client).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:1273 | `(*opcua.Client).recoverBrokenSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_sub.go:1278 | `(*opcua.Client).recoverBrokenSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_sub.go:1308 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1324 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1326 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1332 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1337 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1343 | `(*opcua.Client).handleAcksNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1363 | `(*opcua.Client).handleNotificationNeedsSubMuxLock` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s*, `opcua.Client.subMux` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub.go:1403 | `(*opcua.Client).sendPublishRequestOnWire` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub.go:1409 | `(*opcua.Client).sendPublishRequestOnWire` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop |
-| client_sub_gap.go:192 | `(*opcua.Client).republishForGap` | `log/slog.Handler.WithAttrs` | observational | R2 |  | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_gap.go:193 | `(*opcua.Client).republishForGap` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_gap.go:201 | `(*opcua.Client).republishForGap` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_gap.go:205 | `(*opcua.Client).republishForGap` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_gap.go:208 | `(*opcua.Client).republishForGap` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_gap.go:228 | `(*opcua.Client).deliverRepublished` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_gap.go:246 | `(*opcua.Client).subscriptionGone` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_namespaces.go:35 | `opcua.namespacesWith` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `monitor.Subscription.mu` s |  |
-| client_sub_received.go:146 | `(*opcua.Client).processResponse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_received.go:163 | `(*opcua.Client).processResponse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_received.go:213 | `(*opcua.Client).deliverInOrder` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_received.go:218 | `(*opcua.Client).deliverInOrder` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_received.go:238 | `(*opcua.Client).deliverInOrder` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_received.go:257 | `(*opcua.Client).deliverInOrder` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_sub_received.go:260 | `(*opcua.Client).deliverInOrder` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s* | client publish loop; client delivery order (deliverMu, also needed by republish) |
-| client_trust.go:299 | `(*opcua.Client).closeRefused` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client peer watch |
-| client_trust.go:420 | `(*opcua.Client).checkSessionLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.trustMu` s | client connection monitor (reconnect, recovery) |
-| client_trust.go:548 | `(*opcua.Client).refetchServerCertificate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_trust.go:570 | `(*opcua.Client).useRefetched` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_trust.go:575 | `(*opcua.Client).useRefetched` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| client_trust.go:680 | `(*opcua.Client).validateServer` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.trustMu` s | client connection monitor (reconnect, recovery); client peer watch |
-| client_trust.go:692 | `(*opcua.Client).warnCertificate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.trustMu` s | client connection monitor (reconnect, recovery); client peer watch |
-| gds/gdsserver/gdsserver.go:685 | `(*gds/gdsserver.GDS).refreshCRLsLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/gdsserver.go:754 | `(*gds/gdsserver.GDS).updateTrustList` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| internal/amqp/client.go:545 | `(*internal/amqp.Client).run` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:576 | `(*internal/amqp.Client).run` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:1211 | `(*internal/amqp.Client).onTransfer` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `internal/amqp.Client.mu` s* | AMQP connection loop |
-| internal/amqp/client.go:1216 | `(*internal/amqp.Client).onTransfer` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `internal/amqp.Client.mu` s* | AMQP connection loop |
-| internal/amqp/client.go:1328 | `(*internal/amqp.Client).onDetach` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `internal/amqp.Client.mu` s* | AMQP connection loop |
-| internal/amqp/client.go:1411 | `(*internal/amqp.Client).writer` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | AMQP writer |
-| internal/mdns/node.go:465 | `(*internal/mdns.Node).send` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | mDNS loop |
-| internal/mdns/node.go:763 | `(*internal/mdns.Node).handlePacket` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `internal/mdns.Node.mu` s* | mDNS loop |
-| internal/mdns/node.go:1049 | `(*internal/mdns.Node).absorb` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `internal/mdns.Node.mu` s* | mDNS loop |
-| internal/mqtt/client.go:498 | `(*internal/mqtt.Client).run` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:529 | `(*internal/mqtt.Client).run` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:597 | `(*internal/mqtt.Client).connectBest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:1164 | `(*internal/mqtt.Client).serve` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:1170 | `(*internal/mqtt.Client).serve` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:1184 | `(*internal/mqtt.Client).serve` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:1356 | `(*internal/mqtt.Client).handle` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:1739 | `(*internal/mqtt.Client).noteGrant` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `internal/mqtt.Client.mu` s |  |
-| pubsub/action.go:770 | `(*pubsub.PubSub).receiveAction` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | the transport's receive goroutine |
-| pubsub/action.go:955 | `(*pubsub.PubSub).actionSendFailed` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s | PubSub Action acknowledgement loop; the transport's receive goroutine |
-| pubsub/action.go:1134 | `(*pubsub.PubSub).replyAddress` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s | the transport's receive goroutine |
-| pubsub/action.go:1138 | `(*pubsub.PubSub).replyAddress` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s | the transport's receive goroutine |
-| pubsub/action.go:1153 | `(*pubsub.PubSub).replyAddress` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s | the transport's receive goroutine |
-| pubsub/action.go:1290 | `(*pubsub.PubSub).actionDone` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s* |  |
-| pubsub/action_discovery.go:214 | `(*pubsub.PubSub).actionAnnouncementsLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | PubSub broker link loop; PubSub connection loop; PubSub publish loop (WriterGroup); +4 |
-| pubsub/action_discovery.go:235 | `(*pubsub.PubSub).actionAnnouncementsLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | PubSub broker link loop; PubSub connection loop; PubSub publish loop (WriterGroup); +4 |
-| pubsub/action_discovery.go:302 | `(*pubsub.PubSub).sendActionAnnouncements` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | PubSub publish loop (WriterGroup) |
-| pubsub/action_discovery.go:309 | `(*pubsub.PubSub).sendActionAnnouncements` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | PubSub publish loop (WriterGroup) |
-| pubsub/action_discovery.go:669 | `(*pubsub.PubSub).deliverActionMetaData` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | the transport's receive goroutine |
-| pubsub/compression.go:62 | `(*pubsub.PubSub).body` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup) |
-| pubsub/discovery.go:316 | `(*pubsub.PubSub).openDiscovery` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | PubSub connection loop |
-| pubsub/discovery.go:318 | `(*pubsub.PubSub).openDiscovery` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | PubSub connection loop |
-| pubsub/discovery.go:343 | `(*pubsub.PubSub).openDiscovery` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | PubSub connection loop |
-| pubsub/discovery.go:758 | `(*pubsub.PubSub).sendAnnouncement` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | the transport's receive goroutine |
-| pubsub/exit.go:37 | `(*pubsub.PubSub).connectionExited` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s | PubSub broker link loop; PubSub connection loop; PubSub reader key watch; +1 |
-| pubsub/exit.go:59 | `(*pubsub.PubSub).writerGroupExited` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s | PubSub publish loop (WriterGroup) |
-| pubsub/lifecycle.go:443 | `(*pubsub.topicSubs).sync` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | PubSub broker link loop; PubSub connection loop |
-| pubsub/lifecycle.go:712 | `(*pubsub.PubSub).startWriter` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | PubSub broker link loop; PubSub connection loop; PubSub publish loop (WriterGroup); +4 |
-| pubsub/nonce.go:492 | `(*pubsub.PubSub).freshNonce` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | the transport's receive goroutine |
-| pubsub/publisher.go:1350 | `(*pubsub.encoder).fail` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | PubSub publish loop (WriterGroup) |
-| pubsub/pubsub.go:234 | `(*pubsub.PubSub).protect$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` s, `pubsub.nonceTracker.mu` d, `pubsub/sks.Puller.mu` s, `pubsub/uadp.rawTypes.mu` d, `server.configFile.mu` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +14 |
-| pubsub/pubsub.go:237 | `(*pubsub.PubSub).protect$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` s, `pubsub.nonceTracker.mu` d, `pubsub/sks.Puller.mu` s, `pubsub/uadp.rawTypes.mu` d, `server.configFile.mu` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +14 |
-| pubsub/pubsub.go:331 | `(*pubsub.PubSub).setState` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | PubSub broker link loop; PubSub connection loop; PubSub publish loop (WriterGroup); +5 |
-| pubsub/pubsub.go:333 | `(*pubsub.PubSub).setState` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | PubSub broker link loop; PubSub connection loop; PubSub publish loop (WriterGroup); +5 |
-| pubsub/reader_layout.go:78 | `(*pubsub.PubSub).applyLayout` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s | the transport's receive goroutine |
-| pubsub/subscriber.go:482 | `(*pubsub.PubSub).receiveOn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | the transport's receive goroutine |
-| pubsub/subscriber.go:705 | `(*pubsub.PubSub).addChunk` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | the transport's receive goroutine |
-| pubsub/subscriber.go:799 | `(*pubsub.PubSub).decodeFailed` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | the transport's receive goroutine |
-| pubsub/subscriber.go:961 | `(*pubsub.PubSub).applyMetaData` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `pubsub.PubSub.mu` s | the transport's receive goroutine |
-| pubsub/transport/eth/eth.go:269 | `(*pubsub/transport/eth.Conn).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | Ethernet transport receive loop |
-| pubsub/transport/eth/eth.go:275 | `(*pubsub/transport/eth.Conn).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | Ethernet transport receive loop |
-| pubsub/transport/eth/eth.go:282 | `(*pubsub/transport/eth.Conn).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | Ethernet transport receive loop |
-| pubsub/transport/udp/udp.go:624 | `(*pubsub/transport/udp.Conn).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | UDP transport receive loop |
-| pubsub/transport/udp/udp.go:628 | `(*pubsub/transport/udp.Conn).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | UDP transport receive loop |
-| reverse.go:268 | `(*opcua.Client).acceptReverse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery) |
-| server/audit_capacity.go:205 | `(*server.Server).logAuditing` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +2 |
-| server/channel_broker.go:287 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:313 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:316 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:334 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:336 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:357 | `(*server.channelBroker).RegisterConn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:460 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:473 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:477 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:485 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:496 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:501 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:511 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:517 | `(*server.channelBroker).receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/channel_broker.go:627 | `(*server.channelBroker).refuseChannel` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.channelBroker.mu` s, `server.pushManager.mu` s |  |
-| server/channel_writer.go:312 | `(*server.channelWriter).write` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server channel writer |
-| server/channel_writer.go:328 | `(*server.channelWriter).write` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server channel writer |
-| server/datatype_definition.go:221 | `(*server.definitionImport).definition` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/discovery_lds.go:310 | `(*server.discoveryManager).cleanup` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.discoveryManager.annMu` s, `server.discoveryManager.mu` s* | server discovery cleanup loop |
-| server/discovery_lds.go:504 | `(*server.discoveryManager).register` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.discoveryManager.annMu` s* |  |
-| server/discovery_mdns.go:402 | `(*server.discoveryManager).onNetworkEvent` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.discoveryManager.mu` s |  |
-| server/discovery_mdns.go:437 | `(*server.discoveryManager).announce` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.discoveryManager.annMu` s | server discovery cleanup loop |
-| server/discovery_mdns.go:476 | `(*server.discoveryManager).announce` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.discoveryManager.annMu` s | server discovery cleanup loop |
-| server/discovery_mdns.go:483 | `(*server.discoveryManager).announce` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.discoveryManager.annMu` s | server discovery cleanup loop |
-| server/discovery_mdns.go:489 | `(*server.discoveryManager).announce` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.discoveryManager.annMu` s | server discovery cleanup loop |
-| server/discovery_register.go:327 | `(*server.discoveryManager).registrationLoop` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server LDS registration loop |
-| server/discovery_register.go:346 | `(*server.discoveryManager).registrationLoop` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server LDS registration loop |
-| server/discovery_register.go:351 | `(*server.discoveryManager).registrationLoop` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server LDS registration loop |
-| server/discovery_register.go:449 | `(*server.discoveryManager).registerOnce` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server LDS registration loop |
-| server/discovery_register.go:566 | `(*server.Server).registrationChannelConfig` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server LDS registration loop |
-| server/file_directory.go:152 | `(*server.FileDirectory).loadLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.FileDirectory.mu` s |  |
-| server/https.go:448 | `(*server.virtualChannels).serve` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server WebSocket JSON receive loop |
-| server/https.go:864 | `(*server.Server).decodeDirectRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server WebSocket JSON receive loop |
-| server/https.go:910 | `(*server.Server).encodeDirectResponse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server WebSocket JSON receive loop |
-| server/identity_expiry.go:173 | `(*server.Server).makeAnonymous$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server session reaper |
-| server/identity_expiry.go:181 | `(*server.Server).makeAnonymous` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server session reaper |
-| server/identity_expiry.go:200 | `(*server.Server).closeKeepingSubscriptions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1? R2 |  | server session reaper |
-| server/monitored_item_access.go:113 | `(*server.Server).itemExited` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +4 |
-| server/monitored_item_filter.go:407 | `(*server.MonitoredItemService).readBoundSample` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/monitored_item_service.go:679 | `(*server.MonitoredItemService).createItems` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.MonitoredItemService.Mu` s |  |
-| server/monitored_item_service.go:768 | `(*server.MonitoredItemService).createItems` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.MonitoredItemService.Mu` s |  |
-| server/monitored_item_service.go:875 | `(*server.MonitoredItemService).createItems` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.MonitoredItemService.Mu` s |  |
-| server/namespace_metadata.go:572 | `(*server.Server).createNamespaceMetadata` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server session reaper; +1 |
-| server/namespace_node.go:436 | `(*server.NodeNameSpace).Browse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d*, `uafx/fxserver.persistence.mu` d* | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/node.go:669 | `(*server.Node).typeDefinition` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/nodeset2_import.go:224 | `(*server.Server).nodesImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:271 | `(*server.Server).nodesImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:311 | `(*server.Server).nodesImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:349 | `(*server.Server).nodesImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:389 | `(*server.Server).nodesImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:427 | `(*server.Server).nodesImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:465 | `(*server.Server).nodesImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:482 | `(*server.Server).nodesImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:520 | `(*server.Server).nodesImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:566 | `(*server.Server).importVariableAttributes` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:581 | `(*server.Server).importVariableAttributes` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:590 | `(*server.Server).importVariableAttributes` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:616 | `(*server.Server).importVariableAttributes` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:622 | `(*server.Server).importVariableAttributes` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:637 | `(*server.Server).importVariableValue` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:659 | `(*server.Server).importVariableValue` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:678 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:699 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:712 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:720 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:749 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:763 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:790 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:795 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:808 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:836 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:850 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:875 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:889 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:916 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:930 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:957 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:971 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:1001 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:1005 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/nodeset2_import.go:1018 | `(*server.Server).refsImportNodeSet` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.importMu` s |  |
-| server/pubsub_bridge.go:551 | `(*server.Server).storeChangeLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| server/pubsub_config_file.go:413 | `(*server.pubsubModel).refused` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.txn` s |  |
-| server/pubsub_config_file.go:558 | `(*server.configFile).applyLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.txn` s |  |
-| server/pubsub_config_version.go:119 | `(*server.Server).writePubSubLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.background` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| server/pubsub_group_version.go:230 | `(*server.Server).undoPubSub` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| server/push_alarms.go:290 | `(*server.certAlarms).update` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.certAlarms.evalMu` s | server certificate expiry alarms |
-| server/push_methods.go:376 | `(*server.pushManager).updateCertificate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pushManager.mu` s |  |
-| server/reverse_connect.go:315 | `(*server.ReverseConnect).run` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server reverse connect loop |
-| server/reverse_connect.go:382 | `(*server.ReverseConnect).attempt` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server reverse connect loop |
-| server/server.go:922 | `(*server.Server).addNamespace` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/server.go:1338 | `(*server.Server).reapSessions$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server session reaper |
-| server/server.go:1350 | `(*server.Server).reapSessions$2` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server session reaper |
-| server/server.go:1388 | `(*server.Server).acceptAndRegister` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server accept loop |
-| server/server.go:1391 | `(*server.Server).acceptAndRegister` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server accept loop |
-| server/server.go:1396 | `(*server.Server).acceptAndRegister` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server accept loop |
-| server/server.go:1413 | `(*server.Server).serveConn$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server connection receive loop |
-| server/server.go:1440 | `(*server.Server).monitorConnections` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)) |
-| server/server.go:1469 | `(*server.Server).handleRequest$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)) |
-| server/server.go:1486 | `(*server.Server).handleRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)) |
-| server/service_handlers.go:153 | `(*server.Server).serve` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/service_handlers.go:178 | `(*server.Server).serve$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/service_handlers.go:233 | `(*server.Server).serve` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/service_handlers.go:390 | `(*server.Server).superviseMonitor$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server request dispatcher (handles requests inline with WithParallelSessions(false)) |
-| server/service_handlers.go:413 | `server.logPanic` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.TrustListObject.mu` s, `server.certAlarms.evalMu` s, `server.fileHandle.mu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.pushManager.mu` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server LDS registration loop; server WebSocket JSON receive loop; +10 |
-| server/session_audit.go:485 | `(*server.Server).auditCheckedAs` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/session_audit.go:497 | `(*server.Server).auditCheckedAs` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/session_broker.go:778 | `(*server.sessionBroker).lookup` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.MonitoredItemService.Mu` s |  |
-| server/session_observer.go:247 | `(*server.Server).observed` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1? R2 |  | server connection receive loop; server session reaper |
-| server/session_service.go:909 | `(*server.Server).queuePublishRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1? R2 |  | server subscription publish loop |
-| server/subscription_service.go:182 | `(*server.SubscriptionService).CreateSubscription` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.SubscriptionService.Mu` s |  |
-| server/subscription_service.go:1176 | `(*server.Subscription).logKeepAlive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1287 | `(*server.Subscription).run$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1289 | `(*server.Subscription).run$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1304 | `(*server.Subscription).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1308 | `(*server.Subscription).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1364 | `(*server.Subscription).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1422 | `(*server.Subscription).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1500 | `(*server.Subscription).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1541 | `(*server.Subscription).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1599 | `(*server.Subscription).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1636 | `(*server.Subscription).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1645 | `(*server.Subscription).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/subscription_service.go:1649 | `(*server.Subscription).publish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | server subscription publish loop |
-| server/value_writer.go:229 | `(*server.Server).runValueWriters$2$2` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | a counted ValueWriter (Server.Close waits for it without a bound) |
-| server/view_service.go:501 | `(*server.refFilter).suitable` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d*, `uafx/fxserver.persistence.mu` d* | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/view_service.go:505 | `(*server.refFilter).suitable` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d*, `uafx/fxserver.persistence.mu` d* | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/view_service.go:512 | `(*server.refFilter).suitable` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.Condition.emitMu` d, `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` d, `server.SecurityKeyService.mu` d, `server.Server.histSetMu` d, `server.Server.importMu` d, `server.Server.serviceMu` d, `server.certAlarms.evalMu` d, `server.groupState.evalMu` d, `server.keyCredentials.change` d, `server.namespaceMeta.mu` d, `server.pubsubState.mu` d, `server.pubsubState.txn` d, `server.serverDiagnostics.mu` d, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d*, `uafx/fxserver.Connections.call` d, `uafx/fxserver.Connections.health` d, `uafx/fxserver.Connections.mu` d*, `uafx/fxserver.persistence.mu` d* | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/wss_json.go:98 | `(*server.wssJSONServer).add` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.wssJSONServer.mu` s |  |
-| server/wss_json.go:319 | `(*server.wssJSONServer).handle` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 | `server.wssJSONConn.wmu` s | server WebSocket JSON receive loop |
-| subscription.go:883 | `(*opcua.Subscription).recreateDelete` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:885 | `(*opcua.Subscription).recreateDelete` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:910 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:918 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:932 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:957 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:974 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:1007 | `(*opcua.Subscription).recreateCreate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription.go:1064 | `(*opcua.Subscription).restoreTriggering` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.subMux` s | client connection monitor (reconnect, recovery) |
-| subscription_delivery.go:169 | `(*opcua.deliveryQueue).push` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s, `opcua.Client.subMux` s | client connection monitor (reconnect, recovery); client publish loop; client delivery order (deliverMu, also needed by republish) |
-| subscription_delivery.go:357 | `(*opcua.Subscription).notifsClosedStop` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `opcua.Client.deliverMu` s | client connection monitor (reconnect, recovery); client publish loop; client delivery order (deliverMu, also needed by republish) |
-| ua/decode.go:43 | `ua.decode` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s, `pubsub/uadp.rawTypes.mu` s, `server.FileDirectory.mu` d, `server.Server.importMu` s, `server.TrustListObject.mu` s, `server.configFile.mu` s, `server.keyCredentials.change` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.pushManager.mu` s, `uafx/fxcm.Manager.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.persistence.owedMu` s*, `uafx/fxcm.set.mu` s*, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Log.mu` s, `uafx/fxserver.persistence.mu` s* | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +18 |
-| ua/decode.go:44 | `ua.decode` | `log/slog.Handler.Enabled` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s, `pubsub/uadp.rawTypes.mu` s, `server.FileDirectory.mu` d, `server.Server.importMu` s, `server.TrustListObject.mu` s, `server.configFile.mu` s, `server.keyCredentials.change` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.pushManager.mu` s, `uafx/fxcm.Manager.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.persistence.owedMu` s*, `uafx/fxcm.set.mu` s*, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Log.mu` s, `uafx/fxserver.persistence.mu` s* | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +18 |
-| ua/decode.go:46 | `ua.decode$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s, `pubsub/uadp.rawTypes.mu` s, `server.FileDirectory.mu` d, `server.Server.importMu` s, `server.TrustListObject.mu` s, `server.configFile.mu` s, `server.keyCredentials.change` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.pushManager.mu` s, `uafx/fxcm.Manager.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.persistence.owedMu` s*, `uafx/fxcm.set.mu` s*, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Log.mu` s, `uafx/fxserver.persistence.mu` s* | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +18 |
-| ua/encode.go:37 | `ua.encode` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `gds/gdsserver.GDS.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s, `pubsub/security.KeyPusher.mu` s, `pubsub/security.KeyService.mu` s*, `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Historian.mu` s, `server.MonitoredItemService.Mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.Subscription.evMu` s, `server.SubscriptionService.Mu` s, `server.TrustListObject.mu` s, `server.certAlarms.evalMu` s, `server.configFile.mu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.pushManager.mu` s, `server.retransmissionQueue.mu` s, `server.serverDiagnostics.mu` s, `uafx/fxcm.Manager.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +27 |
-| ua/encode.go:100 | `ua.dump` | `log/slog.Handler.Enabled` | observational | R1 R2 | `gds.PullClient.mu` s, `gds/gdsserver.GDS.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s, `pubsub/security.KeyPusher.mu` s, `pubsub/security.KeyService.mu` s*, `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Historian.mu` s, `server.MonitoredItemService.Mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.Subscription.evMu` s, `server.SubscriptionService.Mu` s, `server.TrustListObject.mu` s, `server.certAlarms.evalMu` s, `server.configFile.mu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.pushManager.mu` s, `server.retransmissionQueue.mu` s, `server.serverDiagnostics.mu` s, `uafx/fxcm.Manager.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +27 |
-| ua/encode.go:101 | `ua.dump` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `gds/gdsserver.GDS.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `pubsub.PubSub.mu` s, `pubsub/security.KeyPusher.mu` s, `pubsub/security.KeyService.mu` s*, `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Historian.mu` s, `server.MonitoredItemService.Mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.Subscription.evMu` s, `server.SubscriptionService.Mu` s, `server.TrustListObject.mu` s, `server.certAlarms.evalMu` s, `server.configFile.mu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.pushManager.mu` s, `server.retransmissionQueue.mu` s, `server.serverDiagnostics.mu` s, `uafx/fxcm.Manager.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +27 |
-| ua/extension_object.go:136 | `(*ua.ExtensionObject).decodeDepth` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `server.FileDirectory.mu` d, `server.TrustListObject.mu` d, `server.keyCredentials.change` d, `server.pushManager.mu` d, `uafx/fxcm.Manager.mu` d, `uafx/fxcm.Manager.sksStep` d, `uafx/fxcm.persistence.mu` d*, `uafx/fxcm.persistence.owedMu` d*, `uafx/fxcm.set.mu` d*, `uafx/fxserver.ConnectionManager.amu` d, `uafx/fxserver.ConnectionManager.mu` d* | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); SKS key source loop; +10 |
-| ua/service.go:58 | `ua.DecodeServiceMemory` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +6 |
-| uacp/conn.go:114 | `(*uacp.Dialer).Dial` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
-| uacp/conn.go:680 | `(*uacp.Conn).logDebug` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uasc.channelInstance.Mutex` s | client connection monitor (reconnect, recovery); client secure channel receive dispatcher; server LDS registration loop; +3 |
-| uacp/conn.go:687 | `(*uacp.Conn).logWarn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
-| uacp/reverse.go:428 | `(*uacp.ReverseListener).logDebug` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client connection monitor (reconnect, recovery); uacp reverse handshake |
-| uacp/reverse.go:434 | `(*uacp.ReverseListener).logWarn` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | uacp reverse accept loop; uacp reverse handshake |
-| uacp/reverse.go:440 | `(*uacp.ReverseListener).logError` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | uacp reverse handshake |
-| uafx/fxcm/exec.go:164 | `(*uafx/fxcm.run).failErr` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.Manager.sksStep` s |  |
-| uafx/fxcm/journal.go:191 | `(*uafx/fxcm.run).setPhase` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s |  |
-| uafx/fxcm/journal.go:510 | `(*uafx/fxcm.run).sync` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s |  |
-| uafx/fxcm/recover.go:149 | `(*uafx/fxcm.run).endOwedRuns` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s |  |
-| uafx/fxcm/run.go:245 | `(*uafx/fxcm.Manager).observe` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `(*uafx/fxcm.Manager).verifyLoop.mu` s, `uafx/fxcm.set.monitorMu` s, `uafx/fxserver.ConnectionManager.mu` s | UAFX connection manager verify loop; server session reaper |
-| uafx/fxcm/run.go:266 | `(*uafx/fxcm.Manager).callObserver$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `(*uafx/fxcm.Manager).verifyLoop.mu` s, `uafx/fxcm.Manager.obs.mu` s, `uafx/fxcm.set.monitorMu` s, `uafx/fxserver.ConnectionManager.mu` s | UAFX connection manager verify loop; server session reaper |
-| uafx/fxcm/run.go:268 | `(*uafx/fxcm.Manager).callObserver$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `(*uafx/fxcm.Manager).verifyLoop.mu` s, `uafx/fxcm.Manager.obs.mu` s, `uafx/fxcm.set.monitorMu` s, `uafx/fxserver.ConnectionManager.mu` s | UAFX connection manager verify loop; server session reaper |
-| uafx/fxcm/sks.go:617 | `(*uafx/fxcm.run).addGroups` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.Manager.sksStep` s |  |
-| uafx/fxcm/sks.go:658 | `(*uafx/fxcm.run).removeSKS$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.Manager.sksStep` s |  |
-| uafx/fxcm/sks.go:662 | `(*uafx/fxcm.run).removeSKS$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.Manager.sksStep` s |  |
-| uafx/fxcm/skspush.go:463 | `(*uafx/fxcm.run).addPush` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.Manager.sksStep` s |  |
-| uafx/fxcm/verify.go:974 | `(*uafx/fxcm.Manager).applyVerdicts` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s | UAFX connection manager verify loop |
-| uafx/fxcm/verify.go:987 | `(*uafx/fxcm.Manager).applyVerdicts` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s | UAFX connection manager verify loop |
-| uafx/fxcm/verify.go:1294 | `(*uafx/fxcm.Manager).verifyLoop$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `(*uafx/fxcm.Manager).verifyLoop.mu` s | UAFX connection manager verify loop |
-| uafx/fxserver/close.go:256 | `(*uafx/fxserver.Connections).checkClose` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/close.go:292 | `(*uafx/fxserver.Connections).closeEndpoint$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| uafx/fxserver/close.go:480 | `(*uafx/fxserver.Connections).prune` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| uafx/fxserver/cm.go:865 | `(*uafx/fxserver.ConnectionManager).deleteNode` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s | server session reaper |
-| uafx/fxserver/cmlock.go:252 | `(*uafx/fxserver.ConnectionManager).expireLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.ConnectionManager.mu` s |  |
-| uafx/fxserver/cmnodes.go:199 | `(*uafx/fxserver.ConnectionManager).syncSetLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s* | server session reaper |
-| uafx/fxserver/control.go:169 | `(*uafx/fxserver.Connections).authorize$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/endpoint.go:317 | `(*uafx/fxserver.Connections).expire` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| uafx/fxserver/endpoint.go:327 | `(*uafx/fxserver.Connections).expire` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| uafx/fxserver/endpoint.go:671 | `(*uafx/fxserver.Connections).dropNodes` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| uafx/fxserver/establish.go:90 | `(*uafx/fxserver.Connections).establish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/establish.go:108 | `(*uafx/fxserver.Connections).establish` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/establish.go:355 | `(*uafx/fxserver.call).abandon` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/establish.go:387 | `(*uafx/fxserver.call).checkVersions` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/establish.go:443 | `(*uafx/fxserver.call).rollback` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/establish.go:470 | `(*uafx/fxserver.call).rollback` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/establish.go:1038 | `(*uafx/fxserver.Connections).set` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server session reaper |
-| uafx/fxserver/establish.go:2008 | `(*uafx/fxserver.call).reenableMoved` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/group_version.go:182 | `(*uafx/fxserver.persistence).follow` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.persistence.mu` s |  |
-| uafx/fxserver/hook.go:82 | `(*uafx/fxserver.persistence).PubSubConfigurationChanged` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.txn` d, `uafx/fxserver.Connections.call` d, `uafx/fxserver.persistence.mu` s | UAFX connection monitor |
-| uafx/fxserver/hook.go:235 | `(*uafx/fxserver.persistence).checkAdditionsLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.txn` d, `uafx/fxserver.Connections.call` d, `uafx/fxserver.persistence.mu` s | UAFX connection monitor |
-| uafx/fxserver/hook.go:261 | `(*uafx/fxserver.persistence).checkNotPersistedLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.txn` d, `uafx/fxserver.Connections.call` d, `uafx/fxserver.persistence.mu` s | UAFX connection monitor |
-| uafx/fxserver/logstore.go:434 | `(*uafx/fxserver.logStore).fail` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | UAFX log store writer |
-| uafx/fxserver/owner.go:80 | `(*uafx/fxserver.Connections).persistServerPubSub` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/restore.go:390 | `(*uafx/fxserver.Connections).restoreAll` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.persistence.mu` s* |  |
-| uafx/fxserver/restore.go:508 | `(*uafx/fxserver.Connections).restoreOne$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/restore.go:535 | `(*uafx/fxserver.Connections).restoreOne$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/storedvars.go:271 | `(*uafx/fxserver.Connections).storeLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/storedvars.go:382 | `(*uafx/fxserver.persistence).writeStoredLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s |  |
-| uasc/https.go:413 | `(*uasc.SecureChannel).exchange` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:465 | `(*uasc.SecureChannel).exchange` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/json_ws.go:550 | `(*uasc.SecureChannel).exchangeWebSocket` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/message.go:193 | `(*uasc.Message).encodeChunks` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
-| uasc/secure_channel.go:386 | `(*uasc.SecureChannel).dispatcher$2` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher |
-| uasc/secure_channel.go:420 | `(*uasc.SecureChannel).dispatcher` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher |
-| uasc/secure_channel.go:446 | `(*uasc.SecureChannel).dispatcher` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher |
-| uasc/secure_channel.go:452 | `(*uasc.SecureChannel).dispatcher` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher |
-| uasc/secure_channel.go:463 | `(*uasc.SecureChannel).dispatcher` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher |
-| uasc/secure_channel.go:469 | `(*uasc.SecureChannel).dispatcher` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher |
-| uasc/secure_channel.go:564 | `(*uasc.SecureChannel).Receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:577 | `(*uasc.SecureChannel).Receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:585 | `(*uasc.SecureChannel).Receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:596 | `(*uasc.SecureChannel).Receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:613 | `(*uasc.SecureChannel).Receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:714 | `(*uasc.SecureChannel).Receive` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:891 | `(*uasc.SecureChannel).readChunk` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:907 | `(*uasc.SecureChannel).readChunk` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:1039 | `(*uasc.SecureChannel).verifyAndDecrypt` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:1078 | `(*uasc.SecureChannel).open` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uasc.SecureChannel.sendGate` s, `uasc.channelInstance.Mutex` s | client connection monitor (reconnect, recovery); secure channel renewal; server LDS registration loop |
-| uasc/secure_channel.go:1164 | `(*uasc.SecureChannel).open$3` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s, `uasc.channelInstance.Mutex` s | client connection monitor (reconnect, recovery); secure channel renewal; server LDS registration loop |
-| uasc/secure_channel.go:1234 | `(*uasc.SecureChannel).handleOpenSecureChannelResponse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uasc.SecureChannel.instancesMu` s |  |
-| uasc/secure_channel.go:1246 | `(*uasc.SecureChannel).handleOpenSecureChannelRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:1250 | `(*uasc.SecureChannel).handleOpenSecureChannelRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:1291 | `(*uasc.SecureChannel).handleOpenSecureChannelRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:1310 | `(*uasc.SecureChannel).handleOpenSecureChannelRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:1359 | `(*uasc.SecureChannel).handleOpenSecureChannelRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:1478 | `(*uasc.SecureChannel).scheduleRenewal` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | secure channel renewal |
-| uasc/secure_channel.go:1540 | `(*uasc.SecureChannel).refuseRenewal` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | secure channel renewal |
-| uasc/secure_channel.go:1570 | `(*uasc.SecureChannel).renew` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uasc.SecureChannel.sendGate` s | secure channel renewal |
-| uasc/secure_channel.go:1839 | `(*uasc.SecureChannel).sendAsyncWithTimeout` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +4 |
-| uasc/secure_channel.go:1903 | `(*uasc.SecureChannel).SendMsgWithContext` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uasc.channelInstance.Mutex` s |  |
-| uasc/secure_channel.go:1963 | `(*uasc.SecureChannel).sendResponseWithContext` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uasc.channelInstance.Mutex` s | client secure channel receive dispatcher; server channel writer; server connection receive loop; +2 |
-| uasc/secure_channel.go:2011 | `(*uasc.SecureChannel).sendResponseWithContext` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uasc.channelInstance.Mutex` s | client secure channel receive dispatcher; server channel writer; server connection receive loop; +2 |
-| uasc/secure_channel.go:2195 | `(*uasc.SecureChannel).refuseMessage` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:2220 | `(*uasc.SecureChannel).partialOverflow` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:2231 | `(*uasc.SecureChannel).abortResponse` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uasc.channelInstance.Mutex` s | client secure channel receive dispatcher; server channel writer; server connection receive loop; +2 |
-| uasc/secure_channel.go:2267 | `(*uasc.SecureChannel).abortMessage` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
-| uasc/secure_channel.go:2325 | `(*uasc.SecureChannel).validateClientCertificate$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:2330 | `(*uasc.SecureChannel).validateClientCertificate$1` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel_instance.go:155 | `(*uasc.channelInstance).newMessage` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
-| uasc/secure_channel_instance.go:463 | `(*uasc.channelInstance).sealChunk` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
-| uasc/secure_channel_renew.go:182 | `(*uasc.SecureChannel).closeExpired` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R2 |  | client secure channel receive dispatcher; server connection receive loop |
 
 ### Workstream 4 (130 sites)
 
@@ -1259,10 +743,10 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 |---|---|---|---|---|---|---|
 | gds/gdsserver/auth.go:93 | `(*gds/gdsserver.GDS).selfLocked` | `gds/gdsserver.Config.SelfAdmin` | authorization | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/ca.go:328 | `(*gds/gdsserver.ca).issues` | `crypto/elliptic.Curve.Add`, `crypto/elliptic.Curve.Params`, `crypto/elliptic.Curve.ScalarBaseMult`, +1 | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/gdsserver.go:676 | `(*gds/gdsserver.GDS).refreshCRLsLocked` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/gdsserver.go:701 | `(*gds/gdsserver.GDS).newCRLLocked` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/gdsserver.go:705 | `(*gds/gdsserver.GDS).newCRLLocked` | `gds/gdsserver.Store.PutIssuer` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/gdsserver.go:753 | `(*gds/gdsserver.GDS).updateTrustList` | `gds/gdsserver.Store.PutMeta` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
+| gds/gdsserver/gdsserver.go:678 | `(*gds/gdsserver.GDS).refreshCRLsLocked` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
+| gds/gdsserver/gdsserver.go:703 | `(*gds/gdsserver.GDS).newCRLLocked` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
+| gds/gdsserver/gdsserver.go:707 | `(*gds/gdsserver.GDS).newCRLLocked` | `gds/gdsserver.Store.PutIssuer` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
+| gds/gdsserver/gdsserver.go:755 | `(*gds/gdsserver.GDS).updateTrustList` | `gds/gdsserver.Store.PutMeta` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | server/attribute_service.go:875 | `server.writeMaskOf` | `server.NameSpace.Node` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
 | server/attribute_service.go:882 | `server.writeMaskOf` | `server.NameSpace.Attribute` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
 | server/client_trust.go:101 | `(*server.serverConfig).checkClientCertificate` | `server.WithClientCertificateValidator param 0` | authorization | R1 R2 | `server.keyCredentials.change` s, `server.pushManager.mu` s |  |
@@ -1312,8 +796,8 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/guard.go:113 | `(*server.Server).guardCall$1` | `server.Guard.CheckCall` | authorization | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | server/guard.go:179 | `(*server.Server).guardSessionEnded$1` | `server.SessionEndGuard.SessionEnded` | authorization | R1? R2 |  | server session reaper |
 | server/handshake_rate.go:250 | `(*server.handshakeLimiter).serve` | `server.Clock.AfterFunc result 0` | data provider | R1 R2 | `server.handshakeLimiter.mu` s* |  |
-| server/https.go:816 | `server.requestHandleOf` | `ua.Response.Header` | data provider | R2 |  | server WebSocket JSON receive loop; server channel writer |
-| server/https.go:924 | `(*server.Server).namespaceURIs` | `server.NameSpace.Name` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.pubsubState.background` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server WebSocket JSON receive loop |
+| server/https.go:818 | `server.requestHandleOf` | `ua.Response.Header` | data provider | R2 |  | server WebSocket JSON receive loop; server channel writer |
+| server/https.go:926 | `(*server.Server).namespaceURIs` | `server.NameSpace.Name` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.pubsubState.background` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server WebSocket JSON receive loop |
 | server/method_access.go:64 | `(*server.Server).askCall` | `server.AccessController.CheckCall` | authorization | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | server/method_access.go:68 | `(*server.Server).askCall` | `server.MethodAccessController.CheckCallMethod` | authorization | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | server/method_access.go:206 | `(*server.Server).checkCallPrivilege` | `(*server.Server).SetCallPrivilege param 2` | authorization | R1 R2 | `uafx/fxserver.Connections.call` s |  |
@@ -1323,8 +807,8 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/monitored_item_filter.go:369 | `(*server.MonitoredItemService).euRange` | `server.NameSpace.Attribute` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
 | server/monitored_item_filter.go:411 | `(*server.MonitoredItemService).readBoundSample` | `server.NameSpace.Attribute` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
 | server/namespace_metadata.go:474 | `(*server.Server).publishNamespaceMetadata` | `server.NameSpace.Name` | data provider | R1 R2 | `server.FileDirectory.mu` d, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s*, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server session reaper; +1 |
-| server/node.go:342 | `(*server.Node).Value` | `(*server.Node).SetValueFunc param 0`, `server.NewNode param 3` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` s, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.namespaceMeta.versionMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +4 |
-| server/node.go:361 | `(*server.Node).currentLocked` | `(*server.Node).SetValueFunc param 0`, `server.NewNode param 3` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.versionMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server session reaper; +1 |
+| server/node.go:343 | `(*server.Node).Value` | `(*server.Node).SetValueFunc param 0`, `server.NewNode param 3` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` s, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.namespaceMeta.versionMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +4 |
+| server/node.go:362 | `(*server.Node).currentLocked` | `(*server.Node).SetValueFunc param 0`, `server.NewNode param 3` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.versionMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server session reaper; +1 |
 | server/node_mgmt_service.go:318 | `(*server.Server).resolve` | `server.NameSpace.Name` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +2 |
 | server/nodeset2_access.go:143 | `(*server.Server).namespaceOfFoundation` | `server.NameSpace.Name` | data provider | R1 R2 | `server.Server.importMu` s |  |
 | server/nodeset2_import.go:85 | `(*server.Server).namespaceLookup` | `server.NameSpace.Name` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.namespaceMeta.mu` s |  |
@@ -1347,14 +831,14 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/pubsub_diagnostics.go:349 | `(*server.pubsubModel).bindDiagChildren` | `server.NameSpace.AddNode` | data provider | R1 R2 | `server.pubsubState.mu` s |  |
 | server/pubsub_sks.go:969 | `(*server.SecurityKeyService).addTo` | `interface{AddNode(*server.Node) *server.Node}.AddNode` | data provider | R1 R2 | `server.SecurityKeyService.mu` s |  |
 | server/relative_path.go:395 | `(*server.Server).absolute` | `server.NameSpace.Name` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.Node.valueMu` d, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
-| server/server.go:922 | `(*server.Server).addNamespace` | `server.NameSpace.Name` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/server.go:925 | `(*server.Server).addNamespace` | `server.NameSpace.SetID` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/server.go:937 | `(*server.Server).addNamespace` | `server.NameSpace.ID` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/server.go:1734 | `(*server.Server).Node` | `server.NameSpace.Node` | data provider | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` d, `pubsub/uadp.rawTypes.mu` d, `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.MapNamespace.Mu` s, `server.Node.valueMu` s, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.Subscription.evMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +19 |
-| server/service_handlers.go:230 | `(*server.Server).serve` | `(*server.Server).RegisterHandler param 1` | data provider | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/service_handlers.go:289 | `(*server.Server).metricsRequest` | `server.ServerMetrics.OnRequest` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/service_handlers.go:299 | `(*server.Server).metricsDone` | `server.ServerMetrics.OnResponse` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/service_handlers.go:303 | `(*server.Server).metricsDone` | `server.ServerMetrics.OnError` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
+| server/server.go:925 | `(*server.Server).addNamespace` | `server.NameSpace.Name` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
+| server/server.go:928 | `(*server.Server).addNamespace` | `server.NameSpace.SetID` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
+| server/server.go:940 | `(*server.Server).addNamespace` | `server.NameSpace.ID` | data provider | R1 R2 | `server.RoleSet.opMu` s, `server.Server.importMu` s, `server.Server.mu` s, `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
+| server/server.go:1738 | `(*server.Server).Node` | `server.NameSpace.Node` | data provider | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` d, `pubsub/uadp.rawTypes.mu` d, `server.Condition.emitMu` s, `server.FileDirectory.mu` s, `server.MapNamespace.Mu` s, `server.Node.valueMu` s, `server.RoleSet.opMu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.importMu` s, `server.Server.serviceMu` s, `server.Subscription.evMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.keyCredentials.change` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +19 |
+| server/service_handlers.go:231 | `(*server.Server).serve` | `(*server.Server).RegisterHandler param 1` | data provider | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
+| server/service_handlers.go:290 | `(*server.Server).metricsRequest` | `server.ServerMetrics.OnRequest` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
+| server/service_handlers.go:300 | `(*server.Server).metricsDone` | `server.ServerMetrics.OnResponse` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
+| server/service_handlers.go:304 | `(*server.Server).metricsDone` | `server.ServerMetrics.OnError` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/session_observer.go:204 | `(*server.Server).observeConnectionOpened` | `server.SessionObserver.OnConnectionOpened` | observational | R2 |  | server connection receive loop |
 | server/session_observer.go:213 | `(*server.Server).observeConnectionClosed` | `server.SessionObserver.OnConnectionClosed` | observational | R2 |  | server connection receive loop |
 | server/session_observer.go:236 | `(*server.Server).observeSessionClosed` | `server.SessionObserver.OnSessionClosed` | observational | R1? R2 |  | server session reaper |
@@ -1373,10 +857,10 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/write_value.go:110 | `server.writeNodeValue` | `server.NameSpace.SetAttribute` | data provider | R1 R2 | `server.Node.valueMu` s |  |
 | server/write_value.go:129 | `server.writeValueRange` | `server.NameSpace.SetAttribute` | data provider | R1 R2 | `server.Node.valueMu` s |  |
 | server/write_value.go:229 | `(*server.Server).callerNode` | `server.NameSpace.Node` | data provider | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/cm.go:864 | `(*uafx/fxserver.ConnectionManager).deleteNode` | `server.NameSpace.DeleteNode` | data provider | R1 R2 | `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s | server session reaper |
+| uafx/fxserver/cm.go:866 | `(*uafx/fxserver.ConnectionManager).deleteNode` | `server.NameSpace.DeleteNode` | data provider | R1 R2 | `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s | server session reaper |
 | uafx/fxserver/cmlock.go:169 | `(*uafx/fxserver.ConnectionManager).browse` | `server.NameSpace.Browse` | data provider | R1 R2 | `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s* | server session reaper |
 | uafx/fxserver/cmnodes.go:100 | `(*uafx/fxserver.nodeBuilder).add` | `server.NameSpace.AddNode` | data provider | R1 R2 | `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s* | server session reaper |
-| uafx/fxserver/connections.go:615 | `(*uafx/fxserver.Connections).browse` | `server.NameSpace.Browse` | data provider | R1 R2 | `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s*, `uafx/fxserver.persistence.mu` s* | UAFX connection monitor |
+| uafx/fxserver/connections.go:617 | `(*uafx/fxserver.Connections).browse` | `server.NameSpace.Browse` | data provider | R1 R2 | `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s*, `uafx/fxserver.persistence.mu` s* | UAFX connection monitor |
 | uafx/fxserver/control.go:174 | `(*uafx/fxserver.Connections).authorize` | `uafx/fxserver.ConnectionOptions.ControlAuthorizer` | authorization | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | uafx/fxserver/endpoint.go:532 | `(*uafx/fxserver.Connections).createEndpointWith` | `server.NameSpace.AddNode` | data provider | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | uafx/fxserver/endpoint.go:551 | `(*uafx/fxserver.Connections).createEndpointWith` | `server.NameSpace.AddNode` | data provider | R1 R2 | `uafx/fxserver.Connections.call` s |  |
@@ -1385,8 +869,8 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uafx/fxserver/endpoint.go:670 | `(*uafx/fxserver.Connections).dropNodes` | `server.NameSpace.DeleteNode` | data provider | R1 R2 | `uafx/fxserver.Connections.call` s | UAFX connection monitor |
 | uafx/fxserver/establish.go:457 | `(*uafx/fxserver.call).rollback` | `pubsub.EventSource.SubscribeEvents result 0` | notification | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | uafx/fxserver/establish.go:489 | `(*uafx/fxserver.call).rollback` | `pubsub.EventSource.SubscribeEvents result 0` | notification | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/logstore.go:145 | `uafx/fxserver.namespaceArray` | `server.NameSpace.Name` | data provider | R1 R2 | `server.pubsubState.txn` d, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.mu` s*, `uafx/fxserver.persistence.mu` s* | UAFX connection monitor |
-| uafx/fxserver/logstore.go:436 | `(*uafx/fxserver.logStore).fail` | `uafx/fxserver.LogOptions.OnStoreError` | observational | R2 |  | UAFX log store writer |
+| uafx/fxserver/logstore.go:146 | `uafx/fxserver.namespaceArray` | `server.NameSpace.Name` | data provider | R1 R2 | `server.pubsubState.txn` d, `uafx/fxserver.Connections.call` s, `uafx/fxserver.Connections.mu` s*, `uafx/fxserver.persistence.mu` s* | UAFX connection monitor |
+| uafx/fxserver/logstore.go:437 | `(*uafx/fxserver.logStore).fail` | `uafx/fxserver.LogOptions.OnStoreError` | observational | R2 |  | UAFX log store writer |
 
 ### Workstream 5 (63 sites)
 
@@ -1405,7 +889,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/nonce.go:210 | `pubsub.nonceSequence` | `pubsub/security.Policy.URI` | data provider | R2 |  | the transport's receive goroutine |
 | pubsub/nonce.go:210 | `pubsub.nonceSequence` | `pubsub/security.Policy.URI` | data provider | R2 |  | the transport's receive goroutine |
 | pubsub/nonce.go:397 | `(*pubsub.nonceTracker).heldLocked` | `pubsub/security.KeySource.KeysForToken` | data provider | R1 R2 | `pubsub.nonceTracker.mu` s | the transport's receive goroutine |
-| pubsub/pubsub.go:240 | `(*pubsub.PubSub).protect` | `pubsub.EventSource.SubscribeEvents result 0`, `pubsub/security.KeySource.RequestKeys` | data provider | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` s, `pubsub.nonceTracker.mu` d, `pubsub/sks.Puller.mu` s, `pubsub/uadp.rawTypes.mu` d, `server.configFile.mu` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +14 |
+| pubsub/pubsub.go:238 | `(*pubsub.PubSub).protect` | `pubsub.EventSource.SubscribeEvents result 0`, `pubsub/security.KeySource.RequestKeys` | data provider | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` s, `pubsub.nonceTracker.mu` d, `pubsub/sks.Puller.mu` s, `pubsub/uadp.rawTypes.mu` d, `server.configFile.mu` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +14 |
 | pubsub/security/keyring.go:249 | `(*pubsub/security.KeyRing).setKeys` | `pubsub/security.Policy.URI` | data provider | R1? R2 |  | SKS key source loop |
 | pubsub/security/keyring.go:250 | `(*pubsub/security.KeyRing).setKeys` | `pubsub/security.Policy.URI` | data provider | R1? R2 |  | SKS key source loop |
 | pubsub/security/keyring.go:261 | `(*pubsub/security.KeyRing).setKeys` | `pubsub/security.Policy.SplitKey` | data provider | R1? R2 |  | SKS key source loop |
@@ -1422,8 +906,8 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/sks/keysource.go:415 | `(*pubsub/sks.KeySource).refreshOnce$2` | `pubsub/sks.Config.OnError` | observational | R2 |  | SKS key source loop |
 | pubsub/sks/puller.go:154 | `(*pubsub/sks.Puller).wanted$1` | `pubsub/sks.PullerOptions.DefaultSecurityKeyServices` | transport | R2 |  | SKS key pull loop |
 | pubsub/sks/puller.go:175 | `(*pubsub/sks.Puller).Sync$1$1` | `pubsub/sks.PullerOptions.OnError` | observational | R2 |  | SKS key pull loop |
-| pubsub/transport/eth/eth.go:303 | `(*pubsub/transport/eth.Conn).receive` | `(*pubsub/transport/eth.Conn).Subscribe param 3`, `(*pubsub/transport/udp.Conn).Subscribe param 3` | notification | R2 |  | Ethernet transport receive loop |
-| pubsub/transport/udp/udp.go:649 | `(*pubsub/transport/udp.Conn).receive` | `(*pubsub/transport/eth.Conn).Subscribe param 3`, `(*pubsub/transport/udp.Conn).Subscribe param 3` | notification | R2 |  | UDP transport receive loop |
+| pubsub/transport/eth/eth.go:301 | `(*pubsub/transport/eth.Conn).receive` | `(*pubsub/transport/eth.Conn).Subscribe param 3`, `(*pubsub/transport/udp.Conn).Subscribe param 3` | notification | R2 |  | Ethernet transport receive loop |
+| pubsub/transport/udp/udp.go:647 | `(*pubsub/transport/udp.Conn).receive` | `(*pubsub/transport/eth.Conn).Subscribe param 3`, `(*pubsub/transport/udp.Conn).Subscribe param 3` | notification | R2 |  | UDP transport receive loop |
 | pubsub/transport_settings.go:283 | `pubsub.unicast` | `interface{Unicast() bool}.Unicast` | transport | R1 R2 | `pubsub.PubSub.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | PubSub broker link loop; PubSub connection loop; PubSub publish loop (WriterGroup); +5 |
 | pubsub/uadp/chunk.go:185 | `pubsub/uadp.securityOverhead` | `pubsub/security.KeySource.Policy` | data provider | R1? R2 |  | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); the transport's receive goroutine |
 | pubsub/uadp/chunk.go:188 | `pubsub/uadp.securityOverhead` | `pubsub/security.KeySource.Policy` | data provider | R1? R2 |  | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); the transport's receive goroutine |
@@ -1456,39 +940,26 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/uadp/security.go:230 | `(*pubsub/uadp.decoder).unprotect` | `pubsub/security.Policy.MessageNonceLength` | data provider | R1? R2 |  | the transport's receive goroutine |
 | pubsub/uadp/security.go:232 | `(*pubsub/uadp.decoder).unprotect` | `pubsub/security.Policy.Decrypt` | data provider | R1? R2 |  | the transport's receive goroutine |
 
-### Workstream 6 (87 sites)
+### Workstream 6 (56 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
 | gds/gdsserver/certdir.go:79 | `(*gds/gdsserver.GDS).pruneRequestsLocked` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/certdir.go:84 | `(*gds/gdsserver.GDS).pruneRequestsLocked` | `gds/gdsserver.Store.DeleteRequest` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/certdir.go:85 | `(*gds/gdsserver.GDS).pruneRequestsLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/certdir.go:115 | `(*gds/gdsserver.GDS).addRequestLocked` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/certdir.go:122 | `(*gds/gdsserver.GDS).addRequestLocked` | `gds/gdsserver.Store.PutRequest` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/certdir.go:123 | `(*gds/gdsserver.GDS).addRequestLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/certdir.go:127 | `(*gds/gdsserver.GDS).addRequestLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/certdir.go:157 | `(*gds/gdsserver.GDS).authorizedLocked` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/certdir.go:417 | `(*gds/gdsserver.GDS).finishRequest` | `gds/gdsserver.Store.DeleteRequest` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s* |  |
-| gds/gdsserver/certdir.go:418 | `(*gds/gdsserver.GDS).finishRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s* |  |
-| gds/gdsserver/certdir.go:422 | `(*gds/gdsserver.GDS).finishRequest` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s* |  |
 | gds/gdsserver/certdir.go:591 | `(*gds/gdsserver.GDS).revokeLocked` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/certdir.go:594 | `(*gds/gdsserver.GDS).revokeLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/certdir.go:605 | `(*gds/gdsserver.GDS).unexpiredLocked` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s* |  |
-| gds/gdsserver/certdir.go:656 | `(*gds/gdsserver.GDS).revokeCertificate` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/certdir.go:726 | `(*gds/gdsserver.GDS).getCertificates` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/certdir.go:788 | `(*gds/gdsserver.GDS).getCertificateStatus` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/certdir.go:842 | `(*gds/gdsserver.GDS).checkRevocationStatus` | `gds/gdsserver.Config.Now` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/certdir.go:957 | `(*gds/gdsserver.GDS).ApproveRequest` | `gds/gdsserver.Store.PutRequest` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/directory.go:207 | `(*gds/gdsserver.GDS).putApplicationLocked` | `gds/gdsserver.Store.PutMeta` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s* |  |
-| gds/gdsserver/directory.go:208 | `(*gds/gdsserver.GDS).putApplicationLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s* |  |
 | gds/gdsserver/directory.go:213 | `(*gds/gdsserver.GDS).putApplicationLocked` | `gds/gdsserver.Store.PutApplication` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s* |  |
-| gds/gdsserver/directory.go:214 | `(*gds/gdsserver.GDS).putApplicationLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s* |  |
-| gds/gdsserver/directory.go:287 | `(*gds/gdsserver.GDS).registerApplication` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/directory.go:371 | `(*gds/gdsserver.GDS).unregisterApplication` | `gds/gdsserver.Store.DeleteApplication` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/directory.go:372 | `(*gds/gdsserver.GDS).unregisterApplication` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/directory.go:376 | `(*gds/gdsserver.GDS).unregisterApplication` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | gds/gdsserver/directory.go:386 | `(*gds/gdsserver.GDS).dropRequestsLocked` | `gds/gdsserver.Store.DeleteRequest` | persistence | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
-| gds/gdsserver/directory.go:387 | `(*gds/gdsserver.GDS).dropRequestsLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | pubsub/security/keypusher.go:222 | `(*pubsub/security.KeyPusher).notify` | `(*pubsub/security.KeyPusher).OnChange param 0` | notification | R1 R2 | `pubsub/security.KeyService.mu` s* | SKS key push loop |
 | pubsub/security/keypusher.go:512 | `(*pubsub/security.KeyPusher).askLocked` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s, `pubsub/security.KeyService.mu` s |  |
 | pubsub/security/keypusher.go:662 | `(*pubsub/security.KeyPusher).schedule` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s | SKS key push loop |
@@ -1510,37 +981,19 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/security/update.go:581 | `(*pubsub/security.KeyService).planUndoLocked` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s, `pubsub/security.KeyService.mu` s |  |
 | pubsub/sksstore/sksstore.go:160 | `(*pubsub/sksstore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `pubsub/sksstore.Store.mu` s |  |
 | server/pubsub_store.go:202 | `(*server.Server).restorePubSubLocked` | `server.PubSubConfigurationStore.LoadPubSubConfiguration` | persistence | R1 R2 | `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| server/pubsub_store.go:243 | `(*server.Server).restorePubSubLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| server/pubsub_store.go:295 | `(*server.Server).storePubSubLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.background` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
 | server/pubsub_store.go:310 | `(*server.Server).storePubSubLocked` | `server.PubSubConfigurationStore.StorePubSubConfiguration` | persistence | R1 R2 | `server.pubsubState.background` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
-| server/pubsub_store.go:311 | `(*server.Server).storePubSubLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.background` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
 | server/pubsub_store.go:330 | `(*server.Server).persistedConfig$1` | `server.PubSubComponentOwner.OwnsPubSubComponent` | authorization | R1 R2 | `server.pubsubState.background` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
 | server/pubsubstore/pubsubstore.go:164 | `(*server/pubsubstore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/pubsubstore.Store.mu` s |  |
-| server/push.go:830 | `(*server.pushManager).storeLocked$2` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pushManager.mu` s |  |
-| server/push.go:842 | `(*server.pushManager).storeLocked` | `server.CertificateGroupStore.StoreGroupTrustList` | persistence | R1 R2 | `server.pushManager.mu` s |  |
-| server/push.go:844 | `(*server.pushManager).storeLocked` | `server.CertificateStore.StoreTrustList` | persistence | R1 R2 | `server.pushManager.mu` s |  |
-| server/push.go:857 | `(*server.pushManager).storeLocked` | `server.CertificateDeleteStore.DeleteGroupCertificate` | persistence | R1 R2 | `server.pushManager.mu` s |  |
-| server/push.go:860 | `(*server.pushManager).storeLocked` | `server.CertificateGroupStore.StoreGroupCertificate` | persistence | R1 R2 | `server.pushManager.mu` s |  |
-| server/push.go:862 | `(*server.pushManager).storeLocked` | `server.CertificateStore.StoreCertificate` | persistence | R1 R2 | `server.pushManager.mu` s |  |
-| server/push.go:917 | `(*server.pushManager).checkCertsLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pushManager.mu` s |  |
+| server/push.go:843 | `(*server.pushManager).storeLocked` | `server.CertificateGroupStore.StoreGroupTrustList` | persistence | R1 R2 | `server.pushManager.mu` s |  |
+| server/push.go:845 | `(*server.pushManager).storeLocked` | `server.CertificateStore.StoreTrustList` | persistence | R1 R2 | `server.pushManager.mu` s |  |
+| server/push.go:858 | `(*server.pushManager).storeLocked` | `server.CertificateDeleteStore.DeleteGroupCertificate` | persistence | R1 R2 | `server.pushManager.mu` s |  |
+| server/push.go:861 | `(*server.pushManager).storeLocked` | `server.CertificateGroupStore.StoreGroupCertificate` | persistence | R1 R2 | `server.pushManager.mu` s |  |
+| server/push.go:863 | `(*server.pushManager).storeLocked` | `server.CertificateStore.StoreCertificate` | persistence | R1 R2 | `server.pushManager.mu` s |  |
 | server/push_store.go:125 | `(*server.pushManager).storeBatchLocked` | `server.CertificateBatchStore.StoreChanges` | persistence | R1 R2 | `server.pushManager.mu` s |  |
-| server/push_store.go:129 | `(*server.pushManager).storeBatchLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pushManager.mu` s |  |
 | server/pushstore/pushstore.go:166 | `(*server/pushstore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/pushstore.Store.mu` s |  |
 | server/roleset_store.go:116 | `(*server.RoleSet).restoreLocked$1` | `server.RoleSetStore.LoadRoleSet` | persistence | R1 R2 | `server.RoleSet.opMu` s |  |
 | server/roleset_store.go:259 | `(*server.RoleSet).persistLocked$1` | `server.RoleSetStore.StoreRoleSet` | persistence | R1 R2 | `server.RoleSet.opMu` s |  |
-| server/roleset_store.go:260 | `(*server.RoleSet).persistLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.RoleSet.opMu` s |  |
 | server/rolestore/rolestore.go:147 | `(*server/rolestore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/rolestore.Store.mu` s |  |
-| uafx/fxcm/store.go:835 | `(*uafx/fxcm.persistence).encodeOutcome` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s | UAFX connection manager verify loop |
-| uafx/fxcm/store.go:887 | `(*uafx/fxcm.persistence).apply` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s | UAFX connection manager verify loop |
-| uafx/fxserver/persist.go:756 | `(*uafx/fxserver.call).persist` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/persist.go:788 | `(*uafx/fxserver.call).persist` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/persist.go:894 | `(*uafx/fxserver.Connections).closePersistent` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/persist.go:898 | `(*uafx/fxserver.Connections).closePersistent` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s* |  |
-| uafx/fxserver/persist.go:981 | `(*uafx/fxserver.Connections).disablePersistent` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.Connections.call` s |  |
-| uafx/fxserver/persist.go:1029 | `(*uafx/fxserver.persistence).settle` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.persistence.mu` s | UAFX connection monitor |
-| uafx/fxserver/persist.go:1034 | `(*uafx/fxserver.persistence).settle` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `uafx/fxserver.persistence.mu` s | UAFX connection monitor |
-| uafx/fxserver/persist.go:1052 | `(*uafx/fxserver.persistence).requireLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.txn` d, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s* | UAFX connection monitor |
-| uafx/fxserver/persist.go:1069 | `(*uafx/fxserver.persistence).divergedLocked` | `log/slog.Handler.Enabled`, `log/slog.Handler.Handle` | observational | R1 R2 | `server.pubsubState.txn` d, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor |
 | uafx/fxserver/persist.go:1121 | `(*uafx/fxserver.Connections).Persistence` | `interface{Durability() uafx/fxstore.Durability}.Durability` | persistence | R1 R2 | `uafx/fxserver.persistence.mu` s |  |
 | uafx/fxstore/domain.go:338 | `(*uafx/fxstore.Domain).applyLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server.pubsubState.txn` d, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s, `uafx/fxstore.Domain.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
 | uafx/fxstore/domain.go:385 | `(*uafx/fxstore.Domain).apply` | `uafx/fxstore.Store.Apply` | persistence | R1 R2 | `pubsub/sksstore.Store.mu` s, `server.pubsubState.txn` d, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s, `uafx/fxstore.Domain.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
@@ -1552,7 +1005,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
-| client.go:2420 | `(*opcua.Client).sendRetry` | `opcua.RetryPolicy.ShouldRetry` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
+| client.go:2423 | `(*opcua.Client).sendRetry` | `opcua.RetryPolicy.ShouldRetry` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_alarms105.go:266 | `opcua.applyAuditEntryID` | `ua.Request.Header` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_alarms105.go:268 | `opcua.applyAuditEntryID` | `ua.Request.SetHeader` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_alarms105.go:274 | `opcua.applyAuditEntryID` | `ua.Request.SetHeader` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
@@ -1570,40 +1023,40 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | client_trace.go:36 | `opcua.applySpanContext` | `ua.Request.Header` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_trace.go:61 | `opcua.applySpanContext` | `ua.Request.SetHeader` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_trust.go:710 | `(*opcua.Client).askUntrusted` | `opcua.OnUntrustedCertificate param 0` | authorization | R1 R2 | `opcua.Client.trustMu` s | client connection monitor (reconnect, recovery); client peer watch |
-| config.go:206 | `opcua.ApplyConfig` | `(*opcua.Client).Impersonate param 1`, `opcua.ApplyConfig param 0`, `opcua.DiscoverServers param 2`, +10 | notification | R2 |  | client connection monitor (reconnect, recovery) |
-| internal/amqp/client.go:638 | `(*internal/amqp.Client).dial` | `net.Conn.Write` | transport | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:639 | `(*internal/amqp.Client).dial` | `net.Conn.Close` | transport | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:650 | `internal/amqp.writeFrame` | `net.Conn.Write` | transport | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:669 | `internal/amqp.readHeader` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:691 | `(*internal/amqp.Client).connect` | `net.Conn.SetDeadline` | transport | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:696 | `(*internal/amqp.Client).connect$3` | `net.Conn.Close` | transport | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:708 | `(*internal/amqp.Client).connect` | `net.Conn.Write` | transport | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:767 | `(*internal/amqp.Client).connect` | `net.Conn.SetDeadline` | transport | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:797 | `(*internal/amqp.Client).sasl` | `net.Conn.Write` | transport | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:975 | `(*internal/amqp.Client).serve` | `net.Conn.SetReadDeadline` | transport | R2 |  | AMQP connection loop |
-| internal/amqp/client.go:1396 | `(*internal/amqp.Client).writer` | `net.Conn.SetWriteDeadline` | transport | R2 |  | AMQP writer |
-| internal/amqp/client.go:1397 | `(*internal/amqp.Client).writer` | `net.Conn.Write` | transport | R2 |  | AMQP writer |
+| config.go:208 | `opcua.ApplyConfig` | `(*opcua.Client).Impersonate param 1`, `opcua.ApplyConfig param 0`, `opcua.DiscoverServers param 2`, +10 | notification | R2 |  | client connection monitor (reconnect, recovery) |
+| internal/amqp/client.go:640 | `(*internal/amqp.Client).dial` | `net.Conn.Write` | transport | R2 |  | AMQP connection loop |
+| internal/amqp/client.go:641 | `(*internal/amqp.Client).dial` | `net.Conn.Close` | transport | R2 |  | AMQP connection loop |
+| internal/amqp/client.go:652 | `internal/amqp.writeFrame` | `net.Conn.Write` | transport | R2 |  | AMQP connection loop |
+| internal/amqp/client.go:671 | `internal/amqp.readHeader` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | AMQP connection loop |
+| internal/amqp/client.go:693 | `(*internal/amqp.Client).connect` | `net.Conn.SetDeadline` | transport | R2 |  | AMQP connection loop |
+| internal/amqp/client.go:698 | `(*internal/amqp.Client).connect$3` | `net.Conn.Close` | transport | R2 |  | AMQP connection loop |
+| internal/amqp/client.go:710 | `(*internal/amqp.Client).connect` | `net.Conn.Write` | transport | R2 |  | AMQP connection loop |
+| internal/amqp/client.go:769 | `(*internal/amqp.Client).connect` | `net.Conn.SetDeadline` | transport | R2 |  | AMQP connection loop |
+| internal/amqp/client.go:799 | `(*internal/amqp.Client).sasl` | `net.Conn.Write` | transport | R2 |  | AMQP connection loop |
+| internal/amqp/client.go:977 | `(*internal/amqp.Client).serve` | `net.Conn.SetReadDeadline` | transport | R2 |  | AMQP connection loop |
+| internal/amqp/client.go:1398 | `(*internal/amqp.Client).writer` | `net.Conn.SetWriteDeadline` | transport | R2 |  | AMQP writer |
+| internal/amqp/client.go:1399 | `(*internal/amqp.Client).writer` | `net.Conn.Write` | transport | R2 |  | AMQP writer |
 | internal/amqp/frame.go:175 | `internal/amqp.ReadFrame` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | AMQP connection loop |
 | internal/amqp/frame.go:187 | `internal/amqp.ReadFrame` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | AMQP connection loop |
 | internal/appcert/appcert.go:155 | `internal/appcert.create` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `internal/appcert.mu` s | client connection monitor (reconnect, recovery) |
 | internal/appcert/appcert.go:158 | `internal/appcert.create` | `io.Reader.Read` | transport | R1 R2 | `internal/appcert.mu` s | client connection monitor (reconnect, recovery) |
 | internal/appcert/appcert.go:167 | `internal/appcert.create` | `crypto.Signer.Public`, `crypto/elliptic.Curve.Add`, `crypto/elliptic.Curve.Params`, +4 | data provider | R1 R2 | `internal/appcert.mu` s | client connection monitor (reconnect, recovery) |
 | internal/appcert/appcert.go:170 | `internal/appcert.create` | `crypto/elliptic.Curve.Params` | data provider | R1 R2 | `internal/appcert.mu` s | client connection monitor (reconnect, recovery) |
-| internal/mqtt/client.go:509 | `(*internal/mqtt.Client).run` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:619 | `(*internal/mqtt.Client).connect` | `net.Conn.SetDeadline` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:626 | `(*internal/mqtt.Client).connect` | `net.Conn.Write` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:629 | `(*internal/mqtt.Client).connect` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:639 | `(*internal/mqtt.Client).connect` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:647 | `(*internal/mqtt.Client).connect` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:651 | `(*internal/mqtt.Client).connect` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:664 | `(*internal/mqtt.Client).connect` | `net.Conn.SetDeadline` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:755 | `(*internal/mqtt.Client).dial` | `net.Conn.Write` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:756 | `(*internal/mqtt.Client).dial` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:1020 | `(*internal/mqtt.Client).detach` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:1116 | `(*internal/mqtt.Client).writeLocked` | `net.Conn.SetWriteDeadline` | transport | R1? R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:1117 | `(*internal/mqtt.Client).writeLocked` | `net.Conn.Write` | transport | R1? R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:1118 | `(*internal/mqtt.Client).writeLocked` | `net.Conn.Close` | transport | R1? R2 |  | MQTT connection loop |
-| internal/mqtt/client.go:1187 | `(*internal/mqtt.Client).serve` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:511 | `(*internal/mqtt.Client).run` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:621 | `(*internal/mqtt.Client).connect` | `net.Conn.SetDeadline` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:628 | `(*internal/mqtt.Client).connect` | `net.Conn.Write` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:631 | `(*internal/mqtt.Client).connect` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:641 | `(*internal/mqtt.Client).connect` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:649 | `(*internal/mqtt.Client).connect` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:653 | `(*internal/mqtt.Client).connect` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:666 | `(*internal/mqtt.Client).connect` | `net.Conn.SetDeadline` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:757 | `(*internal/mqtt.Client).dial` | `net.Conn.Write` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:758 | `(*internal/mqtt.Client).dial` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:1022 | `(*internal/mqtt.Client).detach` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:1118 | `(*internal/mqtt.Client).writeLocked` | `net.Conn.SetWriteDeadline` | transport | R1? R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:1119 | `(*internal/mqtt.Client).writeLocked` | `net.Conn.Write` | transport | R1? R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:1120 | `(*internal/mqtt.Client).writeLocked` | `net.Conn.Close` | transport | R1? R2 |  | MQTT connection loop |
+| internal/mqtt/client.go:1189 | `(*internal/mqtt.Client).serve` | `net.Conn.Close` | transport | R2 |  | MQTT connection loop |
 | internal/mqtt/packet.go:516 | `internal/mqtt.skip` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | MQTT connection loop |
 | internal/mqtt/packet.go:521 | `internal/mqtt.skip` | `io.ReadCloser.Read`, `io.Reader.Read`, `net.Conn.Read`, +1 | transport | R2 |  | MQTT connection loop |
 | internal/mqtt/packet.go:524 | `internal/mqtt.skip` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | MQTT connection loop |
@@ -1630,16 +1083,16 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | ua/xml_decode.go:98 | `ua.parseXML` | `encoding/xml.Decoder.CharsetReader` | data provider | R1 R2 | `server.Server.importMu` s |  |
 | ua/xml_decode.go:800 | `ua.xmlFragmentWithoutNamespaceReset` | `encoding/xml.Decoder.CharsetReader` | data provider | R1 R2 | `server.Server.importMu` s |  |
 | ua/xml_encode.go:517 | `ua.xmlFragment` | `encoding/xml.Decoder.CharsetReader` | data provider | R1 R2 | `server.Server.importMu` s |  |
-| uacp/conn.go:983 | `(*uacp.Conn).Receive` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | client connection monitor (reconnect, recovery); client secure channel receive dispatcher; server LDS registration loop; +3 |
-| uacp/conn.go:999 | `(*uacp.Conn).Receive` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | client connection monitor (reconnect, recovery); client secure channel receive dispatcher; server LDS registration loop; +3 |
-| uacp/reverse.go:87 | `uacp.readReverseHello` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | uacp reverse handshake |
-| uacp/reverse.go:108 | `uacp.readReverseHello` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | uacp reverse handshake |
-| uacp/reverse.go:423 | `(*uacp.ReverseListener).closedError` | `net.Listener.Addr` | transport | R2 |  | client connection monitor (reconnect, recovery) |
-| uacp/reverse.go:447 | `(*uacp.ReverseListener).acceptLoop` | `net.Listener.Accept` | transport | R2 |  | uacp reverse accept loop |
-| uacp/reverse.go:467 | `(*uacp.ReverseListener).acceptLoop` | `net.Conn.Close` | transport | R2 |  | uacp reverse accept loop |
-| uacp/reverse.go:553 | `(*uacp.ReverseListener).filter` | `uacp.ReverseListenerConfig.Filter` | authorization | R2 |  | uacp reverse handshake |
-| uacp/reverse.go:593 | `(*uacp.ReverseListener).offer` | `(*uacp.Dialer).AcceptReverse param 3`, `(*uacp.Dialer).AcceptReverseSince param 3`, `(*uacp.ReverseListener).Accept param 1`, +1 | transport | R1 R2 | `uacp.ReverseListener.mu` s* | client connection monitor (reconnect, recovery); uacp reverse handshake |
-| uacp/reverse.go:710 | `(*uacp.ReverseListener).AcceptSince` | `(*uacp.Dialer).AcceptReverse param 3`, `(*uacp.Dialer).AcceptReverseSince param 3`, `(*uacp.ReverseListener).Accept param 1`, +1 | transport | R1 R2 | `uacp.ReverseListener.mu` s* | client connection monitor (reconnect, recovery) |
+| uacp/conn.go:984 | `(*uacp.Conn).Receive` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | client connection monitor (reconnect, recovery); client secure channel receive dispatcher; server LDS registration loop; +3 |
+| uacp/conn.go:1000 | `(*uacp.Conn).Receive` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | client connection monitor (reconnect, recovery); client secure channel receive dispatcher; server LDS registration loop; +3 |
+| uacp/reverse.go:89 | `uacp.readReverseHello` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | uacp reverse handshake |
+| uacp/reverse.go:110 | `uacp.readReverseHello` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | uacp reverse handshake |
+| uacp/reverse.go:427 | `(*uacp.ReverseListener).closedError` | `net.Listener.Addr` | transport | R2 |  | client connection monitor (reconnect, recovery) |
+| uacp/reverse.go:445 | `(*uacp.ReverseListener).acceptLoop` | `net.Listener.Accept` | transport | R2 |  | uacp reverse accept loop |
+| uacp/reverse.go:465 | `(*uacp.ReverseListener).acceptLoop` | `net.Conn.Close` | transport | R2 |  | uacp reverse accept loop |
+| uacp/reverse.go:551 | `(*uacp.ReverseListener).filter` | `uacp.ReverseListenerConfig.Filter` | authorization | R2 |  | uacp reverse handshake |
+| uacp/reverse.go:591 | `(*uacp.ReverseListener).offer` | `(*uacp.Dialer).AcceptReverse param 3`, `(*uacp.Dialer).AcceptReverseSince param 3`, `(*uacp.ReverseListener).Accept param 1`, +1 | transport | R1 R2 | `uacp.ReverseListener.mu` s* | client connection monitor (reconnect, recovery); uacp reverse handshake |
+| uacp/reverse.go:708 | `(*uacp.ReverseListener).AcceptSince` | `(*uacp.Dialer).AcceptReverse param 3`, `(*uacp.Dialer).AcceptReverseSince param 3`, `(*uacp.ReverseListener).Accept param 1`, +1 | transport | R1 R2 | `uacp.ReverseListener.mu` s* | client connection monitor (reconnect, recovery) |
 | uacp/websocket.go:148 | `(*uacp.Dialer).dialWebSocket` | `net.Conn.Write` | transport | R1? R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
 | uacp/websocket.go:154 | `(*uacp.Dialer).dialWebSocket` | `net.Conn.Close`, `net.Conn.SetWriteDeadline`, `net.Conn.Write` | transport | R1? R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
 | uafx/fxcm/exec.go:797 | `uafx/fxcm.readEndpoint` | `uafx/fxcm.Session.Read` | transport | R1? R2 |  | UAFX connection manager verify loop |
@@ -1710,18 +1163,18 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uapolicy/x509_ext.go:541 | `(*uapolicy.certificateSigner).sign` | `crypto.Signer.Sign` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | uapolicy/x509_ext.go:545 | `(*uapolicy.certificateSigner).sign` | `crypto.Signer.Sign` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s |  |
 | uapolicy/x509_verify.go:179 | `uapolicy.checkChainSignature` | `crypto/elliptic.Curve.Add`, `crypto/elliptic.Curve.Params`, `crypto/elliptic.Curve.ScalarBaseMult`, +1 | data provider | R1 R2 | `opcua.Client.trustMu` s, `server.TrustListObject.mu` s, `server.pushManager.mu` s | client connection monitor (reconnect, recovery); client peer watch |
-| uasc/https.go:359 | `(*uasc.SecureChannel).sendDirect` | `ua.Request.Header` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:380 | `(*uasc.SecureChannel).sendDirect` | `(*opcua.Client).Send param 2`, `(*uasc.SecureChannel).SendRequest param 3`, `(*uasc.SecureChannel).SendRequestWithTimeout param 4` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:384 | `(*uasc.SecureChannel).sendDirect` | `(*opcua.Client).Send param 2`, `(*uasc.SecureChannel).SendRequest param 3`, `(*uasc.SecureChannel).SendRequestWithTimeout param 4` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:492 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Close`, `io.ReadCloser.Read`, `io.Reader.Read`, +7 | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:496 | `(*uasc.SecureChannel).postHTTPS$1` | `io.ReadCloser.Close`, `net.Conn.Close` | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:498 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Read` | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/secure_channel.go:881 | `(*uasc.SecureChannel).readChunk` | `uasc.Config.OpenSecureChannelAdmission` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:889 | `(*uasc.SecureChannel).readChunk` | `uasc.Config.LocalIdentity` | data provider | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:1259 | `(*uasc.SecureChannel).handleOpenSecureChannelRequest$1` | `uasc.Config.OpenSecureChannelHook` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:1523 | `(*uasc.SecureChannel).checkServerCertificate` | `uasc.Config.RenewalCertificateValidator` | authorization | R2 |  | secure channel renewal |
-| uasc/secure_channel.go:1781 | `(*uasc.SecureChannel).sendAsyncWithTimeout` | `ua.Request.Header` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +4 |
-| uasc/secure_channel.go:2333 | `(*uasc.SecureChannel).validateClientCertificate` | `uasc.Config.ClientCertificateValidator` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:2351 | `(*uasc.SecureChannel).refuseClientCertificate` | `uasc.Config.OpenSecureChannelHook` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
+| uasc/https.go:362 | `(*uasc.SecureChannel).sendDirect` | `ua.Request.Header` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:383 | `(*uasc.SecureChannel).sendDirect` | `(*opcua.Client).Send param 2`, `(*uasc.SecureChannel).SendRequest param 3`, `(*uasc.SecureChannel).SendRequestWithTimeout param 4` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:387 | `(*uasc.SecureChannel).sendDirect` | `(*opcua.Client).Send param 2`, `(*uasc.SecureChannel).SendRequest param 3`, `(*uasc.SecureChannel).SendRequestWithTimeout param 4` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:495 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Close`, `io.ReadCloser.Read`, `io.Reader.Read`, +7 | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:499 | `(*uasc.SecureChannel).postHTTPS$1` | `io.ReadCloser.Close`, `net.Conn.Close` | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:501 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Read` | transport | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/secure_channel.go:894 | `(*uasc.SecureChannel).readChunk` | `uasc.Config.OpenSecureChannelAdmission` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
+| uasc/secure_channel.go:902 | `(*uasc.SecureChannel).readChunk` | `uasc.Config.LocalIdentity` | data provider | R2 |  | client secure channel receive dispatcher; server connection receive loop |
+| uasc/secure_channel.go:1272 | `(*uasc.SecureChannel).handleOpenSecureChannelRequest$1` | `uasc.Config.OpenSecureChannelHook` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
+| uasc/secure_channel.go:1536 | `(*uasc.SecureChannel).checkServerCertificate` | `uasc.Config.RenewalCertificateValidator` | authorization | R2 |  | secure channel renewal |
+| uasc/secure_channel.go:1794 | `(*uasc.SecureChannel).sendAsyncWithTimeout` | `ua.Request.Header` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +4 |
+| uasc/secure_channel.go:2346 | `(*uasc.SecureChannel).validateClientCertificate` | `uasc.Config.ClientCertificateValidator` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
+| uasc/secure_channel.go:2364 | `(*uasc.SecureChannel).refuseClientCertificate` | `uasc.Config.OpenSecureChannelHook` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
 | uasc/secure_channel_instance.go:125 | `(*uasc.SecureChannel).setRequestHeader` | `ua.Request.Header` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +4 |
 | uasc/secure_channel_instance.go:135 | `(*uasc.SecureChannel).setRequestHeader` | `ua.Request.SetHeader` | data provider | R1 R2 | `gds.PullClient.mu` s, `monitor.Subscription.mu` s, `opcua.Client.deliverMu` s, `opcua.Client.subMux` s, `opcua.Session.activateMu` s, `opcua.dynamicTypes.mu` s*, `uasc.SecureChannel.openingMu` s, `uasc.SecureChannel.sendGate` s*, `uasc.channelInstance.Mutex` s | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +4 |

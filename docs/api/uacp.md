@@ -828,6 +828,7 @@ func (r *ReverseHello) Encode() ([]byte, error)
 
 ```go
 type ReverseListener struct {
+	// of cfg.Logger
 
 	// rejected counts the connections refused by the filter and lastReject
 	// is the reason of the latest refusal.

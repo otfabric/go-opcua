@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -72,7 +74,7 @@ func TestClientTrustDefaultWarning(t *testing.T) {
 		"insecure": {opts: []Option{WithInsecureAcceptUntrustedClientCertificates()}, want: true},
 	} {
 		var buf lockedLog
-		l := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		l := slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})})
 		s, err := New(append([]Option{EndPoint("localhost", 0), InsecureNoSecurity(), WithSlogLogger(l)}, tc.opts...)...)
 		require.NoError(t, err)
 		require.NoError(t, s.Start(context.Background()))

@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/websocket"
 	"github.com/otfabric/go-opcua/ua"
@@ -110,9 +112,8 @@ type Dialer struct {
 // endpoint is reached over TCP, an opc.wss endpoint over a TLS secured
 // WebSocket with the sub-protocol opcua+uacp (Part 6 §7.5).
 func (d *Dialer) Dial(ctx context.Context, endpoint string) (*Conn, error) {
-	if d.Logger != nil {
-		d.Logger.Debug("connecting", "endpoint", endpoint)
-	}
+	log := callback.NewLogger(d.Logger) // of the dial and the connection
+	log.Debug("connecting", "endpoint", endpoint)
 
 	dl := d.Dialer
 	if dl == nil {
@@ -160,7 +161,7 @@ func (d *Dialer) Dial(ctx context.Context, endpoint string) (*Conn, error) {
 			defer cancel()
 		}
 	}
-	conn.logger = d.Logger
+	conn.logger = log
 
 	conn.logDebug("starting HEL/ACK handshake", "conn_id", conn.id)
 	if err := conn.Handshake(ctx, endpoint); err != nil {
@@ -581,7 +582,7 @@ type Conn struct {
 	nc     net.Conn // the transport: TCPConn, or the WebSocket
 	id     uint32
 	ack    *Acknowledge
-	logger *slog.Logger
+	logger *callback.Logger
 
 	// peerMaxMessageSize and peerMaxChunkCount are the limits the peer
 	// announced for the messages it receives, which bound what this side
@@ -670,7 +671,7 @@ func (c *Conn) SetWriteDeadline(t time.Time) error { return c.nc.SetWriteDeadlin
 
 // SetLogger sets the logger for connection-level messages.
 func (c *Conn) SetLogger(l *slog.Logger) {
-	c.logger = l
+	c.logger = callback.NewLogger(l)
 }
 
 func (c *Conn) logDebug(msg string, args ...any) {

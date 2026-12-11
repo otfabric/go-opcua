@@ -4,12 +4,13 @@ package server
 
 import (
 	"fmt"
-	"log/slog"
 	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/server/attrs"
@@ -620,7 +621,7 @@ func (n *Node) SetDescription(text, locale string) {
 
 func (n *Node) DataType() *ua.ExpandedNodeID {
 	if n == nil {
-		slog.Default().Warn("node is nil")
+		callback.DefaultLogger().Warn("node is nil")
 		return ua.NewTwoByteExpandedNodeID(0)
 	}
 	v := n.getAttr(ua.AttributeIDDataType)
@@ -666,7 +667,7 @@ func (n *Node) typeDefinition() *ua.ExpandedNodeID {
 			continue
 		}
 		if r.ReferenceTypeID == nil {
-			slog.Default().Warn("reference type ID is nil")
+			callback.DefaultLogger().Warn("reference type ID is nil")
 			continue
 		}
 		if standardID(r.ReferenceTypeID) == id.HasTypeDefinition && r.IsForward {

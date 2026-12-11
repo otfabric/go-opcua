@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -59,7 +61,7 @@ func openLog(t *testing.T, store fxstore.Store, o LogOptions) *storeLog {
 		defer l.mu.Unlock()
 		l.errs = append(l.errs, err)
 	}
-	l.s, err = openLogStore(&o, "aclog", srv, slog.New(slog.DiscardHandler), nil)
+	l.s, err = openLogStore(&o, "aclog", srv, callback.NewLogger(slog.New(slog.DiscardHandler)), nil)
 	require.NoError(t, err)
 	l.s.retry = time.Millisecond
 	l.Log = newLog(o)
@@ -504,7 +506,7 @@ func TestLogStoreOpen(t *testing.T) {
 	srv, err := logServer()
 	require.NoError(t, err)
 	log := slog.New(slog.DiscardHandler)
-	s, err := openLogStore(&LogOptions{}, "aclog", srv, log, nil)
+	s, err := openLogStore(&LogOptions{}, "aclog", srv, callback.NewLogger(log), nil)
 	require.NoError(t, err)
 	assert.Nil(t, s)
 	s.attach(nil, nil)
@@ -515,13 +517,13 @@ func TestLogStoreOpen(t *testing.T) {
 	assert.Equal(t, LogStoreStatus{}, l.StoreStatus())
 
 	mem := new(fxstore.MemoryStore)
-	_, err = openLogStore(&LogOptions{Store: mem}, "aclog", srv, log, mem)
+	_, err = openLogStore(&LogOptions{Store: mem}, "aclog", srv, callback.NewLogger(log), mem)
 	require.ErrorIs(t, err, ErrLog)
 	require.NoError(t, mem.Apply(context.Background(), fxstore.Batch{Puts: map[string][]byte{"ac/x": nil}}))
-	_, err = openLogStore(&LogOptions{Store: mem}, "aclog", srv, log, nil)
+	_, err = openLogStore(&LogOptions{Store: mem}, "aclog", srv, callback.NewLogger(log), nil)
 	require.ErrorIs(t, err, ErrLog)
 	// A Store that is not comparable is not compared.
-	_, err = openLogStore(&LogOptions{Store: plainStore{Store: new(fxstore.MemoryStore)}, StoreTimeout: time.Second}, "aclog", srv, log, plainStore{})
+	_, err = openLogStore(&LogOptions{Store: plainStore{Store: new(fxstore.MemoryStore)}, StoreTimeout: time.Second}, "aclog", srv, callback.NewLogger(log), plainStore{})
 	require.NoError(t, err)
 }
 

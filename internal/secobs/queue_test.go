@@ -4,11 +4,14 @@ package secobs_test
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"runtime"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/stretchr/testify/require"
 
@@ -75,6 +78,7 @@ func TestQueueFull(t *testing.T) {
 // misses nothing after it: the next events are delivered.
 func TestQueueObserverFails(t *testing.T) {
 	var log syncLog
+	lg := callback.NewLogger(slog.New(slog.NewTextHandler(&log, nil)))
 	var got []int
 	q := secobs.New(16, func(i int) {
 		switch i {
@@ -84,7 +88,7 @@ func TestQueueObserverFails(t *testing.T) {
 			runtime.Goexit()
 		}
 		got = append(got, i)
-	}, slog.New(slog.NewTextHandler(&log, nil)), "the observer")
+	}, lg, "the observer")
 	for i := range 6 {
 		require.True(t, q.Push(i))
 	}
@@ -92,6 +96,7 @@ func TestQueueObserverFails(t *testing.T) {
 	require.Equal(t, []int{0, 2, 4, 5}, got)
 	require.Equal(t, uint64(1), q.Panics())
 	require.Equal(t, uint64(1), q.Exits())
+	require.NoError(t, lg.Flush(context.Background()))
 	require.Contains(t, log.String(), "the observer panicked")
 	require.Contains(t, log.String(), "the observer ended its goroutine")
 }

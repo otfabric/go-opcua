@@ -8,11 +8,12 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"fmt"
-	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/channelsec"
@@ -1104,7 +1105,7 @@ func sortedCerts(certs map[certKey]*pendingCert) []*pendingCert {
 	return out
 }
 
-func (m *pushManager) logger() *slog.Logger { return m.s.cfg.logger }
+func (m *pushManager) logger() *callback.Logger { return m.s.cfg.logger }
 
 // changed notifies the monitored items of the properties that changed.
 func (m *pushManager) changed() {

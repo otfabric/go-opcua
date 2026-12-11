@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
@@ -42,7 +44,7 @@ func (b *limitLogBuffer) String() string {
 func TestSKSAddSecurityGroupLimit(t *testing.T) {
 	h, _ := newPushModel(t)
 	log := &limitLogBuffer{}
-	h.srv.cfg.logger = slog.New(slog.NewTextHandler(log, nil))
+	h.srv.cfg.logger = callback.NewLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(log, nil)}))
 	ctx := pushCaller(ua.MessageSecurityModeSignAndEncrypt)
 	root := ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroups)
 	add := func(name string) ua.StatusCode {
@@ -77,7 +79,7 @@ func TestSKSAddSecurityGroupLimit(t *testing.T) {
 func TestSKSSecurityGroupFolderLimit(t *testing.T) {
 	h, _ := newPushModel(t)
 	log := &limitLogBuffer{}
-	h.srv.cfg.logger = slog.New(slog.NewTextHandler(log, nil))
+	h.srv.cfg.logger = callback.NewLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(log, nil)}))
 	ctx := pushCaller(ua.MessageSecurityModeSignAndEncrypt)
 	root := ua.NewNumericNodeID(0, id.PublishSubscribeSecurityGroups)
 	add := func(name string) ua.StatusCode {

@@ -5,11 +5,11 @@ package uasc
 import (
 	"context"
 	"encoding/binary"
-	"log/slog"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -64,28 +64,21 @@ func TestVerifyAndDecrypt_PaddingSize(t *testing.T) {
 	}
 }
 
-// panicHandler is a slog handler that panics on the record "recv" once
-// armed: it stands in for a fault while a client channel receives.
-type panicHandler struct{ armed *atomic.Bool }
-
-func (h panicHandler) Enabled(context.Context, slog.Level) bool { return true }
-func (h panicHandler) Handle(_ context.Context, r slog.Record) error {
-	if r.Message == "recv" && h.armed.Load() {
-		panic("fault while receiving")
-	}
-	return nil
-}
-func (h panicHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-func (h panicHandler) WithGroup(string) slog.Handler      { return h }
-
 // TestDispatcher_PanicEndsChannel checks that a panic on the client's
 // receive goroutine fails the waiting requests and ends the channel instead
 // of the process.
 func TestDispatcher_PanicEndsChannel(t *testing.T) {
 	var armed atomic.Bool
-	p := newCovPair(t, covNone, covOpts{tweakClient: func(c *Config) {
-		c.Logger = slog.New(panicHandler{&armed})
-	}})
+	var client atomic.Pointer[SecureChannel]
+	fault := func(s *SecureChannel) {
+		if armed.Load() && s == client.Load() {
+			panic("fault while receiving")
+		}
+	}
+	receiveFault.Store(&fault)
+	cleanup.Register(t, func() { receiveFault.Store(nil) })
+	p := newCovPair(t, covNone, covOpts{})
+	client.Store(p.client)
 	p.read(t, 1)
 
 	armed.Store(true)

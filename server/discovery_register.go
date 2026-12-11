@@ -493,7 +493,7 @@ func (s *Server) registrationChannelConfig(ctx context.Context, rc *registration
 		SecurityMode:      ua.MessageSecurityModeNone,
 		Lifetime:          uint32(time.Hour / time.Millisecond),
 		RequestTimeout:    rc.timeout(),
-		Logger:            s.cfg.logger,
+		Logger:            s.cfg.logger.Slog(),
 
 		ECCSignLegacyKeyLength: s.cfg.eccSignLegacyKeyLength,
 

@@ -4,9 +4,10 @@ package ua
 
 import (
 	"fmt"
-	"log/slog"
 	"math"
 	"reflect"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
@@ -133,7 +134,7 @@ func (e *ExtensionObject) decodeDepth(b []byte, depth int, left *int) (int, erro
 	}
 	v := eotypes.New(e.TypeID.localID())
 	if v == nil {
-		slog.Default().Debug("unknown extension object", "type_id", e.TypeID.NodeID)
+		callback.DefaultLogger().Debug("unknown extension object", "type_id", e.TypeID.NodeID)
 		e.RawBody = append([]byte{}, raw...)
 		return buf.Pos(), nil
 	}

@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -181,7 +183,7 @@ func (d *ReverseDialer) Dial(ctx context.Context, clientURL string, rhe *Reverse
 		_ = c.Close()
 		return nil, err
 	}
-	conn.logger = d.Logger
+	conn.logger = callback.NewLogger(d.Logger)
 
 	if t, ok := ctx.Deadline(); ok {
 		_ = conn.SetWriteDeadline(t)
@@ -285,6 +287,7 @@ type ReverseListenerConfig struct {
 // message only selects the client the connection is handed to; the server
 // proves its identity in the secure channel that is opened afterwards.
 type ReverseListener struct {
+	log *callback.Logger // of cfg.Logger
 	l   net.Listener
 	cfg ReverseListenerConfig
 
@@ -355,6 +358,7 @@ func NewReverseListener(l net.Listener, cfg *ReverseListenerConfig) *ReverseList
 	}
 	if cfg != nil {
 		rl.cfg = *cfg
+		rl.log = callback.NewLogger(cfg.Logger)
 	}
 	if rl.cfg.HelloTimeout <= 0 {
 		rl.cfg.HelloTimeout = DefaultReverseHelloTimeout
@@ -424,21 +428,15 @@ func (l *ReverseListener) closedError() error {
 }
 
 func (l *ReverseListener) logDebug(msg string, args ...any) {
-	if l.cfg.Logger != nil {
-		l.cfg.Logger.Debug(msg, args...)
-	}
+	l.log.Debug(msg, args...)
 }
 
 func (l *ReverseListener) logWarn(msg string, args ...any) {
-	if l.cfg.Logger != nil {
-		l.cfg.Logger.Warn(msg, args...)
-	}
+	l.log.Warn(msg, args...)
 }
 
 func (l *ReverseListener) logError(msg string, args ...any) {
-	if l.cfg.Logger != nil {
-		l.cfg.Logger.Error(msg, args...)
-	}
+	l.log.Error(msg, args...)
 }
 
 func (l *ReverseListener) acceptLoop() {
@@ -831,7 +829,7 @@ func (d *Dialer) AcceptReverseSince(ctx context.Context, l *ReverseListener, end
 			_ = c.Close()
 			return nil, nil, err
 		}
-		conn.logger = d.Logger
+		conn.logger = callback.NewLogger(d.Logger)
 
 		url := rhe.EndpointURL
 		if url == "" {

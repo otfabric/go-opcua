@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 )
 
@@ -34,7 +36,7 @@ func Encode(v interface{}) ([]byte, error) {
 // encode writes val. depth is the nesting depth of the enclosing value
 // (see [MaxBinaryNestingDepth]).
 func encode(val reflect.Value, name string, depth int) ([]byte, error) {
-	slog.Debug("encode", "name", name, "type", val.Type(), "kind", val.Type().Kind())
+	callback.DefaultLogger().Debug("encode", "name", name, "type", val.Type(), "kind", val.Type().Kind())
 
 	buf := NewBuffer(nil)
 	switch {
@@ -97,8 +99,8 @@ func encode(val reflect.Value, name string, depth int) ([]byte, error) {
 }
 
 func dump(b []byte, err error) ([]byte, error) {
-	if slog.Default().Enabled(context.Background(), slog.LevelDebug) {
-		slog.Debug("dump", "hex", hex.Dump(b))
+	if callback.DefaultLogger().Enabled(context.Background(), slog.LevelDebug) {
+		callback.DefaultLogger().Debug("dump", "hex", hex.Dump(b))
 	}
 	return b, err
 }

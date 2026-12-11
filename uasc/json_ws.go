@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/websocket"
 	"github.com/otfabric/go-opcua/ua"
@@ -63,7 +65,7 @@ func NewWebSocketJSONChannel(endpoint string, dialer *uacp.Dialer, cfg *Config, 
 		json: true,
 		ws: newWSMux(func(ctx context.Context) (uacp.MessageConn, error) {
 			return dialer.DialWebSocketJSON(ctx, endpoint)
-		}, cfg.Logger),
+		}, callback.NewLogger(cfg.Logger)),
 	}
 	return newDirectChannel(endpoint, cfg, errCh, t), nil
 }
@@ -89,7 +91,7 @@ var errAllAbandoned = stderrors.New("every request slot waits for the response t
 // Everything else is guarded by mu.
 type wsMux struct {
 	dial   func(ctx context.Context) (uacp.MessageConn, error)
-	logger *slog.Logger
+	logger *callback.Logger
 
 	// ended is closed when the WebSocket ends or the channel is closed.
 	ended chan struct{}
@@ -133,9 +135,9 @@ type wsCall struct {
 	abandoned bool
 }
 
-func newWSMux(dial func(ctx context.Context) (uacp.MessageConn, error), logger *slog.Logger) *wsMux {
+func newWSMux(dial func(ctx context.Context) (uacp.MessageConn, error), logger *callback.Logger) *wsMux {
 	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
+		logger = callback.NewLogger(slog.New(slog.DiscardHandler))
 	}
 	return &wsMux{
 		dial:    dial,
@@ -547,7 +549,7 @@ func (s *SecureChannel) exchangeWebSocket(ctx context.Context, handle uint32, bo
 	}
 	b, err := s.direct.ws.exchange(ctx, handle, body, writeBy)
 	if err == nil {
-		s.cfg.Logger.Debug("wss recv", "request_handle", handle, "bytes", len(b))
+		s.log.Debug("wss recv", "request_handle", handle, "bytes", len(b))
 	}
 	return b, err
 }

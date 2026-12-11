@@ -2,11 +2,14 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"testing"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/stretchr/testify/require"
 
@@ -19,7 +22,8 @@ import (
 // named one or of the token of a session that was closed, is logged without it.
 func TestSessionBrokerLogsNoAuthenticationToken(t *testing.T) {
 	var buf bytes.Buffer
-	sb := newSessionBroker(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	lg := callback.NewLogger(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	sb := newSessionBroker(lg)
 
 	s := sb.NewSession()
 	closed := s.AuthTokenID
@@ -31,6 +35,7 @@ func TestSessionBrokerLogsNoAuthenticationToken(t *testing.T) {
 		require.Nil(t, sb.Session(tok))
 		require.NoError(t, sb.Close(tok))
 	}
+	require.NoError(t, lg.Flush(context.Background()))
 
 	out := buf.String()
 	require.Contains(t, out, "sessionBroker.Session: error looking up session")
@@ -53,12 +58,14 @@ func TestSessionBrokerLogsNoAuthenticationToken(t *testing.T) {
 // request by its SecureChannelId and RequestId, not by its token.
 func TestSessionBrokerLogsRequestCorrelation(t *testing.T) {
 	var buf bytes.Buffer
-	sb := newSessionBroker(slog.New(slog.NewJSONHandler(&buf, nil)))
+	lg := callback.NewLogger(slog.New(slog.NewJSONHandler(&buf, nil)))
+	sb := newSessionBroker(lg)
 	sc := uasc.NewCryptoChannel(&uasc.Config{})
 	tok := ua.NewByteStringNodeID(0, []byte("OTF-TEST-SESSION-TOKEN-c41b77"))
 
 	require.Nil(t, sb.lookup(tok, sc, 42))
 	require.NoError(t, sb.closeToken(tok, sc, 43))
+	require.NoError(t, lg.Flush(context.Background()))
 
 	var recs []map[string]any
 	for _, line := range bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n")) {

@@ -16,10 +16,11 @@ package secobs
 
 import (
 	"fmt"
-	"log/slog"
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 )
 
 // DefaultCapacity is the number of events a Queue holds when none is given.
@@ -33,7 +34,7 @@ func reserveOf(capacity int) int { return max(1, capacity/4) }
 // pushed, on one goroutine.
 type Queue[T any] struct {
 	deliver func(T)
-	log     *slog.Logger
+	log     *callback.Logger
 	what    string
 
 	ch chan T
@@ -62,7 +63,7 @@ type Queue[T any] struct {
 // New returns a Queue of capacity events (DefaultCapacity when capacity is
 // not positive) that calls deliver for each, and starts its goroutine. what
 // names the observer in the log; log may be nil.
-func New[T any](capacity int, deliver func(T), log *slog.Logger, what string) *Queue[T] {
+func New[T any](capacity int, deliver func(T), log *callback.Logger, what string) *Queue[T] {
 	return NewReserved(capacity, deliver, log, what, nil)
 }
 
@@ -70,7 +71,7 @@ func New[T any](capacity int, deliver func(T), log *slog.Logger, what string) *Q
 // ordinary reports which events are; they never take the last quarter of
 // capacity, at least one place, which is kept for the others. With a
 // capacity of 1 no ordinary observation is queued.
-func NewReserved[T any](capacity int, deliver func(T), log *slog.Logger, what string, ordinary func(T) bool) *Queue[T] {
+func NewReserved[T any](capacity int, deliver func(T), log *callback.Logger, what string, ordinary func(T) bool) *Queue[T] {
 	if capacity <= 0 {
 		capacity = DefaultCapacity
 	}

@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 )
 
@@ -40,10 +42,10 @@ func Decode(b []byte, v interface{}) (int, error) {
 // value (see [MaxBinaryNestingDepth]), left the budget of the message (see
 // decodeBudget).
 func decode(b []byte, val reflect.Value, name string, depth int, left *int) (n int, err error) {
-	slog.Debug("decode", "name", name, "type", val.Type(), "kind", val.Type().Kind(), "bytes", len(b))
-	if slog.Default().Enabled(context.Background(), slog.LevelDebug) {
+	callback.DefaultLogger().Debug("decode", "name", name, "type", val.Type(), "kind", val.Type().Kind(), "bytes", len(b))
+	if callback.DefaultLogger().Enabled(context.Background(), slog.LevelDebug) {
 		defer func() {
-			slog.Debug("decoded", "bytes", n, "name", name)
+			callback.DefaultLogger().Debug("decoded", "bytes", n, "name", name)
 		}()
 	}
 

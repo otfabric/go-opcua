@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -245,7 +247,7 @@ func TestIdentityExpiresRoleMapperPanics(t *testing.T) {
 			panic("role mapper")
 		}
 		return nil
-	}), SetLogger(slog.New(slog.NewTextHandler(&log, nil))))
+	}), SetLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&log, nil)})))
 	srv.expireIdentities(time.Now().Add(2 * time.Hour))
 	require.False(t, srv.sb.has(sess))
 	require.Contains(t, log.String(), "role mapper")

@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/secobs"
 	"github.com/otfabric/go-opcua/ua"
@@ -159,13 +161,26 @@ func WithSecurityObserver(o ClientSecurityObserver, queueSize int) Option {
 // ordinary observation that could take their room.
 func (c *Client) SecurityEventsDropped() uint64 { return c.secq.Dropped() }
 
+// LogRecordsDropped is the number of log records the lane of the logger
+// (WithLogger) had no room for. The client never waits for the handler: it
+// runs on a goroutine of its own.
+func (c *Client) LogRecordsDropped() uint64 { return c.cfg.logger.Stats().Dropped }
+
+// LogHandlerFailures is the number of calls of the handler of the logger
+// (WithLogger) that panicked, ended their goroutine or returned an error.
+// They are counted, never logged.
+func (c *Client) LogHandlerFailures() uint64 {
+	ls := c.cfg.logger.Stats()
+	return ls.Panics + ls.Exits + ls.Failures
+}
+
 // clientSessionObsIDs gives the sessions their observation identifier.
 var clientSessionObsIDs atomic.Uint64
 
 // startSecurityObserver starts the queue of the observer, if any.
 func (c *Client) startSecurityObserver() {
 	if o := c.cfg.securityObserver; o != nil {
-		c.secq = secobs.New(c.cfg.securityQueueSize, o.ObserveSecurity, c.cfg.logger, "the ClientSecurityObserver")
+		c.secq = secobs.New(c.cfg.securityQueueSize, o.ObserveSecurity, callback.NewLogger(c.cfg.logger.Slog()), "the ClientSecurityObserver")
 	}
 }
 

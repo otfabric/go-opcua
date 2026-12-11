@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -258,7 +260,7 @@ func TestLegacyConnectionPermissions(t *testing.T) {
 	var mu sync.Mutex
 	f := newRoleFX(t, fxtest.PrepareControlGroups, fxserver.ConnectionOptions{
 		LegacyConnectionPermissions: true,
-		Logger:                      slog.New(slog.NewTextHandler(&lockedWriter{w: &buf, mu: &mu}, nil)),
+		Logger:                      slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&lockedWriter{w: &buf, mu: &mu}, nil)}),
 	})
 	mu.Lock()
 	assert.Contains(t, buf.String(), "LegacyConnectionPermissions")

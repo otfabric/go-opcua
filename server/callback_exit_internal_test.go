@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
@@ -480,7 +482,7 @@ func TestCallbackExitSessionObserver(t *testing.T) {
 			var log strings.Builder
 			obs := &exitingObserver{}
 			srv, sess, _, _ := expiryServer(t, []ua.UserTokenType{ua.UserTokenTypeIssuedToken},
-				WithSessionObserver(obs), SetLogger(slog.New(slog.NewTextHandler(&log, nil))))
+				WithSessionObserver(obs), SetLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&log, nil)})))
 			obs.how = how
 			svc, sc := &SessionService{srv: srv}, scNone()
 			l := &later{srv: srv}
@@ -512,7 +514,7 @@ func TestCallbackExitSessionObserver(t *testing.T) {
 // out that ends the goroutine does not keep the other sessions that timed
 // out from being reported.
 func TestCallbackExitSessionReaper(t *testing.T) {
-	sb := newSessionBroker(slog.New(slog.DiscardHandler))
+	sb := newSessionBroker(callback.NewLogger(slog.New(slog.DiscardHandler)))
 	var reported []*session
 	sb.removed = func(s *session, _ SessionCloseReason) {
 		reported = append(reported, s)
@@ -543,7 +545,7 @@ func TestCallbackExitReapSessions(t *testing.T) {
 	t.Parallel()
 	var log exitLog
 	s := newTestServer()
-	s.cfg.logger = slog.New(slog.NewTextHandler(&log, nil))
+	s.cfg.logger = callback.NewLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&log, nil)}))
 	reported := make(chan *session, 2)
 	first := true
 	s.sb.removed = func(sess *session, _ SessionCloseReason) {
@@ -757,7 +759,7 @@ func connectedChannel(t *testing.T, cert []byte) *uasc.SecureChannel {
 	}
 	sc, err := uasc.NewSecureChannel(endpoint, conn, &uasc.Config{
 		SecurityPolicyURI: ua.SecurityPolicyURINone, SecurityMode: ua.MessageSecurityModeNone,
-		RemoteCertificate: cert, Logger: silentLogger(),
+		RemoteCertificate: cert, Logger: silentLogger().Slog(),
 	}, make(chan error, 1))
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = sc.Close() })
@@ -824,7 +826,7 @@ func (m *exitingLimits) OnLimit(LimitKind, string) {
 func TestCallbackExitOnLimit(t *testing.T) {
 	var log exitLog
 	m := &exitingLimits{}
-	l := newLimitCounters(m, slog.New(slog.NewTextHandler(&log, nil)))
+	l := newLimitCounters(m, callback.NewLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&log, nil)})))
 	l.hit(0, "opc.tcp", 2)
 	l.hit(1, "opc.tcp", 1)
 	settleReports(t, l.reports)

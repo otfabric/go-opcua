@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/server"
@@ -120,7 +122,7 @@ func TestCheckPersistedReadError(t *testing.T) {
 		{"strict", false, true, ua.StatusBadInvalidState},
 		{"no check", false, false, ua.StatusOK},
 	} {
-		c := &Connections{srv: srv, log: slog.New(slog.DiscardHandler),
+		c := &Connections{srv: srv, log: callback.NewLogger(slog.New(slog.DiscardHandler)),
 			opts: ConnectionOptions{Store: &fxstore.MemoryStore{}, StrictNotPersisted: tc.strict}}
 		x := &call{c: c}
 		e := &endpoint{persistent: tc.persistent}

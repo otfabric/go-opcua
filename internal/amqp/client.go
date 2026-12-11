@@ -40,6 +40,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/internal/goid"
 )
@@ -362,7 +364,7 @@ type Client struct {
 	tls      bool
 	hostname string
 	idle     time.Duration
-	log      *slog.Logger
+	log      *callback.Logger
 
 	done    chan struct{} // closed by Close
 	deliver chan inbound
@@ -424,7 +426,7 @@ func newClient(opts Options) (*Client, error) {
 	}
 	c := &Client{
 		opts:        opts,
-		log:         opts.Logger,
+		log:         callback.NewLogger(opts.Logger),
 		done:        make(chan struct{}),
 		deliver:     make(chan inbound, 256),
 		deliverDone: make(chan struct{}),
@@ -452,7 +454,7 @@ func newClient(opts Options) (*Client, error) {
 		c.hostname = u.Hostname()
 	}
 	if c.log == nil {
-		c.log = slog.New(slog.DiscardHandler)
+		c.log = callback.NewLogger(slog.New(slog.DiscardHandler))
 	}
 	if c.opts.ContainerID == "" {
 		var b [8]byte

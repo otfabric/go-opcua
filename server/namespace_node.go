@@ -434,6 +434,9 @@ func (as *NodeNameSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 	// definitions below) take the read lock themselves, and a recursive
 	// RLock deadlocks as soon as a writer (AddNode/DeleteNode) is waiting.
 	as.srv.cfg.logger.Debug("browse request", "node_id", bd.NodeID, "result_mask", bd.ResultMask)
+	if stop := as.srv.cfg.testStop; stop != nil {
+		stop("browse request", bd.NodeID)
+	}
 	return as.browseOf(as.Node(bd.NodeID), bd)
 }
 

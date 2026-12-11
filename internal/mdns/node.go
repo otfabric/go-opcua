@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 )
 
 const (
@@ -137,7 +139,7 @@ type Config struct {
 type Node struct {
 	cfg   Config
 	conns []PacketConn
-	log   *slog.Logger
+	log   *callback.Logger
 
 	mu       sync.Mutex
 	services map[string]*localService // canonical full name
@@ -245,7 +247,7 @@ func newNode(cfg Config) *Node {
 	n := &Node{
 		cfg:      cfg,
 		conns:    cfg.Conns,
-		log:      log,
+		log:      callback.NewLogger(log),
 		services: map[string]*localService{},
 		browses:  map[string]*browse{},
 		cache:    map[string]*remote{},

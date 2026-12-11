@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/internal/testutil"
@@ -28,7 +30,7 @@ import (
 type refusals struct{ buf syncBuffer }
 
 func (r *refusals) option() server.Option {
-	return server.WithSlogLogger(slog.New(slog.NewTextHandler(&r.buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	return server.WithSlogLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&r.buf, &slog.HandlerOptions{Level: slog.LevelWarn})}))
 }
 
 func (r *refusals) require(t *testing.T, by, msg string) {

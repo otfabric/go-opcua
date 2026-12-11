@@ -8,7 +8,6 @@ import (
 	"crypto/rsa"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	mrand "math/rand"
 	"net"
@@ -16,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
@@ -84,7 +85,7 @@ type channelBroker struct {
 	// msgChan is the common channel that all messages from all channels
 	// get funneled into for handling
 	msgChan chan inbound
-	logger  *slog.Logger
+	logger  *callback.Logger
 
 	// checkClient validates the client certificates of OpenSecureChannel;
 	// nil accepts them.
@@ -156,7 +157,7 @@ func (c *channelBroker) channelID(sc *uasc.SecureChannel) uint32 {
 	return 0
 }
 
-func newChannelBroker(l *slog.Logger, endpointURL string, checkClient func(der []byte) certCheck) *channelBroker {
+func newChannelBroker(l *callback.Logger, endpointURL string, checkClient func(der []byte) certCheck) *channelBroker {
 	rng := mrand.New(mrand.NewSource(time.Now().UnixNano()))
 	return &channelBroker{
 		endpoints:       make(map[string]*ua.EndpointDescription),
@@ -201,7 +202,7 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 	cfg.Certificate = localCert
 	cfg.LocalKey = localKey
 	cfg.LocalIdentity = c.localIdentity
-	cfg.Logger = c.logger
+	cfg.Logger = c.logger.Slog()
 	// The validator runs on the goroutine that reads the channel, for every
 	// OpenSecureChannel request. A renewal it refuses ends the channel
 	// (Part 4 §6.1.7): the requests that still wait for the handler are

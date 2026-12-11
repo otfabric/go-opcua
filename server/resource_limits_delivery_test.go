@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -86,7 +88,7 @@ func TestLimitReports_EveryKind(t *testing.T) {
 		t.Run(string(how), func(t *testing.T) {
 			var log exitLog
 			m := newFailingLimits(how)
-			l := newLimitCounters(m, slog.New(slog.NewTextHandler(&log, nil)))
+			l := newLimitCounters(m, callback.NewLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&log, nil)})))
 			var wg sync.WaitGroup
 			for g := range goroutines {
 				wg.Go(func() {

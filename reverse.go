@@ -168,7 +168,7 @@ func (c *Client) reverseListener(ctx context.Context) (*uacp.ReverseListener, er
 		// The listener serves this client only, so a server the client
 		// does not expect is turned away instead of being kept.
 		Filter: c.filterReverseHello,
-		Logger: c.cfg.logger,
+		Logger: c.cfg.logger.Slog(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("opcua: reverse connect: %w", err)

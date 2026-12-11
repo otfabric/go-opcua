@@ -133,7 +133,7 @@ func noneChannel(t *testing.T, srv *Server) *uasc.SecureChannel {
 	require.NoError(t, err)
 	sc, err := uasc.NewSecureChannel(endpoint, conn, &uasc.Config{
 		SecurityPolicyURI: ua.SecurityPolicyURINone, SecurityMode: ua.MessageSecurityModeNone,
-		Lifetime: 60000, RequestTimeout: 5 * time.Second, Logger: silentLogger(),
+		Lifetime: 60000, RequestTimeout: 5 * time.Second, Logger: silentLogger().Slog(),
 	}, make(chan error, 1))
 	require.NoError(t, err)
 	cleanup.Register(t, func() { _ = sc.Close() })

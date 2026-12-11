@@ -4,8 +4,9 @@ package ua
 
 import (
 	"fmt"
-	"log/slog"
 	"reflect"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 )
 
 // svcreg contains all known service request/response objects.
@@ -55,7 +56,7 @@ func DecodeServiceMemory(b []byte) (*ExpandedNodeID, any, int, error) {
 		return nil, nil, 0, StatusBadServiceUnsupported
 	}
 
-	slog.Debug("decoding service", "type", fmt.Sprintf("%T", v), "bytes", len(b))
+	callback.DefaultLogger().Debug("decoding service", "type", fmt.Sprintf("%T", v), "bytes", len(b))
 
 	left := decodeBudget(len(b))
 	budget := *left

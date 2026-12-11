@@ -61,3 +61,12 @@ func WithPubSubSettleClock(clock Clock) Option {
 		return nil
 	}
 }
+
+// WithTestStop has stop called where a test holds an operation
+// (serverConfig.testStop).
+func WithTestStop(stop func(what string, n *ua.NodeID)) Option {
+	return func(c *serverConfig) error {
+		c.testStop = stop
+		return nil
+	}
+}

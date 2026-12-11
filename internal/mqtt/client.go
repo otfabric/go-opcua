@@ -40,6 +40,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/internal/goid"
 )
@@ -292,7 +294,7 @@ type Client struct {
 	tls       bool
 	keepAlive time.Duration
 	recvMax   int
-	log       *slog.Logger
+	log       *callback.Logger
 
 	done    chan struct{} // closed by Close
 	deliver chan *Message
@@ -389,7 +391,7 @@ func newClient(opts Options) (*Client, error) {
 	c := &Client{
 		opts:        opts,
 		network:     "tcp",
-		log:         opts.Logger,
+		log:         callback.NewLogger(opts.Logger),
 		done:        make(chan struct{}),
 		deliver:     make(chan *Message, 256),
 		deliverDone: make(chan struct{}),
@@ -417,7 +419,7 @@ func newClient(opts Options) (*Client, error) {
 	}
 	c.addr = net.JoinHostPort(u.Hostname(), port)
 	if c.log == nil {
-		c.log = slog.New(slog.DiscardHandler)
+		c.log = callback.NewLogger(slog.New(slog.DiscardHandler))
 	}
 	switch opts.ProtocolVersion {
 	case 0:

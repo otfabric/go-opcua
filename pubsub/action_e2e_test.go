@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	imqtt "github.com/otfabric/go-opcua/internal/mqtt"
@@ -349,7 +351,7 @@ func TestActionResponseTopics(t *testing.T) {
 		opts []Option
 		ok   bool
 	}{{nil, false}, {[]Option{WithActionResponseTopics()}, false}, {[]Option{WithActionResponseTopics("#")}, true}} {
-		p := &PubSub{log: slog.New(slog.DiscardHandler)}
+		p := &PubSub{log: callback.NewLogger(slog.New(slog.DiscardHandler))}
 		for _, o := range tc.opts {
 			o(&p.opts)
 		}

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -79,7 +80,7 @@ type logStore struct {
 	retry      time.Duration // the first wait after a failure
 	namespaces func() []string
 	onError    func(error)
-	log        *slog.Logger
+	log        *callback.Logger
 
 	mu sync.Mutex
 	// pending are the records to write, nil to delete, by key.
@@ -114,7 +115,7 @@ type logWrite struct {
 
 // openLogStore opens the Store of o, nil without one. other is a Store it
 // must not be.
-func openLogStore(o *LogOptions, namespace string, srv *server.Server, log *slog.Logger, other fxstore.Store) (*logStore, error) {
+func openLogStore(o *LogOptions, namespace string, srv *server.Server, log *callback.Logger, other fxstore.Store) (*logStore, error) {
 	if o.Store == nil {
 		return nil, nil
 	}

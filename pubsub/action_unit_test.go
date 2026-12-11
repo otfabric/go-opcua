@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/pubsub/message"
@@ -123,7 +125,7 @@ func TestActionHelpers(t *testing.T) {
 	require.True(t, replyAllowed("opc.udp://localhost:4841", local))
 	require.False(t, replyAllowed("opc.udp://localhost:4841", src), "localhost is the host of the Requestor")
 	nm.Action.ResponseAddress = "opc.udp://localhost"
-	_, ok = (&PubSub{log: slog.New(slog.DiscardHandler)}).replyAddress(&connection{url: "opc.udp://localhost"}, encUADP, nm, &transport.Message{Source: src})
+	_, ok = (&PubSub{log: callback.NewLogger(slog.New(slog.DiscardHandler))}).replyAddress(&connection{url: "opc.udp://localhost"}, encUADP, nm, &transport.Message{Source: src})
 	require.False(t, ok, "localhost is not the address of the Responder")
 	require.True(t, replyAllowed("opc.udp://10.0.0.1:4840", src))
 	require.False(t, replyAllowed("opc.udp://10.0.0.2:4840", src))

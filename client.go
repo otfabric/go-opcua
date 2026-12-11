@@ -352,8 +352,8 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 		return nil, err
 	}
 	// Propagate logger to sub-components.
-	cfg.dialer.Logger = cfg.logger
-	cfg.sechan.Logger = cfg.logger
+	cfg.dialer.Logger = cfg.logger.Slog()
+	cfg.sechan.Logger = cfg.logger.Slog()
 
 	mctx, mcancel := context.WithCancel(context.Background())
 	c := Client{
@@ -1396,6 +1396,9 @@ func (c *Client) Close(ctx context.Context) error {
 	// Last: Closed means that nothing is left open, and a state handler
 	// that ends the goroutine (runtime.Goexit) skips nothing. The security
 	// events are delivered then too.
+	if c.cfg != nil {
+		defer c.cfg.logger.Settle()
+	}
 	defer c.secq.Close()
 	c.setState(ctx, Closed)
 
