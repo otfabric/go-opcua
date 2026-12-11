@@ -1,5 +1,24 @@
 # go-opcua Releases
 
+## v1.59.1
+
+**Date:** 2026-12-11
+**Previous release:** v1.59.0
+
+### Fixed
+
+- server: the event history of a notifier (`EnableEventHistory`) and a PubSub subscription to the
+  events of a notifier keep the events committed after they were enabled, and no longer an event
+  committed before and delivered later. In v1.59.0 an event of a Condition reported while the
+  application set up its address space could be recorded in a history enabled after it.
+
+### Tests
+
+- `TestEventJournalHistoryEnabledLater` (`server`): no event of before its enabling in the
+  event history or a PubSub subscription.
+
+---
+
 ## v1.59.0
 
 **Date:** 2026-12-11

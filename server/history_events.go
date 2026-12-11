@@ -219,6 +219,8 @@ func (s *Server) EnableEventHistory(notifier *ua.NodeID, opts EventHistoryOption
 		return err
 	}
 	s.histEventsAll.Store(notifier.String(), opts.Filter == nil)
+	// The history keeps the events committed after it was enabled.
+	s.histEventsSince.Store(notifier.String(), s.modelJournal().position())
 	filter := opts.Filter
 	if filter == nil {
 		filter = ua.NewEventFilter().Select(baseEventFields...).Select("ReceiveTime").Build()
@@ -366,10 +368,15 @@ func eventNotifierBits(dv *ua.DataValue) byte {
 // stored. The event has its EventId, Time and ReceiveTime (completeEvent): the
 // stored event is the one the event items receive. The event is recorded
 // later, on a goroutine of the recorder (eventRecorder).
-func (s *Server) recordEventHistory(notifier *ua.NodeID, event *BaseEvent) {
+// seq is the sequence number of the record of the event in the journal: an
+// event committed before the history of notifier was enabled is not kept.
+func (s *Server) recordEventHistory(seq uint64, notifier *ua.NodeID, event *BaseEvent) {
 	h, _ := s.history()
 	p, ok := h.(EventHistoryProvider)
 	if !ok || notifier == nil || event == nil {
+		return
+	}
+	if since, ok := s.histEventsSince.Load(notifier.String()); ok && seq <= since.(uint64) {
 		return
 	}
 	n := s.Node(notifier)

@@ -661,8 +661,8 @@ func (s *Server) dispatchAt(seq uint64, nodes []*ua.NodeID, event *BaseEvent, do
 	budget := &filterBudget{}
 	staged := s.asksApplication()
 	for _, n := range nodes {
-		s.forwardPubSubEvent(n, event)
-		s.recordEventHistory(n, event)
+		s.forwardPubSubEvent(seq, n, event)
+		s.recordEventHistory(seq, n, event)
 		for _, item := range s.eventTargets(n) {
 			if seq <= item.since {
 				// Created after the commit of the event.
