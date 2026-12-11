@@ -488,8 +488,12 @@ type MonitoredItem struct {
 	isEvent bool
 	// The event queue of an event item, its revised QueueSize and its
 	// DiscardOldest, guarded by Sub.evMu (event_queue.go).
-	events          []queuedEvent
-	evQueueSize     uint32
+	events      []queuedEvent
+	evQueueSize uint32
+	// since is the position of the journal of the server when the event
+	// item was created: it gets the events committed after it, not those
+	// committed before and delivered later (model_journal.go).
+	since           uint64
 	evDiscardOldest bool
 	// What becomes of the events, and whether an item that triggers this one
 	// did: events queued in Sampling mode are then for the next Publish
@@ -837,6 +841,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 				continue
 			}
 			s.SubService.srv.eventItems.register(item.ID, emi)
+			item.since = s.SubService.srv.modelJournal().position()
 			filterResult = efr
 			qsize = min(qsize, s.SubService.srv.cfg.eventQueueLimit(sub, len(emi.SelectClauses)))
 			item.queueSize, item.evQueueSize = qsize, qsize
@@ -1180,6 +1185,11 @@ func (s *MonitoredItemService) setModes(req *ua.SetMonitoringModeRequest) (_ ua.
 		item.Mode = req.MonitoringMode
 		if item.isEvent {
 			item.setEventMode(eventModeOf(item.Mode))
+			if prev == ua.MonitoringModeDisabled && item.Mode != ua.MonitoringModeDisabled {
+				// A disabled item queues no events (Part 4 §7.23): not
+				// those committed before it was enabled and delivered later.
+				item.since = s.SubService.srv.modelJournal().position()
+			}
 		}
 		s.diagnostics().trackItem(item)
 		if req.MonitoringMode == ua.MonitoringModeDisabled {

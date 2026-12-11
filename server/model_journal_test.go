@@ -467,7 +467,7 @@ func TestModelJournalStageFull(t *testing.T) {
 	ev := s.completeEvent(server, modelChangeEvent([]*ua.ExtensionObject{ua.NewExtensionObject(
 		&ua.ModelChangeStructureDataType{Affected: a.ID(), Verb: uint8(ua.ModelChangeStructureVerbMaskNodeAdded)})}, nil, false))
 	for range authStageSize + 2 {
-		s.dispatchAt([]*ua.NodeID{server}, ev)
+		s.dispatchAt(s.modelJournal().position()+1, []*ua.NodeID{server}, ev, nil)
 	}
 	stage := rec.sub.authStage(s)
 	require.Positive(t, stage.Stats().Dropped)

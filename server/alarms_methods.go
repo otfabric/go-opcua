@@ -573,12 +573,14 @@ func (s *Server) refreshFrom(c *Condition, items []refreshTarget) {
 	}
 }
 
-// refreshItems delivers the event ev of a ConditionRefresh to items.
+// refreshItems commits the event ev of a ConditionRefresh for items to the
+// journal, in order with the events of the conditions (refreshFrom holds
+// emitMu of the condition).
 func (s *Server) refreshItems(items []refreshTarget, ev *BaseEvent, bypassWhere bool) {
-	budget := &filterBudget{}
-	for _, t := range items {
-		s.deliverToItem(t.item, ev, bypassWhere, true, budget)
+	if len(items) == 0 {
+		return
 	}
+	s.modelJournal().commitEvent(&eventRecord{items: items, event: ev, bypassWhere: bypassWhere})
 }
 
 // retainedEvents returns the events of the condition and of its branches that

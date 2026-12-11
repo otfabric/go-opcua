@@ -3199,6 +3199,10 @@ type MonitoredItem struct {
 	// The event queue of an event item, its revised QueueSize and its
 	// DiscardOldest, guarded by Sub.evMu (event_queue.go).
 
+	// since is the position of the journal of the server when the event
+	// item was created: it gets the events committed after it, not those
+	// committed before and delivered later (model_journal.go).
+
 	// What becomes of the events, and whether an item that triggers this one
 	// did: events queued in Sampling mode are then for the next Publish
 	// response. Guarded by Sub.evMu.
@@ -7062,6 +7066,8 @@ EmitBaseEvent emits a BaseEventType event to all event-monitored items watching 
 
 The event gets the fields of [BaseEvent](#type-baseevent) the application leaves unset. It goes to the items of nodeID, and of the Views that have it and support Events if it is an Object used as EventNotifier (Part 3 §5.4): an application whose events are to be "accessible subscribing to the Events of the Server Object" (Part 5 §8.3.2) uses [Server.ReportEvent](#func-server-reportevent), or emits the event at the Server Object too, then with an EventID of its own, the same at every node.
 
+The event is delivered after EmitBaseEvent returned, in the order the events of the server were committed, by a goroutine of the server that holds no lock of the caller (docs/design/callback-isolation.md §6.6).
+
 #### func (Server) EmitEvent
 
 ```go
@@ -7410,6 +7416,8 @@ func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID)
 ReportEvent reports an event at the Server Object, "the root notifier of a Server", through which "All Events of the Server shall be accessible" (Part 5 §8.3.2, Part 3 §7.17), at its SourceNode, at the notifiers given, and at the notifiers above them: those that refer to one of them with HasEventSource, HasNotifier or a subtype, directly or through others ("If the TargetNode of a Reference of this type generates an Event, then this Event shall also be provided in the SourceNode of the Reference", Part 3 §7.18). It is one event, with the same EventId, Time and ReceiveTime at every notifier, and it is reported once at each. The event gets the fields of [BaseEvent](#type-baseevent) the application leaves unset. [Server.ReportAuditEvent](#func-server-reportauditevent) reports audit events.
 
 Clients subscribe to the notifiers whose EventNotifier attribute has the SubscribeToEvents bit (Part 3 §5.5.1, §8.59), which the application sets.
+
+The event is delivered after ReportEvent returned, in the order the events of the server were committed, as [Server.EmitBaseEvent](#func-server-emitbaseevent).
 
 #### func (Server) ReportSecurityEvent
 

@@ -3,7 +3,9 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -340,13 +342,31 @@ func (s *Server) eventTypeMatches(actual, expected *ua.NodeID) bool {
 // events are to be "accessible subscribing to the Events of the Server Object" (Part 5
 // §8.3.2) uses [Server.ReportEvent], or emits the event at the Server Object
 // too, then with an EventID of its own, the same at every node.
+//
+// The event is delivered after EmitBaseEvent returned, in the order the
+// events of the server were committed, by a goroutine of the server that
+// holds no lock of the caller (docs/design/callback-isolation.md §6.6).
 func (s *Server) EmitBaseEvent(nodeID *ua.NodeID, event *BaseEvent) error {
 	if event == nil {
 		return nil
 	}
-	event = s.completeEvent(nodeID, event)
+	event = s.completeEvent(nodeID, ownEvent(event))
 	s.emitAt(append([]*ua.NodeID{nodeID}, s.viewsOfNotifiers([]*ua.NodeID{nodeID})...), event)
 	return nil
+}
+
+// ownEvent returns a copy of the event of the application that the server
+// owns: it is delivered after the call returned, and the application may
+// reuse ev, its Fields and its EventID meanwhile.
+func ownEvent(ev *BaseEvent) *BaseEvent {
+	e := *ev
+	e.EventID = bytes.Clone(ev.EventID)
+	e.Fields = maps.Clone(ev.Fields)
+	if ev.Message != nil {
+		m := *ev.Message
+		e.Message = &m
+	}
+	return &e
 }
 
 // ReportEvent reports an event at the Server Object, "the root notifier of a
@@ -363,6 +383,9 @@ func (s *Server) EmitBaseEvent(nodeID *ua.NodeID, event *BaseEvent) error {
 //
 // Clients subscribe to the notifiers whose EventNotifier attribute has the
 // SubscribeToEvents bit (Part 3 §5.5.1, §8.59), which the application sets.
+//
+// The event is delivered after ReportEvent returned, in the order the events
+// of the server were committed, as [Server.EmitBaseEvent].
 func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID) {
 	if ev == nil {
 		return
@@ -376,7 +399,7 @@ func (s *Server) ReportEvent(ev *BaseEvent, notifiers ...*ua.NodeID) {
 	targets := s.notifierChain(notifiers)
 	// The node of a Message that is unset: the first notifier named, the
 	// Server Object without one.
-	e := s.completeEvent(targets[min(1, len(targets)-1)], ev)
+	e := s.completeEvent(targets[min(1, len(targets)-1)], ownEvent(ev))
 	s.emitAt(targets, e)
 }
 
@@ -503,41 +526,12 @@ func (s *Server) emitEvent(nodeID *ua.NodeID, event *BaseEvent, wait bool) {
 	s.emitAt([]*ua.NodeID{nodeID}, s.completeEvent(nodeID, event))
 }
 
-// emitAt is emitEvent for an event that is complete, at each of nodes.
+// emitAt is emitEvent for an event that is complete, at each of nodes. It
+// commits the event to the journal of the server, which delivers it after
+// the caller released its locks, in commit order (model_journal.go): to the
+// event history, to PubSub and to the event queues of the monitored items.
 func (s *Server) emitAt(nodes []*ua.NodeID, event *BaseEvent) {
-	budget := &filterBudget{}
-	for _, n := range nodes {
-		s.emitWithin(n, event, budget)
-	}
-}
-
-// emitWithin is emitEvent for an event that is complete, with the budget of the
-// filters.
-func (s *Server) emitWithin(nodeID *ua.NodeID, event *BaseEvent, budget *filterBudget) {
-	// PublishedEvents of the PubSub runtime see the event too.
-	s.forwardPubSubEvent(nodeID, event)
-	// So does the event history of a HistoricalEventNode (Part 11 §5.4).
-	s.recordEventHistory(nodeID, event)
-
-	if s.monitoredItems() == nil || s.eventItems == nil {
-		return
-	}
-
-	s.MonitoredItemService.Mu.Lock()
-	items := s.MonitoredItemService.Nodes[nodeID.String()]
-	targets := make([]*MonitoredItem, 0, len(items))
-	for _, item := range items {
-		// An item in Sampling mode queues the event, a disabled one does not
-		// (Part 4 §7.23).
-		if item != nil && item.Sub != nil && item.Mode != ua.MonitoringModeDisabled {
-			targets = append(targets, item)
-		}
-	}
-	s.MonitoredItemService.Mu.Unlock()
-
-	for _, item := range targets {
-		s.deliverToItem(item, event, false, false, budget)
-	}
+	s.modelJournal().commitEvent(&eventRecord{nodes: nodes, event: event})
 }
 
 // deliverToItem applies the filter of an event item to event and queues the

@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.59.0
+
+| Change | What to do |
+|---|---|
+| server: `ReportEvent`, `EmitBaseEvent`, `ReportAuditEvent`, the events of Conditions and alarms, the audit events of the server and the events of ConditionRefresh are delivered after the call returned, by a goroutine of the server, in commit order | A client needs no change: events arrive within the publishing interval as before. Code that read an event queue or the event history right after the call waits for the event. Do not rely on the event being delivered on your goroutine or while you hold a lock |
+| server: past 65536 undelivered events (64 MiB) an event is not kept; the items that would get it get `EventQueueOverflowEventType` | Nothing, unless your application reports bursts of that size faster than the server delivers them: then spread them, or watch the overflow events |
+
 ## To v1.58.0
 
 | Change | What to do |

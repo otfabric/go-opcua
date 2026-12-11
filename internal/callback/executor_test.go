@@ -661,3 +661,63 @@ func TestReentrancy(t *testing.T) {
 		}
 	})
 }
+
+// TestWorkerIdleEnds: a worker that waited workerIdle for an execution ends,
+// so an Executor that is not used holds no goroutine; the next execution
+// starts one again. An execution admitted while a worker gives up runs.
+func TestWorkerIdleEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := New(NewAccount(DefaultBudgets()), Config{})
+		defer func() { _ = e.Close(context.Background()) }()
+		run := func() {
+			t.Helper()
+			if o := e.Do(context.Background(), Data, "r", "s", func(context.Context) error { return nil }); o.Err != nil {
+				t.Fatalf("Do: %v", o.Err)
+			}
+		}
+		run()
+		if got := e.Workers(Data); got != 1 {
+			t.Fatalf("workers after an execution = %d, want 1", got)
+		}
+		time.Sleep(workerIdle / 2)
+		run()
+		synctest.Wait()
+		if got := e.Workers(Data); got != 1 {
+			t.Fatalf("workers before the idle time = %d, want 1", got)
+		}
+		time.Sleep(workerIdle + time.Millisecond)
+		synctest.Wait()
+		if got := e.Workers(Data); got != 0 {
+			t.Fatalf("workers after the idle time = %d, want 0", got)
+		}
+		run()
+		if got := e.Workers(Data); got != 1 {
+			t.Fatalf("workers after a new execution = %d, want 1", got)
+		}
+	})
+}
+
+// TestWorkerIdleWhileAssigned: a worker whose idle time ends while admit
+// counted it assigned (an execution on its way through the channel) does
+// not end.
+func TestWorkerIdleWhileAssigned(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := New(NewAccount(DefaultBudgets()), Config{})
+		defer func() { _ = e.Close(context.Background()) }()
+		_ = e.Do(context.Background(), Data, "r", "s", func(context.Context) error { return nil })
+		synctest.Wait()
+		// The worker is idle; admit counts it assigned, as it does before it
+		// sends an execution, when its timer fires.
+		e.mu.Lock()
+		e.idle[Data]--
+		e.mu.Unlock()
+		time.Sleep(workerIdle + time.Millisecond)
+		synctest.Wait()
+		if got := e.Workers(Data); got != 1 {
+			t.Fatalf("workers = %d, want 1: none was idle to end", got)
+		}
+		e.mu.Lock()
+		e.idle[Data]++
+		e.mu.Unlock()
+	})
+}

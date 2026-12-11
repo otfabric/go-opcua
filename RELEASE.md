@@ -1,5 +1,69 @@
 # go-opcua Releases
 
+## v1.59.0
+
+**Date:** 2026-12-11
+**Previous release:** v1.58.0
+
+Every event of the server is delivered after its commit, in commit order, with no library lock
+held: the events of Conditions, audits, the events of the application and ConditionRefresh join
+the model change events of v1.58.0 ([design](docs/design/callback-isolation.md) §6.6, WS2b). See
+[upgrading](docs/upgrading.md#to-v1590).
+
+### Breaking
+
+- server: `Server.ReportEvent`, `Server.EmitBaseEvent`, `Server.ReportAuditEvent`, the events of
+  Conditions and alarms (Part 9), the audit events of the server (Part 4 §6.5) and the events of
+  a ConditionRefresh (Part 9 §5.5.7) are delivered by the dispatcher of the server after the call
+  that made them returned, no longer on the goroutine of the caller while it held the locks of the
+  Condition. They are delivered in the order they were committed, with the model change events;
+  a ConditionRefresh never overtakes an event of a Condition committed before it. `ReportEvent`
+  and `EmitBaseEvent` deliver a copy of the event (its Fields, EventID and Message), so the
+  application may reuse the event right after the call.
+- server: `Bad_RefreshInProgress` refuses a ConditionRefresh while the server commits the events
+  of the one before, not until they are delivered: a client that calls ConditionRefresh again
+  right after the call returned gets a second sequence, RefreshStart to RefreshEnd, after the
+  first.
+
+### Changed
+
+- server: undelivered events are bounded (65536 events, 64 MiB, those being delivered
+  included). An event past the bound is not kept: each MonitoredItem that would receive it gets
+  an overflow of its event queue (`EventQueueOverflowEventType`, Part 4 §5.13.1.5) once, after
+  the events committed before it, and the loss is counted. Model changes keep
+  their own bounds and merge as in v1.58.0; their merged update takes the place of the last one it
+  merges, so no event is delivered before its commit.
+- server: with an `AccessController` or guards configured, every event, a ConditionRefresh
+  included, is decided on the authorization stage of the subscription, as model change events are
+  since v1.58.0.
+- server: an executor worker of the server that waited 2 seconds without work ends; a server
+  without application decisions to make holds no such goroutine.
+
+### Fixed
+
+- server: a MonitoredItem of events gets the events committed after it was created, or after it
+  was enabled again (Part 4 §7.23), and no longer an event committed before and delivered later.
+  In v1.58.0 a model change made just before CreateMonitoredItems could reach the new item.
+
+### Tests
+
+- `TestEventJournalOrder`, `TestEventJournalCompressionKeepsEvents`, `TestEventJournalOverflow`,
+  `TestEventJournalClosed`, `TestEventJournalRefreshOrder`, `TestEventJournalStaged`,
+  `TestEventJournalReentrant`, `TestEventJournalItemCreatedLater`,
+  `TestEventJournalItemEnabledLater`, `TestEventJournalOwnsEvents`,
+  `TestEventJournalClosedStage` and `TestEventJournalCommitWaitBounded` (`server`): commit order
+  with model changes, events kept in place when model changes merge, overflow past the bound in
+  order and once, no delivery after Close, refresh ordered after the events before it, decisions
+  on the stages, no wait of the dispatcher for itself, no event of before its creation or its
+  enabling for an item, a copy of the application's event, no overflow for a deleted
+  subscription, and a bounded wait of the tests.
+- `TestWorkerIdleEnds` and `TestWorkerIdleWhileAssigned` (`internal/callback`): an idle worker
+  ends, one that is assigned an execution does not.
+- The tests of the `server` package read the events of a change right after it: a commit waits
+  for its delivery there (`waitForCommits`, set by their `TestMain` only).
+
+---
+
 ## v1.58.0
 
 **Date:** 2026-12-11

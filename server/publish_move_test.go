@@ -63,6 +63,9 @@ func runMove(t *testing.T, test func(f *moveFixture, begin time.Time)) {
 			from:  f.sub.Session, to: f.srv.sb.NewSession(),
 		}
 		f.srv.cfg.accessController = m.ac
+		// The authorization stages run on the executor of the server, in
+		// the bubble.
+		defer f.srv.closeModelEvents()
 		m.node = m.items.node("rw_int32")
 		m.items.add(1, m.node, nil)
 		event := m.items.add(2, ua.NewNumericNodeID(0, id.Server), func(mi *MonitoredItem) {
