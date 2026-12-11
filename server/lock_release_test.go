@@ -189,9 +189,11 @@ func TestAddConditionFirstEventFails(t *testing.T) {
 	}
 }
 
-// TestNodeVersionValueFails: the value function of a NodeVersion Property that
-// panics or ends the goroutine leaves the version as it was and no lock
-// held; the next change of the node gets the next version.
+// TestNodeVersionValueFails: a NodeVersion Property whose value function is
+// the application's is the application's (design §6.5): the server never
+// calls it to change the version, so a function that would panic or end the
+// goroutine cannot fail a change of the node, and the change is still
+// reported.
 func TestNodeVersionValueFails(t *testing.T) {
 	for _, how := range bothFailures {
 		t.Run(string(how), func(t *testing.T) {
@@ -203,21 +205,24 @@ func TestNodeVersionValueFails(t *testing.T) {
 				f.call()
 				return DataValueFromValue("7")
 			})
-			a, b := ns.AddNewVariableStringNode("a", int32(1)), ns.AddNewVariableStringNode("b", int32(1))
+			rec := recordChanges(t, s)
+			a := ns.AddNewVariableStringNode("a", int32(1))
 			f.arm(how)
-			require.False(t, callReturns(t, func() { obj.AddRef(a, id.HasComponent, true) }))
-			require.Equal(t, "7", p.Value().Value.Value())
+			require.True(t, callReturns(t, func() { obj.AddRef(a, id.HasComponent, true) }))
 			require.True(t, hasForwardRef(obj, a.ID(), id.HasComponent), "the reference was added")
-
-			require.True(t, callReturns(t, func() { obj.AddRef(b, id.HasComponent, true) }))
-			require.Equal(t, "8", p.Value().Value.Value())
+			require.NotNil(t, f.how.Load(), "the application's value function was not called")
+			require.True(t, p.appValue(), "the application's value function was not replaced")
+			evs := rec.take(t)
+			require.Len(t, evs, 1)
+			require.Equal(t, ua.ModelChangeStructureVerbMaskReferenceAdded, verbsOf(evs[0].changes)[obj.ID().String()])
 		})
 	}
 }
 
-// TestConfigurationVersionValueFails: the value function of a
-// ConfigurationVersion Property that panics or ends the goroutine leaves the
-// version as it was and no lock held; the next change advances it.
+// TestConfigurationVersionValueFails: a ConfigurationVersion Property whose
+// value function is the application's is the application's: the server never
+// calls it to advance the version, so a function that would panic or end the
+// goroutine cannot fail a change of a Constant Variable.
 func TestConfigurationVersionValueFails(t *testing.T) {
 	for _, how := range bothFailures {
 		t.Run(string(how), func(t *testing.T) {
@@ -228,22 +233,17 @@ func TestConfigurationVersionValueFails(t *testing.T) {
 			ns.AddNode(con)
 			obj.AddRef(con, id.HasComponent, true)
 			srv.startNamespaceMetadata()
-			v0, ok := configurationVersion(t, srv, ns.Name())
-			require.True(t, ok)
 			prop := srv.namespaceMetadataNode(ns.Name()).property("ConfigurationVersion")
 			var f failOnce
 			prop.SetValueFunc(func() *ua.DataValue {
 				f.call()
-				return DataValueFromValue(v0)
+				return DataValueFromValue(uint32(7))
 			})
 
 			f.arm(how)
-			require.False(t, callReturns(t, func() { _ = con.SetAttribute(ua.AttributeIDValue, DataValueFromValue(int32(2))) }))
-			v, _ := configurationVersion(t, srv, ns.Name())
-			require.Equal(t, v0, v)
-			require.True(t, callReturns(t, func() { _ = con.SetAttribute(ua.AttributeIDValue, DataValueFromValue(int32(3))) }))
-			v, _ = configurationVersion(t, srv, ns.Name())
-			require.Greater(t, v, v0)
+			require.True(t, callReturns(t, func() { _ = con.SetAttribute(ua.AttributeIDValue, DataValueFromValue(int32(2))) }))
+			require.NotNil(t, f.how.Load(), "the application's value function was not called")
+			require.True(t, prop.appValue(), "the application's value function was not replaced")
 		})
 	}
 }

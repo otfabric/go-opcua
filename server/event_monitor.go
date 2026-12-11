@@ -549,22 +549,34 @@ func (s *Server) emitWithin(nodeID *ua.NodeID, event *BaseEvent, budget *filterB
 // exceed QueueSize up to maxEventQueueSize. budget has the steps the filter may
 // take. A panic is logged and drops the event for this item.
 func (s *Server) deliverToItem(item *MonitoredItem, event *BaseEvent, bypassWhere, refresh bool, budget *filterBudget) {
+	s.deliverToItemCtx(context.Background(), item, event, bypassWhere, refresh, budget)
+}
+
+// deliverToItemCtx is deliverToItem with the decisions of the application
+// under ctx: the authorization stage of the model change events passes its
+// execution limit, so a decision that does not return within it denies.
+func (s *Server) deliverToItemCtx(ctx context.Context, item *MonitoredItem, event *BaseEvent, bypassWhere, refresh bool, budget *filterBudget) {
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(s.cfg.logger, "delivering an event", r, "item_id", item.ID)
 		}
 	}()
 	emi := s.eventItems.get(item.ID)
-	if emi == nil || item.Sub == nil || !s.mayReceiveNow(item, event) {
+	if emi == nil || item.Sub == nil || !s.mayReceiveNowCtx(ctx, item, event) {
 		return
 	}
 	sess, sc := item.Sub.access()
-	visible, ok := s.seesChanges(event, changesAccess{ctx: context.Background(), sc: sc, sess: sess, gone: event.gone})
+	visible, ok := s.seesChanges(event, changesAccess{ctx: ctx, sc: sc, sess: sess, gone: event.gone})
 	if !ok {
 		return
 	}
 	values := s.auditValuesOf(event)
-	seen := s.seenBy(context.Background(), sess, visible, values)
+	seen := s.seenBy(ctx, sess, visible, values)
+	if ctx.Err() != nil {
+		// A decision made after its limit or after the subscription was
+		// deleted does not authorize: the event is denied.
+		return
+	}
 	left := budget.of(sess)
 	if !bypassWhere {
 		if emi.WhereClause != nil {

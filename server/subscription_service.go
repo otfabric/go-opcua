@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 )
@@ -126,6 +127,7 @@ func (s *SubscriptionService) finishDelete(id uint32, sub *Subscription) {
 		}
 		sub.forgetSentLocked()
 		sub.Mu.Unlock()
+		sub.closeAuthStage()
 	}
 
 	// ask the monitored item service to purge out any items that use this subscription.
@@ -898,6 +900,12 @@ func (p PubReq) replyChannel(fallback *uasc.SecureChannel) *uasc.SecureChannel {
 // MonitoredItems will send updates on the NotifyChannel to let the background task know that
 // an event has occurred that needs to be published.
 type Subscription struct {
+	// authMu guards the authorization stage of the events of the
+	// subscription (model_journal.go).
+	authMu     sync.Mutex
+	auth       *callback.Stage[stagedEvent]
+	authClosed bool
+
 	srv                        *SubscriptionService
 	Session                    *session
 	ID                         uint32

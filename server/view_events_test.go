@@ -36,9 +36,14 @@ type viewEvent struct {
 }
 
 // viewRecorder is an event item on a notifier.
-type viewRecorder struct{ item *MonitoredItem }
+type viewRecorder struct {
+	s    *Server
+	item *MonitoredItem
+}
 
 func recordEvents(s *Server, itemID uint32, notifier *ua.NodeID) *viewRecorder {
+	// The events of the updates before the recorder are not its.
+	s.modelJournal().waitIdle()
 	item := &MonitoredItem{ID: itemID, Sub: &Subscription{shutdown: make(chan struct{})}, isEvent: true, evQueueSize: 100, Mode: ua.MonitoringModeReporting,
 		Req: &ua.MonitoredItemCreateRequest{
 			ItemToMonitor:       &ua.ReadValueID{NodeID: notifier, AttributeID: ua.AttributeIDEventNotifier},
@@ -52,10 +57,12 @@ func recordEvents(s *Server, itemID uint32, notifier *ua.NodeID) *viewRecorder {
 	s.MonitoredItemService.Mu.Lock()
 	s.MonitoredItemService.Nodes[notifier.String()] = append(s.MonitoredItemService.Nodes[notifier.String()], item)
 	s.MonitoredItemService.Mu.Unlock()
-	return &viewRecorder{item: item}
+	return &viewRecorder{s: s, item: item}
 }
 
 func (r *viewRecorder) take() []viewEvent {
+	// The events of the updates so far are delivered by the journal.
+	r.s.modelJournal().waitIdle()
 	r.item.Sub.evMu.Lock()
 	defer r.item.Sub.evMu.Unlock()
 	var out []viewEvent
@@ -223,8 +230,6 @@ func TestViewEvents(t *testing.T) {
 	e.a.AddRef(plain, id.Organizes, true)
 	require.Empty(t, e.atView.take())
 	require.Empty(t, e.s.viewTracker.views)
-	e.s.emitViewEvent(e.view.ID(), changeEvent(id.BaseModelChangeEventType, ""))
-	require.Empty(t, e.atView.take())
 	e.s.bumpViewVersion(e.view.ID())
 	_, after := e.s.lookAtView(e.view.ID())
 	require.Nil(t, after)

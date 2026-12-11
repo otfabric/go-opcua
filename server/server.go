@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/nodeset"
 	"github.com/otfabric/go-opcua/internal/schema"
 	"github.com/otfabric/go-opcua/internal/secobs"
@@ -60,6 +61,13 @@ var (
 // Create a Server with [New], configure it with [Option] functions, and
 // start it with [Server.Start]. Call [Server.Close] to shut down.
 type Server struct {
+	// journal is the commit journal of model changes (model_journal.go).
+	journal     *modelJournal
+	journalOnce sync.Once
+	// cbExec runs the application code of the authorization stages.
+	cbExec     *callback.Executor
+	cbExecOnce sync.Once
+
 	url string
 
 	cfg *serverConfig
@@ -1224,6 +1232,9 @@ func (s *Server) Close() error {
 		s.SubscriptionService.deleteAll()
 	}
 	s.sb.closeAll()
+
+	// The model changes committed until here reach the event history.
+	s.closeModelEvents()
 
 	// What the server did until here reaches the SecurityObserver, the
 	// event history and the SessionObserver.

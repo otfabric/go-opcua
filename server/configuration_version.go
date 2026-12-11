@@ -82,9 +82,13 @@ func (s *Server) constantChanged(n *Node) {
 // advanceConfigurationVersion sets prop to the VersionTime of now, or to the
 // one after its value when that is not less.
 func (s *Server) advanceConfigurationVersion(prop *Node) {
+	if prop == nil || prop.appValue() {
+		// A ConfigurationVersion whose value is the application's
+		// (Node.SetValueFunc) is the application's: the server neither reads
+		// nor replaces it.
+		return
+	}
 	func() {
-		// The value function of prop may be the application's
-		// (Node.SetValueFunc), which may panic or end the goroutine.
 		s.nsMeta.versionMu.Lock()
 		defer s.nsMeta.versionMu.Unlock()
 		next := versionTime(time.Now())

@@ -368,7 +368,12 @@ func keptItems(sent []sentItem) []sentItem {
 // mayReceiveNow is mayReceive; an AccessController that panics denies, one
 // that ends the goroutine (runtime.Goexit) denies this event and the later
 // ones of the item.
-func (s *Server) mayReceiveNow(item *MonitoredItem, event *BaseEvent) (ok bool) {
+func (s *Server) mayReceiveNow(item *MonitoredItem, event *BaseEvent) bool {
+	return s.mayReceiveNowCtx(context.Background(), item, event)
+}
+
+// mayReceiveNowCtx is mayReceiveNow with the AccessController asked under ctx.
+func (s *Server) mayReceiveNowCtx(ctx context.Context, item *MonitoredItem, event *BaseEvent) (ok bool) {
 	if item.exited.Load() {
 		return false
 	}
@@ -381,7 +386,7 @@ func (s *Server) mayReceiveNow(item *MonitoredItem, event *BaseEvent) (ok bool) 
 			s.itemExited(item, "checking the access of an event item")
 		}
 	}()
-	ok = s.mayReceive(item, event)
+	ok = s.mayReceiveCtx(ctx, item, event)
 	returned = true
 	return ok
 }

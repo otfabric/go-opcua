@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -176,11 +175,14 @@ func (s *Server) compareView(view *ua.NodeID) {
 	}
 }
 
-// reportToViews reports an update in the context of the Views that have one of
-// the Nodes of it. changes are those of the Nodes with a NodeVersion; a
-// BaseModelChangeEvent has none. gone are the Nodes that were deleted.
-func (mc *modelChanges) reportToViews(changes []*ua.ModelChangeStructureDataType, gone []*Node) {
+// viewSources changes the ViewVersion of the Views that the update changes
+// and returns the event obligations of the update in the context of the Views
+// that have one of its Nodes and report events. changes are those of the
+// Nodes with a NodeVersion; a BaseModelChangeEvent has none. gone are the
+// Nodes that were deleted.
+func (mc *modelChanges) viewSources(changes []*ua.ModelChangeStructureDataType, gone []*Node) []journalSource {
 	const nodes = ua.ModelChangeStructureVerbMaskNodeAdded | ua.ModelChangeStructureVerbMaskNodeDeleted
+	var out []journalSource
 	for _, view := range mc.s.viewTracker.touched(mc.nodes) {
 		before, after := mc.s.lookAtView(view)
 		if after == nil {
@@ -198,10 +200,23 @@ func (mc *modelChanges) reportToViews(changes []*ua.ModelChangeStructureDataType
 		if changed || len(list) > 0 {
 			mc.s.bumpViewVersion(view)
 		}
-		if len(list) > 0 {
-			mc.s.emitViewEvent(view, modelChangeEvent(list, gone, mc.base))
+		if len(list) == 0 {
+			continue
 		}
+		// "the SourceName for Events of this type shall be the String part
+		// of the BrowseName of the View" (Part 5 §6.4.31); a View deleted
+		// meanwhile has none.
+		var name string
+		if n := mc.s.Node(view); n != nil {
+			name = n.BrowseName().Name
+		}
+		src := journalSource{node: view, view: true, name: name, kind: journalModel, gone: gone, base: mc.base}
+		if !mc.base {
+			src.changes = list
+		}
+		out = append(out, src)
 	}
+	return out
 }
 
 // changesInView returns the changes of the Nodes of a View. "All verbs shall
@@ -251,20 +266,6 @@ func (s *Server) viewsWith(is func(*viewContent) bool) []*ua.NodeID {
 		}
 	}
 	return out
-}
-
-// emitViewEvent emits the ModelChangeEvent or SemanticChangeEvent ev in the
-// context of view: "the SourceName for Events of this type shall be the String
-// part of the BrowseName of the View" (Part 5 §6.4.31). The Server Object
-// provides it too, as one Event.
-func (s *Server) emitViewEvent(view *ua.NodeID, ev *BaseEvent) {
-	n := s.Node(view)
-	if n == nil {
-		return
-	}
-	ev.SourceNode, ev.SourceName = view, n.BrowseName().Name
-	ev = s.completeEvent(view, ev)
-	s.emitAt([]*ua.NodeID{view, ua.NewNumericNodeID(0, id.Server)}, ev)
 }
 
 // bumpViewVersion gives the ViewVersion Property of view, if it has one, its

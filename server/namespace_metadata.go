@@ -608,9 +608,15 @@ func hasValue(prop *Node) bool {
 }
 
 // setPropertyValue sets the Value of prop, whatever the type of its value.
+// The value function is the server's (appValue false): the server owns the
+// version properties it maintains (bumpNodeVersion,
+// advanceConfigurationVersion), and the application's own value functions it
+// never reads nor replaces.
 func setPropertyValue(prop *Node, v any) {
 	dv := &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(v)}
-	prop.SetValueFunc(func() *ua.DataValue { return dv })
+	prop.mu.Lock()
+	prop.val, prop.appVal = func() *ua.DataValue { return dv }, false
+	prop.mu.Unlock()
 }
 
 // addMetadataProperty adds the Property p to obj, in the namespace of obj,

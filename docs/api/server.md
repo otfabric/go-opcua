@@ -6656,6 +6656,9 @@ SecurityObserverOptions are the options of [WithSecurityObserver](#func-withsecu
 
 ```go
 type Server struct {
+	// journal is the commit journal of model changes (model_journal.go).
+
+	// cbExec runs the application code of the authorization stages.
 
 	// publishFaulted, when set, is told about every queued Publish request
 	// the server answers with a ServiceFault (tests).
@@ -8061,6 +8064,9 @@ Size implements FileBackend: the size of Content.
 
 ```go
 type Subscription struct {
+	// authMu guards the authorization stage of the events of the
+	// subscription (model_journal.go).
+
 	Session                    *session
 	ID                         uint32
 	RevisedPublishingInterval  float64

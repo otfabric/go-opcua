@@ -1,5 +1,59 @@
 # go-opcua Releases
 
+## v1.58.0
+
+**Date:** 2026-12-11
+**Previous release:** v1.57.3
+
+Model change events are committed in order and delivered after the change, with no library lock
+held: the first step of moving application code out of the server's locks
+([design](docs/design/callback-isolation.md) §6, WS2a). See [upgrading](docs/upgrading.md#to-v1580).
+
+### Breaking
+
+- server: GeneralModelChangeEvents (Part 3 §9.32.4), SemanticChangeEvents (§9.33) and the
+  ModelChangeEvents of Views (§9.32.3) are delivered after the change by a dispatcher of the
+  server, in the order the changes were committed, and no longer on the goroutine that changed
+  the address space while it held the lock of the change. An event can reach a MonitoredItem
+  after the call that made the change returned.
+- server: the value function of a NodeVersion or ConfigurationVersion Property that the
+  application set with `SetValueFunc` is the application's: the server no longer calls it to
+  compute the next version, nor replaces it. The versions the server set itself advance as before.
+
+### Changed
+
+- server: the changes waiting for the dispatcher are kept within bounds (1024 updates, 65536
+  changes, 16 MiB), besides the batch it is delivering. At a bound the server merges them into one update per source, the verbs of a Node
+  ORed; past the bounds each source gets a BaseModelChangeEvent without Changes (Part 3 §9.32.5),
+  which tells a client to read the address space again. No change is lost: an update that fails
+  after its commit is still delivered, and so is every later one.
+- server: with an `AccessController` or guards configured, the decision on which sessions
+  receive a model change event runs on a stage of the subscription (`internal/callback`), with
+  an execution limit of 5 seconds. A decision that waits delays that subscription only, while
+  fewer than 16 decisions wait at once: the dispatcher, the other subscriptions and the changes
+  go on. A decision that does not return within the limit, or returns after the subscription was
+  deleted, denies the event. An event the stage cannot take because its queue is full counts as
+  lost for the MonitoredItem, as an overflow of its queue; the events still queued when the
+  subscription is deleted or the server closes are dropped.
+- server: `Server.Close` hands the changes committed before it to the event history and PubSub
+  within 5 seconds, after the subscriptions are closed; later changes are dropped.
+
+### Tests
+
+- `TestModelJournalOrder`, `TestModelJournalNoLostSequence`, `TestModelJournalCompression`,
+  `TestModelJournalDegrade`, `TestModelJournalControllerBlocks`,
+  `TestModelJournalDecisionTimesOut`, `TestModelJournalHistoryFails`,
+  `TestModelJournalDispatcherExits`, `TestModelJournalMerge`, `TestModelJournalCloseBound`,
+  `TestModelJournalStageFull`, `TestModelJournalClose` and `TestModelJournalNoGoroutine`
+  (`server`): commit order, no lost update after a failure of an update, of the history or of
+  the dispatcher, merging and degrading at the bounds per source, a decision that waits holds up
+  only its subscription and denies at its limit, delivery at Close, and no dispatcher without
+  changes.
+- `TestNodeVersionValueFails` and `TestConfigurationVersionValueFails` (`server`): an
+  application's value function of a version Property is neither called nor replaced.
+
+---
+
 ## v1.57.3
 
 **Date:** 2026-12-10
