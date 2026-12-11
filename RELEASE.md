@@ -1,5 +1,23 @@
 # go-opcua Releases
 
+## v1.59.2
+
+**Date:** 2026-12-11
+**Previous release:** v1.59.1
+
+### Fixed
+
+- server: an event delivered while `EnableEventHistory` ran could still be recorded in the
+  history although it was committed before: the position from which the history keeps events is
+  now set before the notifier is marked historizing. Enabling the history of a notifier again
+  (for example to make it writable) keeps the events committed since it was first enabled.
+
+### Tests
+
+- `TestEventJournalHistoryEnabledAgain` (`server`): enabling the history again keeps its events.
+
+---
+
 ## v1.59.1
 
 **Date:** 2026-12-11
