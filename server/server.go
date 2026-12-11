@@ -200,6 +200,11 @@ type Server struct {
 	// inflight bounds the requests in flight over all transports
 	// (WithMaxRequestsInFlight, WithMaxRequestBytesInFlight).
 	inflight *inflightLimiter
+	// auditPending counts the native audit records committed to the journal
+	// and not yet handed to the event queues (audit_capacity.go).
+	auditPending atomic.Int64
+	// auditState is the auditing state (AuditingStatus).
+	auditState auditingStatus
 
 	// handshakes is the token bucket of WithHandshakeRate.
 	handshakes *handshakeLimiter
@@ -351,6 +356,7 @@ type serverConfig struct {
 	// inflight_limits.go. Zero selects the default.
 	maxRequestsInFlight     int
 	maxRequestBytesInFlight int64
+	maxAuditsInFlight       int64
 
 	// maxConnections is the limit of WithMaxConnections.
 	maxConnections int
@@ -602,7 +608,7 @@ func New(opts ...Option) (*Server, error) {
 
 	s.publishNamespaces()
 	s.limits = newLimitCounters(cfg.metrics, cfg.logger)
-	s.inflight = newInflightLimiter(cfg, func(transport string) { s.limitHit(limRequestBackpressure, transport, 1) })
+	s.inflight = newInflightLimiter(cfg, &s.auditPending, &s.auditing, func(transport string) { s.limitHit(limRequestBackpressure, transport, 1) })
 	s.handshakes = newHandshakeLimiter(cfg, systemClock{})
 	s.setHistoryCPs(nil)
 	s.disc = newDiscoveryManager(s)
@@ -751,7 +757,7 @@ func newServerNoNS(opts ...Option) (*Server, error) {
 		},
 	}
 	s.limits = newLimitCounters(cfg.metrics, cfg.logger)
-	s.inflight = newInflightLimiter(cfg, func(transport string) { s.limitHit(limRequestBackpressure, transport, 1) })
+	s.inflight = newInflightLimiter(cfg, &s.auditPending, &s.auditing, func(transport string) { s.limitHit(limRequestBackpressure, transport, 1) })
 	s.handshakes = newHandshakeLimiter(cfg, systemClock{})
 	s.setHistoryCPs(nil)
 	s.disc = newDiscoveryManager(s)
@@ -1237,12 +1243,14 @@ func (s *Server) Close() error {
 	s.sb.closeAll()
 
 	// The model changes committed until here reach the event history.
+	// The summaries of the audits not generated one by one are audits
+	// too: reported before the journal closes.
+	s.closeAuditSummaries()
 	s.closeModelEvents()
 
 	// What the server did until here reaches the SecurityObserver, the
 	// event history and the SessionObserver.
 	s.secq.Close()
-	s.closeAuditSummaries()
 	s.closeEvents()
 	s.closeRejections()
 	return err

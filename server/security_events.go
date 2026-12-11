@@ -80,6 +80,11 @@ const (
 	// application reported with [Server.ReportAuditEvent] (auditing on or
 	// off); and what the application reports with [Server.ReportSecurityEvent].
 	SecurityApplication SecurityEventKind = "application"
+	// SecurityAuditing: the auditing state of the server changed
+	// ([Server.AuditingStatus]); Reason is the new [AuditingState], Detail
+	// has the previous one ("previous") and the audits not generated per
+	// class ("lost:<class>").
+	SecurityAuditing SecurityEventKind = "auditing"
 )
 
 // DecisionCheck names the check that decided a [SecurityDecision].
@@ -224,8 +229,27 @@ func WithSecurityObserver(o SecurityObserver, opts SecurityObserverOptions) Opti
 
 // SecurityEventsDropped is the number of security events that were not
 // delivered because the queue of the SecurityObserver was full or the server
-// was closed.
+// was closed: the security facts ([Server.SecurityFactsDropped]) and the
+// ordinary observations together.
+//
+// The ordinary observations are what SecurityObserverOptions asks for in
+// addition: an allowed SecurityDecision, SecurityResponsePrepared and
+// SecurityResponseSent. They are queued only while a quarter of the queue is
+// free, which is kept for the security facts (refusals, limits, sessions,
+// channels, the auditing state), so a flood of them never takes the room of
+// the facts.
 func (s *Server) SecurityEventsDropped() uint64 { return s.secq.Dropped() }
+
+// SecurityFactsDropped is the number of the security facts among
+// SecurityEventsDropped: the events that are not ordinary observations.
+func (s *Server) SecurityFactsDropped() uint64 { return s.secq.DroppedFacts() }
+
+// ordinarySecurityEvent reports whether e is an ordinary observation, which
+// does not take the reserve of the queue.
+func ordinarySecurityEvent(e SecurityEvent) bool {
+	return e.Kind == SecurityResponsePrepared || e.Kind == SecurityResponseSent ||
+		e.Kind == SecurityDecision && e.Status == ua.StatusOK
+}
 
 // ReportSecurityEvent hands a copy of e to the SecurityObserver of the
 // server, as a SecurityApplication event when its Kind is empty and stamped
@@ -262,7 +286,7 @@ func (s *Server) security(e SecurityEvent) {
 // startSecurityObserver starts the queue of the observer, if any.
 func (s *Server) startSecurityObserver() {
 	if o := s.cfg.securityObserver; o != nil && s.secq == nil {
-		s.secq = secobs.New(s.cfg.securityOptions.QueueSize, o.ObserveSecurity, s.cfg.logger, "the SecurityObserver")
+		s.secq = secobs.NewReserved(s.cfg.securityOptions.QueueSize, o.ObserveSecurity, s.cfg.logger, "the SecurityObserver", ordinarySecurityEvent)
 		s.limits.report = s.securityLimit
 	}
 }

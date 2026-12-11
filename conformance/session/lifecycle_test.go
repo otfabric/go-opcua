@@ -738,6 +738,38 @@ func TestTransport_InFlightLimitNeverDropsRequests(t *testing.T) {
 	require.Zero(t, srv.ResourceUsage().Rejected[server.LimitRequestRefused], "nothing is refused for the limit")
 }
 
+// TestTransport_AuditLimitNeverDropsRequests runs concurrent audited Writes
+// over two channels against a server that lets one audit record be in
+// flight. The audit reservation is applied by back pressure (OPC 10000-4
+// §6.5, WithMaxAuditsInFlight): every Write succeeds, nothing is refused,
+// every audit is generated, and no record is left reserved.
+func TestTransport_AuditLimitNeverDropsRequests(t *testing.T) {
+	srv, url := newServer(t, server.WithAuditing(true), server.WithMaxAuditsInFlight(1))
+	f := testutil.AddFixture(t, srv)
+	ctx := context.Background()
+	clients := []*opcua.Client{newClient(t, url), newClient(t, url)}
+	const workers, rounds = 8, 5
+	errs := make(chan error, workers)
+	for w := range workers {
+		go func() {
+			c := clients[w%len(clients)]
+			for r := range rounds {
+				if _, err := c.WriteNodeValue(ctx, f.Int32, int32(w*rounds+r)); err != nil {
+					errs <- fmt.Errorf("worker %d round %d: %w", w, r, err)
+					return
+				}
+			}
+			errs <- nil
+		}()
+	}
+	for range workers {
+		require.NoError(t, <-errs)
+	}
+	require.Zero(t, srv.ResourceUsage().Rejected[server.LimitRequestRefused], "nothing is refused for the limit")
+	require.Equal(t, server.AuditingComplete, srv.AuditingStatus().State)
+	require.Eventually(t, func() bool { return srv.ResourceUsage().AuditsInFlight == 0 }, 10*time.Second, 10*time.Millisecond)
+}
+
 // TestTransport_RequestTooLargeForServer verifies a request exceeding the
 // server's message-size limit is refused without taking the channel down.
 func TestTransport_RequestTooLargeForServer(t *testing.T) {

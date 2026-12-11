@@ -593,7 +593,8 @@ func (s *Server) securityAuditEvent(typ uint32, source, msg string, st ua.Status
 			// AuditSecurityEventType (Part 5 §6.4.4)
 			"StatusCodeId": ua.MustVariant(st),
 		},
-		audit: true,
+		audit:  true,
+		native: true,
 	}
 }
 

@@ -407,6 +407,7 @@ func (s *Server) methodAuditEvent(ctx context.Context, auditType uint32, methodI
 			"InputArguments":  ua.MustVariant(args),
 			"OutputArguments": ua.MustVariant(out),
 		},
-		audit: true,
+		audit:  true,
+		native: true,
 	}
 }

@@ -283,6 +283,9 @@ func (s *Server) unauthAudit(kind unauthKind, source string) bool {
 		return true
 	}
 	s.limitHit(limAuditAggregated, "", 1)
+	if s.auditing.Load() {
+		s.auditsLost(unauthKindNames[kind], 1, true)
+	}
 	if schedule {
 		stop := u.after(auditSummaryWindow, s.reportAuditSummaries)
 		u.mu.Lock()
@@ -335,6 +338,8 @@ func (s *Server) reportAuditSummaries() {
 	for _, k := range keys {
 		s.emitAuditSummary(k, sums[k])
 	}
+	// The window ended: the next requests find the budget again.
+	s.auditsRecovered()
 }
 
 // emitAuditSummary reports the summary sum of the requests of the kind and

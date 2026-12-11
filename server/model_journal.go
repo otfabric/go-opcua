@@ -119,6 +119,10 @@ type eventRecord struct {
 	// overflow marks the record of events that were not kept: its items get
 	// an overflow of their event queue, in order with the events before.
 	overflow bool
+	// native marks a mandatory audit the server generated: it is not bound
+	// by journalMaxEvents and counts in Server.auditPending until it is
+	// handed to the event queues (audit_capacity.go).
+	native bool
 	// staged counts the deliveries of the event in authorization stages,
 	// for a commit that waits for them (waitForCommits); nil otherwise.
 	staged *sync.WaitGroup
@@ -126,7 +130,7 @@ type eventRecord struct {
 
 // counted reports whether the record counts against the bound of the events:
 // an overflow record does not, it is what the bound leaves.
-func (e *eventRecord) counted() bool { return !e.overflow }
+func (e *eventRecord) counted() bool { return !e.overflow && !e.native }
 
 // size estimates the bytes the event retains.
 func (e *eventRecord) size() int64 {
@@ -226,13 +230,20 @@ func (j *modelJournal) commit(r *journalRecord) {
 // each item that would receive it gets an overflow of its event queue.
 func (j *modelJournal) commitEvent(e *eventRecord) {
 	size := e.size()
+	e.native = e.event != nil && e.event.native
 	j.mu.Lock()
 	if j.closed {
 		j.stats.Dropped++
 		j.mu.Unlock()
+		if e.native {
+			j.s.auditsLost(auditClassShutdown, 1, false)
+		}
 		return
 	}
-	if j.events+j.flight >= journalMaxEvents || j.evBytes+j.flBytes+size > journalMaxEventBytes {
+	if e.native {
+		// A mandatory audit: its capacity was reserved (audit_capacity.go).
+		j.s.auditPending.Add(1)
+	} else if j.events+j.flight >= journalMaxEvents || j.evBytes+j.flBytes+size > journalMaxEventBytes {
 		// Not kept: its items get an overflow, after the events committed
 		// before it. Consecutive overflows are one record.
 		j.stats.Overflowed++
@@ -255,8 +266,10 @@ func (j *modelJournal) commitEvent(e *eventRecord) {
 	j.next++
 	seq := j.next
 	j.records = append(j.records, &journalRecord{seq: seq, at: time.Now(), event: e})
-	j.events++
-	j.evBytes += size
+	if e.counted() {
+		j.events++
+		j.evBytes += size
+	}
 	j.stats.Committed++
 	j.startLocked()
 	wait := j.waits && goid.ID() != j.runner
@@ -495,6 +508,7 @@ func (j *modelJournal) run() {
 		j.mu.Unlock()
 	}
 	var rest []*journalRecord // of the batch, not yet delivered
+	natives := false          // native audit records left the journal
 	returned := false
 	defer func() {
 		r := recover()
@@ -505,6 +519,9 @@ func (j *modelJournal) run() {
 			// Delivery panicked or ended the goroutine (runtime.Goexit):
 			// the record it delivered counts as failed, the later ones go
 			// to a new dispatcher, ahead of those committed meanwhile.
+			if natives {
+				j.s.inflight.wakeAudits()
+			}
 			j.mu.Lock()
 			j.stats.Panicked++
 			j.records = append(rest, j.records...)
@@ -537,9 +554,22 @@ func (j *modelJournal) run() {
 				j.mu.Lock()
 				j.stats.Dropped += uint64(len(batch) - i)
 				j.mu.Unlock()
+				var lost uint64
+				for _, d := range batch[i:] {
+					if j.handed(d) {
+						lost++
+					}
+				}
+				j.s.auditsLost(auditClassShutdown, lost, false)
+				if lost > 0 {
+					j.s.inflight.wakeAudits()
+				}
 				break
 			}
 			rest = batch[i+1:]
+			if j.handed(r) {
+				natives = true
+			}
 			j.deliverFn(r)
 			j.mu.Lock()
 			j.delivered = r.seq
@@ -553,8 +583,23 @@ func (j *modelJournal) run() {
 		j.mu.Lock()
 		j.flight, j.flBytes = 0, 0
 		j.mu.Unlock()
+		if natives {
+			// Once per batch: the requests that wait for audit records.
+			natives = false
+			j.s.inflight.wakeAudits()
+		}
 		rest = nil
 	}
+}
+
+// handed releases the capacity of a native audit record that leaves the
+// journal, delivered or dropped, and reports whether r was one.
+func (j *modelJournal) handed(r *journalRecord) bool {
+	if r.event == nil || !r.event.native {
+		return false
+	}
+	j.s.auditPending.Add(-1)
+	return true
 }
 
 // expired reports whether the delivery bound of close has passed.

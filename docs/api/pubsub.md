@@ -2091,7 +2091,17 @@ Running reports whether the runtime was started and is not stopped.
 func (p *PubSub) SecurityEventsDropped() uint64
 ```
 
-SecurityEventsDropped is the number of security events that were not delivered because the queue of the SecurityObserver was full or the runtime was closed.
+SecurityEventsDropped is the number of security events that were not delivered because the queue of the SecurityObserver was full or the runtime was closed: the security facts ([PubSub.SecurityFactsDropped](#func-pubsub-securityfactsdropped)) and the admitted actions together.
+
+An admitted action (SecurityActionAdmitted) is an ordinary observation: it is queued only while a quarter of the queue is free, which is kept for the other events, the security facts, so a flood of admitted actions never takes their room.
+
+#### func (PubSub) SecurityFactsDropped
+
+```go
+func (p *PubSub) SecurityFactsDropped() uint64
+```
+
+SecurityFactsDropped is the number of the security facts among SecurityEventsDropped: every event but SecurityActionAdmitted.
 
 #### func (PubSub) SecurityGroupGate
 

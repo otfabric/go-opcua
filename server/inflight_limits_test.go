@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,20 +66,20 @@ func TestInflightLimits_Counted(t *testing.T) {
 // LimitRequestBackpressure is told on.
 func testInflightLimiter(requests int, bytes int64) (*inflightLimiter, chan string) {
 	waited := make(chan string, 16)
-	l := newInflightLimiter(&serverConfig{maxRequestsInFlight: requests, maxRequestBytesInFlight: bytes}, func(transport string) { waited <- transport })
+	l := newInflightLimiter(&serverConfig{maxRequestsInFlight: requests, maxRequestBytesInFlight: bytes}, new(atomic.Int64), nil, func(transport string) { waited <- transport })
 	return l, waited
 }
 
 // admitAsync admits a request of h in the background.
 func admitAsync(ctx context.Context, l *inflightLimiter, done <-chan struct{}, h *inflightHolder, size int64) <-chan bool {
 	got := make(chan bool, 1)
-	go func() { got <- l.admit(ctx, done, h, size, transportTCP) }()
+	go func() { got <- l.admit(ctx, done, h, size, 0, transportTCP) }()
 	return got
 }
 
 func requireUsage(t *testing.T, l *inflightLimiter, requests int, bytes int64) {
 	t.Helper()
-	n, b := l.usage()
+	n, b, _ := l.usage()
 	require.Equal(t, requests, n, "requests in flight")
 	require.Equal(t, bytes, b, "bytes in flight")
 }
@@ -99,13 +100,13 @@ func TestInflightLimiter_FairShare(t *testing.T) {
 	ctx := context.Background()
 	var a, b inflightHolder
 	for range 4 {
-		require.True(t, l.admit(ctx, nil, &a, 1, transportTCP))
+		require.True(t, l.admit(ctx, nil, &a, 1, 0, transportTCP))
 	}
 	requireUsage(t, l, 4, 4)
 
 	// The first request of b, and a second one: the fair share is 2.
-	require.True(t, l.admit(ctx, nil, &b, 1, transportTCP))
-	require.True(t, l.admit(ctx, nil, &b, 1, transportTCP))
+	require.True(t, l.admit(ctx, nil, &b, 1, 0, transportTCP))
+	require.True(t, l.admit(ctx, nil, &b, 1, 0, transportTCP))
 	requireUsage(t, l, 6, 6)
 	require.Equal(t, 2, l.active)
 
@@ -113,18 +114,18 @@ func TestInflightLimiter_FairShare(t *testing.T) {
 	require.Equal(t, transportTCP, <-waited)
 	requirePending(t, third)
 	// One of a ends: b still has its share.
-	l.release(&a, 1)
+	l.release(&a, 1, 0)
 	requirePending(t, third)
 	// One of b ends: b is below its share again.
-	l.release(&b, 1)
+	l.release(&b, 1, 0)
 	require.True(t, <-third)
 	requireUsage(t, l, 5, 5)
 
 	for range 3 {
-		l.release(&a, 1)
+		l.release(&a, 1, 0)
 	}
-	l.release(&b, 1)
-	l.release(&b, 1)
+	l.release(&b, 1, 0)
+	l.release(&b, 1, 0)
 	requireUsage(t, l, 0, 0)
 	require.Zero(t, l.active)
 	require.Zero(t, l.waiters)
@@ -136,12 +137,12 @@ func TestInflightLimiter_WaitsForRoom(t *testing.T) {
 	l, waited := testInflightLimiter(2, 1<<40)
 	ctx := context.Background()
 	var a inflightHolder
-	require.True(t, l.admit(ctx, nil, &a, 10, transportTCP))
-	require.True(t, l.admit(ctx, nil, &a, 10, transportTCP))
+	require.True(t, l.admit(ctx, nil, &a, 10, 0, transportTCP))
+	require.True(t, l.admit(ctx, nil, &a, 10, 0, transportTCP))
 	next := admitAsync(ctx, l, nil, &a, 10)
 	require.Equal(t, transportTCP, <-waited)
 	requirePending(t, next)
-	l.release(&a, 10)
+	l.release(&a, 10, 0)
 	require.True(t, <-next)
 	requireUsage(t, l, 2, 20)
 }
@@ -153,17 +154,17 @@ func TestInflightLimiter_Bytes(t *testing.T) {
 	l, waited := testInflightLimiter(1000, 100)
 	ctx := context.Background()
 	var a, b, c inflightHolder
-	require.True(t, l.admit(ctx, nil, &a, 100, transportTCP))
-	require.True(t, l.admit(ctx, nil, &b, 10, transportTCP), "the first request of b")
-	require.True(t, l.admit(ctx, nil, &b, 50, transportTCP), "below the share of b (50), within twice the limit")
-	require.True(t, l.admit(ctx, nil, &c, 10, transportTCP), "the first request of c")
+	require.True(t, l.admit(ctx, nil, &a, 100, 0, transportTCP))
+	require.True(t, l.admit(ctx, nil, &b, 10, 0, transportTCP), "the first request of b")
+	require.True(t, l.admit(ctx, nil, &b, 50, 0, transportTCP), "below the share of b (50), within twice the limit")
+	require.True(t, l.admit(ctx, nil, &c, 10, 0, transportTCP), "the first request of c")
 	requireUsage(t, l, 4, 170)
 
 	// c is below its share (33), but 210 would be more than twice the limit.
 	next := admitAsync(ctx, l, nil, &c, 40)
 	require.Equal(t, transportTCP, <-waited)
 	requirePending(t, next)
-	l.release(&a, 100)
+	l.release(&a, 100, 0)
 	require.True(t, <-next)
 	requireUsage(t, l, 4, 110)
 }
@@ -173,7 +174,7 @@ func TestInflightLimiter_Bytes(t *testing.T) {
 func TestInflightLimiter_Abandon(t *testing.T) {
 	l, waited := testInflightLimiter(1, 1<<40)
 	var a inflightHolder
-	require.True(t, l.admit(context.Background(), nil, &a, 1, transportTCP))
+	require.True(t, l.admit(context.Background(), nil, &a, 1, 0, transportTCP))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	got := admitAsync(ctx, l, nil, &a, 1)
@@ -204,14 +205,14 @@ func TestInflightLimiter_Abandon(t *testing.T) {
 func TestInflightLimiter_Nil(t *testing.T) {
 	var l *inflightLimiter
 	var h inflightHolder
-	require.True(t, l.admit(context.Background(), nil, &h, 1, transportTCP))
-	l.release(&h, 1)
-	n, b := l.usage()
+	require.True(t, l.admit(context.Background(), nil, &h, 1, 0, transportTCP))
+	l.release(&h, 1, 0)
+	n, b, _ := l.usage()
 	require.Zero(t, n)
 	require.Zero(t, b)
 
 	var r *inflightRequests
-	require.True(t, r.admit(context.Background(), nil, 1, 1, transportTCP))
+	require.True(t, r.admit(context.Background(), nil, 1, 1, 0, transportTCP))
 	r.release(1)
 }
 
@@ -221,15 +222,15 @@ func TestInflightRequests_SameID(t *testing.T) {
 	l, waited := testInflightLimiter(3, 1<<40)
 	r := &inflightRequests{lim: l}
 	ctx := context.Background()
-	require.True(t, r.admit(ctx, nil, 7, 10, transportTCP))
-	require.True(t, r.admit(ctx, nil, 7, 21, transportTCP))
-	require.True(t, r.admit(ctx, nil, 8, 5, transportTCP))
+	require.True(t, r.admit(ctx, nil, 7, 10, 0, transportTCP))
+	require.True(t, r.admit(ctx, nil, 7, 21, 0, transportTCP))
+	require.True(t, r.admit(ctx, nil, 8, 5, 0, transportTCP))
 	requireUsage(t, l, 3, 36)
 
 	// Waiting for room, given up.
 	ended, cancel := context.WithCancel(ctx)
 	got := make(chan bool, 1)
-	go func() { got <- r.admit(ended, nil, 9, 1, transportTCP) }()
+	go func() { got <- r.admit(ended, nil, 9, 1, 0, transportTCP) }()
 	<-waited
 	cancel()
 	require.False(t, <-got)
@@ -251,8 +252,8 @@ func TestInflightRequests_SameID(t *testing.T) {
 func TestChannelBroker_InflightBackpressure(t *testing.T) {
 	l, waited := testInflightLimiter(2, 1<<40)
 	var other inflightHolder
-	require.True(t, l.admit(context.Background(), nil, &other, 1, transportTCP))
-	require.True(t, l.admit(context.Background(), nil, &other, 1, transportTCP))
+	require.True(t, l.admit(context.Background(), nil, &other, 1, 0, transportTCP))
+	require.True(t, l.admit(context.Background(), nil, &other, 1, 0, transportTCP))
 	p := newBrokerPair(t, func(p *brokerPair) {
 		p.w.inflight = &inflightRequests{lim: l}
 		p.w.transport = transportWSS
@@ -261,14 +262,14 @@ func TestChannelBroker_InflightBackpressure(t *testing.T) {
 	// The first request of the channel is admitted, the second waits: two
 	// holders share 2.
 	_ = p.call(cwReadRequest())
-	require.Eventually(t, func() bool { n, _ := l.usage(); return n == 3 }, 30*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { n, _, _ := l.usage(); return n == 3 }, 30*time.Second, time.Millisecond)
 	_ = p.call(cwReadRequest())
 	require.Equal(t, transportWSS, <-waited)
 	// With one of the other holder's left the share is still 1; without
 	// any the channel has the limit to itself.
-	l.release(&other, 1)
-	l.release(&other, 1)
-	require.Eventually(t, func() bool { n, _ := l.usage(); return n == 2 }, 30*time.Second, time.Millisecond,
+	l.release(&other, 1, 0)
+	l.release(&other, 1, 0)
+	require.Eventually(t, func() bool { n, _, _ := l.usage(); return n == 2 }, 30*time.Second, time.Millisecond,
 		"the second request was admitted when the other holder ended its requests")
 	_ = p.call(cwReadRequest())
 	require.Equal(t, transportWSS, <-waited)
@@ -288,7 +289,7 @@ func TestChannelBroker_InflightWriterClosed(t *testing.T) {
 	l, _ := testInflightLimiter(10, 1<<40)
 	p := newBrokerPair(t, func(p *brokerPair) { p.w.inflight = &inflightRequests{lim: l} })
 	_ = p.call(cwReadRequest())
-	require.Eventually(t, func() bool { n, _ := l.usage(); return n == 1 }, 30*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { n, _, _ := l.usage(); return n == 1 }, 30*time.Second, time.Millisecond)
 	p.w.close()
 	<-p.received
 	requireUsage(t, l, 0, 0)
@@ -300,13 +301,13 @@ func TestChannelBroker_InflightFault(t *testing.T) {
 	t.Parallel()
 	l, waited := testInflightLimiter(1, 1<<40)
 	var other inflightHolder
-	require.True(t, l.admit(context.Background(), nil, &other, 1, transportTCP))
+	require.True(t, l.admit(context.Background(), nil, &other, 1, 0, transportTCP))
 	p := newBrokerPair(t, func(p *brokerPair) {
 		p.w.inflight = &inflightRequests{lim: l}
 		p.w.transport = transportTCP
 	})
 	_ = p.call(cwReadRequest())
-	require.Eventually(t, func() bool { n, _ := l.usage(); return n == 2 }, 30*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { n, _, _ := l.usage(); return n == 2 }, 30*time.Second, time.Millisecond)
 
 	// More null Variants than the decoder takes for the length of the
 	// message (docs/encodings.md): answered with a fault.
@@ -330,12 +331,12 @@ func TestChannelBroker_InflightFault(t *testing.T) {
 func TestVirtualChannel_Inflight(t *testing.T) {
 	l, waited := testInflightLimiter(1, 1<<40)
 	var other inflightHolder
-	require.True(t, l.admit(context.Background(), nil, &other, 1, transportHTTPS))
+	require.True(t, l.admit(context.Background(), nil, &other, 1, 0, transportHTTPS))
 	c := newVirtualChannel(nil, nil, 0, 4)
 	c.lim = l
 	a := requestClient{name: "192.0.2.1"}
 
-	first, err := c.acquire(context.Background(), a, 7, transportHTTPS)
+	first, err := c.acquire(context.Background(), a, 7, 0, transportHTTPS)
 	require.NoError(t, err, "the first request of a client")
 	requireUsage(t, l, 2, 8)
 
@@ -346,7 +347,7 @@ func TestVirtualChannel_Inflight(t *testing.T) {
 	}
 	got := make(chan result, 1)
 	go func() {
-		id, err := c.acquire(ctx, a, 5, transportUAJSON)
+		id, err := c.acquire(ctx, a, 5, 0, transportUAJSON)
 		got <- result{id, err}
 	}()
 	require.Equal(t, transportUAJSON, <-waited)
@@ -357,7 +358,7 @@ func TestVirtualChannel_Inflight(t *testing.T) {
 	require.Equal(t, 1, c.shares[a].users)
 
 	go func() {
-		id, err := c.acquire(context.Background(), a, 5, transportUAJSON)
+		id, err := c.acquire(context.Background(), a, 5, 0, transportUAJSON)
 		got <- result{id, err}
 	}()
 	<-waited
@@ -368,7 +369,7 @@ func TestVirtualChannel_Inflight(t *testing.T) {
 	requireUsage(t, l, 2, 6)
 
 	c.releaseShare(r.id)
-	l.release(&other, 1)
+	l.release(&other, 1, 0)
 	requireUsage(t, l, 0, 0)
 	require.Empty(t, c.shares)
 }

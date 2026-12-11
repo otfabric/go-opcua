@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.60.0
+
+| Change | What to do |
+|---|---|
+| server: a request of an audited service reserves its audit records before it is admitted (`WithMaxAuditsInFlight`, 65536); past the limit it waits | Nothing for most servers. A client that writes or calls in very large batches while audits pile up waits like at `WithMaxRequestsInFlight`; raise the limit if `LimitRequestBackpressure` counts grow |
+| server, pubsub: allowed decisions, responses and admitted actions take no more than three quarters of the SecurityObserver queue | Nothing, unless you count on every ordinary observation: raise `QueueSize`, and read `SecurityFactsDropped` for the losses that matter |
+
 ## To v1.59.0
 
 | Change | What to do |

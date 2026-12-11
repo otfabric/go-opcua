@@ -135,6 +135,21 @@ dropped and counted (`Server.SecurityEventsDropped`,
 is queued. The cost on the path that reports is building one event and a
 non-blocking channel send.
 
+**Security facts have room of their own.** The ordinary observations that a queue
+carries besides the security facts (on the server the allowed decisions and the
+responses that `SecurityObserverOptions` asks for, in PubSub the admitted actions)
+are queued only while a quarter of the queue is free. A flood of them, or an
+observer that blocks on one, never takes the room of a refusal, a limit, a session
+or channel event or a change of the auditing state. Their losses are counted apart:
+`Server.SecurityFactsDropped` and `PubSub.SecurityFactsDropped` count only the facts;
+every event of the client is a fact (OBS-R03, `internal/secobs/queue.go`).
+
+**Auditing state.** `Server.AuditingStatus` says whether every audit OPC 10000-4 §6.5
+requires was generated: `complete`, `degraded` while requests that fail before they
+are admitted exceed `WithUnauthenticatedAuditRate` and are counted instead, `lost`
+once some were not generated, with the count per class. Each change is an Error log
+line and a `SecurityAuditing` event; `ResourceUsage.Auditing` has the state.
+
 **Cyclic paths.** The PubSub receive path only counts: a drop or a refused Action
 adds one to a counter of its (kind, reason, keys) and one event per key, with
 `Count` and `Since`, is reported every `FlushInterval` (10 s) and at Close; keys

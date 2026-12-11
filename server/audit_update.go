@@ -115,7 +115,8 @@ func (s *Server) changeAuditEvent(typ uint32, source string, sourceNode *ua.Node
 			"ClientAuditEntryId": ua.MustVariant(auditEntryOf(hdr)),
 			"ClientUserId":       ua.MustVariant(user),
 		},
-		audit: true,
+		audit:  true,
+		native: true,
 	}
 }
 
