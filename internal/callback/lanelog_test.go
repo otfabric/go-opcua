@@ -380,6 +380,9 @@ func TestLoggerBlockedEnabled(t *testing.T) {
 	}
 	require.True(t, l.lane.full.Load())
 	require.Zero(t, testing.AllocsPerRun(100, func() { l.Info("x"); l.Debug("off") }))
+	before := l.Stats().Dropped
+	l.Slog().Info("through the slog.Logger")
+	require.Equal(t, before+1, l.Stats().Dropped)
 	st := l.Stats()
 	require.Equal(t, LogLaneItems, st.Queued)
 	require.GreaterOrEqual(t, st.Dropped, uint64(9*LogLaneItems))
@@ -538,4 +541,17 @@ func TestLoggerZero(t *testing.T) {
 	require.NoError(t, l.Flush(context.Background()))
 	require.NoError(t, l.Handler().Handle(context.Background(), slog.Record{}))
 	require.Same(t, l, l.With("a", 1))
+}
+
+// TestLoggerUnknownSnapshotHandlerDecides: before the first snapshot an Info
+// record is queued, and the handler's Enabled refuses it on the lane.
+func TestLoggerUnknownSnapshotHandlerDecides(t *testing.T) {
+	h := &recHandler{min: slog.LevelWarn}
+	l := NewLogger(slog.New(h))
+	l.Info("refused by the handler")
+	l.Warn("kept")
+	flush(t, l)
+	recs := h.records()
+	require.Len(t, recs, 1)
+	require.Equal(t, "kept", recs[0].Message)
 }

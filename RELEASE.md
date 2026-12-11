@@ -50,7 +50,8 @@ WS3b). See [upgrading](docs/upgrading.md#to-v1610).
   `TestLoggerFlushBound`, `TestLoggerBytesBound`, `TestLoggerBlockedEnabled`,
   `TestLoggerDisabledNoAlloc`, `TestLoggerStress`, `TestLoggerSettleFromHandler`,
   `TestLoggerGoroutineEnds`, `TestLoggerRedactsTLSAndCopiesBytes`, `TestLoggerSyncSelfLog`,
-  `TestLogLanePop`, `TestLoggerZero` and `BenchmarkLoggerDisabled` (`internal/callback`):
+  `TestLogLanePop`, `TestLoggerZero`, `TestLoggerUnknownSnapshotHandlerDecides` and
+  `BenchmarkLoggerDisabled` (`internal/callback`):
   a handler that blocks in every method, or values that block when formatted, never hold
   up a log call; a full queue drops before building, a disabled level allocates nothing;
   failures are counted; Settle from the handler is bounded; the goroutine ends when idle;
