@@ -209,7 +209,14 @@ func (s *Server) EnableEventHistory(notifier *ua.NodeID, opts EventHistoryOption
 	if !hasEventNotifier(n) {
 		return ua.StatusBadNodeClassInvalid
 	}
-	bits := eventNotifierOf(n) | byte(ua.EventNotifierTypeSubscribeToEvents|ua.EventNotifierTypeHistoryRead)
+	old := eventNotifierOf(n)
+	if old&byte(ua.EventNotifierTypeHistoryRead) == 0 {
+		// The history keeps the events committed after it was enabled. The
+		// position is stored before the HistoryRead bit is set: a delivery
+		// that sees the bit sees the position.
+		s.histEventsSince.Store(notifier.String(), s.modelJournal().position())
+	}
+	bits := old | byte(ua.EventNotifierTypeSubscribeToEvents|ua.EventNotifierTypeHistoryRead)
 	if opts.Writable {
 		bits |= byte(ua.EventNotifierTypeHistoryWrite)
 	} else {
@@ -219,8 +226,6 @@ func (s *Server) EnableEventHistory(notifier *ua.NodeID, opts EventHistoryOption
 		return err
 	}
 	s.histEventsAll.Store(notifier.String(), opts.Filter == nil)
-	// The history keeps the events committed after it was enabled.
-	s.histEventsSince.Store(notifier.String(), s.modelJournal().position())
 	filter := opts.Filter
 	if filter == nil {
 		filter = ua.NewEventFilter().Select(baseEventFields...).Select("ReceiveTime").Build()

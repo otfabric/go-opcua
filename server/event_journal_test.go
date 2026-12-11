@@ -301,3 +301,24 @@ func TestEventJournalHistoryEnabledLater(t *testing.T) {
 	require.Equal(t, "after", string(evs[0].EventID()))
 	require.Equal(t, 1, got)
 }
+
+// TestEventJournalHistoryEnabledAgain: enabling the event history of a
+// notifier again keeps the position of its first enabling, so the events
+// committed in between are kept.
+func TestEventJournalHistoryEnabledAgain(t *testing.T) {
+	s, _, src := alarmTestServer(t)
+	h := NewHistorian()
+	h.EnableEvents(src.ID(), 0)
+	s.SetHistorian(h)
+	j, release := asyncJournal(s)
+	require.NoError(t, s.EnableEventHistory(src.ID(), EventHistoryOptions{}))
+	require.NoError(t, s.EmitBaseEvent(src.ID(), &BaseEvent{EventID: []byte("kept"), EventType: ua.NewNumericNodeID(0, id.BaseEventType), Time: time.Now()}))
+	require.NoError(t, s.EnableEventHistory(src.ID(), EventHistoryOptions{Writable: true}))
+	release()
+	j.waitIdle()
+	settle(s)
+	evs, _, st := h.ReadEvents(src.ID(), time.Time{}, time.Now().Add(time.Hour), 0, nil, nil)
+	require.Equal(t, ua.StatusOK, st)
+	require.Len(t, evs, 1)
+	require.Equal(t, "kept", string(evs[0].EventID()))
+}
