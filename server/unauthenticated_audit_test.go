@@ -475,15 +475,15 @@ func TestEventQueue_UnauthClass(t *testing.T) {
 
 // The refusals reported to the SessionObserver after one that ended its
 // goroutine are made by another.
-func TestRejectionReports_Goexit(t *testing.T) {
-	var q rejectionReports
+func TestObserverCalls_Goexit(t *testing.T) {
+	var q observerCalls
 	var mu sync.Mutex
 	var got []ua.StatusCode
-	q.add(Rejection{Status: ua.StatusBadInternalError}, func(Rejection) { runtime.Goexit() })
+	q.add(observeRejection, func() { runtime.Goexit() })
 	for _, st := range []ua.StatusCode{ua.StatusBadUserAccessDenied, ua.StatusBadSecurityChecksFailed} {
-		q.add(Rejection{Status: st}, func(r Rejection) {
+		q.add(observeRejection, func() {
 			mu.Lock()
-			got = append(got, r.Status)
+			got = append(got, st)
 			mu.Unlock()
 		})
 	}
@@ -492,7 +492,7 @@ func TestRejectionReports_Goexit(t *testing.T) {
 	q.wait(context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
 	gate := make(chan struct{})
-	q.add(Rejection{}, func(Rejection) { <-gate })
+	q.add(observeRejection, func() { <-gate })
 	cancel()
 	q.wait(ctx)
 	close(gate)

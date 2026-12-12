@@ -609,12 +609,21 @@ func (s *Server) emitAuditAs(ev *BaseEvent, c eventClass) {
 	s.emitEvent(ua.NewNumericNodeID(0, id.Server), boundedAudit(ev), true)
 }
 
-// maxRejectionsWaiting is how many calls of SessionObserver.OnRejected wait
-// at most. It is a limit of this library.
-const maxRejectionsWaiting = 64
+// maxObserverCallsWaiting is how many calls of the SessionObserver of each
+// kind wait at most: the calls of OnRejected, and those of the other methods.
+// It is a limit of this library.
+const maxObserverCallsWaiting = 64
+
+// The kinds of calls of the SessionObserver, which wait in shares of their
+// own: refusals, which a client can cause without being authenticated, do not
+// take the place of the reports of connections and sessions.
+const (
+	observeRejection = iota
+	observeSession
+)
 
 // observeRejected tells the session observer about a refused request, later
-// and on a goroutine of its own (rejectionReports): a refusal is made on the
+// and on a goroutine of its own (observerCalls): a refusal is made on the
 // goroutine of a connection or on the request dispatcher, which do not wait
 // for application code. A call that does not fit is counted
 // (LimitRejectionNotReported).
@@ -623,7 +632,7 @@ func (s *Server) observeRejected(r Rejection) {
 	if o == nil {
 		return
 	}
-	if !s.rejections.add(r, func(r Rejection) {
+	if !s.observerQ.add(observeRejection, func() {
 		returned := false
 		defer s.observed("OnRejected", &returned)
 		o.OnRejected(r)
@@ -633,39 +642,56 @@ func (s *Server) observeRejected(r Rejection) {
 	}
 }
 
-// closeRejections waits for the calls of OnRejected that wait, at most
-// eventHistoryCallBound, when the server closes.
-func (s *Server) closeRejections() {
+// closeObserverCalls waits for the calls of the SessionObserver that wait, at
+// most eventHistoryCallBound.
+func (s *Server) closeObserverCalls() {
 	ctx, cancel := context.WithTimeout(context.Background(), eventHistoryCallBound)
 	defer cancel()
-	s.rejections.wait(ctx)
+	s.observerQ.wait(ctx)
 }
 
-// rejectionReports makes the calls of OnRejected that wait, in order, on one
-// goroutine, which starts when a call waits and ends when none does. An
-// OnRejected that ends the goroutine (runtime.Goexit) is logged
-// (Server.observed), and another goroutine makes the next calls.
-type rejectionReports struct {
+// endObserverCalls is closeObserverCalls when the server closes: the events
+// after it, such as the end of a connection that the server still serves,
+// are not reported, so that the observer is not called after Close returned.
+func (s *Server) endObserverCalls() {
+	s.observerQ.mu.Lock()
+	s.observerQ.closed = true
+	s.observerQ.mu.Unlock()
+	s.closeObserverCalls()
+}
+
+// observerCalls makes the calls of the SessionObserver that wait, in the
+// order of the events, on one goroutine at a time: none of them is made on
+// the goroutine where the event happens.
+type observerCalls struct {
 	mu      sync.Mutex
-	q       []rejectionCall
+	q       []observerCall
+	waiting [2]int // by kind
 	running bool
 	idle    chan struct{} // closed when the goroutine ended with none waiting
+	closed  bool          // the server closed: no call is queued
 }
 
-type rejectionCall struct {
-	r    Rejection
-	call func(Rejection)
+type observerCall struct {
+	kind int
+	call func()
 }
 
-// add queues a call of call with r, and reports false when
-// maxRejectionsWaiting wait already.
-func (q *rejectionReports) add(r Rejection, call func(Rejection)) bool {
+// add queues call, of the kind given, and reports false when
+// maxObserverCallsWaiting of that kind wait already. After the server closed,
+// it drops call.
+func (q *observerCalls) add(kind int, call func()) bool {
 	q.mu.Lock()
-	if len(q.q) >= maxRejectionsWaiting {
+	if q.closed {
+		q.mu.Unlock()
+		return true
+	}
+	if q.waiting[kind] >= maxObserverCallsWaiting {
 		q.mu.Unlock()
 		return false
 	}
-	q.q = append(q.q, rejectionCall{r, call})
+	q.waiting[kind]++
+	q.q = append(q.q, observerCall{kind, call})
 	start := !q.running
 	if start {
 		q.running = true
@@ -679,7 +705,7 @@ func (q *rejectionReports) add(r Rejection, call func(Rejection)) bool {
 }
 
 // run makes the calls that wait.
-func (q *rejectionReports) run() {
+func (q *observerCalls) run() {
 	returned := false
 	defer func() {
 		if !returned {
@@ -696,15 +722,16 @@ func (q *rejectionReports) run() {
 			return
 		}
 		c := q.q[0]
-		q.q[0] = rejectionCall{}
+		q.q[0] = observerCall{}
 		q.q = q.q[1:]
+		q.waiting[c.kind]--
 		q.mu.Unlock()
-		c.call(c.r)
+		c.call()
 	}
 }
 
 // wait waits until no call waits, or ctx is done.
-func (q *rejectionReports) wait(ctx context.Context) {
+func (q *observerCalls) wait(ctx context.Context) {
 	q.mu.Lock()
 	if !q.running {
 		q.mu.Unlock()

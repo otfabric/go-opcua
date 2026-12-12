@@ -83,8 +83,9 @@ func (o *exitingConnections) OnConnectionOpened(net.Addr) {
 	}
 }
 
-// TestCallbackExitConnectionObserver: a connection whose SessionObserver ends
-// the goroutine is closed; the server accepts the next one.
+// TestCallbackExitConnectionObserver: a SessionObserver that ends the
+// goroutine is called on a goroutine of its own, after the connection opened:
+// the connection is served, and so are the calls that follow.
 func TestCallbackExitConnectionObserver(t *testing.T) {
 	obs := &exitingConnections{}
 	f := newEnforcement(t, nil, server.WithSessionObserver(obs))
@@ -92,7 +93,7 @@ func TestCallbackExitConnectionObserver(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, err := opcua.GetEndpoints(ctx, f.url)
-	require.Error(t, err)
+	require.NoError(t, err)
 	obs.armed.Store(false)
 	c := f.client(t, "")
 	_, err = exitRead(c, ua.NewNumericNodeID(0, 2259))

@@ -1,5 +1,44 @@
 # go-opcua Releases
 
+## v1.64.0
+
+**Date:** 2026-12-12
+**Previous release:** v1.63.0
+
+The SessionObserver is called off the connections and the requests, in order, through a
+bounded queue ([design](docs/design/callback-isolation.md) §5, WS4b). See
+[upgrading](docs/upgrading.md#to-v1640).
+
+### Breaking
+
+- `SessionObserver`: `OnConnectionOpened`, `OnConnectionClosed`, `OnSessionActivated` and
+  `OnSessionClosed` are called after the event, one call at a time in the order of the
+  events, on a goroutine of the server, as `OnRejected` already was. They are told what
+  was so when the event happened. A slow method no longer holds up the connection or the
+  requests of every session; while one does not return, at most 64 of these calls wait
+  besides it, apart from the 64 of `OnRejected`. `OnSessionClosed` follows the
+  `OnSessionActivated` of the session; a session that ends before its activation was
+  reported is reported by neither. A method that panics or ends its goroutine no longer
+  ends the connection or the ActivateSession; it is logged. `Server.Close` waits at most
+  5 s for the calls that wait; the events after that are not reported.
+
+### Added
+
+- `LimitSessionEventNotReported`: a call of `OnConnectionOpened`, `OnConnectionClosed`,
+  `OnSessionActivated` or `OnSessionClosed` that did not fit the queue, counted in
+  `ResourceUsage` and reported to `OnLimit`.
+
+### Tests
+
+- `TestSessionObserver_OffRequests` (`server`): a client connects, activates and reads while
+  `OnSessionActivated` does not return; the share of session events fills and counts
+  apart from the rejections.
+- `TestCallbackExitSessionObserver`, `TestCallbackExitConnectionObserver`,
+  `TestObserverCalls_Goexit` (`server`): a panic or Goexit in the observer is logged and
+  ends neither the ActivateSession nor the connection; the calls after it are made.
+
+---
+
 ## v1.63.0
 
 **Date:** 2026-12-12

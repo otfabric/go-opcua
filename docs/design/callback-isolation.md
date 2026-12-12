@@ -37,14 +37,16 @@ their own. The hot paths count by message (PubSub `Counters`, the server's
 `ResourceUsage` and limit reports); their per-message records are at Debug
 level and go through the lane like the others. The SecurityObserver and
 SessionObserver are not log handlers: the first has its queue (`internal/secobs`),
-the second is WS4. WS4a (v1.62.0) calls the AccessController and the Guards
+the second one of the server (WS4b, v1.64.0). WS4a (v1.62.0) calls the AccessController and the Guards
 without `serviceMu` in every service, adds the generation of Method handler
 registrations, and refuses a decision that a change overtook instead of
 making it again (§8.3 point 4, Q2). WS4b (v1.63.0) calls the Methods of
 `RegisterSerialMethod` and `RegisterAuditedMethod` without `serviceMu`, with
-a per-method reservation taken at admission (§8.4). The rest of WS4b (file
+a per-method reservation taken at admission (§8.4). v1.64.0 calls every
+method of the SessionObserver on its ordered, bounded queue, off the
+connections and the requests. The rest of WS4b (file
 handles and `RegisterFileMethod`, the value function of written and queried
-Variables, application NameSpaces, the SessionObserver, the server's own
+Variables, application NameSpaces, the server's own
 serial modules, data providers and Close) and workstreams 5 to 8 are not
 implemented yet.
 
@@ -372,10 +374,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|
 | Application execution points | 898 |
 | Under an internal lock (static or dispatch path) | 322 |
-| On an essential worker (static or dispatch path) | 301 |
+| On an essential worker (static or dispatch path) | 298 |
 | Violating R1 | 286 |
-| Violating R2 | 432 |
-| R1? (lock only on a function-value path, or reach possible; review) | 334 |
+| Violating R2 | 429 |
+| R1? (lock only on a function-value path, or reach possible; review) | 332 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 898 |
@@ -388,7 +390,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 419 | 188 | 230 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 45 | 10 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 36 | 8 | 17 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 36 | 8 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 24 | 94 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
@@ -416,7 +418,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|
 | 2 | 29 | 8 | 10 |
 | 3 | 5 | 0 | 0 |
-| 4 | 317 | 120 | 130 |
+| 4 | 317 | 120 | 127 |
 | 5 | 132 | 9 | 63 |
 | 6 | 101 | 51 | 56 |
 | 7 | 314 | 98 | 173 |

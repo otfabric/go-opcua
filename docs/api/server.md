@@ -2790,6 +2790,11 @@ const (
 	// made because 64 calls already waited for an OnRejected that did not
 	// return.
 	LimitRejectionNotReported LimitKind = "rejection_not_reported"
+	// LimitSessionEventNotReported: a call of OnConnectionOpened,
+	// OnConnectionClosed, OnSessionActivated or OnSessionClosed of the
+	// SessionObserver was not made because 64 such calls already waited for
+	// one that did not return.
+	LimitSessionEventNotReported LimitKind = "session_event_not_reported"
 )
 ```
 
@@ -5022,7 +5027,7 @@ The [AccessController](#type-accesscontroller) and the \[Guard]s of the services
 
 A Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod) or [Server.RegisterAuditedMethod](#func-server-registerauditedmethod) is called while the requests of other sessions are handled too, one call of the Method at a time: another call of it is refused with Bad\_TooManyOperations while the handler runs.
 
-Some application code is still called while other sessions wait, and must return promptly: the Methods of [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod); the value function of a Variable that a client writes or queries; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value; the [SessionObserver](#type-sessionobserver).
+Some application code is still called while other sessions wait, and must return promptly: the Methods of [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod); the value function of a Variable that a client writes or queries; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value. The [SessionObserver](#type-sessionobserver) is called on a goroutine of its own.
 
 WithParallelSessions(false) restores the behaviour of v1.42 and earlier: one goroutine handles the requests of every session in turn.
 
@@ -6839,7 +6844,7 @@ type Server struct {
 	// unauth is the budget of the audits of requests before authentication
 	// (preauth_audit.go), made at the first use.
 
-	// rejections makes the calls of SessionObserver.OnRejected.
+	// observerQ makes the calls of the SessionObserver.
 
 	// secq delivers the events of the SecurityObserver; nil without one.
 
@@ -8061,7 +8066,7 @@ type SessionObserver interface {
 	// reverse and opc.wss connections. opc.https has no connections.
 	OnConnectionOpened(remote net.Addr)
 
-	// OnConnectionClosed is called when that connection ended, by either
+	// OnConnectionClosed is called after that connection ended, by either
 	// side, after it was open for duration.
 	OnConnectionClosed(remote net.Addr, duration time.Duration)
 
@@ -8071,8 +8076,10 @@ type SessionObserver interface {
 	// secure channel after a reconnect.
 	OnSessionActivated(info SessionInfo)
 
-	// OnSessionClosed is called when an activated session ended. A session
-	// that was created but never activated is not reported.
+	// OnSessionClosed is called after an activated session ended, and after
+	// OnSessionActivated of its activations. A session that was created but
+	// never activated is not reported, nor one that ended before its
+	// activation was reported.
 	OnSessionClosed(info SessionInfo, reason SessionCloseReason)
 
 	// OnRejected is called when the server refused a client's
@@ -8086,7 +8093,7 @@ type SessionObserver interface {
 
 SessionObserver is told about client connections and sessions as they begin and end, for logging and auditing in the application. Set it with [WithSessionObserver](#func-withsessionobserver).
 
-The methods are called synchronously where the event happens: on the goroutine of the connection, or on the request dispatcher for the session events. The dispatcher handles the requests of all clients, so a session method that blocks holds up every client of the server, not only its own. They must not block; hand slow work to another goroutine. A panicking method is recovered and logged, and does not affect the connection or the session. Embed [BaseSessionObserver](#type-basesessionobserver) to implement only some of the methods.
+The methods are called after the event, one at a time and in the order of the events, on a goroutine of the server: not where the event happens, so a method that is slow holds up no connection, session or request. What they are told is what was so when the event happened. While a call does not return, the calls that follow wait: at most 64 calls of OnRejected and 64 of the other methods, besides the one that runs. One that does not fit is not made and is counted (LimitRejectionNotReported, LimitSessionEventNotReported). When the server closes, it waits at most 5 s for those that wait; the events after that are not reported. A panicking method is recovered and logged, and does not affect the connection or the session. Embed [BaseSessionObserver](#type-basesessionobserver) to implement only some of the methods.
 
 ### type SessionService
 

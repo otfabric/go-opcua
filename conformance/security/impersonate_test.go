@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/server"
@@ -59,16 +60,23 @@ func TestECC_Impersonate(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, int32(42), dv.Value.Value())
 
-			mu.Lock()
-			defer mu.Unlock()
-			require.Equal(t, []ua.UserTokenType{
+			// The SessionObserver is told after the activations.
+			want := []ua.UserTokenType{
 				anonymous,           // Connect
 				anonymous, username, // the key, alice
 				username, // alice again
 				username,
 				certificate, certificate,
 				username, // the key that was not used
-			}, kinds)
+			}
+			require.Eventually(t, func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				return len(kinds) >= len(want)
+			}, 10*time.Second, time.Millisecond)
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, want, kinds)
 		})
 	}
 }

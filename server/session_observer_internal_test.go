@@ -73,6 +73,7 @@ func TestSessionObserver_CloseReasons(t *testing.T) {
 	require.Len(t, expired, 1)
 
 	s.sb.closeAll()
+	s.closeObserverCalls()
 
 	require.Equal(t, map[string]SessionCloseReason{
 		"by-client": SessionClosedByClient,
@@ -96,7 +97,7 @@ func TestSessionObserver_SessionInfo(t *testing.T) {
 	})
 	sess.identityToken = &ua.UserNameIdentityToken{UserName: "alice"}
 	sess.activated.Store(true)
-	info := sess.obs.activate(nil, sess.identityToken, true, time.Now())
+	info := sess.obs.activate(nil, sess.identityToken, true, time.Now(), nil)
 
 	require.Equal(t, sess.ID, info.ID)
 	require.Equal(t, "info", info.Name)
@@ -206,7 +207,7 @@ func TestSessionObserver_InfoIsCopy(t *testing.T) {
 			DiscoveryURLs:   []string{"opc.tcp://a"},
 		},
 	})
-	got := o.activate(nil, nil, false, time.Now())
+	got := o.activate(nil, nil, false, time.Now(), nil)
 	got.Client.ApplicationURI = "changed"
 	got.Client.ApplicationName.Text = "changed"
 	got.Client.DiscoveryURLs[0] = "changed"
@@ -218,4 +219,54 @@ func TestSessionObserver_InfoIsCopy(t *testing.T) {
 
 	var empty sessionObs
 	require.Nil(t, empty.snapshot().Client, "no description, nothing to copy")
+}
+
+// sequenceRecorder records the order of the session reports.
+type sequenceRecorder struct {
+	BaseSessionObserver
+	mu  sync.Mutex
+	got []string
+}
+
+func (r *sequenceRecorder) add(s string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.got = append(r.got, s)
+}
+
+func (r *sequenceRecorder) OnSessionActivated(i SessionInfo) { r.add("activated " + i.Name) }
+
+func (r *sequenceRecorder) OnSessionClosed(i SessionInfo, _ SessionCloseReason) {
+	r.add("closed " + i.Name)
+}
+
+func (r *sequenceRecorder) OnConnectionOpened(net.Addr) { r.add("opened") }
+
+// TestSessionObserver_Order: the end of a session is reported after its
+// activations; a session that ended before its activation was reported is
+// reported by neither; after the server closed, nothing is reported.
+func TestSessionObserver_Order(t *testing.T) {
+	s := newTestServer()
+	rec := &sequenceRecorder{}
+	s.cfg.sessionObserver = rec
+
+	a := newObservedSession(s, "a", true)
+	s.observeSessionActivated(nil, a, true)
+	s.observeSessionClosed(a, SessionClosedByClient)
+
+	b := newObservedSession(s, "b", false)
+	s.observeSessionClosed(b, SessionClosedByClient) // ended first
+	b.activated.Store(true)
+	s.observeSessionActivated(nil, b, false)
+
+	s.closeObserverCalls()
+	require.Equal(t, []string{"activated a", "activated a", "closed a"}, rec.got)
+
+	before := s.ResourceUsage().Rejected[LimitSessionEventNotReported]
+	s.endObserverCalls()
+	s.observeConnectionOpened(nil)
+	s.observeRejected(Rejection{})
+	s.closeObserverCalls()
+	require.Equal(t, []string{"activated a", "activated a", "closed a"}, rec.got, "nothing after Close")
+	require.Equal(t, before, s.ResourceUsage().Rejected[LimitSessionEventNotReported])
 }

@@ -168,8 +168,12 @@ waited (the usual case) carry no DiagnosticInfos.
 
 ### Connection and session events
 
-`server.WithSessionObserver(o)` tells the application about clients as the
-events happen, for example to log them. `o` implements `SessionObserver`
+`server.WithSessionObserver(o)` tells the application about clients after the
+events happen, for example to log them: in the order of the events, one call at
+a time, on a goroutine of the server, with what was so when the event happened.
+A slow method holds up no client; while one does not return, at most 64 calls of
+`OnRejected` and 64 of the other methods wait besides it, and those that do not fit are
+counted (`LimitRejectionNotReported`, `LimitSessionEventNotReported`). `o` implements `SessionObserver`
 (embed `BaseSessionObserver` to implement only some methods):
 
 | Method | Called when |

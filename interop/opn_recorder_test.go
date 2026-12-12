@@ -319,7 +319,15 @@ func (s *defaultCertServer) checkCertificate(t *testing.T) *x509.Certificate {
 // SecureChannel to the certificate cert. It returns the thumbprint they sent.
 func (s *defaultCertServer) checkSecured(t *testing.T, cert *x509.Certificate) []byte {
 	t.Helper()
-	sessions := s.sessions.take()
+	// The SessionObserver is told after the activation.
+	var sessions []server.SessionInfo
+	deadline := time.Now().Add(10 * time.Second)
+	for len(sessions) == 0 && time.Now().Before(deadline) {
+		sessions = s.sessions.take()
+		if len(sessions) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+	}
 	if len(sessions) == 0 {
 		t.Error("no session was activated")
 	}

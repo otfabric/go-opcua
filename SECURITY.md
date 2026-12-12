@@ -69,11 +69,11 @@ with `runtime.Goexit`, which `recover` does not see. Whichever way it fails:
   asks for it). The goroutine that ends sessions that timed out or whose user
   identity expired goes on after a panic of one of its steps.
 
-An `EventHistoryProvider`, the `Historian` and `SessionObserver.OnRejected` are
+An `EventHistoryProvider`, the `Historian` and the `SessionObserver` are
 called off the goroutines that serve clients, through bounded queues: a provider
 call that does not return within 5 s is abandoned, at most one at a time, and what
 the queues cannot take is counted (`event_not_recorded`, `security_event_lost`,
-`event_history_abandoned`, `rejection_not_reported`), audit events apart from the
+`event_history_abandoned`, `rejection_not_reported`, `session_event_not_reported`), audit events apart from the
 others. Requests made before authentication are audited one by one within
 `WithUnauthenticatedAuditRate` and summarized beyond it (`audit_aggregated`). One
 source of clients has a share of the sessions and connections

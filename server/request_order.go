@@ -60,8 +60,8 @@ import (
 // Some application code is still called while other sessions wait, and must
 // return promptly: the Methods of [FileObject.RegisterFileMethod]; the value
 // function of a Variable that a client writes or queries; the methods of a
-// [NameSpace] of the application other than reading a Value; the
-// [SessionObserver].
+// [NameSpace] of the application other than reading a Value. The
+// [SessionObserver] is called on a goroutine of its own.
 //
 // WithParallelSessions(false) restores the behaviour of v1.42 and earlier:
 // one goroutine handles the requests of every session in turn.

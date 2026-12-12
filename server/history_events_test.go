@@ -51,7 +51,7 @@ func settle(s *Server) {
 	if !s.recorder().wait(ctx) {
 		panic("the events were not recorded in 30 s")
 	}
-	s.closeRejections()
+	s.closeObserverCalls()
 }
 
 func historyReadEvents(t *testing.T, svc *AttributeService, d *ua.ReadEventDetails, release bool, nodes ...*ua.HistoryReadValueID) *ua.HistoryReadResponse {
