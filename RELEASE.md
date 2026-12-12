@@ -1,5 +1,67 @@
 # go-opcua Releases
 
+## v1.61.0
+
+**Date:** 2026-12-11
+**Previous release:** v1.60.0
+
+The log handler of the application runs on a goroutine of its own, never on a goroutine
+of the library or under its locks ([design](docs/design/callback-isolation.md) §4.3,
+WS3b). See [upgrading](docs/upgrading.md#to-v1610).
+
+### Breaking
+
+- client, server, pubsub, uasc, uacp, gds, uafx: a log record reaches the handler of
+  `WithLogger`, `SetLogger`, `WithSlogLogger` and the `Logger` fields after the call
+  that logged it, from a goroutine of the logger, in the order of that logger. `Enabled`
+  is asked from that goroutine too, for a snapshot of levels refreshed at most once a
+  second; until the first snapshot Debug records are not kept. A handler that reads its
+  output right after an operation waits for it (`Close` waits at most a second); records
+  still queued when the process ends without `Close` are lost. `Enabled`, `WithAttrs`
+  and `WithGroup` are no longer called on the caller's goroutine.
+- pubsub: `Counters.Panics` no longer counts panics of the log handler; they are in
+  `Counters.LogHandlerFailures`.
+
+### Added
+
+- server: `ResourceUsage.LogRecordsDropped` and `ResourceUsage.LogHandlerFailures`.
+- client: `Client.LogRecordsDropped` and `Client.LogHandlerFailures`.
+- pubsub: `Counters.LogRecordsDropped` and `Counters.LogHandlerFailures` (root).
+
+### Changed
+
+- A log record that does not fit the queue of its logger (1024 records, 1 MiB) is
+  dropped and counted; a panic, `runtime.Goexit` or error of the handler is counted and
+  never logged. The queue never retains a context, a certificate, a TLS certificate or
+  configuration, a private key or signer, or an identity token, nor a message or string
+  over 64 KiB or a byte slice (also `net.IP` and other byte types) over 256 bytes (the
+  attribute reads `[redacted]`, is cut, or gives the length).
+- pubsub: the MQTT and AMQP transports and their clients log through one logger, in
+  order.
+- ua, uasc, server: the records the codec and some checks wrote to `slog.Default()` go
+  through a logger of `slog.Default()` with the same isolation.
+- The callback inventory has no site of workstream 3 that violates requirement 1 or 2:
+  the handler calls are on the goroutine of the logger.
+
+### Tests
+
+- `TestLoggerBlockedHandler`, `TestLoggerFailures`, `TestLoggerLevelSnapshot`,
+  `TestLoggerOwnership`, `TestLoggerSlog`, `TestLoggerDiscard`, `TestDefaultLogger`,
+  `TestLoggerFlushBound`, `TestLoggerBytesBound`, `TestLoggerBlockedEnabled`,
+  `TestLoggerDisabledNoAlloc`, `TestLoggerStress`, `TestLoggerSettleFromHandler`,
+  `TestLoggerGoroutineEnds`, `TestLoggerRedactsTLSAndCopiesBytes`, `TestLoggerSyncSelfLog`,
+  `TestLogLanePop`, `TestLoggerZero`, `TestLoggerUnknownSnapshotHandlerDecides` and
+  `BenchmarkLoggerDisabled` (`internal/callback`):
+  a handler that blocks in every method, or values that block when formatted, never hold
+  up a log call; a full queue drops before building, a disabled level allocates nothing;
+  failures are counted; Settle from the handler is bounded; the goroutine ends when idle;
+  owned and redacted records; the bounds.
+- `TestTransport_BlockedLoggerDoesNotStall` (`conformance/session`): sessions and reads
+  against a server and client whose log handlers block (design §14.2).
+- `TestLogRedactsIdentityTokens` (`ua`).
+
+---
+
 ## v1.60.0
 
 **Date:** 2026-12-11

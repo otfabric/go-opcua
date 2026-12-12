@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -45,12 +47,12 @@ func TestAuthorizersNotBad(t *testing.T) {
 // refuses the operation with Bad_InternalError, and the panic is logged.
 func TestAuthorizersPanic(t *testing.T) {
 	var logs strings.Builder
-	log := slog.New(slog.NewTextHandler(&logs, nil))
-	control := &Connections{log: log, opts: ConnectionOptions{ControlAuthorizer: func(context.Context, ControlRequest) ua.StatusCode {
+	log := slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&logs, nil)})
+	control := &Connections{log: callback.NewLogger(log), opts: ConnectionOptions{ControlAuthorizer: func(context.Context, ControlRequest) ua.StatusCode {
 		panic("test: ControlAuthorizer panics")
 	}}}
 	require.Equal(t, ua.StatusBadInternalError, control.authorize(context.Background(), ControlRequest{}))
-	cm := &ConnectionManager{log: log, opts: ConnectionManagerOptions{Authorizer: func(context.Context, CMRequest) ua.StatusCode {
+	cm := &ConnectionManager{log: callback.NewLogger(log), opts: ConnectionManagerOptions{Authorizer: func(context.Context, CMRequest) ua.StatusCode {
 		panic("test: CMAuthorizer panics")
 	}}}
 	require.Equal(t, ua.StatusBadInternalError, cm.authorize(context.Background(), CMRequest{}))

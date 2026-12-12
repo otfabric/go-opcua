@@ -6061,6 +6061,14 @@ type ResourceUsage struct {
 	// Auditing is the auditing state ([Server.AuditingStatus]).
 	Auditing AuditingState
 
+	// LogRecordsDropped is the log records the lane of the logger
+	// (SetLogger) had no room for; LogHandlerFailures the calls of its
+	// handler that panicked, ended their goroutine or returned an error.
+	// The server never waits for the handler: it runs on a goroutine of its
+	// own, and its failures are counted, never logged.
+	LogRecordsDropped  uint64
+	LogHandlerFailures uint64
+
 	// Subscriptions are all subscriptions (WithMaxSubscriptions), the
 	// OrphanedSubscriptions of them those whose session has ended: they
 	// live until their lifetime expires or a client transfers them.

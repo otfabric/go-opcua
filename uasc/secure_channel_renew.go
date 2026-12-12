@@ -162,7 +162,7 @@ func (s *SecureChannel) scheduleServerTokenExpiry(instance *channelInstance) {
 		if s.renewing && s.activeInstance == instance {
 			s.expiryDeferred = instance
 			s.instancesMu.Unlock()
-			s.cfg.Logger.Debug("security token expired while its renewal is processed",
+			s.log.Debug("security token expired while its renewal is processed",
 				"channel_id", s.c.ID(), "secure_channel_id", instance.secureChannelID, "token_id", instance.securityTokenID)
 			return
 		}
@@ -179,7 +179,7 @@ func (s *SecureChannel) scheduleServerTokenExpiry(instance *channelInstance) {
 // closeExpired closes a server channel whose active token expired without
 // being renewed.
 func (s *SecureChannel) closeExpired(instance *channelInstance) {
-	s.cfg.Logger.Warn("security token expired without renewal, closing secure channel",
+	s.log.Warn("security token expired without renewal, closing secure channel",
 		"channel_id", s.c.ID(), "secure_channel_id", instance.secureChannelID, "token_id", instance.securityTokenID)
 	_ = s.c.Close()
 }

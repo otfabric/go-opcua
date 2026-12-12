@@ -211,7 +211,7 @@ func (s *Server) PubSub() *pubsub.PubSub {
 	}
 	s.ps.once.Do(func() {
 		opts := []pubsub.Option{
-			pubsub.WithLogger(s.cfg.logger),
+			pubsub.WithLogger(s.cfg.logger.Slog()),
 			pubsub.WithDefaultPublisherID(s.ps.defaultPub),
 			pubsub.WithDataSource(serverDataSource{s}),
 			pubsub.WithTargetWriter(serverTargetWriter{s}),

@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.61.0
+
+| Change | What to do |
+|---|---|
+| client, server, pubsub and the other packages: a log record reaches your handler shortly after the call, from a goroutine of the logger; `Enabled`, `WithAttrs` and `WithGroup` are called there too | Nothing for a handler that writes somewhere. A test that reads the output right after an operation waits for it, or reads it after `Close`. A handler that blocks no longer stalls the library: watch `LogRecordsDropped` |
+| pubsub: `Counters.Panics` no longer counts panics of the log handler | Read `Counters.LogHandlerFailures` for them |
+
 ## To v1.60.0
 
 | Change | What to do |

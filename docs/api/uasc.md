@@ -678,6 +678,7 @@ ResponseHandler handles the response of a service request and is used by the cli
 
 ```go
 type SecureChannel struct {
+	// log is the logger of cfg.Logger.
 
 	// c is the uacp connection
 

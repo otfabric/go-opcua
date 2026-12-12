@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil"
@@ -119,7 +121,7 @@ func (ts *tokens) clientOptions(t *testing.T, url string) []opcua.Option {
 	return []opcua.Option{
 		opcua.SecurityFromEndpoint(eps[0], ua.UserTokenTypeIssuedToken),
 		opcua.AuthIssuedTokenSource(ts.source),
-		opcua.WithLogger(slog.New(slog.NewTextHandler(ts, &slog.HandlerOptions{Level: slog.LevelDebug}))),
+		opcua.WithLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(ts, &slog.HandlerOptions{Level: slog.LevelDebug})})),
 	}
 }
 

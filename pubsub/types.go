@@ -158,9 +158,9 @@ type Counters struct {
 	StateChanges uint64
 	// Panics counts panics the runtime recovered from: in an application
 	// callback (DataSetHandler, DataSource, TargetWriter, event handler,
-	// WithTransportConfig hook, ...), its KeySource, its transport or its log
-	// handler, or while encoding or decoding a message. All but those of the log handler are logged with
-	// their stack.
+	// WithTransportConfig hook, ...), its KeySource or its transport, or
+	// while encoding or decoding a message. They are logged with their
+	// stack. Those of the log handler are LogHandlerFailures.
 	Panics uint64
 
 	// ChunksSent and ChunksReceived count UADP chunk NetworkMessages
@@ -219,6 +219,15 @@ type Counters struct {
 	// ActionHandler is answered Bad_InternalError. Like Panics, only the
 	// runtime has it.
 	CallbackExits uint64
+
+	// LogRecordsDropped counts the log records the lane of the logger
+	// (WithLogger) had no room for; LogHandlerFailures the calls of its
+	// handler that panicked, ended their goroutine or returned an error.
+	// The runtime never waits for the handler: it runs on a goroutine of
+	// its own, and its failures are counted, never logged. Only the runtime
+	// has them.
+	LogRecordsDropped  uint64
+	LogHandlerFailures uint64
 }
 
 func (c *Counters) add(o *Counters) {
@@ -243,6 +252,8 @@ func (c *Counters) add(o *Counters) {
 	c.StateChanges += o.StateChanges
 	c.Panics += o.Panics
 	c.CallbackExits += o.CallbackExits
+	c.LogRecordsDropped += o.LogRecordsDropped
+	c.LogHandlerFailures += o.LogHandlerFailures
 	c.ChunksSent += o.ChunksSent
 	c.ChunksReceived += o.ChunksReceived
 	c.ChunkedMessagesReceived += o.ChunkedMessagesReceived

@@ -13,6 +13,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
@@ -44,6 +45,7 @@ func TestNewRequestMessage(t *testing.T) {
 			name: "first-request",
 			sechan: buildSecureChannel(&SecureChannel{
 				cfg: &Config{Logger: testLogger},
+				log: callback.NewLogger(testLogger),
 				// reqhdr: &ua.RequestHeader{},
 				time: fixedTime,
 			}, nil),
@@ -75,6 +77,7 @@ func TestNewRequestMessage(t *testing.T) {
 			sechan: buildSecureChannel(
 				&SecureChannel{
 					cfg:       &Config{Logger: testLogger},
+					log:       callback.NewLogger(testLogger),
 					requestID: 555,
 					// reqhdr: &ua.RequestHeader{
 					// 	RequestHandle: 444,
@@ -113,6 +116,7 @@ func TestNewRequestMessage(t *testing.T) {
 			sechan: buildSecureChannel(
 				&SecureChannel{
 					cfg:       &Config{Logger: testLogger},
+					log:       callback.NewLogger(testLogger),
 					requestID: math.MaxUint32,
 					time:      fixedTime,
 				},

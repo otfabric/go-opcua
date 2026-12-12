@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -41,7 +43,7 @@ func registerServer(t *testing.T) (*server.Server, *ua.NodeID, *syncBuffer) {
 	t.Helper()
 	log := &syncBuffer{}
 	srv, err := server.New(server.EndPoint("localhost", 0), server.InsecureNoSecurity(),
-		server.EnableAuthMode(ua.UserTokenTypeAnonymous), server.WithSlogLogger(slog.New(slog.NewTextHandler(log, nil))))
+		server.EnableAuthMode(ua.UserTokenTypeAnonymous), server.WithSlogLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(log, nil)})))
 	require.NoError(t, err)
 	ns := server.NewNodeNameSpace(srv, "urn:go-opcua:test:register")
 	v := ns.AddNewVariableStringNode("v", int32(7))

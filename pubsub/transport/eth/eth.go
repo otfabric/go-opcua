@@ -49,11 +49,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/internal/goid"
 	"github.com/otfabric/go-opcua/pubsub/transport"
@@ -85,7 +86,7 @@ var macHidden = osMACHidden
 // Conn is an Ethernet PubSub connection.
 type Conn struct {
 	cfg     transport.Config
-	log     *slog.Logger
+	log     *callback.Logger
 	addr    Address
 	ifi     *net.Interface
 	mac     net.HardwareAddr // source address
@@ -138,16 +139,13 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 	}
 	c := &Conn{
 		cfg:    cfg,
-		log:    cfg.Logger,
+		log:    callback.NewLogger(cfg.Logger),
 		addr:   a,
 		ifi:    ifi,
 		mac:    mac,
 		group:  isMulticast(a.MAC) && !isBroadcast(a.MAC),
 		ownMAC: !macHidden(mac),
 		loop:   true,
-	}
-	if c.log == nil {
-		c.log = slog.New(slog.DiscardHandler)
 	}
 	if cfg.MulticastLoopback != nil {
 		c.loop = *cfg.MulticastLoopback

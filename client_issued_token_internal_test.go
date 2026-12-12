@@ -14,6 +14,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
 	"github.com/stretchr/testify/require"
@@ -126,7 +128,7 @@ func renewalClient(t *testing.T, source IssuedTokenSource) (*Client, *bytes.Buff
 	t.Helper()
 	logs := &bytes.Buffer{}
 	c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity(), AuthIssuedTokenSource(source),
-		WithLogger(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+		WithLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})})))
 	require.NoError(t, err)
 	s := keepAliveTestSession(time.Hour)
 	s.cfg, s.tokenSource = c.cfg.session, c.tokenSourceOf(c.cfg.session)

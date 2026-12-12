@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
@@ -127,7 +129,7 @@ func debugLogger() *slog.Logger {
 	if err := level.UnmarshalText([]byte(os.Getenv(envLog))); err != nil || os.Getenv(envLog) == "" {
 		return nil
 	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	return slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})})
 }
 
 // chaosDuration returns the length of the fault-injection phase.

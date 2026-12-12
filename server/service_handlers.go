@@ -5,10 +5,11 @@ package server
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	mrand "math/rand"
 	"runtime/debug"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -405,7 +406,7 @@ func (s *Server) superviseMonitor(ctx context.Context) {
 }
 
 // logPanic logs a recovered panic with its stack at Error level.
-func logPanic(l *slog.Logger, what string, r any, args ...any) {
+func logPanic(l *callback.Logger, what string, r any, args ...any) {
 	if l == nil {
 		return
 	}

@@ -5,10 +5,11 @@ package server
 import (
 	"crypto/rand"
 	"errors"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/google/uuid"
 
@@ -280,7 +281,7 @@ type sessionBroker struct {
 
 	// s contains all sessions watched by the session broker
 	s      map[string]*session
-	logger *slog.Logger
+	logger *callback.Logger
 	// reaped are the sessions that timed out and were not reported yet
 	// (reapExpired).
 	reaped []*session
@@ -320,7 +321,7 @@ func publishQueueSize(subsPerSession int) int {
 	return max(minPublishQueue, subsPerSession+1)
 }
 
-func newSessionBroker(l *slog.Logger) *sessionBroker {
+func newSessionBroker(l *callback.Logger) *sessionBroker {
 	return &sessionBroker{
 		s:      make(map[string]*session),
 		logger: l,

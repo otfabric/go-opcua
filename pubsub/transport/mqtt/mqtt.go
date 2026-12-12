@@ -56,12 +56,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/internal/credentials"
 	imqtt "github.com/otfabric/go-opcua/internal/mqtt"
@@ -133,7 +134,7 @@ type Conn struct {
 	client      *imqtt.Client
 	maxSize     int
 	contentType string
-	log         *slog.Logger
+	log         *callback.Logger
 
 	mu     sync.Mutex
 	closed bool
@@ -208,6 +209,8 @@ func CheckProperties(props map[string]string) error {
 // backoff until ctx ends, except refusals a retry cannot fix (bad
 // credentials, ...), so ctx should carry a deadline.
 func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
+	// One lane for the transport and its client: their records in order.
+	cfg.Logger = callback.NewLogger(cfg.Logger).Slog()
 	prop := func(name string) string { return strings.TrimSpace(cfg.Properties[name]) }
 	if err := CheckProperties(cfg.Properties); err != nil {
 		return nil, err
@@ -250,12 +253,9 @@ func Open(ctx context.Context, cfg transport.Config) (*Conn, error) {
 		s, _ := strconv.ParseUint(prop("keep-alive"), 10, 16) // checked
 		opts.KeepAlive = time.Duration(s) * time.Second
 	}
-	c := &Conn{maxSize: cfg.MaxMessageSize, log: cfg.Logger, contentType: ContentTypeOf(cfg.ProfileURI)}
+	c := &Conn{maxSize: cfg.MaxMessageSize, log: callback.NewLogger(cfg.Logger), contentType: ContentTypeOf(cfg.ProfileURI)}
 	if c.maxSize <= 0 {
 		c.maxSize = DefaultMaxMessageSize
-	}
-	if c.log == nil {
-		c.log = slog.New(slog.DiscardHandler)
 	}
 	// Room for the topic, the properties and the packet header.
 	opts.MaxPacketSize = c.maxSize + 2*65536 + 16

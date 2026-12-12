@@ -294,7 +294,7 @@ func (rc *ReverseConnect) run(ctx context.Context) {
 	log := rc.srv.cfg.logger
 	dialer := &uacp.ReverseDialer{
 		Dialer: &net.Dialer{Timeout: uacp.DefaultDialTimeout},
-		Logger: log,
+		Logger: log.Slog(),
 	}
 
 	delay := rc.cfg.retryInterval

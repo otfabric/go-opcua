@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/pubsub"
@@ -41,7 +43,7 @@ func TestRestoreVersionsOfRecords(t *testing.T) {
 	rec := func(kind pubsub.ComponentKind, cfg any, path ...string) *compRecord {
 		return &compRecord{Kind: uint8(kind), Path: path, Provenance: provCreated, Refs: []string{"ep"}, Config: ua.NewExtensionObject(cfg)}
 	}
-	p := &persistence{c: &Connections{srv: srv, log: slog.New(slog.DiscardHandler)}, comps: map[string]*compRecord{
+	p := &persistence{c: &Connections{srv: srv, log: callback.NewLogger(slog.New(slog.DiscardHandler))}, comps: map[string]*compRecord{
 		"c":       rec(pubsub.KindConnection, conn, "C"),
 		"g":       rec(pubsub.KindWriterGroup, group("wg", 7, 10), "C", "wg"),
 		"w":       rec(pubsub.KindDataSetWriter, w, "C", "wg", "w"),
@@ -127,7 +129,7 @@ func TestGroupVersionRecords(t *testing.T) {
 		require.NoError(t, err)
 	}
 	before := maps.Clone(b.Puts)
-	c := &Connections{srv: srv, log: slog.New(slog.DiscardHandler)}
+	c := &Connections{srv: srv, log: callback.NewLogger(slog.New(slog.DiscardHandler))}
 	p := &persistence{c: c}
 	p.keepVersions(b)
 	for k, v := range b.Puts {

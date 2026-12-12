@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -97,7 +99,7 @@ func newBench(t *testing.T, mutate ...func(*Config)) *bench {
 	cfg := Config{
 		Conns:  []PacketConn{b.conn},
 		Now:    func() time.Time { return b.now },
-		Logger: slog.New(slog.NewTextHandler(b.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Logger: slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(b.logs, &slog.HandlerOptions{Level: slog.LevelDebug})}),
 	}
 	for _, m := range mutate {
 		m(&cfg)

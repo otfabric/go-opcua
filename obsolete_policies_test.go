@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/errors"
@@ -198,7 +200,7 @@ func TestObsoleteSecurityPolicyWarning(t *testing.T) {
 			AllowObsoleteSecurityPolicies("Basic256", "Basic128Rsa15")}, 2},
 	} {
 		var log bytes.Buffer
-		c, err := NewClient(plainEndpoint, append(tc.opts, WithLogger(slog.New(slog.NewTextHandler(&log, nil))))...)
+		c, err := NewClient(plainEndpoint, append(tc.opts, WithLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&log, nil)})))...)
 		require.NoError(t, err, name)
 		require.Error(t, c.Dial(ctx), name)
 		require.Equal(t, tc.want, bytes.Count(log.Bytes(), []byte("level=WARN msg=\"using an obsolete security policy\"")), name)

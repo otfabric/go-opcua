@@ -167,7 +167,7 @@ func (d *discoveryManager) startMulticast() error {
 	if limit <= 0 {
 		limit = defaultMaxServersOnNetwork
 	}
-	node, err := mdns.New(mdns.Config{Conns: conns, Logger: log, MaxInstances: limit, HostTTL: mc.hostTTL, OtherTTL: mc.otherTTL})
+	node, err := mdns.New(mdns.Config{Conns: conns, Logger: log.Slog(), MaxInstances: limit, HostTTL: mc.hostTTL, OtherTTL: mc.otherTTL})
 	if err != nil {
 		return fmt.Errorf("server: multicast discovery: %w", err)
 	}

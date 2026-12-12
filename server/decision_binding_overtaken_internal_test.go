@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -55,22 +54,6 @@ func (c *hookController) CheckReceiveEventsFrom(_ context.Context, sess *Session
 	return ua.StatusOK
 }
 
-// hookLog calls fn for each record with the message msg.
-type hookLog struct {
-	msg string
-	fn  func()
-}
-
-func (h *hookLog) Enabled(context.Context, slog.Level) bool { return true }
-func (h *hookLog) WithAttrs([]slog.Attr) slog.Handler       { return h }
-func (h *hookLog) WithGroup(string) slog.Handler            { return h }
-func (h *hookLog) Handle(_ context.Context, r slog.Record) error {
-	if r.Message == h.msg && h.fn != nil {
-		h.fn()
-	}
-	return nil
-}
-
 // on returns a hook that calls fn for the NodeId nid.
 func on(nid *ua.NodeID, fn func()) func(*ua.NodeID) {
 	return func(n *ua.NodeID) {
@@ -88,8 +71,12 @@ func browseOf(nid *ua.NodeID) *ua.BrowseDescription {
 func TestBrowseOvertaken(t *testing.T) {
 	t.Run("read", func(t *testing.T) {
 		var s *Server
-		log := &hookLog{msg: "browse request", fn: func() { s.permissionsChanged() }}
-		s, ns, _, hdr, _ := decisionServer(t, nil, WithSlogLogger(slog.New(log)))
+		stop := WithTestStop(func(what string, _ *ua.NodeID) {
+			if what == "browse request" {
+				s.permissionsChanged()
+			}
+		})
+		s, ns, _, hdr, _ := decisionServer(t, nil, stop)
 		resp := s.serve(context.Background(), nil, 1, &ua.BrowseRequest{RequestHeader: hdr, NodesToBrowse: []*ua.BrowseDescription{browseOf(ns.Objects().ID())}}).(*ua.BrowseResponse)
 		require.Equal(t, ua.StatusBadUserAccessDenied, resp.Results[0].StatusCode)
 		require.Empty(t, resp.Results[0].References)

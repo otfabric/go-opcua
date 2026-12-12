@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxstore"
@@ -144,7 +146,7 @@ type Counters struct {
 // AutomationComponents. It is safe for concurrent use.
 type Manager struct {
 	opts Options
-	log  *slog.Logger
+	log  *callback.Logger
 	pool *pool
 	res  resolutionCaches
 
@@ -362,9 +364,9 @@ func New(opts Options) (*Manager, error) {
 		v.RetryMax = DefaultVerifyRetryMax
 	}
 	v.RetryMax = max(v.RetryMax, v.RetryInitial)
-	log := opts.Logger
-	if log == nil {
-		log = slog.Default()
+	log := callback.DefaultLogger()
+	if opts.Logger != nil {
+		log = callback.NewLogger(opts.Logger)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{

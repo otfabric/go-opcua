@@ -34,6 +34,7 @@ import (
 	"time"
 
 	opcua "github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -384,7 +385,7 @@ func reverseGoServer(t *testing.T, extra ...server.Option) (string, int, *server
 	counter := &connectionCounter{}
 	hostPort := freePort(t)
 	endpoint, srv := startGoServerWithOptions(t, append(extra,
-		server.WithSlogLogger(slog.New(counter)),
+		server.WithSlogLogger(slog.New(callback.SyncHandler{Handler: counter})),
 		// The adapter's listen port is published by Docker, which accepts
 		// (and then drops) connections before the adapter listens: retry
 		// quickly instead of backing off for long.

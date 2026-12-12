@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/transport"
@@ -198,7 +200,7 @@ func TestDiscoveryOpenFails(t *testing.T) {
 			t.Parallel()
 			url := memURL(t) + "/disc"
 			log := &recordHandler{}
-			p, err := New(NewConfiguration(nil, withDiscoveryAddress(memConnection("c", memURL(t), uint16(1)), url, 0, 0)), WithLogger(slog.New(log)))
+			p, err := New(NewConfiguration(nil, withDiscoveryAddress(memConnection("c", memURL(t), uint16(1)), url, 0, 0)), WithLogger(slog.New(callback.SyncHandler{Handler: log})))
 			require.NoError(t, err)
 			bus.mu.Lock()
 			bus.failOpen[url] = 1
@@ -254,7 +256,7 @@ func TestDefaultDiscoverySubscribeFails(t *testing.T) {
 			bus.failSub[disc] = true
 			bus.mu.Unlock()
 			log := &recordHandler{}
-			logger := WithLogger(slog.New(log))
+			logger := WithLogger(slog.New(callback.SyncHandler{Handler: log}))
 			var p *PubSub
 			if std {
 				p = startStd(t, NewConfiguration(nil, memConnection("sub", url, uint16(1))), disc, logger)

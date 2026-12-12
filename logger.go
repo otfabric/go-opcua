@@ -3,19 +3,9 @@
 package opcua
 
 import (
-	"context"
-	"log/slog"
+	"github.com/otfabric/go-opcua/internal/callback"
 )
 
-// discardHandler is a slog.Handler that discards all log records.
-// Enabled always returns false so callers pay no allocation cost.
-type discardHandler struct{}
-
-func (discardHandler) Enabled(context.Context, slog.Level) bool  { return false }
-func (discardHandler) Handle(context.Context, slog.Record) error { return nil }
-func (d discardHandler) WithAttrs([]slog.Attr) slog.Handler      { return d }
-func (d discardHandler) WithGroup(string) slog.Handler           { return d }
-
-func silentLogger() *slog.Logger {
-	return slog.New(discardHandler{})
-}
+// silentLogger is the logger without one of the application: it discards
+// everything.
+func silentLogger() *callback.Logger { return nil }

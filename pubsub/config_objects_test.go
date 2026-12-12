@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -383,7 +385,7 @@ func TestKeyCredentials(t *testing.T) {
 
 	// The secret is not printed.
 	var log bytes.Buffer
-	slog.New(slog.NewJSONHandler(&log, nil)).Info("x", "c", plain)
+	slog.New(callback.SyncHandler{Handler: slog.NewJSONHandler(&log, nil)}).Info("x", "c", plain)
 	b, err := json.Marshal(plain)
 	require.NoError(t, err)
 	for _, s := range []string{fmt.Sprint(plain), fmt.Sprintf("%+v %#v %v", plain, plain, []KeyCredential{plain}), log.String(), string(b)} {

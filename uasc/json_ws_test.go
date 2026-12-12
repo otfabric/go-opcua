@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/reqhandle"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
@@ -324,7 +326,7 @@ func TestWebSocketJSONUnattributableResponses(t *testing.T) {
 		peer, reqs := newHeldPeer(t)
 		sc, errCh := peer.channel(t)
 		warned := make(warnings, 4)
-		sc.direct.ws.logger = slog.New(warned)
+		sc.direct.ws.logger = callback.NewLogger(slog.New(callback.SyncHandler{Handler: warned}))
 		out := send(sc, ctx, &ua.ReadRequest{}, time.Minute)
 		r := <-reqs
 		other := readAnswer(r.req, 1)
@@ -340,7 +342,7 @@ func TestWebSocketJSONUnattributableResponses(t *testing.T) {
 		peer, reqs := newHeldPeer(t)
 		sc, errCh := peer.channel(t)
 		warned := make(warnings, 4)
-		sc.direct.ws.logger = slog.New(warned)
+		sc.direct.ws.logger = callback.NewLogger(slog.New(callback.SyncHandler{Handler: warned}))
 		out := send(sc, ctx, &ua.ReadRequest{}, time.Minute)
 		r := <-reqs
 		r.reply(t, readAnswer(r.req, 1))
@@ -617,7 +619,7 @@ func TestWebSocketJSONMuxInternals(t *testing.T) {
 	noDial := func(context.Context) (uacp.MessageConn, error) { return nil, stderrors.New("no dial") }
 
 	t.Run("no logger", func(t *testing.T) {
-		require.NotNil(t, newWSMux(noDial, nil).logger)
+		require.Nil(t, newWSMux(noDial, nil).logger, "discards")
 	})
 
 	t.Run("given up before it was written", func(t *testing.T) {

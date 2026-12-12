@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -125,7 +127,7 @@ func TestPushLegacyMethodPermissions(t *testing.T) {
 	allow := func(_ context.Context, _ *MethodCaller, _ string) ua.StatusCode { return ua.StatusOK }
 	for _, legacy := range []bool{false, true} {
 		var buf lockedLog
-		l := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		l := slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})})
 		s := newPushServer(t, PushManagement{Authorizer: allow, LegacyMethodPermissions: legacy}, WithSlogLogger(l))
 		want := 0
 		if legacy {

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -387,7 +389,7 @@ func TestDiscoverConnectionsRepeats(t *testing.T) {
 	// A send that fails is no error of the call: it probes again.
 	log := &recordHandler{}
 	url = memURL(t) + "/fail"
-	sub = connProber(t, url, WithLogger(slog.New(log)))
+	sub = connProber(t, url, WithLogger(slog.New(callback.SyncHandler{Handler: log})))
 	bus.mu.Lock()
 	bus.failSend[url] = true
 	bus.mu.Unlock()

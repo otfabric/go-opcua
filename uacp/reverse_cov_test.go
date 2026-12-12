@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/stretchr/testify/require"
 )
@@ -129,7 +131,7 @@ func (f *blockingFailListener) Accept() (net.Conn, error) {
 // while it waits after an accept error.
 func TestReverseListener_CloseDuringAcceptBackoff(t *testing.T) {
 	f := &blockingFailListener{pipeListener: pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}, first: make(chan struct{})}
-	l := NewReverseListener(f, &ReverseListenerConfig{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	l := NewReverseListener(f, &ReverseListenerConfig{Logger: slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(io.Discard, nil)})})
 	<-f.first
 	require.NoError(t, l.Close())
 	_, _, err := l.Accept(context.Background(), nil)

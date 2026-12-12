@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -32,7 +34,7 @@ func TestClient_SessionTokenNotLogged(t *testing.T) {
 
 	logs := &syncBuffer{}
 	c := dynClient(t, fmt.Sprintf("opc.tcp://localhost:%d", srv.Port()),
-		WithLogger(slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+		WithLogger(slog.New(callback.SyncHandler{Handler: slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})})))
 	s := c.Session()
 	require.NotNil(t, s)
 	tok := s.resp.AuthenticationToken

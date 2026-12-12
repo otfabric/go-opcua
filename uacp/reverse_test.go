@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
@@ -231,7 +233,7 @@ func TestReverseDialer(t *testing.T) {
 	defer func() { _ = ln.Close() }()
 	url := "opc.tcp://" + ln.Addr().String()
 	ctx := context.Background()
-	d := &ReverseDialer{Logger: slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	d := &ReverseDialer{Logger: slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug})})}
 
 	t.Run("invalid arguments", func(t *testing.T) {
 		_, err := d.Dial(ctx, url, nil)
@@ -461,7 +463,7 @@ func TestListenReverseAddress(t *testing.T) {
 // AcceptReverse on the client.
 func TestReverseHandshake(t *testing.T) {
 	const endpoint = "opc.tcp://server:4840/ua"
-	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	logger := slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug})})
 	l, addr := testReverseListener(t, &ReverseListenerConfig{Logger: logger})
 	ctx, cancel := context.WithTimeout(context.Background(), testWait)
 	defer cancel()
@@ -1002,7 +1004,7 @@ func (p *pipeListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0
 
 func TestNewReverseListenerRequiresTCP(t *testing.T) {
 	pl := &pipeListener{conns: make(chan net.Conn, 1), closed: make(chan struct{})}
-	l := NewReverseListener(pl, &ReverseListenerConfig{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	l := NewReverseListener(pl, &ReverseListenerConfig{Logger: slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(io.Discard, nil)})})
 	defer func() { _ = l.Close() }()
 
 	server, client := net.Pipe()
@@ -1033,7 +1035,7 @@ func (f *failingListener) Accept() (net.Conn, error) {
 func TestReverseListenerSurvivesAcceptErrors(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	l := NewReverseListener(&failingListener{Listener: ln}, &ReverseListenerConfig{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	l := NewReverseListener(&failingListener{Listener: ln}, &ReverseListenerConfig{Logger: slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(io.Discard, nil)})})
 	defer func() { _ = l.Close() }()
 
 	announce(t, ln.Addr().String(), "urn:server", "")

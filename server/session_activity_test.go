@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -119,7 +121,7 @@ func TestSessionTouchedWhenRequestArrives(t *testing.T) {
 // Before the fix the arriving request and the session lookup restarted the
 // timeout of the expired session, and its client could go on using it.
 func TestExpiredSessionNotRevived(t *testing.T) {
-	sb := newSessionBroker(slog.New(slog.DiscardHandler))
+	sb := newSessionBroker(callback.NewLogger(slog.New(slog.DiscardHandler)))
 	sess := sb.NewSession()
 	sess.setTimeout(time.Second)
 	backdate(sess, time.Now().Add(-2*time.Second))
@@ -152,7 +154,7 @@ func backdate(s *session, t time.Time) {
 // had recorded its own, taking the activity back by however long it waited
 // in between. A session in use could time out.
 func TestSessionActivityOnlyMovesForward(t *testing.T) {
-	sb := newSessionBroker(slog.New(slog.DiscardHandler))
+	sb := newSessionBroker(callback.NewLogger(slog.New(slog.DiscardHandler)))
 	sess := sb.NewSession()
 	now := time.Now()
 	sess.touchAt(now)

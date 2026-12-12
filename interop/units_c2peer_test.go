@@ -30,6 +30,7 @@ import (
 
 	opcua "github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -134,7 +135,7 @@ func dialRecorded(t *testing.T, endpoint string, opts ...opcua.Option) (*opcua.C
 	t.Helper()
 	rec := newChunkRecorder()
 	c, err := opcua.NewClient(endpoint, append([]opcua.Option{opcua.InsecureNoSecurity(), opcua.SecurityModeString("None"),
-		opcua.AuthAnonymous(), opcua.WithLogger(slog.New(rec))}, opts...)...)
+		opcua.AuthAnonymous(), opcua.WithLogger(slog.New(callback.SyncHandler{Handler: rec}))}, opts...)...)
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}

@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -264,7 +266,7 @@ func TestHTTPSModesConfig(t *testing.T) {
 				TLSConfig(pki.ServerConfig()), ApplicationIdentity(app.ServerCert, app.ServerKey),
 				ApplicationIdentity(app.ECC.Server[testpki.CurveP256].Cert, app.ECC.Server[testpki.CurveP256].Key),
 				EnableAuthMode(ua.UserTokenTypeAnonymous),
-				SetLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))),
+				SetLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})})),
 			}, tc.listen...)
 			for _, sec := range tc.sec {
 				if sec.secPolicy == ua.SecurityPolicyURINone {

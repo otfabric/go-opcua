@@ -32,6 +32,40 @@ s, err := server.New(
 
 `SetLogger(nil)` / `WithSlogLogger(nil)` restore the silent default.
 
+### The handler runs on a goroutine of its own
+
+The library never calls the handler of your logger on its own goroutines or while it
+holds a lock (callback isolation, [design](docs/design/callback-isolation.md) §4.3). A
+log call decides from a snapshot of the handler's levels, copies the record (strings,
+byte slices and other byte types such as `net.IP`, the attributes; other values are
+kept as they are and are immutable once logged) and queues it for one goroutine per
+logger, which calls `Enabled`, `WithAttrs`, `WithGroup` and `Handle` and formats the
+attribute values. The loggers the library derives with `With` share it, and so do a
+client, its secure channel and its connection: the records of one logger arrive in
+order, shortly after the call. Records still queued when the process ends without
+`Close` (a crash, `os.Exit`) are lost.
+
+- The queue holds 1024 records and 1 MiB; a record that does not fit is dropped and
+  counted. A handler that blocks therefore stalls only its own log output, and once the
+  queue is full a log call drops its record before it builds it.
+- A panic or a `runtime.Goexit` of the handler, or an error it returns, is counted,
+  never logged.
+- The first snapshot of levels is taken when the logger first logs; until then Info and
+  above go to the queue (the handler's `Enabled` decides there) and Debug does not. The
+  snapshot is refreshed when it is a second old and a record of an enabled level is
+  logged: a `slog.LevelVar` you change takes effect within about a second of the next
+  such record. A disabled level costs a check of the snapshot, no clock and no
+  allocation.
+- `Close` of the client, the server and the PubSub runtime waits at most a second for
+  the queued records.
+- Counters: `ResourceUsage().LogRecordsDropped` and `LogHandlerFailures` (server),
+  `Client.LogRecordsDropped` and `Client.LogHandlerFailures`, and the root `Counters`
+  of PubSub (`LogRecordsDropped`, `LogHandlerFailures`).
+
+The per-message records of the hot paths (the secure-channel dispatcher, the codec)
+are at Debug level; with Debug off they cost a level check. Their volume is counted by
+the counters of each component ([Metrics](#metrics), [Resource limits](#resource-limits)).
+
 ### What is never logged
 
 The AuthenticationToken of a session is a secret (Part 4 §7.35): neither client nor
@@ -39,7 +73,12 @@ server logs it, at any level, also not when it names no session. A server warnin
 about a request whose token names no session carries the `secure_channel_id` and
 `request_id` of the request instead; a known session is named by its `session_id` or
 its observation identifier ([Security events](#security-events)). Keys, passwords
-and identity tokens are not logged either.
+and identity tokens are not logged either: the queue never retains a context, a
+certificate, a TLS certificate or configuration, a private key or signer, or an identity
+token (their attributes read `[redacted]`), nor more than 64 KiB of a message or string
+(a stack trace or hex dump fits) or 256 bytes of a byte slice (of a longer one only its
+length). Redaction looks at the value logged, not at what it holds: the library does
+not log structures that hold secrets.
 
 ## Metrics
 

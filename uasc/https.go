@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/internal/reqhandle"
@@ -249,6 +251,7 @@ func newDirectChannel(endpoint string, cfg *Config, errCh chan<- error, t *direc
 	return &SecureChannel{
 		endpointURL:  endpoint,
 		cfg:          cfg,
+		log:          callback.NewLogger(cfg.Logger),
 		requestID:    cfg.RequestIDSeed,
 		kind:         client,
 		errch:        errCh,
@@ -410,7 +413,7 @@ func (s *SecureChannel) exchange(ctx context.Context, reqID uint32, body []byte,
 		defer t.Stop()
 	}
 
-	s.cfg.Logger.Debug("direct send", "request_id", reqID, "url", s.endpointURL, "bytes", len(body))
+	s.log.Debug("direct send", "request_id", reqID, "url", s.endpointURL, "bytes", len(body))
 	var (
 		b   []byte
 		err error
@@ -462,7 +465,7 @@ func (s *SecureChannel) exchange(ctx context.Context, reqID uint32, body []byte,
 		// other request.
 		return nil, fmt.Errorf("%w: response to request %d, sent %d", ua.StatusBadUnknownResponse, hdr.RequestHandle, handle)
 	}
-	s.cfg.Logger.Debug("direct recv", "request_id", reqID, "type", fmt.Sprintf("%T", r), "bytes", len(b))
+	s.log.Debug("direct recv", "request_id", reqID, "type", fmt.Sprintf("%T", r), "bytes", len(b))
 	msg := &MessageBody{RequestID: reqID, body: r}
 	if hdr := r.Header(); hdr != nil && hdr.ServiceResult != ua.StatusOK {
 		msg.Err = hdr.ServiceResult

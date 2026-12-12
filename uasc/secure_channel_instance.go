@@ -152,7 +152,7 @@ func timeoutHint(timeout time.Duration) uint32 {
 
 func (c *channelInstance) newMessage(srv interface{}, typeID uint16, requestID uint32) *Message {
 	sequenceNumber := c.nextSequenceNumber()
-	c.sc.cfg.Logger.Debug("got sequence number", "sequence_number", sequenceNumber)
+	c.sc.log.Debug("got sequence number", "sequence_number", sequenceNumber)
 
 	switch typeID {
 	case id.OpenSecureChannelRequestEncodingDefaultBinary, id.OpenSecureChannelResponseEncodingDefaultBinary:
@@ -460,7 +460,7 @@ func (c *channelInstance) sealChunk(m *Message, b []byte, headerLength int) ([]b
 	encrypt := c.sc.cfg.SecurityMode == ua.MessageSecurityModeSignAndEncrypt
 	out, err := c.algo.SealChunk(b, headerLength, tokenID, lastSequenceNumber, encrypt)
 	if err != nil {
-		c.sc.cfg.Logger.Warn("cannot secure message chunk", "error", err)
+		c.sc.log.Warn("cannot secure message chunk", "error", err)
 		return nil, ua.StatusBadSecurityChecksFailed
 	}
 	return out, nil

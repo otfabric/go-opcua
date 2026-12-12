@@ -4,7 +4,6 @@ package server_test
 
 import (
 	"context"
-	"log/slog"
 	"runtime"
 	"strings"
 	"sync"
@@ -30,9 +29,9 @@ import (
 // heldDecision is an AccessController that allows everything. Once armed, it
 // holds the check of one kind ("read", "write", "browse", "call", "event" for
 // the source node of an event) of one node, after skip such checks, and only
-// on a call stack with frame (if not ""). As the slog.Handler of a server
-// without it as AccessController, it holds the Debug record "log <message>"
-// whose node_id is the node.
+// on a call stack with frame (if not ""). For a server without it as
+// AccessController, it holds the test stop "log <what>" of the node
+// (WithTestStop).
 type heldDecision struct {
 	server.DefaultAccessController
 	mu               sync.Mutex
@@ -101,21 +100,6 @@ func (g *heldDecision) CheckCall(_ context.Context, _ *server.Session, n *ua.Nod
 func (g *heldDecision) CheckReceiveEventsFrom(_ context.Context, _ *server.Session, _, source *ua.NodeID) ua.StatusCode {
 	g.check("event", source)
 	return ua.StatusOK
-}
-
-func (g *heldDecision) Enabled(context.Context, slog.Level) bool { return true }
-func (g *heldDecision) WithAttrs([]slog.Attr) slog.Handler       { return g }
-func (g *heldDecision) WithGroup(string) slog.Handler            { return g }
-
-func (g *heldDecision) Handle(_ context.Context, r slog.Record) error {
-	r.Attrs(func(a slog.Attr) bool {
-		if n, ok := a.Value.Any().(*ua.NodeID); ok && a.Key == "node_id" {
-			g.check("log "+r.Message, n)
-			return false
-		}
-		return true
-	})
-	return nil
 }
 
 // bobAll is what bob's Engineer role may do with the Variable.
@@ -240,7 +224,7 @@ func (x *decisionFix) how(controller bool) server.Option {
 	if controller {
 		return server.WithAccessController(x.g)
 	}
-	return server.WithSlogLogger(slog.New(x.g))
+	return server.WithTestStop(func(what string, n *ua.NodeID) { x.g.check("log "+what, n) })
 }
 
 func testCtx() (context.Context, context.CancelFunc) {

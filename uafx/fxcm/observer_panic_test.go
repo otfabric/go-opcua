@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/uafx"
@@ -40,7 +42,7 @@ func TestObserverPanics(t *testing.T) {
 	t.Parallel()
 	logs := &syncBuffer{}
 	panics := ObserverFunc(func(Event) { panic("test: Observer panics") })
-	m := offlineManager(t, Options{Observer: panics, Logger: slog.New(slog.NewTextHandler(logs, nil))})
+	m := offlineManager(t, Options{Observer: panics, Logger: slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(logs, nil)})})
 	events := &eventLog{}
 	removePanics := m.AddObserver(panics)
 	removeEvents := m.AddObserver(events)

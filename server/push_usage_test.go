@@ -13,6 +13,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
@@ -141,7 +143,7 @@ func TestPushImportCertificateUsage(t *testing.T) {
 		for _, path := range importPaths() {
 			t.Run(tc.name+"/"+path.name, func(t *testing.T) {
 				var log bytes.Buffer
-				s, trusted := path.server(t, SetLogger(slog.New(slog.NewTextHandler(&log, nil))))
+				s, trusted := path.server(t, SetLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&log, nil)})))
 				_, audits := auditHistory(t, s)
 				ctx, _ := adminCtx(s)
 				if tc.ca {
@@ -190,7 +192,7 @@ func TestPushImportCertificateUsage(t *testing.T) {
 func TestPushImportUsageWithoutAuditing(t *testing.T) {
 	p := pushPKI(t)
 	var log bytes.Buffer
-	s := newPushServer(t, PushManagement{ApplyImmediately: true}, SetLogger(slog.New(slog.NewTextHandler(&log, nil))))
+	s := newPushServer(t, PushManagement{ApplyImmediately: true}, SetLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&log, nil)})))
 	ctx, _ := adminCtx(s)
 	cert := usageCert(t, p.StrangerKey, "usage", testpki.ClientAppURI, certUsage{usageRSA, false, usageBoth, false}, nil, nil)
 	_, sc := tlCall(t, s, ctx, mAdd, cert, true)

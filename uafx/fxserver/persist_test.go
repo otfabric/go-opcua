@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -1722,7 +1723,7 @@ func TestRequireRefusedForGood(t *testing.T) {
 			faulty := storetest.NewFaulty(&fxstore.MemoryStore{})
 			store := &limitStore{Store: faulty}
 			log := &errorLog{}
-			f := newFX(t, fxserver.ConnectionOptions{Store: store, Logger: slog.New(log)})
+			f := newFX(t, fxserver.ConnectionOptions{Store: store, Logger: slog.New(callback.SyncHandler{Handler: log})})
 			ep := f.persistent(t, "P")
 			if fenced {
 				// The intent has an unknown outcome: the deletion of the

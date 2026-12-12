@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -55,7 +57,7 @@ func TestEstablishConnections_ControlAuthorizerFails(t *testing.T) {
 			var armed atomic.Bool
 			logs := &lockedBuffer{}
 			f := newControlFX(t, fxserver.ConnectionOptions{
-				Logger: slog.New(slog.NewTextHandler(logs, nil)),
+				Logger: slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(logs, nil)}),
 				ControlAuthorizer: func(_ context.Context, r fxserver.ControlRequest) ua.StatusCode {
 					if r.Operation == fxserver.ControlEstablish && armed.CompareAndSwap(true, false) {
 						if exit {

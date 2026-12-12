@@ -6,12 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/internal/secobs"
 	"github.com/otfabric/go-opcua/pubsub/message"
@@ -27,7 +28,7 @@ const defaultRetryInterval = 5 * time.Second
 // All methods are safe for concurrent use.
 type PubSub struct {
 	opts   options
-	log    *slog.Logger
+	log    *callback.Logger
 	codecs func(encoding) codec
 
 	ksMu       sync.RWMutex
@@ -146,12 +147,9 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 	for _, o := range opts {
 		o(&p.opts)
 	}
-	p.log = p.opts.logger
-	if p.log == nil {
-		p.log = slog.New(slog.DiscardHandler)
-	}
-	// The runtime logs while it holds its locks.
-	p.log = slog.New(safeHandler{h: p.log.Handler(), panics: &p.panics})
+	// The runtime logs while it holds its locks: through the lane of a
+	// library logger, which runs no code of the application.
+	p.log = callback.NewLogger(p.opts.logger)
 	codecs := p.opts.codecs
 	if codecs == nil {
 		codecs = p.defaultCodecs
@@ -258,47 +256,6 @@ func (p *PubSub) withLock(f func()) {
 	p.lock()
 	defer p.unlock()
 	f()
-}
-
-// safeHandler is the log handler of the application. The runtime logs under
-// its locks: a panic of the handler, or of a value it formats, must neither
-// leave them locked nor end the program. It is counted only, there is nowhere
-// to report it.
-type safeHandler struct {
-	h      slog.Handler
-	panics *atomic.Uint64
-}
-
-func (s safeHandler) protect() {
-	if recover() != nil {
-		s.panics.Add(1)
-	}
-}
-
-// Enabled implements slog.Handler.
-func (s safeHandler) Enabled(ctx context.Context, l slog.Level) (on bool) {
-	defer s.protect()
-	return s.h.Enabled(ctx, l)
-}
-
-// Handle implements slog.Handler.
-func (s safeHandler) Handle(ctx context.Context, r slog.Record) (err error) {
-	defer s.protect()
-	return s.h.Handle(ctx, r)
-}
-
-// WithAttrs implements slog.Handler.
-func (s safeHandler) WithAttrs(attrs []slog.Attr) (h slog.Handler) {
-	h = s
-	defer s.protect()
-	return safeHandler{h: s.h.WithAttrs(attrs), panics: s.panics}
-}
-
-// WithGroup implements slog.Handler.
-func (s safeHandler) WithGroup(name string) (h slog.Handler) {
-	h = s
-	defer s.protect()
-	return safeHandler{h: s.h.WithGroup(name), panics: s.panics}
 }
 
 // later queues f to run after the lock is released.
@@ -462,6 +419,7 @@ func (p *PubSub) Close() error {
 		if first {
 			p.wg.Wait()
 			p.stopSecurityObserver()
+			p.log.Settle()
 		}
 	}()
 	p.withLock(func() {
@@ -654,6 +612,8 @@ func (p *PubSub) Status(id ComponentID) (Status, error) {
 		st.Counters = p.root.ctr
 		st.Counters.Panics = p.panics.Load()
 		st.Counters.CallbackExits = p.exits.Load()
+		ls := p.log.Stats()
+		st.Counters.LogRecordsDropped, st.Counters.LogHandlerFailures = ls.Dropped, ls.Panics+ls.Exits+ls.Failures
 		for _, c := range p.conns {
 			ctr := p.aggregate(c)
 			st.Counters.add(&ctr)

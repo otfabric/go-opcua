@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -26,7 +28,7 @@ type unactivatedBroker struct {
 }
 
 func newUnactivatedBroker() *unactivatedBroker {
-	b := &unactivatedBroker{sessionBroker: newSessionBroker(slog.New(slog.DiscardHandler))}
+	b := &unactivatedBroker{sessionBroker: newSessionBroker(callback.NewLogger(slog.New(slog.DiscardHandler)))}
 	b.sessionBroker.removed = func(s *session, r SessionCloseReason) {
 		b.mu.Lock()
 		defer b.mu.Unlock()

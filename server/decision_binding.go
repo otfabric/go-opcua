@@ -275,6 +275,7 @@ func (b boundNamespace) SetAttribute(id *ua.NodeID, attr ua.AttributeID, val *ua
 func (b boundNamespace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 	if bd != nil && sameNodeID(bd.NodeID, b.id) {
 		b.srv.cfg.logger.Debug("browse request", "node_id", bd.NodeID, "result_mask", bd.ResultMask)
+		b.srv.cfg.stopAt("browse request", bd.NodeID)
 		return b.browseOf(b.n, bd)
 	}
 	return b.NodeNameSpace.Browse(bd)
@@ -319,6 +320,7 @@ func (b *boundNode) SetAttribute(id *ua.NodeID, attr ua.AttributeID, val *ua.Dat
 func (b *boundNode) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 	if bd != nil && sameNodeID(bd.NodeID, b.node().ID()) {
 		b.space().srv.cfg.logger.Debug("browse request", "node_id", bd.NodeID, "result_mask", bd.ResultMask)
+		b.space().srv.cfg.stopAt("browse request", bd.NodeID)
 		return b.space().browseOf(b.node(), bd)
 	}
 	return b.space().Browse(bd)

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
@@ -411,7 +412,7 @@ func TestDelivery_ClosedChannel(t *testing.T) {
 			logs := &errorLog{}
 			c := testutil.NewTestClientWithACK(t, url,
 				&uacp.Acknowledge{ReceiveBufSize: uacp.DefaultReceiveBufSize, SendBufSize: uacp.DefaultSendBufSize},
-				opcua.WithLogger(slog.New(logs)))
+				opcua.WithLogger(slog.New(callback.SyncHandler{Handler: logs})))
 			ctx := context.Background()
 			nodeID := ua.NewStringNodeID(ns.ID(), "IntVar")
 

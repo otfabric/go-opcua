@@ -56,7 +56,7 @@ func newBrokerPair(t *testing.T, setup ...func(*brokerPair)) *brokerPair {
 	sconn := a.c
 
 	scfg := defaultChannelConfig()
-	scfg.Logger = silentLogger()
+	scfg.Logger = silentLogger().Slog()
 	ssc, err := uasc.NewServerSecureChannel(endpoint, sconn, scfg, make(chan error, 1), 1, 1, 1)
 	require.NoError(t, err)
 	csc, err := uasc.NewSecureChannel(endpoint, cconn, &uasc.Config{
@@ -64,7 +64,7 @@ func newBrokerPair(t *testing.T, setup ...func(*brokerPair)) *brokerPair {
 		SecurityMode:      ua.MessageSecurityModeNone,
 		Lifetime:          uint32(time.Hour / time.Millisecond),
 		RequestTimeout:    10 * time.Second,
-		Logger:            silentLogger(),
+		Logger:            silentLogger().Slog(),
 	}, make(chan error, 1))
 	require.NoError(t, err)
 

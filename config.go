@@ -21,6 +21,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/appcert"
 	"github.com/otfabric/go-opcua/internal/trustlist"
@@ -99,7 +101,7 @@ type Config struct {
 	dialer              *uacp.Dialer
 	sechan              *uasc.Config
 	session             *uasc.SessionConfig
-	logger              *slog.Logger
+	logger              *callback.Logger
 	allowNoSecurity     bool
 	stateCh             chan<- ConnState
 	stateFunc           func(ConnState)
@@ -236,7 +238,7 @@ func WithLogger(l *slog.Logger) Option {
 			cfg.logger = silentLogger()
 			return nil
 		}
-		cfg.logger = l
+		cfg.logger = callback.NewLogger(l)
 		return nil
 	}
 }

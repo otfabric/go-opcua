@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
@@ -469,7 +471,7 @@ func TestChannel_RenewalUnderTraffic(t *testing.T) {
 			// renewal has 2s to get through on a busy machine.
 			c := newClient(t, url, append(tc.opts(t, url),
 				opcua.Lifetime(4*time.Second),
-				opcua.WithLogger(slog.New(logs)),
+				opcua.WithLogger(slog.New(callback.SyncHandler{Handler: logs})),
 			)...)
 			const tokenMsg = "received security token"
 			// At least: a connect slower than 3s has renewed it already.
@@ -1056,4 +1058,53 @@ func TestClient_RetryPolicy(t *testing.T) {
 		_, err := c.QueryNext(cctx, &ua.QueryNextRequest{ContinuationPoint: []byte("nope")})
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 	})
+}
+
+// blockingLogHandler blocks in every method until release is closed, and
+// its attribute values block when formatted: a log handler of the
+// application that hangs.
+type blockingLogHandler struct{ release chan struct{} }
+
+func (h blockingLogHandler) Enabled(context.Context, slog.Level) bool { <-h.release; return true }
+func (h blockingLogHandler) Handle(_ context.Context, r slog.Record) error {
+	<-h.release
+	r.Attrs(func(a slog.Attr) bool { _ = a.Value.Resolve().String(); return true })
+	return nil
+}
+func (h blockingLogHandler) WithAttrs([]slog.Attr) slog.Handler { <-h.release; return h }
+func (h blockingLogHandler) WithGroup(string) slog.Handler      { <-h.release; return h }
+
+// TestTransport_BlockedLoggerDoesNotStall runs sessions and reads against a
+// server and a client whose log handlers block in Enabled, Handle,
+// WithAttrs and WithGroup (callback isolation §4.3, §14.2): the protocol
+// makes progress; the records that do not fit are counted as dropped, and
+// once the handlers return everything settles.
+func TestTransport_BlockedLoggerDoesNotStall(t *testing.T) {
+	release := make(chan struct{})
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+	// The library derives its loggers (With, WithGroup) in the lane too.
+	logger := slog.New(blockingLogHandler{release})
+	srv, url := newServer(t, server.SetLogger(logger))
+	f := testutil.AddFixture(t, srv)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for range 3 {
+		c := newClient(t, url, opcua.WithLogger(logger))
+		for range 5 {
+			dv, err := c.ReadValue(ctx, f.Int32)
+			require.NoError(t, err)
+			require.Equal(t, int32(42), dv.Value.Value())
+		}
+		require.Zero(t, c.LogHandlerFailures())
+		require.NoError(t, c.Close(ctx))
+		_ = c.LogRecordsDropped()
+	}
+	close(release)
+	released = true
+	require.Zero(t, srv.ResourceUsage().LogHandlerFailures)
 }

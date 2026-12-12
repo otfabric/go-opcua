@@ -11,7 +11,6 @@ import (
 	"crypto/x509"
 	stderrors "errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"net"
 	"slices"
@@ -261,6 +260,13 @@ type Server struct {
 	roleSet *RoleSet
 }
 
+// stopAt calls testStop, which only tests set.
+func (s *serverConfig) stopAt(what string, n *ua.NodeID) {
+	if s.testStop != nil {
+		s.testStop(what, n)
+	}
+}
+
 type serverConfig struct {
 	addrSpace addressSpaceConfig // model change and namespace defaults
 	// serialRequests: WithParallelSessions(false).
@@ -356,7 +362,11 @@ type serverConfig struct {
 	// inflight_limits.go. Zero selects the default.
 	maxRequestsInFlight     int
 	maxRequestBytesInFlight int64
-	maxAuditsInFlight       int64
+	// testStop, set by the tests only (export_test.go), is called where a
+	// test holds an operation: "browse request" before the References of a
+	// Node are read.
+	testStop          func(what string, n *ua.NodeID)
+	maxAuditsInFlight int64
 
 	// maxConnections is the limit of WithMaxConnections.
 	maxConnections int
@@ -399,7 +409,7 @@ type serverConfig struct {
 	// query enables the Query service set (WithQuery).
 	query bool
 
-	logger *slog.Logger
+	logger *callback.Logger
 
 	// wss and https are the WebSocket and HTTPS transports (transport.go).
 	wss transportConfig
@@ -1253,6 +1263,7 @@ func (s *Server) Close() error {
 	s.secq.Close()
 	s.closeEvents()
 	s.closeRejections()
+	s.cfg.logger.Settle()
 	return err
 }
 

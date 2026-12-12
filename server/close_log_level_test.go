@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -56,7 +57,7 @@ func TestServer_NormalCloseNotWarned(t *testing.T) {
 		server.EndPoint("localhost", 0),
 		server.InsecureNoSecurity(),
 		server.EnableAuthMode(ua.UserTokenTypeAnonymous),
-		server.SetLogger(slog.New(h)),
+		server.SetLogger(slog.New(callback.SyncHandler{Handler: h})),
 	)
 	require.NoError(t, err)
 	require.NoError(t, srv.Start(context.Background()))

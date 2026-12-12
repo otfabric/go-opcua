@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/appcert"
 	"github.com/otfabric/go-opcua/ua"
@@ -764,7 +766,7 @@ func SetLogger(l *slog.Logger) Option {
 			s.logger = silentLogger()
 			return nil
 		}
-		s.logger = l
+		s.logger = callback.NewLogger(l)
 		return nil
 	}
 }
@@ -777,7 +779,7 @@ func WithSlogLogger(l *slog.Logger) Option {
 			s.logger = silentLogger()
 			return nil
 		}
-		s.logger = l
+		s.logger = callback.NewLogger(l)
 		return nil
 	}
 }

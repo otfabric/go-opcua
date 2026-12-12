@@ -6,12 +6,13 @@ import (
 	"context"
 	stderrors "errors"
 	"io"
-	"log/slog"
 	"net"
 	"os"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/ua"
@@ -73,7 +74,7 @@ type outbound struct {
 type channelWriter struct {
 	sc      *uasc.SecureChannel
 	conn    *uacp.Conn
-	logger  *slog.Logger
+	logger  *callback.Logger
 	timeout time.Duration
 	// transport is that of the connection, for ResourceMetrics.
 	transport string
@@ -133,7 +134,7 @@ type channelWriter struct {
 	parked func(reqID uint32)
 }
 
-func newChannelWriter(sc *uasc.SecureChannel, conn *uacp.Conn, logger *slog.Logger, timeout time.Duration, maxPending int) *channelWriter {
+func newChannelWriter(sc *uasc.SecureChannel, conn *uacp.Conn, logger *callback.Logger, timeout time.Duration, maxPending int) *channelWriter {
 	if timeout <= 0 {
 		timeout = defaultResponseWriteTimeout
 	}

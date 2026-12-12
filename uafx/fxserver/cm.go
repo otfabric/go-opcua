@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/methodargs"
 	"github.com/otfabric/go-opcua/server"
@@ -140,7 +142,7 @@ type ConnectionManager struct {
 	ns   Namespaces
 	opts ConnectionManagerOptions
 	m    *fxcm.Manager
-	log  *slog.Logger
+	log  *callback.Logger
 
 	id     *ua.NodeID // FxRoot.ConnectionManager
 	folder *ua.NodeID // its ConnectionConfigurationSets
@@ -202,13 +204,13 @@ func EnableConnectionManager(srv *server.Server, ns Namespaces, opts ConnectionM
 			return nil, fmt.Errorf("%w: %w: a log needs fxcm.Options.TraceCalls (Part 81 §6.7.2)", ErrConnectionManager, ErrLog)
 		}
 	}
-	c := &ConnectionManager{srv: srv, ns: ns, opts: opts, m: opts.Manager, log: opts.Logger,
+	c := &ConnectionManager{srv: srv, ns: ns, opts: opts, m: opts.Manager, log: callback.NewLogger(opts.Logger),
 		id:     ua.NewNumericNodeID(ns.CM, fxcmid.FxRootConnectionManager),
 		folder: ua.NewNumericNodeID(ns.CM, fxcmid.FxRootConnectionManagerConnectionConfigurationSets),
 		sets:   map[string]*cmSet{}, byNode: map[string]*cmSet{}, folders: map[string]*ua.NodeID{}, reported: map[closeKey]bool{},
 		wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	if c.log == nil {
-		c.log = slog.Default()
+		c.log = callback.DefaultLogger()
 	}
 	if srv.Node(c.id) == nil || srv.Node(c.folder) == nil {
 		return nil, fmt.Errorf("%w: the server has no FxRoot.ConnectionManager", ErrConnectionManager)

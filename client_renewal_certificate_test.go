@@ -23,6 +23,7 @@ import (
 	"github.com/otfabric/go-opcua"
 	opcuaerrors "github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/testpki"
 	"github.com/otfabric/go-opcua/internal/testutil/testport"
@@ -734,7 +735,7 @@ func TestClientRecoveryKeepsTheApplication(t *testing.T) {
 		opcua.SecurityPolicy(ua.SecurityPolicyURIECCNistP256), opcua.SecurityMode(ua.MessageSecurityModeSignAndEncrypt),
 		opcua.RemoteCertificate(p.server.Cert), opcua.Certificate(id.Cert), opcua.PrivateKeySigner(id.Key),
 		opcua.TrustList(p.list(t)), opcua.AutoReconnect(true), opcua.ReconnectInterval(20*time.Millisecond),
-		opcua.DialTimeout(10*time.Second), opcua.WithLogger(slog.New(refused)))
+		opcua.DialTimeout(10*time.Second), opcua.WithLogger(slog.New(callback.SyncHandler{Handler: refused})))
 
 	require.NoError(t, srv.Close())
 	srv = start(other)

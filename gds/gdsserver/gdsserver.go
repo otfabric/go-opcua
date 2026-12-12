@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/gds"
 	"github.com/otfabric/go-opcua/gds/gdsid"
 	"github.com/otfabric/go-opcua/id"
@@ -158,7 +160,7 @@ type GDS struct {
 	ns    uint16
 	store Store
 	now   func() time.Time
-	log   *slog.Logger
+	log   *callback.Logger
 	types []uint32 // the certificate types of the DefaultApplicationGroup
 	// groups are the certificate groups of the Directory: the
 	// DefaultApplicationGroup, the DefaultHttpsGroup and the
@@ -220,7 +222,7 @@ func Attach(srv *server.Server, cfg Config) (*GDS, error) {
 		cfg:     cfg,
 		store:   cfg.Store,
 		now:     cfg.Now,
-		log:     cfg.Logger,
+		log:     callback.NewLogger(cfg.Logger),
 		apps:    map[string]*Application{},
 		byURI:   map[string]string{},
 		legacy:  map[string]string{},
@@ -237,7 +239,7 @@ func Attach(srv *server.Server, cfg Config) (*GDS, error) {
 		g.now = time.Now
 	}
 	if g.log == nil {
-		g.log = slog.Default()
+		g.log = callback.DefaultLogger()
 	}
 	g.setDefaults()
 	types := cfg.CertificateTypes

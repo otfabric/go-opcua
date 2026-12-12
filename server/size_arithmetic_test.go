@@ -9,6 +9,8 @@ import (
 	"math"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
@@ -181,7 +183,7 @@ func TestImportNodeSetXMLIntegerAttributeWidths(t *testing.T) {
 		{"-9223372036854775808", -1},
 	} {
 		srv := newTestServer()
-		srv.cfg.logger = slog.New(slog.DiscardHandler)
+		srv.cfg.logger = callback.NewLogger(slog.New(slog.DiscardHandler))
 		require.NoError(t, srv.ImportNodeSetXML(nodeSet(tc.v)), "value %s", tc.v)
 		n := srv.Node(ua.NewNumericNodeID(1, 7103))
 		require.NotNil(t, n, "value %s", tc.v)

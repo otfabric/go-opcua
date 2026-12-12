@@ -39,7 +39,7 @@ func openChannel(t *testing.T, endpoint string) (*uacp.Conn, *uasc.SecureChannel
 	}
 	sc, err := uasc.NewSecureChannel(endpoint, c, &uasc.Config{
 		SecurityPolicyURI: ua.SecurityPolicyURINone, SecurityMode: ua.MessageSecurityModeNone,
-		Lifetime: uint32(time.Hour / time.Millisecond), RequestTimeout: 30 * time.Second, Logger: silentLogger(),
+		Lifetime: uint32(time.Hour / time.Millisecond), RequestTimeout: 30 * time.Second, Logger: silentLogger().Slog(),
 	}, make(chan error, 1))
 	require.NoError(t, err)
 	cleanup.Register(t, func() {

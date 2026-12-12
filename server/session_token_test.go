@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
 )
@@ -14,7 +16,7 @@ import (
 // The AuthenticationToken is the only thing that ties a request to a session,
 // so it must not be guessable: an opaque NodeId carrying 256 random bits.
 func TestNewSession_AuthenticationTokenIsUnguessable(t *testing.T) {
-	sb := newSessionBroker(slog.New(slog.DiscardHandler))
+	sb := newSessionBroker(callback.NewLogger(slog.New(slog.DiscardHandler)))
 
 	seen := map[string]bool{}
 	for i := 0; i < 2000; i++ {

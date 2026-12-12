@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxacid"
 	"github.com/otfabric/go-opcua/uafx/fxdataid"
@@ -104,7 +106,7 @@ func TestRemoteValuesLoad(t *testing.T) {
 func TestRecordsWrite(t *testing.T) {
 	st := decodeState(encodeState(t, semanticState(t)))
 	p := &persistence{m: &Manager{}, gen: 3}
-	p.m.log = slog.New(slog.DiscardHandler)
+	p.m.log = callback.NewLogger(slog.New(slog.DiscardHandler))
 	p.m.runs.Store(5)
 	for k, e := range st.eps {
 		rec := func() *record {

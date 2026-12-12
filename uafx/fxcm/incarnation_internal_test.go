@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -159,7 +161,7 @@ func TestRemap(t *testing.T) {
 			addr: addr, acNode: ua.NewStringNodeID(ns, "ac"), nsa: nsa}
 	}
 	run1 := func(recs ...*record) (*run, *target) {
-		x := &run{m: &Manager{log: slog.New(slog.DiscardHandler)}, s: &set{records: map[string]*record{}}, r: &Run{}}
+		x := &run{m: &Manager{log: callback.NewLogger(slog.New(slog.DiscardHandler))}, s: &set{records: map[string]*record{}}, r: &Run{}}
 		for _, r := range recs {
 			x.s.records[recordKey(r.addr, r.FunctionalEntity, r.Name)] = r
 		}

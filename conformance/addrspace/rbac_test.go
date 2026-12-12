@@ -14,6 +14,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
@@ -266,7 +267,7 @@ func TestServer_LoggerOptions(t *testing.T) {
 				server.EndPoint("localhost", 0),
 				server.InsecureNoSecurity(),
 				server.EnableAuthMode(ua.UserTokenTypeAnonymous),
-				logOpt(slog.New(logs)),
+				logOpt(slog.New(callback.SyncHandler{Handler: logs})),
 			)
 			require.NoError(t, err)
 			require.NoError(t, srv.Start(context.Background()))

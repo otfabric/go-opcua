@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/internal/reqhandle"
@@ -75,6 +77,9 @@ func (b MessageBody) Response() ua.Response {
 }
 
 type SecureChannel struct {
+	// log is the logger of cfg.Logger.
+	log *callback.Logger
+
 	endpointURL string
 
 	// c is the uacp connection
@@ -249,7 +254,7 @@ func NewCryptoChannel(cfg *Config) *SecureChannel {
 	if cfg == nil {
 		panic("uasc: NewCryptoChannel: cfg is nil")
 	}
-	return &SecureChannel{cfg: cfg}
+	return &SecureChannel{cfg: cfg, log: callback.NewLogger(cfg.Logger)}
 }
 
 func NewServerSecureChannel(endpoint string, c *uacp.Conn, cfg *Config, errCh chan<- error, secureChannelID, sequenceNumber, securityTokenID uint32) (*SecureChannel, error) {
@@ -304,6 +309,7 @@ func newSecureChannel(endpoint string, c *uacp.Conn, cfg *Config, kind channelKi
 		endpointURL:  endpoint,
 		c:            c,
 		cfg:          cfg,
+		log:          callback.NewLogger(cfg.Logger),
 		requestID:    cfg.RequestIDSeed,
 		kind:         kind,
 		errch:        errCh,
@@ -370,6 +376,20 @@ func (s *SecureChannel) getActiveChannelInstance() (*channelInstance, error) {
 	return s.activeInstance, nil
 }
 
+// deliver hands msg to the handler h. Its channel holds one message; an
+// error delivered earlier without ending the request may still be there.
+func (s *SecureChannel) deliver(h pendingRequest, msg *MessageBody) {
+	select {
+	case h.ch <- msg:
+	default:
+		s.log.Warn("unexpected state: channel write should always succeed", "channel_id", s.c.ID(), "request_id", msg.RequestID)
+	}
+}
+
+// receiveFault, set by tests only, is called for each chunk received: it
+// stands in for a fault on the receive goroutine.
+var receiveFault atomic.Pointer[func(*SecureChannel)]
+
 func (s *SecureChannel) dispatcher() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -383,7 +403,7 @@ func (s *SecureChannel) dispatcher() {
 	// server (the channel broker recovers too), not the process.
 	defer func() {
 		if r := recover(); r != nil {
-			s.cfg.Logger.Error("panic receiving on secure channel", "channel_id", s.c.ID(), "panic", r, "stack", string(debug.Stack()))
+			s.log.Error("panic receiving on secure channel", "channel_id", s.c.ID(), "panic", r, "stack", string(debug.Stack()))
 			msg := &MessageBody{Err: fmt.Errorf("uasc: panic receiving on secure channel: %v: %w", r, ua.StatusBadInternalError)}
 			_ = s.c.Close()
 			s.failHandlers(msg)
@@ -417,7 +437,7 @@ func (s *SecureChannel) dispatcher() {
 			}
 
 			if msg.Err != nil {
-				s.cfg.Logger.Debug("error", "channel_id", s.c.ID(), "request_id", msg.RequestID, "error", msg.Err)
+				s.log.Debug("error", "channel_id", s.c.ID(), "request_id", msg.RequestID, "error", msg.Err)
 
 				h, ok := s.popHandler(msg.RequestID)
 				if !ok && msg.RequestID == 0 {
@@ -443,13 +463,13 @@ func (s *SecureChannel) dispatcher() {
 				}
 				continue
 			} else {
-				s.cfg.Logger.Debug("received", "channel_id", s.c.ID(), "request_id", msg.RequestID, "type", fmt.Sprintf("%T", msg.body))
+				s.log.Debug("received", "channel_id", s.c.ID(), "request_id", msg.RequestID, "type", fmt.Sprintf("%T", msg.body))
 			}
 
 			h, ok := s.popHandler(msg.RequestID)
 
 			if !ok {
-				s.cfg.Logger.Debug("no handler", "channel_id", s.c.ID(), "request_id", msg.RequestID, "type", fmt.Sprintf("%T", msg.body))
+				s.log.Debug("no handler", "channel_id", s.c.ID(), "request_id", msg.RequestID, "type", fmt.Sprintf("%T", msg.body))
 				continue
 			}
 
@@ -460,14 +480,9 @@ func (s *SecureChannel) dispatcher() {
 				isOpenResp = true
 			}
 
-			s.cfg.Logger.Debug("sending to handler", "channel_id", s.c.ID(), "request_id", msg.RequestID, "type", fmt.Sprintf("%T", msg.body))
+			s.log.Debug("sending to handler", "channel_id", s.c.ID(), "request_id", msg.RequestID, "type", fmt.Sprintf("%T", msg.body))
 			h.opts.Notify(msg.Response())
-			select {
-			case h.ch <- msg:
-			default:
-				// this should never happen since the chan is of size one
-				s.cfg.Logger.Warn("unexpected state: channel write should always succeed", "channel_id", s.c.ID(), "request_id", msg.RequestID)
-			}
+			s.deliver(h, msg)
 
 			if isOpenResp {
 				// Wait for the open() that sent this request to finish
@@ -561,7 +576,7 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 		default:
 			chunk, err := s.readChunk()
 			if err == io.EOF {
-				s.cfg.Logger.Debug("read chunk EOF", "channel_id", s.c.ID())
+				s.log.Debug("read chunk EOF", "channel_id", s.c.ID())
 				return &MessageBody{Err: err}
 			}
 
@@ -574,7 +589,7 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 
 			strdat := string(chunk.Data)
 			if strings.Contains(strdat, "CurrentTime") {
-				s.cfg.Logger.Debug("requested CurrentTime")
+				s.log.Debug("requested CurrentTime")
 			}
 
 			msg := &MessageBody{
@@ -582,7 +597,10 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 				SecureChannelID: chunk.SecureChannelID,
 			}
 
-			s.cfg.Logger.Debug("recv", "channel_id", s.c.ID(), "request_id", reqID, "message_type", string(hdr.MessageType), "chunk_type", string([]byte{hdr.ChunkType}), "bytes", hdr.MessageSize)
+			if f := receiveFault.Load(); f != nil {
+				(*f)(s)
+			}
+			s.log.Debug("recv", "channel_id", s.c.ID(), "request_id", reqID, "message_type", string(hdr.MessageType), "chunk_type", string([]byte{hdr.ChunkType}), "bytes", hdr.MessageSize)
 
 			s.chunksMu.Lock()
 
@@ -593,7 +611,7 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 					delete(s.chunksAborted, reqID)
 				}
 				s.chunksMu.Unlock()
-				s.cfg.Logger.Debug("dropping chunk of a refused message", "channel_id", s.c.ID(), "request_id", reqID, "chunk_type", string([]byte{hdr.ChunkType}))
+				s.log.Debug("dropping chunk of a refused message", "channel_id", s.c.ID(), "request_id", reqID, "chunk_type", string([]byte{hdr.ChunkType}))
 				continue
 			}
 
@@ -610,7 +628,7 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 
 				msga := new(MessageAbort)
 				if _, err := msga.Decode(chunk.Data); err != nil {
-					s.cfg.Logger.Debug("invalid MSGA chunk", "channel_id", s.c.ID(), "request_id", reqID, "error", err)
+					s.log.Debug("invalid MSGA chunk", "channel_id", s.c.ID(), "request_id", reqID, "error", err)
 					msg.Err = ua.StatusBadDecodingError
 					return msg
 				}
@@ -711,7 +729,7 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 				}
 				err := s.handleOpenSecureChannelRequest(reqID, req)
 				if err != nil {
-					s.cfg.Logger.Debug("handling failed", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", req), "error", err)
+					s.log.Debug("handling failed", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", req), "error", err)
 					return &MessageBody{Err: err}
 				}
 				return &MessageBody{}
@@ -888,7 +906,7 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 			if !renewal && s.cfg.LocalIdentity != nil {
 				cert, key, err := s.cfg.LocalIdentity(m.SecurityPolicyURI)
 				if err != nil {
-					s.cfg.Logger.Warn("no application instance certificate for the security policy", "channel_id", s.c.ID(), "policy", m.SecurityPolicyURI, "error", err)
+					s.log.Warn("no application instance certificate for the security policy", "channel_id", s.c.ID(), "policy", m.SecurityPolicyURI, "error", err)
 					s.c.SendError(ua.StatusBadSecurityPolicyRejected)
 					return nil, ua.StatusBadSecurityPolicyRejected
 				}
@@ -904,7 +922,7 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 				// clients (UaExpert, Prosys) reject encrypted channels otherwise.
 				s.cfg.Thumbprint = uapolicy.Thumbprint(m.SenderCertificate)
 			}
-			s.cfg.Logger.Debug("setting securityPolicy", "channel_id", s.c.ID(), "policy", m.SecurityPolicyURI)
+			s.log.Debug("setting securityPolicy", "channel_id", s.c.ID(), "policy", m.SecurityPolicyURI)
 
 			remoteKey, err := uapolicy.CertificatePublicKey(s.cfg.RemoteCertificate)
 			if err != nil {
@@ -1036,7 +1054,7 @@ func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *ch
 		if verified, err = instances[i].verifyAndDecrypt(m, b); err == nil {
 			return verified, nil
 		}
-		s.cfg.Logger.Debug("attempting older channel state", "channel_id", s.c.ID())
+		s.log.Debug("attempting older channel state", "channel_id", s.c.ID())
 	}
 
 	if err == nil {
@@ -1075,7 +1093,7 @@ func (s *SecureChannel) Open(ctx context.Context) error {
 }
 
 func (s *SecureChannel) open(ctx context.Context, instance *channelInstance, requestType ua.SecurityTokenRequestType) error {
-	s.cfg.Logger.Debug("opening secure channel")
+	s.log.Debug("opening secure channel")
 
 	// The Config is the caller's and may have changed since NewSecureChannel.
 	if err := s.cfg.checkPolicy(s.cfg.SecurityPolicyURI); err != nil {
@@ -1161,7 +1179,7 @@ func (s *SecureChannel) open(ctx context.Context, instance *channelInstance, req
 	// trigger cleanup after we are all done
 	defer func() {
 		if opening.state != channelActive {
-			s.cfg.Logger.Warn("failed to open a new secure channel", "channel_id", s.c.ID())
+			s.log.Warn("failed to open a new secure channel", "channel_id", s.c.ID())
 		}
 		s.setOpening(nil)
 	}()
@@ -1181,7 +1199,7 @@ func (s *SecureChannel) open(ctx context.Context, instance *channelInstance, req
 
 	opening.requestedAt = time.Now()
 	return s.sendRequestWithTimeout(reqhandle.Without(ctx), req, reqID, opening, nil, s.cfg.RequestTimeout, func(v ua.Response) error {
-		s.cfg.Logger.Debug("handling OpenSecureChannelResponse")
+		s.log.Debug("handling OpenSecureChannelResponse")
 		resp, ok := v.(*ua.OpenSecureChannelResponse)
 		if !ok {
 			return fmt.Errorf("%w: got %T", errors.ErrInvalidResponseType, v)
@@ -1196,7 +1214,7 @@ func (s *SecureChannel) open(ctx context.Context, instance *channelInstance, req
 }
 
 func (s *SecureChannel) handleOpenSecureChannelResponse(resp *ua.OpenSecureChannelResponse, kx *uapolicy.KeyExchange, instance *channelInstance) (err error) {
-	s.cfg.Logger.Debug("handling OpenSecureChannelResponse")
+	s.log.Debug("handling OpenSecureChannelResponse")
 	instance.state = channelActive
 	instance.secureChannelID = resp.SecurityToken.ChannelID
 	instance.securityTokenID = resp.SecurityToken.TokenID
@@ -1231,7 +1249,7 @@ func (s *SecureChannel) handleOpenSecureChannelResponse(resp *ua.OpenSecureChann
 
 	s.installClientToken(instance)
 
-	s.cfg.Logger.Debug("received security token", "channel_id", s.c.ID(), "secure_channel_id", instance.secureChannelID, "token_id", instance.securityTokenID, "created_at", instance.createdAt.Format(time.RFC3339), "lifetime", instance.revisedLifetime)
+	s.log.Debug("received security token", "channel_id", s.c.ID(), "secure_channel_id", instance.secureChannelID, "token_id", instance.securityTokenID, "created_at", instance.createdAt.Format(time.RFC3339), "lifetime", instance.revisedLifetime)
 
 	// A client renews its token before it expires. Retiring superseded
 	// tokens is set up by installClientToken above.
@@ -1243,11 +1261,11 @@ func (s *SecureChannel) handleOpenSecureChannelResponse(resp *ua.OpenSecureChann
 }
 
 func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Request) (err error) {
-	s.cfg.Logger.Info("handling OpenSecureChannelRequest")
+	s.log.Info("handling OpenSecureChannelRequest")
 
 	req, ok := svc.(*ua.OpenSecureChannelRequest)
 	if !ok {
-		s.cfg.Logger.Warn("expected OpenSecureChannelRequest", "got", fmt.Sprintf("%T", svc))
+		s.log.Warn("expected OpenSecureChannelRequest", "got", fmt.Sprintf("%T", svc))
 		return ua.StatusBadUnexpectedError
 	}
 	// The hook is told before the client can see the answer: a refusal
@@ -1288,7 +1306,7 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 	// goroutines read the mode while they send responses, so it is written
 	// only on the initial open, before the channel is in use.
 	if err := s.acceptSecurityMode(req.SecurityMode); err != nil {
-		s.cfg.Logger.Warn("OpenSecureChannel with another security mode than that of the channel, or an invalid one, refused",
+		s.log.Warn("OpenSecureChannel with another security mode than that of the channel, or an invalid one, refused",
 			"channel_id", s.c.ID(), "requested", req.SecurityMode)
 		s.c.SendError(ua.StatusBadSecurityModeRejected)
 		return err
@@ -1307,7 +1325,7 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 			if status, ok := verr.(ua.StatusCode); ok {
 				sc = status
 			}
-			s.cfg.Logger.Warn("client certificate rejected at OpenSecureChannel", "error", verr)
+			s.log.Warn("client certificate rejected at OpenSecureChannel", "error", verr)
 			return s.refuseClientCertificate(req, sc, &hooked)
 		}
 	}
@@ -1356,7 +1374,7 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 	}
 	symmetric, keyChain, err := kx.SymmetricChained(req.ClientNonce, s.keyChain)
 	if err != nil {
-		s.cfg.Logger.Warn("OpenSecureChannel rejected: invalid client nonce", "channel_id", s.c.ID(), "error", err)
+		s.log.Warn("OpenSecureChannel rejected: invalid client nonce", "channel_id", s.c.ID(), "error", err)
 		s.c.SendError(ua.StatusBadNonceInvalid)
 		return ua.StatusBadNonceInvalid
 	}
@@ -1475,7 +1493,7 @@ const minRenewalDelay = 50 * time.Millisecond
 func (s *SecureChannel) scheduleRenewal(instance *channelInstance) {
 	when := max(renewalDelay(instance, time.Now()), minRenewalDelay)
 
-	s.cfg.Logger.Debug("security token refresh scheduled", "channel_id", s.c.ID(), "refresh_at", time.Now().UTC().Add(when).Format(time.RFC3339), "timeout", when, "secure_channel_id", instance.secureChannelID, "token_id", instance.securityTokenID)
+	s.log.Debug("security token refresh scheduled", "channel_id", s.c.ID(), "refresh_at", time.Now().UTC().Add(when).Format(time.RFC3339), "timeout", when, "secure_channel_id", instance.secureChannelID, "token_id", instance.securityTokenID)
 
 	t := time.NewTimer(when)
 	defer t.Stop()
@@ -1537,7 +1555,7 @@ func (s *SecureChannel) refuseRenewal(err error) error {
 		return err // closed meanwhile, whoever did knows why
 	default:
 	}
-	s.cfg.Logger.Warn("server certificate rejected at the renewal of the security token, closing the secure channel", "channel_id", s.c.ID(), "error", err)
+	s.log.Warn("server certificate rejected at the renewal of the security token, closing the secure channel", "channel_id", s.c.ID(), "error", err)
 	_ = s.Close()
 	// The dispatcher of a channel that was closed reports no error. Whoever
 	// reads the errors must learn of this one even when another one, which
@@ -1567,7 +1585,7 @@ func (s *SecureChannel) renew(instance *channelInstance) error {
 	// superseded token's sequence number, one already used on the channel
 	// (Part 6 §6.7.2.4), and the successor schedules a renewal of its own.
 	if active := s.activeInstanceOrNil(); active != nil && active != instance {
-		s.cfg.Logger.Debug("security token already renewed", "channel_id", s.c.ID(),
+		s.log.Debug("security token already renewed", "channel_id", s.c.ID(),
 			"secure_channel_id", instance.secureChannelID, "token_id", instance.securityTokenID)
 		return nil
 	}
@@ -1836,7 +1854,7 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 		atomic.AddUint64(&instance.bytesSent, uint64(n))
 		atomic.AddUint32(&instance.messagesSent, 1)
 
-		s.cfg.Logger.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", req), "bytes", len(chunk))
+		s.log.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", req), "bytes", len(chunk))
 	}
 
 	return resp, nil
@@ -1900,7 +1918,7 @@ func (s *SecureChannel) SendMsgWithContext(ctx context.Context, instance *channe
 	atomic.AddUint64(&instance.bytesSent, uint64(n))
 	atomic.AddUint32(&instance.messagesSent, 1)
 
-	s.cfg.Logger.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", resp), "bytes", len(b))
+	s.log.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", resp), "bytes", len(b))
 
 	return nil
 }
@@ -1960,7 +1978,7 @@ func (s *SecureChannel) sendResponseWithContext(ctx context.Context, instance *c
 			return s.abortResponse(ctx, instance, m, resp, err)
 		}
 		instance.sequenceNumber, instance.seqStarted = prevSeq, prevStarted
-		s.cfg.Logger.Warn("error encoding msg", "error", err)
+		s.log.Warn("error encoding msg", "error", err)
 		return err
 	}
 
@@ -2008,7 +2026,7 @@ func (s *SecureChannel) sendResponseWithContext(ctx context.Context, instance *c
 		atomic.AddUint64(&instance.bytesSent, uint64(n))
 		atomic.AddUint32(&instance.messagesSent, 1)
 
-		s.cfg.Logger.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", resp), "bytes", len(chunk))
+		s.log.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", resp), "bytes", len(chunk))
 	}
 
 	return nil
@@ -2039,7 +2057,7 @@ func (s *SecureChannel) close() error {
 	if s.direct != nil {
 		return s.closeDirect()
 	}
-	s.cfg.Logger.Debug("closing secure channel", "channel_id", s.c.ID())
+	s.log.Debug("closing secure channel", "channel_id", s.c.ID())
 
 	defer func() {
 		close(s.closing)
@@ -2192,7 +2210,7 @@ func (s *SecureChannel) refuseMessage(reason string) *MessageBody {
 	clear(s.chunkBytes)
 	s.chunksTotal = 0
 	s.chunksMu.Unlock()
-	s.cfg.Logger.Warn("closing connection: message refused", "channel_id", s.c.ID(), "reason", reason)
+	s.log.Warn("closing connection: message refused", "channel_id", s.c.ID(), "reason", reason)
 	_ = s.c.Close()
 	return &MessageBody{Err: fmt.Errorf("%w: %s", ua.StatusBadTCPMessageTypeInvalid, reason)}
 }
@@ -2217,7 +2235,7 @@ func (s *SecureChannel) partialOverflow(reason string) *MessageBody {
 	clear(s.chunkBytes)
 	s.chunksTotal = 0
 	s.chunksMu.Unlock()
-	s.cfg.Logger.Warn("closing connection: too much buffered for partial messages", "channel_id", s.c.ID(), "reason", reason)
+	s.log.Warn("closing connection: too much buffered for partial messages", "channel_id", s.c.ID(), "reason", reason)
 	_ = s.c.Close()
 	return &MessageBody{Err: fmt.Errorf("%w: %s", ua.StatusBadTCPMessageTooLarge, reason)}
 }
@@ -2228,7 +2246,7 @@ func (s *SecureChannel) partialOverflow(reason string) *MessageBody {
 // number newMessage gave m. The caller holds the instance lock.
 func (s *SecureChannel) abortResponse(ctx context.Context, instance *channelInstance, m *Message, resp any, cause error) error {
 	err := fmt.Errorf("%w: %w", ua.StatusBadResponseTooLarge, cause)
-	s.cfg.Logger.Warn("response too large for the client", "channel_id", s.c.ID(), "request_id", m.RequestID, "type", fmt.Sprintf("%T", resp), "error", cause)
+	s.log.Warn("response too large for the client", "channel_id", s.c.ID(), "request_id", m.RequestID, "type", fmt.Sprintf("%T", resp), "error", cause)
 	chunk, aerr := m.encodeAbort(ua.StatusBadResponseTooLarge, "response too large")
 	if aerr == nil {
 		chunk, aerr = instance.signAndEncrypt(m, chunk)
@@ -2264,7 +2282,7 @@ func (s *SecureChannel) abortMessage(instance *channelInstance, m *Message) {
 		_, err = s.c.Write(chunk)
 	}
 	if err != nil {
-		s.cfg.Logger.Warn("cannot abort a message, closing the connection", "channel_id", s.c.ID(), "request_id", m.RequestID, "error", err)
+		s.log.Warn("cannot abort a message, closing the connection", "channel_id", s.c.ID(), "request_id", m.RequestID, "error", err)
 		_ = s.c.Close()
 	}
 }
@@ -2322,12 +2340,12 @@ func (s *SecureChannel) validateClientCertificate(req *ua.OpenSecureChannelReque
 			return
 		}
 		if r := recover(); r != nil {
-			s.cfg.Logger.Error("the ClientCertificateValidator panicked: the OpenSecureChannel request is refused",
+			s.log.Error("the ClientCertificateValidator panicked: the OpenSecureChannel request is refused",
 				"panic", fmt.Sprint(r), "stack", string(debug.Stack()))
 			err = ua.StatusBadInternalError
 			return
 		}
-		s.cfg.Logger.Error("the ClientCertificateValidator ended its goroutine (runtime.Goexit): the OpenSecureChannel request is refused")
+		s.log.Error("the ClientCertificateValidator ended its goroutine (runtime.Goexit): the OpenSecureChannel request is refused")
 		_ = s.refuseClientCertificate(req, ua.StatusBadInternalError, hooked)
 	}()
 	err = s.cfg.ClientCertificateValidator(s.cfg.RemoteCertificate)

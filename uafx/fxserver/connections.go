@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/sks"
@@ -194,7 +196,7 @@ type Connections struct {
 	srv  *server.Server
 	ns   Namespaces
 	opts ConnectionOptions
-	log  *slog.Logger
+	log  *callback.Logger
 
 	// call serializes EstablishConnections and CloseConnections, which Part
 	// 81 makes atomic (§6.2.4.3.9.1, §6.2.4.3.10.1, §6.2.5.2).
@@ -301,10 +303,10 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 	if opts.Interval <= 0 {
 		opts.Interval = 100 * time.Millisecond
 	}
-	c := &Connections{srv: srv, ns: ns, opts: opts, log: opts.Logger, endpoints: map[string]*endpoint{},
+	c := &Connections{srv: srv, ns: ns, opts: opts, log: callback.NewLogger(opts.Logger), endpoints: map[string]*endpoint{},
 		stop: make(chan struct{}), done: make(chan struct{})}
 	if c.log == nil {
-		c.log = slog.Default()
+		c.log = callback.DefaultLogger()
 	}
 	c.retryCleanup = time.Second
 	rt := srv.PubSub()

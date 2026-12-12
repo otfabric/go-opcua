@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/stretchr/testify/require"
@@ -30,7 +32,7 @@ func TestReverseListenerFilterFails(t *testing.T) {
 			l, addr := testReverseListener(t, &ReverseListenerConfig{
 				MaxHandshakes: 1,
 				HelloTimeout:  testWait,
-				Logger:        slog.New(slog.NewTextHandler(&logs, nil)),
+				Logger:        slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&logs, nil)}),
 				Filter: func(rhe *ReverseHello) error {
 					if rhe.ServerURI == "urn:fail" {
 						tt.fail()
