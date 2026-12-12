@@ -5027,7 +5027,7 @@ The [AccessController](#type-accesscontroller) and the \[Guard]s of the services
 
 A Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod) or [Server.RegisterAuditedMethod](#func-server-registerauditedmethod) is called while the requests of other sessions are handled too, one call of the Method at a time: another call of it is refused with Bad\_TooManyOperations while the handler runs.
 
-Some application code is still called while other sessions wait, and must return promptly: the Methods of [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod); the methods of a [NameSpace](#type-namespace) of the application other than reading a Value. The value function of a Variable is called without the lock when a client reads, writes or queries the Variable, and for the ViewVersion of a View. The [SessionObserver](#type-sessionobserver) is called on a goroutine of its own.
+Some application code is still called while other sessions wait, and must return promptly: the Methods of [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod); the methods of a [NameSpace](#type-namespace) of the application that services other than Read, Write, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, AddNodes and DeleteNodes call. The value function of a Variable is called without the lock when a client reads, writes or queries the Variable, and for the ViewVersion of a View. The [SessionObserver](#type-sessionobserver) is called on a goroutine of its own.
 
 WithParallelSessions(false) restores the behaviour of v1.42 and earlier: one goroutine handles the requests of every session in turn.
 
@@ -6765,6 +6765,9 @@ type Server struct {
 
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
+
+	// appSpaces is set once a NameSpace of the application is added: the
+	// checks of access then ask it for Nodes (outsideAccess).
 
 	// permGen is the generation of the permissions that decisions are bound
 	// to (decision_binding.go).

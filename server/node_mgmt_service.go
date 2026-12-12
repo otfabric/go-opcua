@@ -161,14 +161,13 @@ const (
 // boundNode returns the node that the i-th NodeId of b, nid, was authorized
 // for: the Node of the binding if the server numbers it, the one it has now
 // for nid otherwise and without a binding.
-func (s *Server) boundNode(b *decisionBinding, i int, nid *ua.NodeID) *Node {
-	if b == nil {
-		return s.Node(nid)
+func (s *Server) boundNode(ctx context.Context, b *decisionBinding, i int, nid *ua.NodeID) *Node {
+	if b != nil {
+		if n, ok := b.node(i); ok {
+			return n
+		}
 	}
-	if n, ok := b.node(i); ok {
-		return n
-	}
-	return s.Node(nid)
+	return s.nodeIn(ctx, nid)
 }
 
 // decideNodeManagement asks the decisions of checkNodeManagement.
@@ -471,8 +470,11 @@ func (s *NodeManagementService) AddNodes(ctx context.Context, sc *uasc.SecureCha
 				results[i] = &ua.AddNodesResult{StatusCode: st}
 				break
 			}
-			parent := s.srv.boundNode(&bound, boundChanged, expandedLocal(item.ParentNodeID))
-			results[i] = s.addNode(item, parent, mc, s.srv.readableValues(ctx, sc, sess))
+			parent := s.srv.boundNode(ctx, &bound, boundChanged, expandedLocal(item.ParentNodeID))
+			still := func() ua.StatusCode {
+				return s.srv.holdsOrGone(&bound, ua.PermissionTypeAddReference, addNodesGone[:]...)
+			}
+			results[i] = s.addNode(ctx, item, parent, mc, s.srv.readableValues(ctx, sc, sess), still)
 		}
 		done()
 	}
@@ -542,8 +544,9 @@ func (s *NodeManagementService) hasChild(parent *Node, typ *ua.NodeID, name *ua.
 
 // addNode adds the Node of item below parent, the Node of its ParentNodeId
 // that the operation was authorized for. initialOf returns the Value of a type
-// or InstanceDeclaration that a new Node begins with.
-func (s *NodeManagementService) addNode(item *ua.AddNodesItem, parent *Node, mc *modelChanges, initialOf func(*Node) ValueFunc) *ua.AddNodesResult {
+// or InstanceDeclaration that a new Node begins with. A NameSpace of the
+// application is asked without the lock of the request.
+func (s *NodeManagementService) addNode(ctx context.Context, item *ua.AddNodesItem, parent *Node, mc *modelChanges, initialOf func(*Node) ValueFunc, still func() ua.StatusCode) *ua.AddNodesResult {
 	refused := func(st ua.StatusCode) *ua.AddNodesResult { return &ua.AddNodesResult{StatusCode: st} }
 	nid := item.RequestedNewNodeID.NodeID
 	ns, err := s.srv.Namespace(int(nid.Namespace()))
@@ -552,20 +555,47 @@ func (s *NodeManagementService) addNode(item *ua.AddNodesItem, parent *Node, mc 
 		// (Part 4 §5.8.2.4).
 		return refused(ua.StatusBadNodeIDRejected)
 	}
+	ns = inRequest(ctx, ns)
 
 	// Check if node already exists.
 	if ns.Node(nid) != nil {
 		return refused(ua.StatusBadNodeIDExists)
 	}
-	typ, attributes, st := s.checkNode(item, parent)
+	nns, isNodeNS := ns.(*NodeNameSpace)
+	versioned := isNodeNS && s.srv.cfg.addrSpace.nodeVersionOnAdd && mc != nil
+	// The type system, which a NameSpace of the application may hold, is
+	// asked without the lock of the request; the decision and the NodeId are
+	// checked again after it.
+	var (
+		typ        *Node
+		attributes []nodeAttribute
+		st         ua.StatusCode
+		children   []*instance
+		planned    = true
+		property   bool
+	)
+	s.srv.outsideSpaces(ctx, func(context.Context) {
+		if typ, attributes, st = s.checkNode(item, parent); st != ua.StatusOK {
+			return
+		}
+		if typ != nil {
+			children, planned = s.srv.planInstance(typ)
+		}
+		property = versioned && s.srv.isProperty(item, typ)
+	})
 	if st != ua.StatusOK {
 		return refused(st)
 	}
-	nns, isNodeNS := ns.(*NodeNameSpace)
-	var children []*instance
+	if s.srv.appSpaces.Load() {
+		if st := still(); st != ua.StatusOK {
+			return refused(st)
+		}
+		if ns.Node(nid) != nil {
+			return refused(ua.StatusBadNodeIDExists)
+		}
+	}
 	if typ != nil {
-		var ok bool
-		if children, ok = s.srv.planInstance(typ); !ok {
+		if !planned {
 			return refused(ua.StatusBadResourceUnavailable)
 		}
 		// The server assigns the NodeIds of the children in the namespace of
@@ -579,7 +609,7 @@ func (s *NodeManagementService) addNode(item *ua.AddNodesItem, parent *Node, mc 
 	if isNodeNS {
 		// The NodeVersion "does not apply to Properties" (Part 3 §5.6.2),
 		// which "are not allowed to have Properties" (§4.5.2).
-		if s.srv.cfg.addrSpace.nodeVersionOnAdd && mc != nil && !s.srv.isProperty(item, typ) {
+		if versioned && !property {
 			nns.AddNodeVersion(n)
 		}
 		nns.addNode(n)
@@ -669,7 +699,7 @@ func (s *NodeManagementService) AddReferences(ctx context.Context, sc *uasc.Secu
 			results[i] = st
 			continue
 		}
-		results[i] = s.addReference(item, &bound, mc)
+		results[i] = s.addReference(ctx, item, &bound, mc)
 		done()
 	}
 
@@ -712,21 +742,21 @@ func (s *NodeManagementService) isRemote(item *ua.AddReferencesItem) bool {
 // addReference adds the Reference of an AddReferencesItem with a resolved
 // target (Part 4 §5.8.3) between the nodes that the operation was authorized
 // for (checkNodeManagement).
-func (s *NodeManagementService) addReference(item *ua.AddReferencesItem, bound *decisionBinding, mc *modelChanges) ua.StatusCode {
+func (s *NodeManagementService) addReference(ctx context.Context, item *ua.AddReferencesItem, bound *decisionBinding, mc *modelChanges) ua.StatusCode {
 	if item.ReferenceTypeID == nil {
 		return ua.StatusBadReferenceTypeIDInvalid
 	}
 	if item.TargetNodeID == nil || item.TargetNodeID.NodeID == nil {
 		return ua.StatusBadTargetNodeIDInvalid
 	}
-	sourceNode := s.srv.boundNode(bound, boundChanged, item.SourceNodeID)
+	sourceNode := s.srv.boundNode(ctx, bound, boundChanged, item.SourceNodeID)
 	if sourceNode == nil {
 		return ua.StatusBadSourceNodeIDInvalid
 	}
 	remote := s.isRemote(item)
 	var targetNode *Node
 	if !remote {
-		if targetNode = s.srv.boundNode(bound, boundOther, item.TargetNodeID.NodeID); targetNode == nil {
+		if targetNode = s.srv.boundNode(ctx, bound, boundOther, item.TargetNodeID.NodeID); targetNode == nil {
 			return ua.StatusBadTargetNodeIDInvalid
 		}
 		if c := item.TargetNodeClass; c != ua.NodeClassUnspecified && c != targetNode.NodeClass() {
@@ -855,7 +885,7 @@ func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureC
 	}
 	// The node that the deletion was authorized for, not another put in
 	// its place meanwhile.
-	n := s.srv.boundNode(&bound, boundChanged, item.NodeID)
+	n := s.srv.boundNode(ctx, &bound, boundChanged, item.NodeID)
 	var version *Node
 	if vid := s.nodeVersionOf(n); vid != nil {
 		st, done, vbound := s.checkDelete(ctx, sc, sess, &ua.DeleteNodesItem{NodeID: vid, DeleteTargetReferences: item.DeleteTargetReferences})
@@ -866,12 +896,13 @@ func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureC
 		if st := s.srv.holdsOrGone(&bound, ua.PermissionTypeDeleteNode, deleteNodesGone[:]...); st != ua.StatusOK {
 			return st
 		}
-		version = s.srv.boundNode(&vbound, boundChanged, vid)
+		version = s.srv.boundNode(ctx, &vbound, boundChanged, vid)
 	}
 	ns, err := s.srv.Namespace(int(item.NodeID.Namespace()))
 	if err != nil {
 		return ua.StatusBadNodeIDUnknown
 	}
+	ns = inRequest(ctx, ns) // a NameSpace of the application: without the lock of the request
 	// deleteTargetReferences: the references of which the node is the
 	// target go from their source nodes too (Part 4 §5.8.4). Those of
 	// which it is the source always go, with DeleteNode.
@@ -892,7 +923,7 @@ func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureC
 			st = ua.StatusUncertainReferenceNotDeleted
 			continue
 		}
-		src := s.srv.Node(r.NodeID.NodeID)
+		src := s.srv.nodeIn(ctx, r.NodeID.NodeID)
 		if src == nil {
 			continue
 		}
@@ -954,8 +985,12 @@ func (s *NodeManagementService) checkEnd(ctx context.Context, sc *uasc.SecureCha
 	if st := s.srv.diag.checkNodeManagement(sess, nid); st != ua.StatusOK {
 		return st, noDone
 	}
-	if st := s.srv.checkNodeRestrictions(sc, nid); st != ua.StatusOK {
-		return st, noDone
+	// A Node of the application is looked up without the lock of the
+	// request; b tells below whether the decision still holds.
+	var restricted ua.StatusCode
+	s.srv.outsideFor(ctx, nid, func(context.Context) { restricted = s.srv.checkNodeRestrictions(sc, nid) })
+	if restricted != ua.StatusOK {
+		return restricted, noDone
 	}
 	// The AccessController and the Guards decide without the lock of the
 	// request; b tells below whether the decision still holds.
@@ -1081,7 +1116,7 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 			results[i] = st
 			continue
 		}
-		results[i] = s.deleteReference(item, &bound, mc)
+		results[i] = s.deleteReference(ctx, item, &bound, mc)
 		done()
 	}
 
@@ -1092,14 +1127,14 @@ func (s *NodeManagementService) DeleteReferences(ctx context.Context, sc *uasc.S
 // deleteReference deletes the Reference of a DeleteReferencesItem with a resolved
 // target (Part 4 §5.8.5) from the nodes that the operation was authorized for
 // (checkNodeManagement).
-func (s *NodeManagementService) deleteReference(item *ua.DeleteReferencesItem, bound *decisionBinding, mc *modelChanges) ua.StatusCode {
+func (s *NodeManagementService) deleteReference(ctx context.Context, item *ua.DeleteReferencesItem, bound *decisionBinding, mc *modelChanges) ua.StatusCode {
 	if item.ReferenceTypeID == nil {
 		return ua.StatusBadReferenceTypeIDInvalid
 	}
 	if item.TargetNodeID == nil || item.TargetNodeID.NodeID == nil {
 		return ua.StatusBadTargetNodeIDInvalid
 	}
-	sourceNode := s.srv.boundNode(bound, boundChanged, item.SourceNodeID)
+	sourceNode := s.srv.boundNode(ctx, bound, boundChanged, item.SourceNodeID)
 	if sourceNode == nil {
 		return ua.StatusBadSourceNodeIDInvalid
 	}
@@ -1115,7 +1150,7 @@ func (s *NodeManagementService) deleteReference(item *ua.DeleteReferencesItem, b
 	mc.note(sourceNode, ua.ModelChangeStructureVerbMaskReferenceDeleted)
 	// The other end of a Reference to another server is on that server.
 	if item.DeleteBidirectional && !remote {
-		if targetNode := s.srv.boundNode(bound, boundOther, item.TargetNodeID.NodeID); targetNode != nil {
+		if targetNode := s.srv.boundNode(ctx, bound, boundOther, item.TargetNodeID.NodeID); targetNode != nil {
 			inverseTarget := ua.NewExpandedNodeID(item.SourceNodeID, "", 0)
 			if targetNode.removeRefEnd(inverseTarget, item.ReferenceTypeID, !item.IsForward) {
 				mc.note(targetNode, ua.ModelChangeStructureVerbMaskReferenceDeleted)

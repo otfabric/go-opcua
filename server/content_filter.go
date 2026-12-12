@@ -588,14 +588,14 @@ func (ev *filterEvaluator) readAttribute(nodeID *ua.NodeID, attr ua.AttributeID)
 	if ev.scope == nil {
 		dv = ns.Attribute(nodeID, attr)
 	} else {
-		// A query: a value function of the application is called without
-		// the lock of the request (readAttribute), and the decision is
-		// checked after it.
+		// A query: a NameSpace or a value function of the application is
+		// called without the lock of the request (readAttribute), and the
+		// decision is checked after it.
 		st, b := ev.scope.readBound(ev.srv, nodeID, attr)
 		if st != ua.StatusOK {
 			return nil
 		}
-		ns = b.boundTo(ns, 0)
+		ns = inRequest(ev.scope.ctx, b.boundTo(ns, 0))
 		dv = readAttribute(ev.scope.ctx, ns, nodeID, attr)
 		if ev.srv.holdsUnlessDeleted(&b, readPermission(attr)) != ua.StatusOK {
 			return nil

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -59,7 +60,9 @@ import (
 //
 // Some application code is still called while other sessions wait, and must
 // return promptly: the Methods of [FileObject.RegisterFileMethod]; the methods
-// of a [NameSpace] of the application other than reading a Value. The value
+// of a [NameSpace] of the application that services other than Read, Write,
+// Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, AddNodes and
+// DeleteNodes call. The value
 // function of a Variable is called without the lock when a client reads,
 // writes or queries the Variable, and for the ViewVersion of a View. The
 // [SessionObserver] is called on a goroutine of its own.
@@ -74,8 +77,11 @@ func WithParallelSessions(enabled bool) Option {
 }
 
 // serviceLock is the hold a request has on Server.serviceMu, in the context
-// of its handler.
-type serviceLock struct{ mu *sync.Mutex }
+// of its handler. out tells that the request let it go (outside).
+type serviceLock struct {
+	mu  *sync.Mutex
+	out atomic.Bool
+}
 
 type serviceLockKey struct{}
 
@@ -88,28 +94,34 @@ func (s *Server) lockService(ctx context.Context) (context.Context, func()) {
 
 // outside calls f without the lock of the request ctx belongs to, so that the
 // requests of other sessions are handled meanwhile. f gets a context that
-// holds no lock. No other lock may be held by the caller: the one of the
-// request is taken again when f returns. Without a request (a service called
-// directly) f is just called.
+// holds no lock. No other lock may be held by the caller, but for the lock of
+// the Value of a Node (Node.valueMu), which is never waited for with the lock
+// of the request: the one of the request is taken again when f returns.
+// Without a request (a service called directly), or within outside, f is just
+// called.
 func outside(ctx context.Context, f func(ctx context.Context)) {
 	l, _ := ctx.Value(serviceLockKey{}).(*serviceLock)
-	if l == nil {
+	if l == nil || !l.out.CompareAndSwap(false, true) {
 		f(ctx)
 		return
 	}
 	l.mu.Unlock()
-	defer l.mu.Lock()
+	defer func() {
+		l.mu.Lock()
+		l.out.Store(false)
+	}()
 	f(context.WithValue(ctx, serviceLockKey{}, (*serviceLock)(nil)))
 }
 
 // outsideAccess is outside for a call of the AccessController and the Guards.
-// The lock is kept when the AccessController is one of this package and there
-// is no Guard: then nothing of the application is asked, and the check only
+// The lock is kept when the AccessController is one of this package, there is
+// no Guard and no NameSpace of the application, which the check asks for the
+// Node: then nothing of the application is asked, and the check only
 // computes.
 func (s *Server) outsideAccess(ctx context.Context, f func(ctx context.Context)) {
 	switch s.cfg.accessController.(type) {
 	case DefaultAccessController, *RBACAccessController:
-		if len(s.guardList()) == 0 {
+		if len(s.guardList()) == 0 && !s.appSpaces.Load() {
 			f(ctx)
 			return
 		}

@@ -324,7 +324,7 @@ func TestDeleteReference_Invalid(t *testing.T) {
 		ua.StatusBadTargetNodeIDInvalid:    {SourceNodeID: obj.ID(), ReferenceTypeID: typ},
 		ua.StatusBadSourceNodeIDInvalid:    {SourceNodeID: ua.NewStringNodeID(ns.ID(), "absent"), ReferenceTypeID: typ, TargetNodeID: target},
 	} {
-		require.Equal(t, want, svc.deleteReference(item, nil, nil))
+		require.Equal(t, want, svc.deleteReference(context.Background(), item, nil, nil))
 	}
 }
 

@@ -1,0 +1,378 @@
+// SPDX-License-Identifier: MIT
+
+package server
+
+import (
+	"context"
+	"sync"
+	"testing"
+
+	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/ua"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// probedSpace is a NameSpace of the application that records the methods
+// called while the lock of the request was held.
+type probedSpace struct {
+	*NodeNameSpace
+	srv    *Server
+	mu     sync.Mutex
+	called map[string]bool // the method, and whether the lock was held
+	// during, if set, is called by each call with the method.
+	during func(method string)
+}
+
+func (p *probedSpace) probe(method string) {
+	free := p.srv.serviceMu.TryLock()
+	if free {
+		p.srv.serviceMu.Unlock()
+	}
+	p.mu.Lock()
+	p.called[method] = p.called[method] || !free
+	during := p.during
+	p.mu.Unlock()
+	if during != nil {
+		during(method)
+	}
+}
+
+func (p *probedSpace) Name() string { p.probe("Name"); return p.NodeNameSpace.Name() }
+func (p *probedSpace) AddNode(n *Node) *Node {
+	p.probe("AddNode")
+	return p.NodeNameSpace.AddNode(n)
+}
+func (p *probedSpace) DeleteNode(id *ua.NodeID) ua.StatusCode {
+	p.probe("DeleteNode")
+	return p.NodeNameSpace.DeleteNode(id)
+}
+func (p *probedSpace) Node(id *ua.NodeID) *Node { p.probe("Node"); return p.NodeNameSpace.Node(id) }
+func (p *probedSpace) Objects() *Node           { p.probe("Objects"); return p.NodeNameSpace.Objects() }
+func (p *probedSpace) Root() *Node              { p.probe("Root"); return p.NodeNameSpace.Root() }
+func (p *probedSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
+	p.probe("Browse")
+	return p.NodeNameSpace.Browse(bd)
+}
+func (p *probedSpace) Attribute(id *ua.NodeID, attr ua.AttributeID) *ua.DataValue {
+	p.probe("Attribute")
+	return p.NodeNameSpace.Attribute(id, attr)
+}
+func (p *probedSpace) SetAttribute(id *ua.NodeID, attr ua.AttributeID, dv *ua.DataValue) ua.StatusCode {
+	p.probe("SetAttribute")
+	return p.NodeNameSpace.SetAttribute(id, attr, dv)
+}
+
+// locked returns the methods called with the lock of the request held, and
+// forgets what was called.
+func (p *probedSpace) locked() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for m, held := range p.called {
+		if held {
+			out = append(out, m)
+		}
+	}
+	clear(p.called)
+	return out
+}
+
+// newProbedSpace adds a NameSpace of the application with a Variable "v"
+// below its Objects, and returns it and the Variable.
+func newProbedSpace(t *testing.T, srv *Server) (*probedSpace, *Node) {
+	t.Helper()
+	inner := NewNameSpace("urn:test:probed")
+	inner.srv = srv
+	p := &probedSpace{NodeNameSpace: inner, srv: srv, called: map[string]bool{}}
+	require.Positive(t, srv.AddNamespace(p))
+	obj := NewFolderNode(ua.NewNumericNodeID(inner.ID(), id.ObjectsFolder), "Objects")
+	inner.addNode(obj)
+	v := NewVariableNode(ua.NewStringNodeID(inner.ID(), "v"), "v", int32(1))
+	require.NoError(t, v.SetAttribute(ua.AttributeIDAccessLevel, DataValueFromValue(byte(3))))
+	require.NoError(t, v.SetAttribute(ua.AttributeIDUserAccessLevel, DataValueFromValue(byte(3))))
+	inner.addNode(v)
+	obj.AddRef(v, id.HasComponent, true)
+	clear(p.called)
+	return p, v
+}
+
+// TestNameSpaceOffRequests: the services call a NameSpace of the
+// application without the lock of the request.
+func TestNameSpaceOffRequests(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer()
+	srv.cfg.nodeManagement, srv.cfg.query = true, true
+	defer func() { _ = srv.Close() }()
+	p, v := newProbedSpace(t, srv)
+	_, hdr := activatedSession(t, srv)
+	call := func(f func()) []string {
+		srv.serviceMu.Lock()
+		f()
+		srv.serviceMu.Unlock()
+		return p.locked()
+	}
+
+	t.Run("Read", func(t *testing.T) {
+		svc := &AttributeService{srv: srv}
+		for _, attr := range []ua.AttributeID{ua.AttributeIDValue, ua.AttributeIDDisplayName, ua.AttributeIDDataType} {
+			var resp ua.Response
+			assert.Empty(t, call(func() {
+				resp, _ = svc.Read(lockedCtx(srv), nil, &ua.ReadRequest{RequestHeader: hdr, NodesToRead: []*ua.ReadValueID{{NodeID: v.ID(), AttributeID: attr}}}, 1)
+			}), attr)
+			require.Equal(t, ua.StatusOK, resp.(*ua.ReadResponse).Results[0].Status, attr)
+		}
+	})
+
+	t.Run("Write", func(t *testing.T) {
+		svc := &AttributeService{srv: srv}
+		var resp ua.Response
+		assert.Empty(t, call(func() {
+			resp, _ = svc.Write(lockedCtx(srv), nil, &ua.WriteRequest{RequestHeader: hdr, NodesToWrite: []*ua.WriteValue{{
+				NodeID: v.ID(), AttributeID: ua.AttributeIDValue, Value: DataValueFromValue(int32(7)),
+			}}}, 1)
+		}))
+		require.Equal(t, ua.StatusOK, resp.(*ua.WriteResponse).Results[0])
+		require.Equal(t, int32(7), v.Value().Value.Value())
+	})
+
+	t.Run("Query", func(t *testing.T) {
+		svc := &QueryService{srv: srv}
+		var resp ua.Response
+		assert.Empty(t, call(func() {
+			resp, _ = svc.QueryFirst(lockedCtx(srv), nil, &ua.QueryFirstRequest{RequestHeader: hdr, NodeTypes: []*ua.NodeTypeDescription{{
+				TypeDefinitionNode: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseDataVariableType), "", 0),
+				DataToReturn:       []*ua.QueryDataDescription{{AttributeID: ua.AttributeIDValue}},
+			}}}, 1)
+		}))
+		require.NotNil(t, resp)
+	})
+
+	t.Run("Browse", func(t *testing.T) {
+		svc := &ViewService{srv: srv}
+		var resp ua.Response
+		assert.Empty(t, call(func() {
+			resp, _ = svc.Browse(lockedCtx(srv), nil, &ua.BrowseRequest{RequestHeader: hdr, NodesToBrowse: []*ua.BrowseDescription{{
+				NodeID: ua.NewNumericNodeID(p.ID(), id.ObjectsFolder), BrowseDirection: ua.BrowseDirectionForward,
+				ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences), IncludeSubtypes: true, ResultMask: uint32(ua.BrowseResultMaskAll),
+			}}}, 1)
+		}))
+		require.Equal(t, ua.StatusOK, resp.(*ua.BrowseResponse).Results[0].StatusCode)
+	})
+
+	t.Run("TranslateBrowsePaths", func(t *testing.T) {
+		svc := &ViewService{srv: srv}
+		var resp ua.Response
+		assert.Empty(t, call(func() {
+			resp, _ = svc.TranslateBrowsePathsToNodeIDs(lockedCtx(srv), nil, &ua.TranslateBrowsePathsToNodeIDsRequest{RequestHeader: hdr, BrowsePaths: []*ua.BrowsePath{{
+				StartingNode: ua.NewNumericNodeID(p.ID(), id.ObjectsFolder),
+				RelativePath: &ua.RelativePath{Elements: []*ua.RelativePathElement{{
+					ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences), IncludeSubtypes: true,
+					TargetName: &ua.QualifiedName{NamespaceIndex: p.ID(), Name: "v"},
+				}}},
+			}}}, 1)
+		}))
+		require.Equal(t, ua.StatusOK, resp.(*ua.TranslateBrowsePathsToNodeIDsResponse).Results[0].StatusCode)
+	})
+
+	t.Run("AddNodes and DeleteNodes", func(t *testing.T) {
+		svc := &NodeManagementService{srv: srv}
+		added := ua.NewStringNodeID(p.ID(), "added")
+		var resp ua.Response
+		assert.Empty(t, call(func() {
+			resp, _ = svc.AddNodes(lockedCtx(srv), nil, &ua.AddNodesRequest{RequestHeader: hdr, NodesToAdd: []*ua.AddNodesItem{{
+				ParentNodeID:       ua.NewExpandedNodeID(ua.NewNumericNodeID(p.ID(), id.ObjectsFolder), "", 0),
+				ReferenceTypeID:    ua.NewNumericNodeID(0, id.Organizes),
+				RequestedNewNodeID: ua.NewExpandedNodeID(added, "", 0),
+				BrowseName:         &ua.QualifiedName{NamespaceIndex: p.ID(), Name: "added"},
+				NodeClass:          ua.NodeClassObject,
+				TypeDefinition:     ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.FolderType), "", 0),
+			}}}, 1)
+		}))
+		require.Equal(t, ua.StatusOK, resp.(*ua.AddNodesResponse).Results[0].StatusCode)
+		assert.Empty(t, call(func() {
+			resp, _ = svc.DeleteNodes(lockedCtx(srv), nil, &ua.DeleteNodesRequest{RequestHeader: hdr, NodesToDelete: []*ua.DeleteNodesItem{{NodeID: added}}}, 1)
+		}))
+		require.Equal(t, ua.StatusOK, resp.(*ua.DeleteNodesResponse).Results[0])
+	})
+
+	// A Node of the server whose References, type or deleted References lead
+	// to Nodes of the application.
+	own := NewNodeNameSpace(srv, "urn:test:own")
+	folder := NewFolderNode(ua.NewStringNodeID(own.ID(), "folder"), "folder")
+	own.AddNode(folder)
+	folder.AddRef(v, id.Organizes, true)
+	srv.ns0().Objects().AddRef(folder, id.Organizes, true)
+	clear(p.called)
+
+	t.Run("Browse into the application", func(t *testing.T) {
+		svc := &ViewService{srv: srv}
+		var resp ua.Response
+		assert.Empty(t, call(func() {
+			resp, _ = svc.Browse(lockedCtx(srv), nil, &ua.BrowseRequest{RequestHeader: hdr, NodesToBrowse: []*ua.BrowseDescription{{
+				NodeID: folder.ID(), BrowseDirection: ua.BrowseDirectionForward,
+				ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences), IncludeSubtypes: true, ResultMask: uint32(ua.BrowseResultMaskAll),
+			}}}, 1)
+		}))
+		require.Len(t, resp.(*ua.BrowseResponse).Results[0].References, 1)
+	})
+
+	t.Run("AddNodes of a type of the application", func(t *testing.T) {
+		typ := NewFolderNode(ua.NewStringNodeID(p.ID(), "T"), "T")
+		typ.SetNodeClass(ua.NodeClassObjectType)
+		require.NoError(t, typ.SetAttribute(ua.AttributeIDIsAbstract, DataValueFromValue(false)))
+		typ.AddRef(srv.Node(ua.NewNumericNodeID(0, id.BaseObjectType)), id.HasSubtype, false)
+		p.addNode(typ)
+		clear(p.called)
+		svc := &NodeManagementService{srv: srv}
+		var resp ua.Response
+		assert.Empty(t, call(func() {
+			resp, _ = svc.AddNodes(lockedCtx(srv), nil, &ua.AddNodesRequest{RequestHeader: hdr, NodesToAdd: []*ua.AddNodesItem{{
+				ParentNodeID:       ua.NewExpandedNodeID(folder.ID(), "", 0),
+				ReferenceTypeID:    ua.NewNumericNodeID(0, id.Organizes),
+				RequestedNewNodeID: ua.NewExpandedNodeID(ua.NewStringNodeID(own.ID(), "typed"), "", 0),
+				BrowseName:         &ua.QualifiedName{NamespaceIndex: own.ID(), Name: "typed"},
+				NodeClass:          ua.NodeClassObject,
+				TypeDefinition:     ua.NewExpandedNodeID(typ.ID(), "", 0),
+			}}}, 1)
+		}))
+		require.Equal(t, ua.StatusOK, resp.(*ua.AddNodesResponse).Results[0].StatusCode)
+	})
+
+	t.Run("BrowseNext into the application", func(t *testing.T) {
+		svc := &ViewService{srv: srv}
+		var resp ua.Response
+		assert.Empty(t, call(func() {
+			resp, _ = svc.Browse(lockedCtx(srv), nil, &ua.BrowseRequest{RequestHeader: hdr, RequestedMaxReferencesPerNode: 1, NodesToBrowse: []*ua.BrowseDescription{{
+				NodeID: folder.ID(), BrowseDirection: ua.BrowseDirectionForward,
+				ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences), IncludeSubtypes: true, ResultMask: uint32(ua.BrowseResultMaskAll),
+			}}}, 1)
+		}))
+		cp := resp.(*ua.BrowseResponse).Results[0].ContinuationPoint
+		require.NotEmpty(t, cp)
+		assert.Empty(t, call(func() {
+			resp, _ = svc.BrowseNext(lockedCtx(srv), nil, &ua.BrowseNextRequest{RequestHeader: hdr, ContinuationPoints: [][]byte{cp}}, 1)
+		}))
+		require.Len(t, resp.(*ua.BrowseNextResponse).Results[0].References, 1)
+	})
+
+	t.Run("DeleteNodes referenced by the application", func(t *testing.T) {
+		gone := NewFolderNode(ua.NewStringNodeID(own.ID(), "gone"), "gone")
+		own.AddNode(gone)
+		folder.AddRef(gone, id.Organizes, true)
+		v.AddRef(gone, id.Organizes, true)
+		gone.AddRef(v, id.Organizes, false)
+		clear(p.called)
+		svc := &NodeManagementService{srv: srv}
+		var resp ua.Response
+		assert.Empty(t, call(func() {
+			resp, _ = svc.DeleteNodes(lockedCtx(srv), nil, &ua.DeleteNodesRequest{RequestHeader: hdr, NodesToDelete: []*ua.DeleteNodesItem{{NodeID: gone.ID(), DeleteTargetReferences: true}}}, 1)
+		}))
+		require.Equal(t, ua.StatusOK, resp.(*ua.DeleteNodesResponse).Results[0])
+	})
+}
+
+// TestNameSpaceDecisionOvertaken: a Read or a Write that asked a NameSpace
+// of the application without the lock of the request is refused when the
+// session closed meanwhile.
+func TestNameSpaceDecisionOvertaken(t *testing.T) {
+	t.Parallel()
+	for _, write := range []bool{false, true} {
+		srv := newTestServer()
+		p, v := newProbedSpace(t, srv)
+		sess, hdr := activatedSession(t, srv)
+		var once sync.Once
+		p.during = func(string) { once.Do(func() { _ = srv.CloseSession(sess.ID) }) }
+		svc := &AttributeService{srv: srv}
+		srv.serviceMu.Lock()
+		var st ua.StatusCode
+		if write {
+			resp, err := svc.Write(lockedCtx(srv), nil, &ua.WriteRequest{RequestHeader: hdr, NodesToWrite: []*ua.WriteValue{{
+				NodeID: v.ID(), AttributeID: ua.AttributeIDDisplayName, Value: DataValueFromValue(ua.NewLocalizedText("x")),
+			}}}, 1)
+			require.NoError(t, err)
+			st = resp.(*ua.WriteResponse).Results[0]
+		} else {
+			resp, err := svc.Read(lockedCtx(srv), nil, &ua.ReadRequest{RequestHeader: hdr, NodesToRead: []*ua.ReadValueID{{NodeID: v.ID(), AttributeID: ua.AttributeIDDisplayName}}}, 1)
+			require.NoError(t, err)
+			st = resp.(*ua.ReadResponse).Results[0].Status
+		}
+		srv.serviceMu.Unlock()
+		require.NotEqual(t, ua.StatusOK, st, "write %v", write)
+		require.Equal(t, "v", v.DisplayName().Text, "nothing written")
+		_ = srv.Close()
+	}
+}
+
+// TestRequestSpace: each method of a NameSpace of the application is called
+// without the lock of the request, and within outside it is called in place.
+func TestRequestSpace(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer()
+	defer func() { _ = srv.Close() }()
+	p, v := newProbedSpace(t, srv)
+	ctx := lockedCtx(srv)
+	r := inRequest(ctx, p)
+	require.IsType(t, requestSpace{}, r)
+	require.Equal(t, NameSpace(p), inRequest(context.Background(), p), "without the lock of a request")
+	require.Equal(t, NameSpace(srv.ns0()), inRequest(ctx, srv.ns0()), "of the server")
+	require.Equal(t, r, inRequest(ctx, r))
+
+	srv.serviceMu.Lock()
+	require.Equal(t, "urn:test:probed", r.Name())
+	require.Equal(t, p.ID(), r.ID())
+	r.SetID(p.ID())
+	require.NotNil(t, r.Objects())
+	require.Nil(t, r.Root())
+	require.Equal(t, v, r.Node(v.ID()))
+	require.Equal(t, int32(1), r.Attribute(v.ID(), ua.AttributeIDValue).Value.Value())
+	require.Equal(t, ua.StatusOK, r.SetAttribute(v.ID(), ua.AttributeIDValue, DataValueFromValue(int32(2))))
+	require.NotNil(t, r.Browse(&ua.BrowseDescription{NodeID: v.ID(), BrowseDirection: ua.BrowseDirectionBoth, ResultMask: uint32(ua.BrowseResultMaskAll)}))
+	added := NewFolderNode(ua.NewStringNodeID(p.ID(), "f"), "f")
+	require.Equal(t, added, r.AddNode(added))
+	require.Equal(t, ua.StatusGood, r.DeleteNode(added.ID()))
+	// Nested in outside, the lock is not let go twice.
+	outside(ctx, func(context.Context) { require.Equal(t, v, r.Node(v.ID())) })
+	srv.serviceMu.Unlock()
+	require.Empty(t, p.locked())
+}
+
+// TestOfApplication: the NodeIds the server asks a NameSpace of the
+// application for.
+func TestOfApplication(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer()
+	defer func() { _ = srv.Close() }()
+	other := ua.NewNumericNodeID(0, id.Server)
+	require.False(t, srv.ofApplication(other), "none added")
+	p, v := newProbedSpace(t, srv)
+	require.True(t, srv.ofApplication(v.ID()))
+	require.False(t, srv.ofApplication(other))
+	require.False(t, srv.ofApplication(nil))
+	require.False(t, srv.ofApplication(ua.NewNumericNodeID(p.ID()+1, 1)), "no such namespace")
+
+	ctx := lockedCtx(srv)
+	srv.serviceMu.Lock()
+	require.Equal(t, v, srv.nodeIn(ctx, v.ID()))
+	require.NotNil(t, srv.nodeIn(ctx, other))
+	called := false
+	free := func(srv *Server) func(context.Context) {
+		return func(context.Context) {
+			if called = srv.serviceMu.TryLock(); called {
+				srv.serviceMu.Unlock()
+			}
+		}
+	}
+	srv.outsideSpaces(ctx, free(srv))
+	srv.serviceMu.Unlock()
+	require.True(t, called, "the lock of the request is free")
+	require.Empty(t, p.locked())
+
+	// Without a NameSpace of the application, f is called with the lock.
+	plain := newTestServer()
+	defer func() { _ = plain.Close() }()
+	plain.serviceMu.Lock()
+	plain.outsideSpaces(lockedCtx(plain), free(plain))
+	plain.serviceMu.Unlock()
+	require.False(t, called)
+}

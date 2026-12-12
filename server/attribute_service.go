@@ -95,7 +95,9 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		}
 
 		// The Node the decision was about, not another that took its NodeId.
-		ns = bound.boundTo(ns, 0)
+		// A NameSpace of the application is asked without the lock of the
+		// request.
+		ns = inRequest(ctx, bound.boundTo(ns, 0))
 		if node := ns.Node(n.NodeID); node != nil {
 			if st := s.srv.checkAccessRestrictions(sc, node); st != ua.StatusOK {
 				results[i] = &ua.DataValue{
@@ -107,8 +109,19 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 		}
 
 		dv := readAttribute(ctx, ns, n.NodeID, n.AttributeID)
-		if s.srv.readsSession(n.NodeID, n.AttributeID) {
+		var reads bool
+		s.srv.outsideFor(ctx, n.NodeID, func(context.Context) { reads = s.srv.readsSession(n.NodeID, n.AttributeID) })
+		if reads {
 			s.srv.outsideAccess(ctx, func(ctx context.Context) { dv = s.srv.forSession(ctx, sess, ns, n.NodeID, n.AttributeID, dv) })
+		}
+
+		// A NameSpace of the application was asked without the lock of the
+		// request: the decision still holds after it.
+		if s.srv.ofApplication(n.NodeID) {
+			if st := s.srv.holdsUnlessDeleted(&bound, readPermission(n.AttributeID)); st != ua.StatusOK {
+				results[i] = &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: st}
+				continue
+			}
 		}
 
 		if n.IndexRange != "" {
@@ -643,8 +656,9 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			return ua.StatusBadNodeIDUnknown // Part 4 §5.11.4.4
 		}
 		// The write goes to the Node the decision was about, not to another
-		// that took its NodeId.
-		ns = bound.boundTo(ns, 0)
+		// that took its NodeId. A NameSpace of the application is asked
+		// without the lock of the request.
+		ns = inRequest(ctx, bound.boundTo(ns, 0))
 		node := ns.Node(n.NodeID)
 		// A Value a ValueWriter takes is written by the writer after the loop.
 		var writer ValueWriter
@@ -750,6 +764,20 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		}
 
 		remember()
+		// A NameSpace of the application was asked without the lock of the
+		// request: the decision still holds after it.
+		if s.srv.ofApplication(n.NodeID) {
+			st := s.srv.stillAsked(ctx, sess)
+			if st == ua.StatusOK {
+				st = s.srv.holdsUnlessDeleted(&bound, writePermission(n.AttributeID))
+			}
+			if st != ua.StatusOK {
+				if audit {
+					old[i] = nil // nothing was written
+				}
+				return st
+			}
+		}
 		if writer != nil {
 			if n.Value == nil {
 				return ua.StatusBadTypeMismatch

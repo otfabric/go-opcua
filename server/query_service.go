@@ -163,8 +163,44 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 		}, nil
 	}
 
-	// Validate each NodeTypeDescription and build the parsing results.
+	// Validate each NodeTypeDescription and build the parsing results. A
+	// NameSpace of the application is asked, here and for the data sets,
+	// without the lock of the request.
 	parsing := make([]*ua.ParsingResult, len(req.NodeTypes))
+	s.srv.outsideSpaces(ctx, func(context.Context) { s.parse(req, parsing) })
+
+	resp := &ua.QueryFirstResponse{
+		ResponseHeader:  responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
+		ParsingResults:  parsing,
+		FilterResult:    filterResult,
+		DiagnosticInfos: []*ua.DiagnosticInfo{},
+	}
+
+	// Apply MaxDataSetsToReturn and spill the overflow into a continuation.
+	// A limit above the largest int is no limit, where int has 32 bits
+	// too.
+	var ok bool
+	s.srv.outsideSpaces(ctx, func(context.Context) {
+		resp.ContinuationPoint, resp.QueryDataSets, ok = s.page(scope, s.begin(sess), queryContinuation{
+			filter: req.Filter,
+			view:   view,
+			max:    intOfUint32(req.MaxDataSetsToReturn),
+			left:   s.scan(req, parsing),
+		}, false)
+	})
+	if !ok {
+		// No room for the nodes left: "Not enough memory to complete the
+		// operation" (Part 4 Table 178).
+		s.srv.limitHit(limContinuationPointRejected, "", 1)
+		return nil, ua.StatusBadOutOfMemory
+	}
+
+	return resp, nil
+}
+
+// parse validates the NodeTypeDescriptions of req and sets parsing, the
+// ParsingResult of each.
+func (s *QueryService) parse(req *ua.QueryFirstRequest, parsing []*ua.ParsingResult) {
 	for k, ntd := range req.NodeTypes {
 		pr := &ua.ParsingResult{
 			StatusCode:          ua.StatusGood,
@@ -192,32 +228,6 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 		}
 		parsing[k] = pr
 	}
-
-	resp := &ua.QueryFirstResponse{
-		ResponseHeader:  responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
-		ParsingResults:  parsing,
-		FilterResult:    filterResult,
-		DiagnosticInfos: []*ua.DiagnosticInfo{},
-	}
-
-	// Apply MaxDataSetsToReturn and spill the overflow into a continuation.
-	// A limit above the largest int is no limit, where int has 32 bits
-	// too.
-	var ok bool
-	resp.ContinuationPoint, resp.QueryDataSets, ok = s.page(scope, s.begin(sess), queryContinuation{
-		filter: req.Filter,
-		view:   view,
-		max:    intOfUint32(req.MaxDataSetsToReturn),
-		left:   s.scan(req, parsing),
-	}, false)
-	if !ok {
-		// No room for the nodes left: "Not enough memory to complete the
-		// operation" (Part 4 Table 178).
-		s.srv.limitHit(limContinuationPointRejected, "", 1)
-		return nil, ua.StatusBadOutOfMemory
-	}
-
-	return resp, nil
 }
 
 // isTypeNode reports whether id is an ObjectType or VariableType of the
@@ -397,9 +407,10 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 	if err != nil {
 		return &ua.Variant{}
 	}
-	ns = bound.boundTo(ns, 0)
-	// A value function of the application is called without the lock of the
-	// request (readAttribute); the decision is checked after it.
+	ns = inRequest(scope.ctx, bound.boundTo(ns, 0))
+	// A NameSpace or a value function of the application is called without
+	// the lock of the request (readAttribute); the decision is checked after
+	// it.
 	dv := s.srv.forSession(scope.ctx, scope.sess, ns, target, attr, readAttribute(scope.ctx, ns, target, attr))
 	if st := s.srv.holdsUnlessDeleted(&bound, readPermission(attr)); st != ua.StatusOK {
 		return ua.MustVariant(st)
@@ -508,7 +519,9 @@ func (s *QueryService) QueryNext(ctx context.Context, sc *uasc.SecureChannel, r 
 
 	scope := s.srv.queryScope(ctx, sc, sess)
 	scope.view = scope.views.of(cont.view)
-	cp, sets, _ := s.page(scope, cps, cont, true)
+	var cp []byte
+	var sets []*ua.QueryDataSet
+	s.srv.outsideSpaces(ctx, func(context.Context) { cp, sets, _ = s.page(scope, cps, cont, true) })
 	return &ua.QueryNextResponse{
 		ResponseHeader:           responseHeader(req.RequestHeader.RequestHandle, ua.StatusOK),
 		QueryDataSets:            sets,

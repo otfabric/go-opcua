@@ -1,5 +1,43 @@
 # go-opcua Releases
 
+## v1.66.0
+
+**Date:** 2026-12-12
+**Previous release:** v1.65.0
+
+A `NameSpace` of the application is asked by the services Read, Write, Browse,
+BrowseNext, TranslateBrowsePathsToNodeIds, QueryFirst, QueryNext, AddNodes and
+DeleteNodes without the locks of the server
+([design](docs/design/callback-isolation.md) §8, WS4b). See
+[upgrading](docs/upgrading.md#to-v1660).
+
+### Breaking
+
+- `NameSpace`: these services call the methods of a `NameSpace` of the application
+  (`Node`, `Attribute`, `SetAttribute`, `Browse`, `AddNode`, `DeleteNode` and the
+  others) while the requests of other sessions are served: for the Nodes of the
+  operation, the types, References and targets it follows, and the checks of access,
+  which then also run without the lock with the AccessController of this module. A
+  `NameSpace` of the application is called concurrently for different sessions, as a
+  value function already was. What a Read or a Write decided is checked again after
+  it; a decision that a change overtook is refused. A Write of its Value still holds
+  the lock of the Value of the Node, if it has one, until its `SetAttribute` returns.
+  While such a `NameSpace` is added, the References of Browse, a path of
+  TranslateBrowsePathsToNodeIds and the data sets of a Query are followed without the
+  lock.
+
+### Tests
+
+- `TestNameSpaceOffRequests` (`server`): each of these services asks a `NameSpace` of
+  the application nothing with the lock of the request, also for References, a type
+  and deleted References that lead into it from a Node of the server.
+- `TestNameSpaceDecisionOvertaken` (`server`): a Read and a Write whose session closed
+  while the `NameSpace` answered are refused, and nothing is written.
+- `TestRequestSpace`, `TestOfApplication` (`server`): every method of the `NameSpace`
+  is called without the lock, also nested in another call without it.
+
+---
+
 ## v1.65.0
 
 **Date:** 2026-12-12

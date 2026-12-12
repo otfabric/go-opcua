@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.66.0
+
+| Change | What to do |
+|---|---|
+| server: a `NameSpace` of the application is called by Read, Write, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, AddNodes and DeleteNodes while other sessions are served | Guard the state of the `NameSpace` for concurrent calls of different sessions, as for a `ValueFunc` |
+
 ## To v1.65.0
 
 | Change | What to do |

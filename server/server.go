@@ -93,6 +93,9 @@ type Server struct {
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
 	nsView atomic.Pointer[[]NameSpace]
+	// appSpaces is set once a NameSpace of the application is added: the
+	// checks of access then ask it for Nodes (outsideAccess).
+	appSpaces atomic.Bool
 	// permGen is the generation of the permissions that decisions are bound
 	// to (decision_binding.go).
 	permGen atomic.Uint64
@@ -972,6 +975,9 @@ func (s *Server) addNamespace(ns NameSpace) (int, bool) {
 		return -1, false
 	}
 	ns.SetID(uint16(len(s.namespaces)))
+	if !ownNamespace(ns) {
+		s.appSpaces.Store(true)
+	}
 	s.namespaces = append(slices.Clip(s.namespaces), ns)
 	s.publishNamespaces()
 	s.raiseUrisVersion()

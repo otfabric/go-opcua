@@ -99,7 +99,12 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 			// §5.9.2.2).
 			result = &ua.BrowseResult{StatusCode: ua.StatusBadNodeNotInView}
 		}
-		cp, refs, ok := s.page(ctx, cps, sc, sess, in.of(view), browseContinuation{node: br.NodeID, of: of, view: view, refs: result.References, max: maxRefs, mask: br.ResultMask}, false)
+		var cp []byte
+		var refs []*ua.ReferenceDescription
+		var ok bool
+		s.srv.outsideSpaces(ctx, func(context.Context) {
+			cp, refs, ok = s.page(ctx, cps, sc, sess, in.of(view), browseContinuation{node: br.NodeID, of: of, view: view, refs: result.References, max: maxRefs, mask: br.ResultMask}, false)
+		})
 		if !ok {
 			// No room for the References left: "The operation could not
 			// be processed because all continuation points have been
@@ -128,12 +133,19 @@ func (s *ViewService) browseBound(ctx context.Context, sc *uasc.SecureChannel, s
 		// (Part 4 §5.9.2.4: Bad_NodeIdUnknown).
 		return nil, nodeRef{}, ua.StatusBadNodeIDUnknown
 	}
-	if st := s.checkBrowseDescription(br); st != ua.StatusOK {
+	// The References are those of the Node the decision was about, read
+	// while the decision was to hold. A NameSpace of the application, of the
+	// Node, its ReferenceType or the targets, is asked without the lock of
+	// the request.
+	var result *ua.BrowseResult
+	s.srv.outsideSpaces(ctx, func(context.Context) {
+		if st = s.checkBrowseDescription(br); st == ua.StatusOK {
+			result = inRequest(ctx, bound.boundTo(ns, 0)).Browse(br)
+		}
+	})
+	if st != ua.StatusOK {
 		return nil, nodeRef{}, st
 	}
-	// The References are those of the Node the decision was about, read
-	// while the decision was to hold.
-	result := bound.boundTo(ns, 0).Browse(br)
 	if st := s.srv.holds(&bound, ua.PermissionTypeBrowse); st != ua.StatusOK {
 		return nil, nodeRef{}, st
 	}
@@ -241,7 +253,7 @@ func (s *Server) boundBrowseAccess(ctx context.Context, sc *uasc.SecureChannel, 
 // request: the callers bind the decision (bindDecision) and check that it
 // still holds afterwards. No caller holds another lock of the server.
 func (s *Server) browseAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) (st ua.StatusCode) {
-	if s.asksApplication() {
+	if s.asksApplication() || s.ofApplication(node) {
 		s.outsideAccess(ctx, func(ctx context.Context) {
 			st = s.checkBrowse(ctx, sess, node, func() ua.StatusCode { return s.browseRestricted(sc, node) })
 		})
@@ -418,7 +430,9 @@ func (s *ViewService) next(ctx context.Context, cps *cpRequest[browseContinuatio
 		return &ua.BrowseResult{StatusCode: ua.StatusBadNodeNotInView}
 	}
 	res := &ua.BrowseResult{StatusCode: ua.StatusGood}
-	res.ContinuationPoint, res.References, _ = s.page(ctx, cps, sc, sess, in, cont, true)
+	s.srv.outsideSpaces(ctx, func(context.Context) {
+		res.ContinuationPoint, res.References, _ = s.page(ctx, cps, sc, sess, in, cont, true)
+	})
 	return res
 }
 
@@ -649,7 +663,10 @@ func (s *ViewService) translatePath(ctx context.Context, sc *uasc.SecureChannel,
 	w := s.srv.newPathWalk(nil)
 	w.start, _ = bound.node(0)
 	w.seen = func(id *ua.NodeID, n *Node) bool { return s.pathSees(ctx, sc, sess, id, n) }
-	targets, st := w.targets(bp.StartingNode, bp.RelativePath)
+	// A NameSpace of the application on the path is asked without the lock
+	// of the request.
+	var targets []*ua.BrowsePathTarget
+	s.srv.outsideSpaces(ctx, func(context.Context) { targets, st = w.targets(bp.StartingNode, bp.RelativePath) })
 	// The path was followed while the decision about its start was to hold.
 	if hst := s.srv.holds(&bound, ua.PermissionTypeBrowse); hst != ua.StatusOK {
 		return &ua.BrowsePathResult{StatusCode: hst}
