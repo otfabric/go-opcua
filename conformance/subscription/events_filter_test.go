@@ -101,6 +101,19 @@ func (r *eventRig) collectUntil(sentinelHandle uint32, sentinel any) map[uint32]
 	return got
 }
 
+// publishedEvents returns the events of the first Publish response that has any:
+// a keep-alive may be answered before an emitted event reached the queue of
+// the MonitoredItem.
+func publishedEvents(t *testing.T, c *opcua.Client) []*ua.EventFieldList {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		if evs := eventsOf(publish(t, c)); len(evs) > 0 {
+			return evs
+		}
+	}
+	return nil
+}
+
 func eventSetup(t *testing.T) (*testutil.Fixture, string) {
 	t.Helper()
 	srv, url := newServer(t, testutil.AdminRoles())
@@ -133,7 +146,7 @@ func TestEvents_SelectClauses(t *testing.T) {
 		Fields:     map[string]*ua.Variant{"AlarmLevel": ua.MustVariant(float64(98.6))},
 	})
 
-	evs := eventsOf(publish(t, rig.c))
+	evs := publishedEvents(t, rig.c)
 	require.Len(t, evs, 1)
 	require.Equal(t, uint32(1), evs[0].ClientHandle)
 	got := evs[0].EventFields
@@ -444,7 +457,7 @@ func TestEvents_SelectClauseResults(t *testing.T) {
 		ua.StatusOK, ua.StatusOK, ua.StatusOK,
 	}, efr.SelectClauseResults)
 	rig.emit(&server.BaseEvent{Severity: 10, SourceName: "pump"})
-	evs := eventsOf(publish(t, rig.c))
+	evs := publishedEvents(t, rig.c)
 	require.Len(t, evs, 1)
 	for i, want := range []any{nil, nil, nil, nil, nil, nil, nil, "um", uint16(10)} {
 		require.Equal(t, want, evs[0].EventFields[i].Value(), "field %d", i)
@@ -656,12 +669,12 @@ func TestEvents_FanOutAcrossSessions(t *testing.T) {
 
 	a.emit(&server.BaseEvent{Severity: 321, Message: ua.NewLocalizedText("fan-out"), SourceName: "src"})
 
-	ea := eventsOf(publish(t, a.c))
+	ea := publishedEvents(t, a.c)
 	require.Len(t, ea, 1)
 	require.Equal(t, uint32(1), ea[0].ClientHandle)
 	require.Equal(t, uint16(321), ea[0].EventFields[0].Value())
 
-	eb := eventsOf(publish(t, b.c))
+	eb := publishedEvents(t, b.c)
 	require.Len(t, eb, 1)
 	require.Equal(t, uint32(2), eb[0].ClientHandle)
 	require.Equal(t, "fan-out", eb[0].EventFields[0].Value().(*ua.LocalizedText).Text)

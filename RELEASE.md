@@ -37,7 +37,8 @@ DeleteNodes without the locks of the server
   is called without the lock, also nested in another call without it.
 - `TestLoggerLevelSnapshot` (`internal/callback`) no longer fails when the lane takes
   the first level snapshot before the test's second call; `TestAuditSink_CloseSession`
-  (`server`) waits for the SessionObserver, which is called after the event.
+  (`server`) waits for the SessionObserver, which is called after the event; the event
+  tests of `conformance/subscription` publish until the emitted event arrives, not once.
 
 ---
 
