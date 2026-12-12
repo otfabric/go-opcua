@@ -189,10 +189,10 @@ func (s *ViewService) boundBrowseNodeAccess(ctx context.Context, sc *uasc.Secure
 	bound := s.srv.bindDecision(sess, ua.PermissionTypeBrowse, node)
 	if !s.srv.asksApplication() {
 		st := s.srv.browseAccess(ctx, sc, sess, node)
-		if st != ua.StatusOK {
-			return st, bound
+		if st == ua.StatusOK {
+			st = s.srv.holds(&bound, ua.PermissionTypeBrowse)
 		}
-		return s.srv.holds(&bound, ua.PermissionTypeBrowse), bound
+		return st, bound
 	}
 	var st ua.StatusCode
 	s.srv.outsideAccess(ctx, func(ctx context.Context) {
@@ -648,22 +648,25 @@ func (s *ViewService) translatePath(ctx context.Context, sc *uasc.SecureChannel,
 	// the Nodes the decisions about them were.
 	w := s.srv.newPathWalk(nil)
 	w.start, _ = bound.node(0)
-	w.seen = func(id *ua.NodeID, n *Node) bool {
-		b := s.srv.bindDecision(sess, ua.PermissionTypeBrowse, id)
-		if bn, tracked := b.node(0); tracked && bn != n {
-			return false
-		}
-		if s.browseAccess(ctx, sc, sess, id) != ua.StatusOK {
-			return false
-		}
-		return s.srv.holds(&b, ua.PermissionTypeBrowse) == ua.StatusOK
-	}
+	w.seen = func(id *ua.NodeID, n *Node) bool { return s.pathSees(ctx, sc, sess, id, n) }
 	targets, st := w.targets(bp.StartingNode, bp.RelativePath)
 	// The path was followed while the decision about its start was to hold.
 	if hst := s.srv.holds(&bound, ua.PermissionTypeBrowse); hst != ua.StatusOK {
 		return &ua.BrowsePathResult{StatusCode: hst}
 	}
 	return &ua.BrowsePathResult{StatusCode: st, Targets: targets}
+}
+
+// pathSees reports whether the session may follow a path of
+// TranslateBrowsePathsToNodeIds through n, the Node of id the path found:
+// the decision is bound to n, and refused when n is no longer the Node of id
+// or a change overtook it.
+func (s *ViewService) pathSees(ctx context.Context, sc *uasc.SecureChannel, sess *session, id *ua.NodeID, n *Node) bool {
+	b := s.srv.bindDecision(sess, ua.PermissionTypeBrowse, id)
+	if bn, tracked := b.node(0); tracked && bn != n {
+		return false
+	}
+	return s.browseAccess(ctx, sc, sess, id) == ua.StatusOK && s.srv.holds(&b, ua.PermissionTypeBrowse) == ua.StatusOK
 }
 
 // RegisterNodes implements the OPC UA RegisterNodes service.

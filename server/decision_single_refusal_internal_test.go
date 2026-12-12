@@ -71,3 +71,14 @@ func TestMayReceiveEventOvertaken(t *testing.T) {
 	ac.events = func(*Session) { s.permissionsChanged() }
 	require.False(t, s.mayReceiveEvent(context.Background(), sess, channelsec.Security{}, et, src, false))
 }
+
+// TestPathSeesReplacedNode: a path that found a Node replaced since under its
+// NodeId is not followed through it.
+func TestPathSeesReplacedNode(t *testing.T) {
+	s, ns, sess, _, _ := decisionServer(t, &hookController{})
+	v := ns.AddNewVariableStringNode("path_node", int32(0))
+	svc := &ViewService{srv: s}
+	require.True(t, svc.pathSees(context.Background(), nil, sess, v.ID(), v))
+	stale := NewVariableNode(v.ID(), "path_node", int32(0))
+	require.False(t, svc.pathSees(context.Background(), nil, sess, v.ID(), stale))
+}

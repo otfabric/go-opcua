@@ -151,11 +151,9 @@ func (s *MethodService) authorizeCall(ctx context.Context, sess *session, sc *ua
 	if st != ua.StatusOK {
 		return mctx, done, bound, st
 	}
-	st = s.srv.holds(&bound, ua.PermissionTypeCall)
-	if st == ua.StatusOK && sess != nil && !sameRoles(sess.currentRoles(), caller.Roles) {
-		st = ua.StatusBadUserAccessDenied
-	}
-	if st != ua.StatusOK {
+	// The Roles of the caller were read after bound was taken: a change of
+	// them is a change of the Roles generation bound holds.
+	if st = s.srv.holds(&bound, ua.PermissionTypeCall); st != ua.StatusOK {
 		done()
 		return mctx, noDone, bound, st
 	}
