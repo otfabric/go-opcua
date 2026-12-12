@@ -376,6 +376,16 @@ func (s *SecureChannel) getActiveChannelInstance() (*channelInstance, error) {
 	return s.activeInstance, nil
 }
 
+// deliver hands msg to the handler h. Its channel holds one message; an
+// error delivered earlier without ending the request may still be there.
+func (s *SecureChannel) deliver(h pendingRequest, msg *MessageBody) {
+	select {
+	case h.ch <- msg:
+	default:
+		s.log.Warn("unexpected state: channel write should always succeed", "channel_id", s.c.ID(), "request_id", msg.RequestID)
+	}
+}
+
 // receiveFault, set by tests only, is called for each chunk received: it
 // stands in for a fault on the receive goroutine.
 var receiveFault atomic.Pointer[func(*SecureChannel)]
@@ -472,12 +482,7 @@ func (s *SecureChannel) dispatcher() {
 
 			s.log.Debug("sending to handler", "channel_id", s.c.ID(), "request_id", msg.RequestID, "type", fmt.Sprintf("%T", msg.body))
 			h.opts.Notify(msg.Response())
-			select {
-			case h.ch <- msg:
-			default:
-				// this should never happen since the chan is of size one
-				s.log.Warn("unexpected state: channel write should always succeed", "channel_id", s.c.ID(), "request_id", msg.RequestID)
-			}
+			s.deliver(h, msg)
 
 			if isOpenResp {
 				// Wait for the open() that sent this request to finish

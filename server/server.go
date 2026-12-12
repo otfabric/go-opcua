@@ -260,6 +260,13 @@ type Server struct {
 	roleSet *RoleSet
 }
 
+// stopAt calls testStop, which only tests set.
+func (s *serverConfig) stopAt(what string, n *ua.NodeID) {
+	if s.testStop != nil {
+		s.testStop(what, n)
+	}
+}
+
 type serverConfig struct {
 	addrSpace addressSpaceConfig // model change and namespace defaults
 	// serialRequests: WithParallelSessions(false).

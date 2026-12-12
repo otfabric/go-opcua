@@ -141,9 +141,7 @@ func (ns *MapNamespace) SetID(id uint16) {
 
 func (ns *MapNamespace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 	ns.srv.cfg.logger.Debug("browse request", "node_id", bd.NodeID, "result_mask", bd.ResultMask)
-	if stop := ns.srv.cfg.testStop; stop != nil {
-		stop("browse request", bd.NodeID)
-	}
+	ns.srv.cfg.stopAt("browse request", bd.NodeID)
 	ns.Mu.RLock()
 	_, ok := ns.Data[bd.NodeID.StringID()]
 	keys := slices.Collect(maps.Keys(ns.Data))
