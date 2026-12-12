@@ -203,29 +203,35 @@ func TestSessionMultipleClose(t *testing.T) {
 	require.NoError(t, <-closed)
 }
 
-// TestSessionMultipleSerialMethod: a Method of RegisterSerialMethod is
-// called while no request of another session is handled.
+// TestSessionMultipleSerialMethod: while a Method of RegisterSerialMethod
+// runs, the requests of other sessions are handled, and another call of the
+// Method is refused at once with Bad_TooManyOperations; once the handler
+// returned, the Method is called again.
 func TestSessionMultipleSerialMethod(t *testing.T) {
 	t.Parallel()
 	ss := newSessionsServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	var calls atomic.Int32
 	ss.srv.RegisterSerialMethod(ss.obj.ID(), ss.block, func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		close(ss.entered)
-		<-ss.release
+		if calls.Add(1) == 1 {
+			close(ss.entered)
+			<-ss.release
+		}
 		return nil, ua.StatusOK
 	})
 	slow, other := ss.connect(t, ctx), ss.connect(t, ctx)
 	called := ss.callBlock(t, ctx, slow)
-	held := ss.read(ctx, other)
-	select {
-	case err := <-held:
-		t.Fatalf("the other session was served during the serial Method: %v", err)
-	case <-time.After(100 * time.Millisecond):
-	}
+	require.NoError(t, <-ss.read(ctx, other), "the other session is served during the serial Method")
+	res, err := other.Call(ctx, &ua.CallMethodRequest{ObjectID: ss.obj.ID(), MethodID: ss.block})
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadTooManyOperations, res.StatusCode)
 	ss.unblock()
 	require.Equal(t, ua.StatusOK, <-called)
-	require.NoError(t, <-held)
+	res, err = other.Call(ctx, &ua.CallMethodRequest{ObjectID: ss.obj.ID(), MethodID: ss.block})
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+	require.EqualValues(t, 2, calls.Load())
 }
 
 func TestRequestOrder(t *testing.T) {

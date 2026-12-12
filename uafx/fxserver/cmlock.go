@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/modulemethod"
 	"github.com/otfabric/go-opcua/internal/nodeids"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -95,7 +96,7 @@ func (c *ConnectionManager) buildLock(p *projector, obj *server.Node, sid string
 			return err
 		}
 		*m.at = n.ID()
-		c.srv.RegisterAuditedMethod(lk.ID(), n.ID(), m.handler(c.setHandler(s.key, m.f)), nil)
+		modulemethod.RegisterAudited(c.srv, lk.ID(), n.ID(), m.handler(c.setHandler(s.key, m.f)), nil)
 	}
 	return nil
 }

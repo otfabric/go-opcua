@@ -16,10 +16,14 @@ import (
 
 // TestModuleMethodsAreSerial: the Methods this module provides change state
 // the services share, so none of them may be registered with RegisterMethod,
-// whose handlers run while other sessions are served.
+// whose handlers run while other sessions are served. Those of the package
+// server, of the GDS and of UAFX are called with the lock of the requests
+// (registerModuleMethod, modulemethod.Register): they may not be registered
+// with RegisterSerialMethod or RegisterAuditedMethod either, which are not.
 func TestModuleMethodsAreSerial(t *testing.T) {
 	t.Parallel()
 	serial := 0
+	locked := map[string]bool{".": true, "../gds": true, "../uafx": true}
 	for _, dir := range []string{".", "../gds", "../uafx", "../pubsub"} {
 		require.NoError(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -40,7 +44,12 @@ func TestModuleMethodsAreSerial(t *testing.T) {
 					return true
 				}
 				switch sel.Sel.Name {
-				case "RegisterSerialMethod":
+				case "registerModuleMethod", "registerAuditedModuleMethod", "Register", "RegisterAudited":
+					serial++
+				case "RegisterSerialMethod", "RegisterAuditedMethod":
+					if locked[dir] {
+						t.Errorf("%s: use registerModuleMethod, registerAuditedModuleMethod or modulemethod.Register", fset.Position(call.Pos()))
+					}
 					serial++
 				case "RegisterMethod":
 					t.Errorf("%s: use RegisterSerialMethod", fset.Position(call.Pos()))

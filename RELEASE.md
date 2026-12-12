@@ -1,5 +1,44 @@
 # go-opcua Releases
 
+## v1.63.0
+
+**Date:** 2026-12-12
+**Previous release:** v1.62.0
+
+A Method of `RegisterSerialMethod` or `RegisterAuditedMethod` runs while the requests of
+other sessions are handled, one call of the Method at a time
+([design](docs/design/callback-isolation.md) §8.4, decision Q2, WS4b). See
+[upgrading](docs/upgrading.md#to-v1630).
+
+### Breaking
+
+- `Server.RegisterSerialMethod` and `Server.RegisterAuditedMethod`: the handler is no longer
+  called with the lock of the requests, so Writes, AddNodes and the calls of other Methods
+  of other sessions run meanwhile. One call of the Method runs at a time: the reservation
+  is taken when the call is admitted and held until the handler returned, also when the
+  handler was replaced meanwhile. Another call of the Method, also one the handler makes
+  itself, is refused at once with `Bad_TooManyOperations` instead of waiting. A handler
+  that relied on no other request running meanwhile guards that state itself.
+
+### Changed
+
+- `Server.RegisterMethod` registers its handler as is; it is still called without the lock
+  of the requests and concurrently for different sessions.
+- The Methods of the modules of this module (push management, PubSub, RoleSet, files,
+  alarms, server Methods, the GDS, UAFX) and those of `FileObject.RegisterFileMethod` are
+  still called with the lock of the requests, as before; LIMITATIONS.md lists them.
+
+### Tests
+
+- `TestSessionMultipleSerialMethod` (`server`): another session reads and calls while a
+  serial Method runs; its call of the same Method is refused with `Bad_TooManyOperations`,
+  and succeeds once the handler returned.
+- `TestSerialMethodReservation` (`server`): the reservation holds across a replaced
+  handler, is released by a handler that panics, and is not taken by `RegisterMethod` or
+  the Methods of the modules.
+
+---
+
 ## v1.62.0
 
 **Date:** 2026-12-12

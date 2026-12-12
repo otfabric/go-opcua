@@ -100,7 +100,7 @@ func (s *Server) restrictSKSMethods(methods []uint32) {
 // if it changed. None of these Methods has a key among its arguments. A Method of
 // the keys alone works on a closed service too; see change.
 func (h *SecurityKeyService) method(n *Node, method uint32, f MethodHandler) {
-	h.srv.RegisterAuditedMethod(n.ID(), ua.NewNumericNodeID(0, method), func(ctx context.Context, obj, mid *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	h.srv.registerAuditedModuleMethod(n.ID(), ua.NewNumericNodeID(0, method), func(ctx context.Context, obj, mid *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		out, st := f(ctx, obj, mid, args)
 		h.srv.notePubSub(ctx)
 		return out, st

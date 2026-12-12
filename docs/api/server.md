@@ -2105,7 +2105,7 @@ Read is the Read Method (OPC 10000-20 §4.2.4): up to length bytes from the posi
 func (f *FileObject) RegisterFileMethod(objectID, methodID *ua.NodeID, name string, handler MethodHandler)
 ```
 
-RegisterFileMethod is [Server.RegisterSerialMethod](#func-server-registerserialmethod) of the Method of FileType name of the file, for one that the caller serves itself ([Server.NewFile](#func-server-newfile)), with the audit events of the Methods that write the file: Open for writing, Write, and Close of a handle that was opened for writing report an AuditUpdateMethodEventType event (Part 4 §6.5.9), also for a call that the Call service refuses. The Data of a Write is null in the event. handler is the handler of the Method; nil is that of [FileObject.Method](#func-fileobject-method).
+RegisterFileMethod registers the Method of FileType name of the file, for one that the caller serves itself ([Server.NewFile](#func-server-newfile)). Its handler is called as the Methods of the files of this module are: one call at a time, while the requests of other sessions wait, so it must return promptly. It reports the audit events of the Methods that write the file: Open for writing, Write, and Close of a handle that was opened for writing report an AuditUpdateMethodEventType event (Part 4 §6.5.9), also for a call that the Call service refuses. The Data of a Write is null in the event. handler is the handler of the Method; nil is that of [FileObject.Method](#func-fileobject-method).
 
 #### func (FileObject) SetPosition
 
@@ -5020,7 +5020,9 @@ WithParallelSessions sets whether the requests of different sessions are handled
 
 The [AccessController](#type-accesscontroller) and the \[Guard]s of the services are called while the requests of other sessions are handled: Read, Write, Call, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, HistoryRead, HistoryUpdate, the NodeManagement services, the MonitoredItem services and Publish. What a decision was made for (the session, its user and Roles, the permissions, the Nodes and the handler of a Method) is checked again before the operation is carried out; an operation whose decision a change overtook is refused, not decided again.
 
-Some application code is still called while other sessions wait, and must return promptly: a Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod); the value function of a Variable that a client writes or queries; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value; the [SessionObserver](#type-sessionobserver).
+A Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod) or [Server.RegisterAuditedMethod](#func-server-registerauditedmethod) is called while the requests of other sessions are handled too, one call of the Method at a time: another call of it is refused with Bad\_TooManyOperations while the handler runs.
+
+Some application code is still called while other sessions wait, and must return promptly: the Methods of [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod); the value function of a Variable that a client writes or queries; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value; the [SessionObserver](#type-sessionobserver).
 
 WithParallelSessions(false) restores the behaviour of v1.42 and earlier: one goroutine handles the requests of every session in turn.
 
@@ -6775,6 +6777,11 @@ type Server struct {
 
 	// methods stores registered server-side method handlers keyed by "objectID\x00methodID".
 
+	// methodKinds holds how the handler of each key of methods is called
+	// (methodKind), and methodBusy the keys of the serial Methods whose
+	// handler runs: the reservation of the Method, taken when its call is
+	// admitted and released when the handler returned. Guarded by mu.
+
 	// methodGens holds, by the key of methods, the generation of the
 	// registration of each handler: a new one when the handler is
 	// registered or replaced (noteMethodLocked), none once it is
@@ -7461,7 +7468,7 @@ The handler may be called concurrently for different sessions, and while request
 func (s *Server) RegisterSerialMethod(objectID, methodID *ua.NodeID, handler MethodHandler)
 ```
 
-RegisterSerialMethod is RegisterMethod for a handler that must not run while the server handles another request that changes its state, such as another call of a serial Method, a Write or an AddNodes: the handler is called with the lock those requests take. It must return promptly, as the requests of every session wait for it. The Methods this module provides are registered this way.
+RegisterSerialMethod is RegisterMethod for a handler of which one call at a time runs. A call that comes while the handler runs, also one the handler makes itself, is refused at once with Bad\_TooManyOperations; it is not queued. The handler is called, like that of RegisterMethod, while the requests of other sessions and the calls of other Methods are handled: it holds up only the session that called it. The reservation is the Method's: while a call runs, also one of a handler since replaced, other calls of the Method are refused.
 
 #### func (Server) RegisteredServers
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/modulemethod"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -363,8 +364,8 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 				srv.SetRolePermissionsUnlessConfigured(m, connectionPermissions(ns))
 			}
 		}
-		srv.RegisterSerialMethod(n, est, c.establishHandler(ac))
-		srv.RegisterSerialMethod(n, closeID, c.closeHandler(ac))
+		modulemethod.Register(srv, n, est, c.establishHandler(ac))
+		modulemethod.Register(srv, n, closeID, c.closeHandler(ac))
 		for _, m := range []*ua.NodeID{est, closeID} {
 			srv.AuditRefusedCalls(n, m, func(ctx context.Context, _, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
 				c.auditCall(ctx, ac, method, args, nil, sc)

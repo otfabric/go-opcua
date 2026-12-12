@@ -160,7 +160,7 @@ func (m *pubsubModel) registerCredentialMethod(object *ua.NodeID, nid uint32, x 
 		}
 		s.emitAudit(ev)
 	}
-	s.RegisterSerialMethod(object, method, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	s.registerModuleMethod(object, method, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		var out []*ua.Variant
 		sc := s.credentialCaller(ctx, method)
 		if sc == ua.StatusOK {

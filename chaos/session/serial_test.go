@@ -4,6 +4,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -24,20 +25,22 @@ import (
 
 // TestSerialMethodsUnderFaults calls serial Methods, Writes and slow parallel
 // Methods from many sessions while the connections are dropped with calls
-// waiting and running. The handler of a serial Method "must not run while the
-// server handles another request that changes its state"
-// (Server.RegisterSerialMethod), and the sessions it does not serve are held
-// up neither by the slow Methods nor by the clients that went away.
+// waiting and running. One call of a serial Method runs at a time
+// (Server.RegisterSerialMethod): another one is refused with
+// Bad_TooManyOperations while it does. The sessions it does not serve are
+// held up neither by the slow Methods nor by the clients that went away.
 func TestSerialMethodsUnderFaults(t *testing.T) {
 	seed := chaoskit.Seed(t)
 	var (
 		ns      *server.NodeNameSpace
 		counter *server.Node
 		sink    chaoskit.ErrSink
-		// inside and done are guarded by the server alone: the race
-		// detector reports two serial handlers at once.
-		inside, done int
+		// inside and done are guarded by the reservation of each Method
+		// alone: the race detector reports two handlers of one Method at
+		// once.
+		inside, done [2]int
 		handled      atomic.Int64
+		refused      atomic.Int64
 		blocked      atomic.Int64
 	)
 	release := make(chan struct{})
@@ -51,24 +54,22 @@ func TestSerialMethodsUnderFaults(t *testing.T) {
 	srv, url := conformkit.NewServerPrepared(t, func(srv *server.Server) {
 		ns = server.NewNodeNameSpace(srv, "urn:chaos:session:serial")
 		counter = ns.AddNewVariableStringNode("counter", int64(0))
-		serial := func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-			if inside++; inside != 1 {
-				sink.Addf("%d serial handlers at once", inside)
-			}
-			before := counter.Value().Value.Value()
-			for range 50 {
-				if v := counter.Value().Value.Value(); v != before {
-					sink.Addf("a Write changed %v to %v while a serial handler ran", before, v)
-					break
+		serial := func(i int) server.MethodHandler {
+			return func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+				if inside[i]++; inside[i] != 1 {
+					sink.Addf("%d handlers of serial%d at once", inside[i], i+1)
 				}
+				for range 50 {
+					_ = counter.Value() // the Writes go on meanwhile
+				}
+				done[i]++
+				inside[i]--
+				handled.Add(1)
+				return nil, ua.StatusOK
 			}
-			done++
-			inside--
-			handled.Add(1)
-			return nil, ua.StatusOK
 		}
-		method(srv, "serial1", srv.RegisterSerialMethod, serial)
-		method(srv, "serial2", srv.RegisterSerialMethod, serial)
+		method(srv, "serial1", srv.RegisterSerialMethod, serial(0))
+		method(srv, "serial2", srv.RegisterSerialMethod, serial(1))
 		method(srv, "slow", srv.RegisterMethod, func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			blocked.Add(1)
 			defer blocked.Add(-1)
@@ -141,6 +142,10 @@ func TestSerialMethodsUnderFaults(t *testing.T) {
 			switch {
 			case err == nil:
 				ok.Add(1)
+			case errors.Is(err, ua.StatusBadTooManyOperations):
+				// The other call of the Method runs.
+				refused.Add(1)
+				ok.Add(1)
 			case !faults || !chaoskit.IsConnectionError(err):
 				sink.Addf("worker %d (faults: %t): %v", i, faults, err)
 				return
@@ -190,6 +195,7 @@ func TestSerialMethodsUnderFaults(t *testing.T) {
 	require.True(t, chaoskit.Eventually(chaoskit.SettleLimit, func() bool { return testhook.ServerRequestsOf(srv) == 0 && blocked.Load() == 0 }), "requests are left")
 	// A serial call sees what those before it left.
 	require.NoError(t, call(conformkit.NewClient(t, url), "serial1"))
-	require.Equal(t, handled.Load(), int64(done))
-	require.Zero(t, inside)
+	require.Equal(t, handled.Load(), int64(done[0]+done[1]))
+	require.Equal(t, [2]int{}, inside)
+	t.Logf("serial calls %d, refused while another ran %d", handled.Load(), refused.Load())
 }

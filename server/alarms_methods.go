@@ -124,7 +124,7 @@ func (c *Condition) serve(m *uamethod.Method, h MethodHandler) {
 // of the Object obj, until the condition is removed.
 func (c *Condition) handle(obj *ua.NodeID, m *uamethod.Method, method *ua.NodeID, h MethodHandler) {
 	h = commentLimited(h)
-	c.srv.RegisterSerialMethod(obj, method, c.audited(m, h))
+	c.srv.registerModuleMethod(obj, method, c.audited(m, h))
 	if len(m.Events) > 0 {
 		c.srv.AuditRefusedCalls(obj, method, func(ctx context.Context, _, methodID *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
 			c.auditCall(ctx, m, methodID, args, nil, sc)

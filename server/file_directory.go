@@ -275,7 +275,7 @@ func (d *FileDirectory) addDirNodes(e *dirEntry, parent *Node, nid *ua.NodeID, n
 	}
 	for _, m := range dirMethods {
 		added := d.s.addMethodNode(d.ns, obj, m, handlers[m.Name])
-		d.s.RegisterAuditedMethod(obj.ID(), added[0], handlers[m.Name], nil)
+		d.s.registerAuditedModuleMethod(obj.ID(), added[0], handlers[m.Name], nil)
 		e.nodes = append(e.nodes, added...)
 		e.methods = append(e.methods, added[0])
 	}

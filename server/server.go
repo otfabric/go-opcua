@@ -22,6 +22,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/modulemethod"
 	"github.com/otfabric/go-opcua/internal/nodeset"
 	"github.com/otfabric/go-opcua/internal/schema"
 	"github.com/otfabric/go-opcua/internal/secobs"
@@ -113,6 +114,12 @@ type Server struct {
 
 	// methods stores registered server-side method handlers keyed by "objectID\x00methodID".
 	methods map[string]MethodHandler
+	// methodKinds holds how the handler of each key of methods is called
+	// (methodKind), and methodBusy the keys of the serial Methods whose
+	// handler runs: the reservation of the Method, taken when its call is
+	// admitted and released when the handler returned. Guarded by mu.
+	methodKinds map[string]methodKind
+	methodBusy  map[string]bool
 	// methodGens holds, by the key of methods, the generation of the
 	// registration of each handler: a new one when the handler is
 	// registered or replaced (noteMethodLocked), none once it is
@@ -881,22 +888,45 @@ func (s *Server) monitoredItems() *MonitoredItemService {
 // Session" (ConformanceUnit Session Multiple, OPC 10000-7). See
 // [Server.RegisterSerialMethod] and [WithParallelSessions].
 func (s *Server) RegisterMethod(objectID, methodID *ua.NodeID, handler MethodHandler) {
-	s.RegisterSerialMethod(objectID, methodID, func(ctx context.Context, objectID, methodID *ua.NodeID, args []*ua.Variant) (out []*ua.Variant, st ua.StatusCode) {
-		outside(ctx, func(ctx context.Context) { out, st = handler(ctx, objectID, methodID, args) })
-		return out, st
-	})
+	s.registerMethod(objectID, methodID, handler, methodParallel)
 }
 
-// RegisterSerialMethod is RegisterMethod for a handler that must not run
-// while the server handles another request that changes its state, such as
-// another call of a serial Method, a Write or an AddNodes: the handler is
-// called with the lock those requests take. It must return promptly, as the
-// requests of every session wait for it. The Methods this module provides
-// are registered this way.
+// RegisterSerialMethod is RegisterMethod for a handler of which one call at
+// a time runs. A call that comes while the handler runs, also one the
+// handler makes itself, is refused at once with Bad_TooManyOperations; it is
+// not queued. The handler is called, like that of RegisterMethod, while the
+// requests of other sessions and the calls of other Methods are handled: it
+// holds up only the session that called it. The reservation is the
+// Method's: while a call runs, also one of a handler since replaced, other
+// calls of the Method are refused.
 func (s *Server) RegisterSerialMethod(objectID, methodID *ua.NodeID, handler MethodHandler) {
+	s.registerMethod(objectID, methodID, handler, methodSerial)
+}
+
+func init() {
+	modulemethod.Register = func(srv any, objectID, methodID *ua.NodeID, h modulemethod.Handler) {
+		srv.(*Server).registerModuleMethod(objectID, methodID, h)
+	}
+	modulemethod.RegisterAudited = func(srv any, objectID, methodID *ua.NodeID, h modulemethod.Handler, redact func([]*ua.Variant) []*ua.Variant) {
+		srv.(*Server).registerAuditedModuleMethod(objectID, methodID, h, redact)
+	}
+}
+
+// registerModuleMethod registers a Method of a module of this package: its
+// handler is called with the lock of the requests held, as the module
+// relies on (request_order.go).
+func (s *Server) registerModuleMethod(objectID, methodID *ua.NodeID, handler MethodHandler) {
+	s.registerMethod(objectID, methodID, handler, methodModule)
+}
+
+func (s *Server) registerMethod(objectID, methodID *ua.NodeID, handler MethodHandler, kind methodKind) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.methods[methodKey(objectID, methodID)] = handler
+	if s.methodKinds == nil {
+		s.methodKinds = map[string]methodKind{}
+	}
+	s.methodKinds[methodKey(objectID, methodID)] = kind
 	s.noteMethodLocked(methodKey(objectID, methodID))
 	delete(s.refusedCalls, methodKey(objectID, methodID))
 	delete(s.refusedObservers, methodKey(objectID, methodID))

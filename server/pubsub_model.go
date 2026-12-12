@@ -118,6 +118,7 @@ func (s *Server) unregisterMethod(objectID, methodID *ua.NodeID) {
 func (s *Server) unregisterKeyLocked(key string) {
 	delete(s.methods, key)
 	delete(s.methodGens, key)
+	delete(s.methodKinds, key)
 	delete(s.refusedCalls, key)
 	delete(s.refusedObservers, key)
 	delete(s.callPrivileges, key)
@@ -182,8 +183,8 @@ func (s *Server) buildPubSubModel() error {
 
 	m.buildConfigFile()
 	// The PublishSubscribe Object has Method nodes of its own.
-	s.RegisterAuditedMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection), m.change(uamethod.PublishSubscribeTypeAddConnection.Name, m.addConnection), withoutSecretProperties)
-	s.RegisterAuditedMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeRemoveConnection), m.change(uamethod.PublishSubscribeTypeRemoveConnection.Name, m.removeConnection), withoutSecretProperties)
+	s.registerAuditedModuleMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeAddConnection), m.change(uamethod.PublishSubscribeTypeAddConnection.Name, m.addConnection), withoutSecretProperties)
+	s.registerAuditedModuleMethod(root.ID(), ua.NewNumericNodeID(0, id.PublishSubscribeRemoveConnection), m.change(uamethod.PublishSubscribeTypeRemoveConnection.Name, m.removeConnection), withoutSecretProperties)
 	m.serve(nil, pdsDir, uamethod.DataSetFolderTypeAddPublishedDataItems, m.addPublishedDataItems)
 	m.serve(nil, pdsDir, uamethod.DataSetFolderTypeAddPublishedDataItemsTemplate, m.addPublishedDataItemsTemplate)
 	m.serve(nil, pdsDir, uamethod.DataSetFolderTypeRemovePublishedDataSet, m.removePublishedDataSet)
@@ -484,7 +485,7 @@ func (m *pubsubModel) serve(c *psComp, obj *Node, x *uamethod.Method, h pubsubHa
 func (m *pubsubModel) serveHandler(c *psComp, obj *Node, x *uamethod.Method, h MethodHandler) {
 	mid := x.NodeID(0)
 	m.s.addMethodRef(obj, x.ID)
-	m.s.RegisterAuditedMethod(obj.ID(), mid, h, withoutSecretProperties)
+	m.s.registerAuditedModuleMethod(obj.ID(), mid, h, withoutSecretProperties)
 	if c != nil {
 		c.methods = append(c.methods, [2]*ua.NodeID{obj.ID(), mid})
 	}

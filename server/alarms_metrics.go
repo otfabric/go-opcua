@@ -163,7 +163,7 @@ func (s *Server) AddAlarmMetrics(cfg AlarmMetricsConfig) (*AlarmMetrics, error) 
 	if root := s.Node(mid); root != nil {
 		s.addMethodRef(root, reset.ID)
 	}
-	s.RegisterSerialMethod(mid, reset.NodeID(0), m.resetMethod)
+	s.registerModuleMethod(mid, reset.NodeID(0), m.resetMethod)
 	s.AuditRefusedCalls(mid, reset.NodeID(0), func(ctx context.Context, _, methodID *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
 		m.auditReset(ctx, methodID, args, sc)
 	})

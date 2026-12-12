@@ -700,7 +700,7 @@ func (m *pushManager) authorize(ctx context.Context, method string) (*MethodCall
 // register serves a certificate management method with f, and reports the
 // audit events of the calls that the Call service refuses.
 func (m *pushManager) register(object, method *ua.NodeID, name string, f func(ctx context.Context, caller *MethodCaller, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)) {
-	m.s.RegisterSerialMethod(object, method, m.method(name, f))
+	m.s.registerModuleMethod(object, method, m.method(name, f))
 	m.s.AuditRefusedCalls(object, method, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
 		m.s.auditPush(ctx, &pushReport{}, name, object, method, args, nil, sc)
 	})

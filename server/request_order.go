@@ -52,8 +52,13 @@ import (
 // the operation is carried out; an operation whose decision a change
 // overtook is refused, not decided again.
 //
+// A Method of [Server.RegisterSerialMethod] or [Server.RegisterAuditedMethod]
+// is called while the requests of other sessions are handled too, one call of
+// the Method at a time: another call of it is refused with
+// Bad_TooManyOperations while the handler runs.
+//
 // Some application code is still called while other sessions wait, and must
-// return promptly: a Method of [Server.RegisterSerialMethod]; the value
+// return promptly: the Methods of [FileObject.RegisterFileMethod]; the value
 // function of a Variable that a client writes or queries; the methods of a
 // [NameSpace] of the application other than reading a Value; the
 // [SessionObserver].
