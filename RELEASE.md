@@ -38,7 +38,9 @@ DeleteNodes without the locks of the server
 - `TestLoggerLevelSnapshot` (`internal/callback`) no longer fails when the lane takes
   the first level snapshot before the test's second call; `TestAuditSink_CloseSession`
   (`server`) waits for the SessionObserver, which is called after the event; the event
-  tests of `conformance/subscription` publish until the emitted event arrives, not once.
+  tests of `conformance/subscription` publish until the emitted event arrives, not once;
+  the broker of `TestCloseWithSilentMQTTBroker` (`pubsub`) counts subscribed topics, as
+  a SUBSCRIBE after a reconnect carries several.
 
 ---
 

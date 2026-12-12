@@ -19,7 +19,8 @@ import (
 )
 
 // silentBroker accepts MQTT 5.0 clients and their subscriptions, and calls
-// subscribed with the connection once it has n of them. It answers nothing else.
+// subscribed with the connection once it has n of them, counted by topic: a
+// SUBSCRIBE may carry several. It answers nothing else.
 func silentBroker(t *testing.T, n int, subscribed func(net.Conn)) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -56,7 +57,8 @@ func silentBroker(t *testing.T, n int, subscribed func(net.Conn)) string {
 				write(&imqtt.Connack{Props: imqtt.Properties{ServerKeepAlive: imqtt.Ptr(uint16(3600))}})
 			case *imqtt.Subscribe:
 				write(&imqtt.Suback{PacketID: p.PacketID, ReturnCodes: make([]byte, len(p.Topics))})
-				if left--; left == 0 {
+				had := left
+				if left -= len(p.Topics); had > 0 && left <= 0 {
 					subscribed(conn)
 				}
 			}
