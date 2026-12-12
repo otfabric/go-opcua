@@ -109,8 +109,10 @@ func TestCloseWithSilentMQTTBroker(t *testing.T) {
 				if link {
 					w.TransportSettings = writerQueue("out", "", "res")
 				}
+				// Small messages until the readers subscribed: large ones would
+				// queue their subscriptions behind them on a shared connection.
 				ds := NewMemoryDataSource()
-				require.NoError(t, ds.Set(nodeA, make([]byte, 512<<10)))
+				require.NoError(t, ds.Set(nodeA, make([]byte, 1)))
 				p, err := New(NewConfiguration([]*ua.PublishedDataSetDataType{PublishedDataItems("pds", Var("a", nodeA, ua.TypeIDByteString))},
 					AttachWriterGroups(AttachReaderGroups(c, rg), WriterGroup("wg", 1, 10*time.Millisecond, w))),
 					WithDataSource(ds), WithKeyCredentials(func(res string) []KeyCredential {
@@ -124,6 +126,7 @@ func TestCloseWithSilentMQTTBroker(t *testing.T) {
 					t.Fatal("not subscribed")
 				}
 				// The messages fill the buffers of the connection, and the next one blocks.
+				require.NoError(t, ds.Set(nodeA, make([]byte, 512<<10)))
 				time.Sleep(time.Second)
 				closed := make(chan error, 1)
 				start := time.Now()
