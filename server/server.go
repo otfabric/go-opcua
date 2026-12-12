@@ -189,8 +189,8 @@ type Server struct {
 	// (preauth_audit.go), made at the first use.
 	unauth     *unauthAudits
 	unauthOnce sync.Once
-	// rejections makes the calls of SessionObserver.OnRejected.
-	rejections rejectionReports
+	// observerQ makes the calls of the SessionObserver.
+	observerQ observerCalls
 	// secq delivers the events of the SecurityObserver; nil without one.
 	secq *secobs.Queue[SecurityEvent]
 
@@ -1301,7 +1301,7 @@ func (s *Server) Close() error {
 	// event history and the SessionObserver.
 	s.secq.Close()
 	s.closeEvents()
-	s.closeRejections()
+	s.endObserverCalls()
 	s.cfg.logger.Settle()
 	return err
 }

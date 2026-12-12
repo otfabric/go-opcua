@@ -170,7 +170,7 @@ func TestSessionAudit_Paths(t *testing.T) {
 		UserIdentityToken: ua.NewExtensionObject(&ua.X509IdentityToken{CertificateData: selfSignedCert(t)})}, nil, ua.StatusBadCertificateRevoked, &certReport{})
 	s.sessionServiceDone(sc, nil, &ua.ReadRequest{}, nil, nil, nil)
 
-	s.closeRejections() // the calls of OnRejected are made
+	s.closeObserverCalls() // the calls of OnRejected are made
 	got := rec.all()
 	require.Len(t, got, 3)
 	require.Equal(t, RejectedOpenSecureChannel, got[0].Service)

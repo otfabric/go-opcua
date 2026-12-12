@@ -150,6 +150,11 @@ const (
 	// made because 64 calls already waited for an OnRejected that did not
 	// return.
 	LimitRejectionNotReported LimitKind = "rejection_not_reported"
+	// LimitSessionEventNotReported: a call of OnConnectionOpened,
+	// OnConnectionClosed, OnSessionActivated or OnSessionClosed of the
+	// SessionObserver was not made because 64 such calls already waited for
+	// one that did not return.
+	LimitSessionEventNotReported LimitKind = "session_event_not_reported"
 )
 
 // The transports OnLimit names for the connection limits.
@@ -192,6 +197,7 @@ const (
 	limSessionSourceRefused
 	limConnectionSourceRefused
 	limTriggeringLinkRejected
+	limSessionEventNotReported
 	numLimits
 )
 
@@ -224,6 +230,7 @@ var limitKinds = [numLimits]LimitKind{
 	LimitSessionSourceRefused,
 	LimitConnectionSourceRefused,
 	LimitTriggeringLinkRejected,
+	LimitSessionEventNotReported,
 }
 
 // ResourceMetrics is told every time a limit of the server is reached. The

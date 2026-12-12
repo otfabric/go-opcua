@@ -16,21 +16,24 @@ import (
 // begin and end, for logging and auditing in the application. Set it with
 // [WithSessionObserver].
 //
-// The methods are called synchronously where the event happens: on the
-// goroutine of the connection, or on the request dispatcher for the session
-// events. The dispatcher handles the requests of all clients, so a session
-// method that blocks holds up every client of the server, not only its own.
-// They must not block; hand slow work to another goroutine. A
-// panicking method is recovered and logged, and does not affect the
-// connection or the session. Embed [BaseSessionObserver] to implement only
-// some of the methods.
+// The methods are called after the event, one at a time and in the order of
+// the events, on a goroutine of the server: not where the event happens, so a
+// method that is slow holds up no connection, session or request. What they
+// are told is what was so when the event happened. While a call does not
+// return, the calls that follow wait: at most 64 calls of OnRejected and 64
+// of the other methods, besides the one that runs. One that does not fit is
+// not made and is counted ([LimitRejectionNotReported],
+// [LimitSessionEventNotReported]). When the server closes, it waits at most
+// 5 s for those that wait; the events after that are not reported. A panicking method
+// is recovered and logged, and does not affect the connection or the session.
+// Embed [BaseSessionObserver] to implement only some of the methods.
 type SessionObserver interface {
 	// OnConnectionOpened is called when a client connection completed the
 	// transport handshake (Hello/Acknowledge, Part 6 §7.1.3), for opc.tcp,
 	// reverse and opc.wss connections. opc.https has no connections.
 	OnConnectionOpened(remote net.Addr)
 
-	// OnConnectionClosed is called when that connection ended, by either
+	// OnConnectionClosed is called after that connection ended, by either
 	// side, after it was open for duration.
 	OnConnectionClosed(remote net.Addr, duration time.Duration)
 
@@ -40,8 +43,10 @@ type SessionObserver interface {
 	// secure channel after a reconnect.
 	OnSessionActivated(info SessionInfo)
 
-	// OnSessionClosed is called when an activated session ended. A session
-	// that was created but never activated is not reported.
+	// OnSessionClosed is called after an activated session ended, and after
+	// OnSessionActivated of its activations. A session that was created but
+	// never activated is not reported, nor one that ended before its
+	// activation was reported.
 	OnSessionClosed(info SessionInfo, reason SessionCloseReason)
 
 	// OnRejected is called when the server refused a client's
@@ -144,6 +149,10 @@ func WithSessionObserver(o SessionObserver) Option {
 type sessionObs struct {
 	mu   sync.Mutex
 	info SessionInfo
+	// reported: an activation was reported to the session observer;
+	// ended: the session ended. The reports are queued with mu held, so that
+	// the one of the end follows those of the activations.
+	reported, ended bool
 }
 
 // describe records the CreateSession description of the session.
@@ -156,8 +165,9 @@ func (o *sessionObs) describe(id *ua.NodeID, req *ua.CreateSessionRequest) {
 	o.info.EndpointURL = req.EndpointURL
 }
 
-// activate records an activation over sc with the identity tok.
-func (o *sessionObs) activate(sc *uasc.SecureChannel, tok ua.IdentityToken, reactivated bool, at time.Time) SessionInfo {
+// activate records an activation over sc with the identity tok, and queues
+// its report with report, when not nil, unless the session ended already.
+func (o *sessionObs) activate(sc *uasc.SecureChannel, tok ua.IdentityToken, reactivated bool, at time.Time, report func(SessionInfo)) SessionInfo {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if sc != nil {
@@ -169,7 +179,22 @@ func (o *sessionObs) activate(sc *uasc.SecureChannel, tok ua.IdentityToken, reac
 	o.info.IdentityType = tokenTypeOf(tok)
 	o.info.Activated = at
 	o.info.Reactivated = reactivated
+	if report != nil && !o.ended {
+		o.reported = true
+		report(o.info.clone())
+	}
 	return o.info.clone()
+}
+
+// end records the end of the session, and queues its report with report when
+// an activation was reported.
+func (o *sessionObs) end(report func(SessionInfo)) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.ended = true
+	if o.reported {
+		report(o.info.clone())
+	}
 }
 
 // snapshot returns a copy of the info.
@@ -193,53 +218,57 @@ func (i SessionInfo) clone() SessionInfo {
 	return i
 }
 
-// The observe methods call the session observer, if there is one, recover a
-// panic in it and log one that ends the goroutine (runtime.Goexit), whose
-// consequences the callers take care of.
+// The observe methods have the session observer, if there is one, called
+// later and in order (observerCalls), with what was so when the event
+// happened. A panic in it is recovered and logged, as is a call that ends the
+// goroutine (runtime.Goexit); the next call is made by another goroutine. A
+// call that does not fit is counted (LimitSessionEventNotReported).
 
 func (s *Server) observeConnectionOpened(remote net.Addr) {
 	if o := s.cfg.sessionObserver; o != nil {
-		returned := false
-		defer s.observed("OnConnectionOpened", &returned)
-		o.OnConnectionOpened(remote)
-		returned = true
+		s.observe("OnConnectionOpened", func() { o.OnConnectionOpened(remote) })
 	}
 }
 
 func (s *Server) observeConnectionClosed(remote net.Addr, opened time.Time) {
 	if o := s.cfg.sessionObserver; o != nil {
-		returned := false
-		defer s.observed("OnConnectionClosed", &returned)
-		o.OnConnectionClosed(remote, time.Since(opened))
-		returned = true
+		d := time.Since(opened)
+		s.observe("OnConnectionClosed", func() { o.OnConnectionClosed(remote, d) })
 	}
 }
 
 func (s *Server) observeSessionActivated(sc *uasc.SecureChannel, sess *session, reactivated bool) {
 	tok, _ := sess.identity()
-	info := sess.obs.activate(sc, tok, reactivated, time.Now())
+	var report func(SessionInfo)
 	if o := s.cfg.sessionObserver; o != nil {
-		returned := false
-		defer s.observed("OnSessionActivated", &returned)
-		o.OnSessionActivated(info)
-		returned = true
+		report = func(info SessionInfo) { s.observe("OnSessionActivated", func() { o.OnSessionActivated(info) }) }
 	}
+	sess.obs.activate(sc, tok, reactivated, time.Now(), report)
 }
 
+// observeSessionClosed reports the end of a session whose activation was
+// reported: a session that ended before is reported by neither.
 func (s *Server) observeSessionClosed(sess *session, reason SessionCloseReason) {
-	if !sess.activated.Load() {
-		return
-	}
 	if o := s.cfg.sessionObserver; o != nil {
-		returned := false
-		defer s.observed("OnSessionClosed", &returned)
-		o.OnSessionClosed(sess.obs.snapshot(), reason)
-		returned = true
+		sess.obs.end(func(info SessionInfo) { s.observe("OnSessionClosed", func() { o.OnSessionClosed(info, reason) }) })
 	}
 }
 
-// observed is deferred around a call of the session observer: it recovers
-// and logs a panic, and logs a call that did not return otherwise.
+// observe queues the call of the SessionObserver method.
+func (s *Server) observe(method string, call func()) {
+	if !s.observerQ.add(observeSession, func() {
+		returned := false
+		defer s.observed(method, &returned)
+		call()
+		returned = true
+	}) {
+		s.limitHit(limSessionEventNotReported, "", 1)
+	}
+}
+
+// observed recovers and logs a panic of the SessionObserver method, and logs
+// a call of it that ended the goroutine (runtime.Goexit), whose consequences
+// the caller takes care of. It is deferred by the call.
 func (s *Server) observed(method string, returned *bool) {
 	if r := recover(); r != nil {
 		logPanic(s.cfg.logger, "calling SessionObserver."+method, r)

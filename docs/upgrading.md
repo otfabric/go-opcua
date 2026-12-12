@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.64.0
+
+| Change | What to do |
+|---|---|
+| server: the `SessionObserver` is called after the event, in order, on a goroutine of the server | Do not rely on `OnSessionActivated` having returned when the client's ActivateSession is answered, nor on `OnConnectionOpened` before the first message; read `ResourceUsage().Rejected[LimitSessionEventNotReported]` for dropped calls |
+
 ## To v1.63.0
 
 | Change | What to do |

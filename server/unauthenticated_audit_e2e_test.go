@@ -565,3 +565,57 @@ func TestAuditBudget_GenuineAuditsKept(t *testing.T) {
 	sub.evMu.Unlock()
 	require.Equal(t, 1, queued, "the audit event of the secured channel stays in the queue of the monitored item")
 }
+
+// sessionBlockingObserver does not return from OnSessionActivated until
+// released, and records the activations and the rejections it is told.
+type sessionBlockingObserver struct {
+	BaseSessionObserver
+	in        atomic.Int32
+	activated atomic.Int32
+	rejected  atomic.Int32
+	release   chan struct{}
+}
+
+func (o *sessionBlockingObserver) OnSessionActivated(SessionInfo) {
+	if o.in.Add(1) == 1 {
+		<-o.release
+	}
+	o.activated.Add(1)
+}
+
+func (o *sessionBlockingObserver) OnRejected(Rejection) { o.rejected.Add(1) }
+
+// TestSessionObserver_OffRequests: a SessionObserver whose OnSessionActivated
+// does not return delays no session: another client connects, activates and
+// reads meanwhile. The reports of sessions and connections wait in a share of
+// their own, 64 at most, and those that do not fit are counted; the
+// rejections have their own share.
+func TestSessionObserver_OffRequests(t *testing.T) {
+	t.Parallel()
+	o := &sessionBlockingObserver{release: make(chan struct{})}
+	srv, _, _ := pacedServer(t, WithSessionObserver(o))
+	var once sync.Once
+	release := func() { once.Do(func() { close(o.release) }) }
+	cleanup.Register(t, release)
+	first := securedClient(t, srv)
+	require.Eventually(t, func() bool { return o.in.Load() == 1 }, 30*time.Second, time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	second := securedClient(t, srv)
+	_, err := second.Node(ua.NewNumericNodeID(0, id.ServerServerStatusState)).Value(ctx)
+	require.NoError(t, err, "another client is served while OnSessionActivated does not return")
+	_, err = first.Node(ua.NewNumericNodeID(0, id.ServerServerStatusState)).Value(ctx)
+	require.NoError(t, err)
+
+	// The share of the sessions fills; the rejections are still reported.
+	before := rejectedNow(srv, LimitSessionEventNotReported)
+	for range 100 {
+		srv.observeConnectionOpened(nil)
+	}
+	require.Positive(t, rejectedNow(srv, LimitSessionEventNotReported)-before)
+	srv.observeRejected(Rejection{Service: RejectedCreateSession})
+	require.Zero(t, rejectedNow(srv, LimitRejectionNotReported))
+	release()
+	require.Eventually(t, func() bool { return o.activated.Load() >= 2 && o.rejected.Load() >= 1 }, 10*time.Second, time.Millisecond)
+}

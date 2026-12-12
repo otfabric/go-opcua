@@ -10,10 +10,10 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 |---|---:|
 | Application execution points | 898 |
 | Under an internal lock (static or dispatch path) | 322 |
-| On an essential worker (static or dispatch path) | 301 |
+| On an essential worker (static or dispatch path) | 298 |
 | Violating R1 | 286 |
-| Violating R2 | 432 |
-| R1? (lock only on a function-value path, or reach possible; review) | 334 |
+| Violating R2 | 429 |
+| R1? (lock only on a function-value path, or reach possible; review) | 332 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 898 |
@@ -26,7 +26,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 419 | 188 | 230 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 45 | 10 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 36 | 8 | 17 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 36 | 8 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 24 | 94 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
@@ -54,7 +54,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 |---|---:|---:|---:|
 | 2 | 29 | 8 | 10 |
 | 3 | 5 | 0 | 0 |
-| 4 | 317 | 120 | 130 |
+| 4 | 317 | 120 | 127 |
 | 5 | 132 | 9 | 63 |
 | 6 | 101 | 51 | 56 |
 | 7 | 314 | 98 | 173 |
@@ -210,7 +210,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.TrustListObject.mu` | server/trustlist_object.go:397 locked in (*server.TrustListObject).addCertificate | 6 | 4 7 |
 | `server.TrustListObject.mu` | server/trustlist_object.go:418 locked in (*server.TrustListObject).removeCertificate | 6 | 7 |
 | `server.serverConfig.idMu` | server/server_config.go:151 locked in (*server.serverConfig).identityFor | 6 | 7 |
-| `server.sessionObs.mu` | server/session_observer.go:161 locked in (*server.sessionObs).activate | 6 | 7 |
+| `server.sessionObs.mu` | server/session_observer.go:171 locked in (*server.sessionObs).activate | 6 | 7 |
 | `uafx/fxcm.Manager.sksStep` | uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS | 6 | 6 7 |
 | `pubsub/uadp.rawTypes.mu` | pubsub/uadp/rawtypes.go:274 locked in (*pubsub/uadp.rawTypes).field | 5 | 4 5 7 |
 | `server.Condition.emitMu` | server/alarms.go:792 locked in (*server.Server).RemoveCondition | 5 | 4 |
@@ -737,7 +737,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/pubsub_model.go:89 | `(*server.Server).ownNode` | `server.NameSpace.AddNode` | data provider | R1 R2 | `server.pubsubState.mu` s |  |
 | server/pubsub_model.go:150 | `(*server.Server).pubsubNamespace` | `server.NameSpace.Name` | data provider | R1 R2 | `server.pubsubState.mu` s, `server.pubsubState.txn` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
 
-### Workstream 4 (130 sites)
+### Workstream 4 (127 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -839,9 +839,6 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/service_handlers.go:290 | `(*server.Server).metricsRequest` | `server.ServerMetrics.OnRequest` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/service_handlers.go:300 | `(*server.Server).metricsDone` | `server.ServerMetrics.OnResponse` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/service_handlers.go:304 | `(*server.Server).metricsDone` | `server.ServerMetrics.OnError` | observational | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
-| server/session_observer.go:204 | `(*server.Server).observeConnectionOpened` | `server.SessionObserver.OnConnectionOpened` | observational | R2 |  | server connection receive loop |
-| server/session_observer.go:213 | `(*server.Server).observeConnectionClosed` | `server.SessionObserver.OnConnectionClosed` | observational | R2 |  | server connection receive loop |
-| server/session_observer.go:236 | `(*server.Server).observeSessionClosed` | `server.SessionObserver.OnSessionClosed` | observational | R1? R2 |  | server session reaper |
 | server/session_roles.go:181 | `(*server.Server).rolesFor` | `server.WithRoleMapper param 0` | authorization | R1? R2 |  | server session reaper |
 | server/trustlist_object.go:267 | `(*server.TrustListObject).load` | `server.TrustListConfig.Load` | data provider | R1 R2 | `server.TrustListObject.mu` s |  |
 | server/trustlist_object.go:353 | `(*server.TrustListObject).updateLocked` | `server.TrustListConfig.Update` | notification | R1 R2 | `server.TrustListObject.mu` s |  |

@@ -150,7 +150,9 @@ their duration), sessions (activated, closed by the client, timed out,
 closed by the server) and refused requests (an untrusted certificate at
 OpenSecureChannel, a refused CreateSession, a wrong password) as they happen, with the client's address and
 application description: what a server logs or audits about its clients. The
-callbacks are synchronous and must not block. See the
+callbacks are made after the event, in order, on a goroutine of the server; a
+slow one holds up no client, and the calls that do not fit its bounded queue are
+counted (`rejection_not_reported`, `session_event_not_reported`). See the
 [server guide](docs/server-guide.md#connection-and-session-events).
 
 ## Security events

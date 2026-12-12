@@ -475,7 +475,9 @@ type exitingObserver struct {
 func (o *exitingObserver) OnSessionActivated(SessionInfo) { o.how.fail() }
 
 // TestCallbackExitSessionObserver: an ActivateSession is answered as it was
-// done when the SessionObserver panics or ends the goroutine.
+// done when the SessionObserver panics or ends the goroutine: it is called
+// after the ActivateSession, on a goroutine of its own, and the failure is
+// logged.
 func TestCallbackExitSessionObserver(t *testing.T) {
 	for _, how := range bothFailures {
 		t.Run(string(how), func(t *testing.T) {
@@ -483,6 +485,7 @@ func TestCallbackExitSessionObserver(t *testing.T) {
 			obs := &exitingObserver{}
 			srv, sess, _, _ := expiryServer(t, []ua.UserTokenType{ua.UserTokenTypeIssuedToken},
 				WithSessionObserver(obs), SetLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(&log, nil)})))
+			srv.closeObserverCalls() // the first activation is reported
 			obs.how = how
 			svc, sc := &SessionService{srv: srv}, scNone()
 			l := &later{srv: srv}
@@ -499,9 +502,12 @@ func TestCallbackExitSessionObserver(t *testing.T) {
 				}, 3)
 			}()
 			<-done
+			srv.closeObserverCalls()
+			srv.cfg.logger.Settle()
 			if how == exits {
-				resp = l.exit
 				require.Contains(t, log.String(), "OnSessionActivated ended its goroutine")
+			} else {
+				require.Contains(t, log.String(), "calling SessionObserver.OnSessionActivated")
 			}
 			require.NoError(t, err)
 			require.Equal(t, ua.StatusOK, resp.(*ua.ActivateSessionResponse).ResponseHeader.ServiceResult)

@@ -391,7 +391,7 @@ behaviour you may notice, and the deviations of peers are in
   with the lock holds up every session when it is slow: the Methods of
   `RegisterFileMethod`, the value function of a Variable that is written,
   queried or monitored with a deadband, the methods of an application's
-  `NameSpace` other than reading a Value, and the SessionObserver. The Methods
+  `NameSpace` other than reading a Value. The Methods
   of this module (push management, GDS but its queries, PubSub, RoleSet, files,
   alarms, UAFX) are called with the lock: a slow store or the generation of a key in
   one of them holds up every session.
