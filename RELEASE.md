@@ -35,6 +35,8 @@ DeleteNodes without the locks of the server
   while the `NameSpace` answered are refused, and nothing is written.
 - `TestRequestSpace`, `TestOfApplication` (`server`): every method of the `NameSpace`
   is called without the lock, also nested in another call without it.
+- `TestLoggerLevelSnapshot` (`internal/callback`) no longer fails when the lane takes
+  the first level snapshot before the test's second call.
 
 ---
 

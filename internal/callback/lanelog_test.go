@@ -176,8 +176,10 @@ func (e errHandler) Handle(ctx context.Context, r slog.Record) error {
 func TestLoggerLevelSnapshot(t *testing.T) {
 	h := &recHandler{min: slog.LevelWarn}
 	l := NewLogger(slog.New(h))
-	require.False(t, l.Enabled(context.Background(), slog.LevelDebug), "unknown: Debug is off")
+	// The first call asks the lane for the snapshot, which it may take before
+	// the next call: Debug is off either way.
 	require.True(t, l.Enabled(context.Background(), slog.LevelInfo), "unknown: the lane decides")
+	require.False(t, l.Enabled(context.Background(), slog.LevelDebug), "Debug is off")
 	flush(t, l)
 	require.False(t, l.Enabled(context.Background(), slog.LevelDebug))
 	require.False(t, l.Enabled(context.Background(), slog.LevelInfo))
