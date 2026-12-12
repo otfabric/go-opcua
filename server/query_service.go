@@ -320,9 +320,17 @@ func (q *queryScope) canBrowse(srv *Server) func(*ua.NodeID) bool {
 }
 
 // readStatus is the status of reading an attribute of node id in the scope:
-// the read check of the server and the AccessRestrictions of the node.
+// the read check of the server and the AccessRestrictions of the node. The
+// AccessController is asked without the lock of the request, and its decision
+// counts only if it still holds afterwards (decisionBinding).
 func (q *queryScope) readStatus(srv *Server, id *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
-	if st := srv.checkReadAttribute(q.ctx, q.sess, id, attr); st != ua.StatusOK {
+	b := srv.bindDecision(srv.liveSession(q.sess), readPermission(attr), id)
+	var st ua.StatusCode
+	srv.outsideAccess(q.ctx, func(ctx context.Context) { st = srv.checkReadAttribute(ctx, q.sess, id, attr) })
+	if st != ua.StatusOK {
+		return st
+	}
+	if st := srv.holdsUnlessDeleted(&b, readPermission(attr)); st != ua.StatusOK {
 		return st
 	}
 	if n := srv.Node(id); n != nil {

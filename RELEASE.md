@@ -1,5 +1,52 @@
 # go-opcua Releases
 
+## v1.62.0
+
+**Date:** 2026-12-12
+**Previous release:** v1.61.0
+
+The AccessController and the Guards of the server decide without the server-wide lock
+of the requests in every service, and a decision that a change overtook is refused
+instead of being made again ([design](docs/design/callback-isolation.md) §8.2–8.3,
+WS4a). See [upgrading](docs/upgrading.md#to-v1620).
+
+### Breaking
+
+- server: an operation whose decision a change overtook (the session closed or was
+  activated again, its user or Roles changed, the permissions or the Node changed, or
+  the handler of a Method was replaced) is refused once, with `Bad_UserAccessDenied`
+  (`Bad_SessionClosed` for a closed session, the status of a missing Node for a deleted
+  one), and not decided again. Before, Browse, TranslateBrowsePathsToNodeIds, the event
+  access checks and Call decided again up to three or four times. A Reference to a Node
+  added while it was decided about is not returned; a TypeDefinition of AddNodes whose
+  decision was overtaken is `Bad_TypeDefinitionInvalid`.
+- server: a Method call is carried out only by the handler its decision was made for: a
+  handler registered in its place meanwhile refuses the call with `Bad_UserAccessDenied`.
+
+### Changed
+
+- server: the AccessController and the Guards are called without the lock of the
+  requests in Write, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query and the
+  NodeManagement services, as they were already in Read, Call, HistoryRead,
+  HistoryUpdate and the MonitoredItem services; the Guards of Call too. One that blocks
+  holds up only the session it decides for. The session, its user and Roles, the
+  permissions, the Nodes and the handler of a Method are checked again before the
+  operation is carried out.
+
+### Tests
+
+- `TestAccessControllerOutsideServiceLock` (`server`): an AccessController that blocks
+  in a Write, Browse or AddNodes of one session does not hold up the Read, Browse and
+  Write of another.
+- `TestCallHoldsAtHandler`, `TestCallRoles_Handler`, `TestNodeManagementOvertaken`,
+  `TestEventSendableOvertaken`, `TestBrowseAndCallOfAddedNodes` (`server`): a decision
+  that a change overtook, also by a replaced handler, refuses once.
+- The chaos tests of alarms, PubSub churn and access changes accept the single refusal
+  of an operation whose condition, component or Roles changed while it was decided, and
+  browse again where a client would.
+
+---
+
 ## v1.61.0
 
 **Date:** 2026-12-11

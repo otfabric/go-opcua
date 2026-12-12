@@ -37,7 +37,11 @@ their own. The hot paths count by message (PubSub `Counters`, the server's
 `ResourceUsage` and limit reports); their per-message records are at Debug
 level and go through the lane like the others. The SecurityObserver and
 SessionObserver are not log handlers: the first has its queue (`internal/secobs`),
-the second is WS4. Workstreams 4 to 8 are not implemented yet.
+the second is WS4. WS4a (v1.62.0) calls the AccessController and the Guards
+without `serviceMu` in every service, adds the generation of Method handler
+registrations, and refuses a decision that a change overtook instead of
+making it again (§8.3 point 4, Q2). WS4b and workstreams 5 to 8 are not
+implemented yet.
 
 Target release: **v1.55.0**, which this work gates (§15). v1.54.0 to
 v1.54.2 were released independently of it (§12.2). v1.53.0 shipped

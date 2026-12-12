@@ -375,14 +375,25 @@ func TestCallHoldsAtHandler(t *testing.T) {
 	svc := &MethodService{srv: s}
 	req := &ua.CallMethodRequest{ObjectID: ns.Objects().ID(), MethodID: m.ID()}
 	b := s.bindCall(nil, req.ObjectID, req.MethodID)
-	res, _ := svc.callMethodDone(context.Background(), req, noDone, &b, false)
+	res := svc.callMethodDone(context.Background(), req, noDone, &b)
 	require.Equal(t, ua.StatusOK, res.StatusCode)
 	require.Equal(t, 1, ran)
 	s.permissionsChanged()
-	_, again := svc.callMethodDone(context.Background(), req, noDone, &b, true)
-	require.True(t, again, "decided again")
-	res, _ = svc.callMethodDone(context.Background(), req, noDone, &b, false)
+	res = svc.callMethodDone(context.Background(), req, noDone, &b)
+	require.Equal(t, ua.StatusBadUserAccessDenied, res.StatusCode, "not decided again")
+	require.Equal(t, 1, ran)
+
+	// A handler registered in place of the one the decision was made for
+	// is not called either.
+	b = s.bindCall(nil, req.ObjectID, req.MethodID)
+	replaced := 0
+	s.RegisterSerialMethod(ns.Objects().ID(), m.ID(), func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		replaced++
+		return nil, ua.StatusOK
+	})
+	res = svc.callMethodDone(context.Background(), req, noDone, &b)
 	require.Equal(t, ua.StatusBadUserAccessDenied, res.StatusCode)
+	require.Zero(t, replaced)
 	require.Equal(t, 1, ran)
 }
 

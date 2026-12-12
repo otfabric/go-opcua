@@ -140,13 +140,25 @@ func (a *accessClient) poll(g *guarded) error {
 			return fmt.Errorf("read %v, written while the session had no access", dv.Value.Value())
 		}
 	}
-	refs, err := a.c.BrowseAll(ctx, g.ns.Objects().ID())
-	if err != nil {
-		return fmt.Errorf("browse: %w", err)
-	}
+	// A Browse or a Reference whose decision a change of the Roles or the
+	// permissions overtook is refused or left out, and not decided again:
+	// the client browses again. The node everybody may browse is there by
+	// the third time.
 	open := false
-	for _, r := range refs {
-		open = open || r.BrowseName.Name == "open"
+	for i := range 3 {
+		refs, err := a.c.BrowseAll(ctx, g.ns.Objects().ID())
+		if errors.Is(err, ua.StatusBadUserAccessDenied) && i < 2 {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("browse: %w", err)
+		}
+		for _, r := range refs {
+			open = open || r.BrowseName.Name == "open"
+		}
+		if open {
+			break
+		}
 	}
 	if !open {
 		return errors.New("browse: the node everybody may browse is missing")

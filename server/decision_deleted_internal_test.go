@@ -455,6 +455,12 @@ func TestBrowseAndCallOfAddedNodes(t *testing.T) {
 	resp = s.serve(context.Background(), nil, 1, &ua.BrowseRequest{RequestHeader: hdr, NodesToBrowse: []*ua.BrowseDescription{browseOf(parent.ID())}}).(*ua.BrowseResponse)
 	require.True(t, added)
 	require.Equal(t, ua.StatusOK, resp.Results[0].StatusCode)
+	// The decision about the target was made while no Node had its NodeId:
+	// the Node added meanwhile is not shown, and the decision is not made
+	// again.
+	require.Empty(t, resp.Results[0].References)
+	added = true
+	resp = s.serve(context.Background(), nil, 1, &ua.BrowseRequest{RequestHeader: hdr, NodesToBrowse: []*ua.BrowseDescription{browseOf(parent.ID())}}).(*ua.BrowseResponse)
 	require.Len(t, resp.Results[0].References, 1)
 	require.True(t, resp.Results[0].References[0].NodeID.NodeID.Equal(tid))
 	ac.browse, ac.call = nil, nil

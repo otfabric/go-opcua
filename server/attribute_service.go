@@ -598,7 +598,12 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		if s.srv.asksApplication() {
 			pre = func() ua.StatusCode { return s.srv.writeMandated(sc, n) }
 		}
-		st, done := s.srv.checkWriteAttributeAfter(ctx, sess, n.NodeID, n.AttributeID, pre)
+		// The AccessController and the Guards decide without the lock of
+		// the request; bound tells below whether the decision still holds.
+		done := noDone
+		s.srv.outsideAccess(ctx, func(ctx context.Context) {
+			st, done = s.srv.checkWriteAttributeAfter(ctx, sess, n.NodeID, n.AttributeID, pre)
+		})
 		dones = append(dones, done)
 		if st == ua.StatusOK {
 			st = s.srv.stillAsked(ctx, sess)

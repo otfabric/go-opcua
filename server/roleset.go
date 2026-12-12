@@ -1113,6 +1113,7 @@ func (rs *RoleSet) removeRoleLocked(role *ua.NodeID) error {
 	s.mu.Lock()
 	for _, n := range r.nodes {
 		delete(s.methods, methodKey(r.id, n))
+		s.noteMethodLocked(methodKey(r.id, n))
 	}
 	s.mu.Unlock()
 	if set := s.Node(roleSetNodeID); set != nil {

@@ -295,8 +295,8 @@ func TestNodeManagementOvertaken(t *testing.T) {
 	t.Run("type definition", func(t *testing.T) {
 		ac := &hookController{}
 		s, ns, _, hdr, _ := decisionServer(t, ac, EnableNodeManagement())
-		// Once: the TypeDefinition is decided again and seen; the decision
-		// on the parent is overtaken.
+		// Once: the decision about the TypeDefinition is overtaken, and
+		// not made again: the TypeDefinition is not one the session sees.
 		var once sync.Once
 		ac.browse = on(ua.NewNumericNodeID(0, id.FolderType), func() { once.Do(s.permissionsChanged) })
 		added := ua.NewStringNodeID(ns.ID(), "nm_added")
@@ -305,7 +305,7 @@ func TestNodeManagementOvertaken(t *testing.T) {
 			RequestedNewNodeID: ua.NewExpandedNodeID(added, "", 0), BrowseName: &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "nm_added"},
 			NodeClass: ua.NodeClassObject, NodeAttributes: ua.NewExtensionObject(nil),
 			TypeDefinition: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.FolderType), "", 0)}}}).(*ua.AddNodesResponse)
-		require.Equal(t, ua.StatusBadUserAccessDenied, resp.Results[0].StatusCode)
+		require.Equal(t, ua.StatusBadTypeDefinitionInvalid, resp.Results[0].StatusCode)
 		require.Nil(t, s.Node(added))
 	})
 	t.Run("node version", func(t *testing.T) {
@@ -389,7 +389,7 @@ func TestEventSendableOvertaken(t *testing.T) {
 	var once sync.Once
 	ac.read = on(status, func() { once.Do(f.srv.permissionsChanged) })
 	send, _ = f.srv.eventSendable(item, ev)
-	require.True(t, send, "decided again")
+	require.False(t, send, "overtaken once: not decided again")
 
 	ac.read = on(status, f.srv.permissionsChanged)
 	send, _ = f.srv.eventSendable(item, ev)

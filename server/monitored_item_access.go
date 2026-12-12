@@ -395,28 +395,22 @@ func (s *Server) mayReceiveNowCtx(ctx context.Context, item *MonitoredItem, even
 // now (mayReceiveNow, mayStillSee) and with its values (maySeeNow). The
 // decision is bound to the session, its Roles, the permissions and the Nodes
 // of the notifier, the EventType and the SourceNode: one that a change of them
-// overtook is made again, with what holds then.
+// overtook does not send the event, and is not made again.
 func (s *Server) eventSendable(item *MonitoredItem, event *BaseEvent) (send, values bool) {
 	sess, _ := item.Sub.access()
 	var notifier *ua.NodeID
 	if item.Req != nil && item.Req.ItemToMonitor != nil {
 		notifier = item.Req.ItemToMonitor.NodeID
 	}
-	for range maxRedecisions {
-		b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeReceiveEvents, notifier, event.EventType, event.SourceNode)
-		if !s.mayReceiveNow(item, event) || !s.mayStillSee(item, event) {
-			return false, false
-		}
-		values = s.maySeeNow(item, event)
-		switch s.holds(&b, ua.PermissionTypeReceiveEvents) {
-		case ua.StatusOK:
-			return true, values
-		case ua.StatusBadSessionClosed:
-			return false, false
-		default: // overtaken: decided again
-		}
+	b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeReceiveEvents, notifier, event.EventType, event.SourceNode)
+	if !s.mayReceiveNow(item, event) || !s.mayStillSee(item, event) {
+		return false, false
 	}
-	return false, false
+	values = s.maySeeNow(item, event)
+	if s.holds(&b, ua.PermissionTypeReceiveEvents) != ua.StatusOK {
+		return false, false
+	}
+	return true, values
 }
 
 // resendable returns the message with the sequence number seq of the

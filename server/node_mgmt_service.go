@@ -129,7 +129,9 @@ type nodeManagementOp struct {
 // the other operations of the request go on.
 func (s *NodeManagementService) checkNodeManagement(ctx context.Context, sc *uasc.SecureChannel, sess *session, op nodeManagementOp) (st ua.StatusCode, done func(), b decisionBinding) {
 	b = s.srv.bindDecision(sess, op.required, op.node, op.created, op.other)
-	st, done = s.decideNodeManagement(ctx, sc, sess, op)
+	// The decisions are asked without the lock of the request; b tells
+	// whether they still hold.
+	s.srv.outsideAccess(ctx, func(ctx context.Context) { st, done = s.decideNodeManagement(ctx, sc, sess, op) })
 	if st == ua.StatusOK {
 		if st = s.srv.holdsOrGone(&b, op.required, op.gone[:]...); st != ua.StatusOK {
 			done()

@@ -30,6 +30,10 @@ var alarmRefusals = []ua.StatusCode{
 	ua.StatusBadRefreshInProgress,
 	ua.StatusBadNodeIDUnknown, // the temporary condition was removed
 	ua.StatusBadMethodInvalid, // ... and its methods with it
+	// The temporary condition was removed and added again while the call
+	// was decided: the decision was about the condition that was removed,
+	// and is not made again.
+	ua.StatusBadUserAccessDenied,
 }
 
 func alarmRefusal(err error) bool {
