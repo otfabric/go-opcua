@@ -687,15 +687,12 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		// the application is called without the locks, and the decision is
 		// checked again after the wait. A Value a ValueWriter takes needs
 		// it only for a range, the audit or the DataType.
-		before := func() *ua.DataValue { return ns.Attribute(n.NodeID, n.AttributeID) }
+		var before valueOf
 		if node != nil && n.AttributeID == ua.AttributeIDValue {
 			read := writer == nil || n.IndexRange != "" || audit || node.dataTypeOfValue()
-			cur, relocked := lockValue(ctx, ns, n.NodeID, node, read)
+			var relocked bool
+			before, relocked = lockValue(ctx, ns, n.NodeID, node, read)
 			defer node.valueMu.Unlock()
-			before = func() *ua.DataValue { return cur }
-			if !read {
-				before = ownValue(ns, n.NodeID)
-			}
 			if relocked {
 				st := s.srv.stillAsked(ctx, sess)
 				if st == ua.StatusOK {
@@ -708,7 +705,11 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		}
 		remember := func() {
 			if audit {
-				old[i] = writeOldValue(before(), n)
+				if node != nil && n.AttributeID == ua.AttributeIDValue {
+					old[i] = writeOldValue(valueBefore(ns, n.NodeID, before), n)
+				} else {
+					old[i] = writeOldValue(ns.Attribute(n.NodeID, n.AttributeID), n)
+				}
 			}
 		}
 		if node != nil && n.AttributeID == ua.AttributeIDValue && n.Value != nil {

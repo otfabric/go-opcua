@@ -37,7 +37,7 @@ func TestSetAttribute_ValueFuncUsesNode(t *testing.T) {
 			if err == ua.StatusBadTypeMismatch {
 				err = n.SetAttribute(ua.AttributeIDValue, DataValueFromValue(int32(2)))
 			}
-			other.setOtherValue(DataValueFromValue("another type"), other.applicationValue)
+			other.setOtherValue(DataValueFromValue("another type"), valueOf{})
 			done <- err
 		}()
 		select {

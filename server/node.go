@@ -356,9 +356,54 @@ func valueOutside(ctx context.Context, n *Node) (dv *ua.DataValue) {
 	return dv
 }
 
-// noApplicationValue is the applicationValue of a write of the server that
-// does not ask the application for its Value: a change is reported.
-func noApplicationValue() *ua.DataValue { return nil }
+// valueOf is where a read or a write gets the Value of a Node: its value
+// function (the zero valueOf); val, a value function taken before (pinned);
+// only a value function of the server (own), nil for one of the application;
+// or value, what the value function returned before (known), with read, the
+// Value as the NameSpace had it then. It is passed by value, so that a
+// request allocates nothing for it.
+type valueOf struct {
+	val                ValueFunc
+	value, read        *ua.DataValue
+	pinned, own, known bool
+}
+
+// of is the Value of n, as its value function returns it.
+func (v valueOf) of(n *Node) *ua.DataValue {
+	switch {
+	case v.known:
+		return v.value
+	case v.pinned:
+		return callValue(v.val)
+	case v.own:
+		val, app := n.valueFunc()
+		if app {
+			return nil
+		}
+		return callValue(val)
+	}
+	return n.Value()
+}
+
+// appOf is the applicationValue of n for a write that gets the Value before
+// from v: it calls the value function of the application only for the zero
+// valueOf.
+func (v valueOf) appOf(n *Node) *ua.DataValue {
+	switch {
+	case v.known:
+		if n.appValue() {
+			return v.value
+		}
+		return nil
+	case v.pinned, v.own:
+		return nil
+	}
+	return n.applicationValue()
+}
+
+// noApplicationValue is the Value before of a write of the server that does
+// not ask the application for its Value: a change is reported.
+var noApplicationValue = valueOf{known: true}
 
 // valueFunc is the value function of n, and whether it is the application's
 // (appVal). SetAttribute replaces it while requests read the value (and,
@@ -420,17 +465,17 @@ func (n *Node) attribute(id ua.AttributeID) (*AttrValue, error) {
 
 func (n *Node) Attribute(id ua.AttributeID) (*AttrValue, error) {
 	if id == ua.AttributeIDValue {
-		return n.attributeValue(n.Value)
+		return n.attributeValue(n.Value())
 	}
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	return n.attribute(id)
 }
 
-// attributeValue is Attribute of the Value, which value returns. The value
-// function may be slow or use the node itself: it is not called with mu held.
-func (n *Node) attributeValue(value func() *ua.DataValue) (*AttrValue, error) {
-	if val := value(); val != nil {
+// attributeValue is Attribute of the Value val. The value function may be slow
+// or use the node itself: it is not called with mu held.
+func (n *Node) attributeValue(val *ua.DataValue) (*AttrValue, error) {
+	if val != nil {
 		return NewAttrValue(val), nil
 	}
 	if n.NodeClass() == ua.NodeClassVariable {
@@ -449,14 +494,14 @@ func (n *Node) attributeValue(value func() *ua.DataValue) (*AttrValue, error) {
 // UserAccessLevel are a Byte and AccessRestrictions is a UInt16 (Part 3 §5.6.2,
 // §5.2.11): another type is Bad_TypeMismatch.
 func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error {
-	return n.setAttributeKnowing(id, val, n.applicationValue)
+	return n.setAttributeKnowing(id, val, valueOf{})
 }
 
-// setAttributeKnowing is SetAttribute, with app the Value of an application's
-// value function before (applicationValue): the Write service reads it
-// without its locks.
-func (n *Node) setAttributeKnowing(id ua.AttributeID, val *ua.DataValue, app func() *ua.DataValue) error {
-	change, err := n.setAttribute(id, val, app)
+// setAttributeKnowing is SetAttribute, with the Value before from before
+// (valueOf.appOf): the Write service reads that of an application's value
+// function without its locks.
+func (n *Node) setAttributeKnowing(id ua.AttributeID, val *ua.DataValue, before valueOf) error {
+	change, err := n.setAttribute(id, val, before)
 	if err == nil && accessAttribute(id) {
 		n.permissionsChanged()
 	}
@@ -518,10 +563,10 @@ func (n *Node) renameRefsTo(to *ua.NodeID, name *ua.QualifiedName) {
 
 // setAttribute is SetAttribute without the model and semantic change
 // reports, which it returns for the caller to make once mu is released.
-func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue, appValue func() *ua.DataValue) (*attributeChange, error) {
+func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue, before valueOf) (*attributeChange, error) {
 	var app *ua.DataValue
 	if id == ua.AttributeIDValue {
-		app = appValue()
+		app = before.appOf(n)
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -589,8 +634,8 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue, appValue func(
 }
 
 // setOtherValue sets the Value to one of another type (takesOtherValue).
-func (n *Node) setOtherValue(val *ua.DataValue, appValue func() *ua.DataValue) {
-	app := appValue()
+func (n *Node) setOtherValue(val *ua.DataValue, before valueOf) {
+	app := before.appOf(n)
 	n.mu.Lock()
 	change := n.attributeChange(ua.AttributeIDValue, val, app)
 	n.setValueLocked(val)

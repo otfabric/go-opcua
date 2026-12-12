@@ -247,10 +247,7 @@ func (as *NodeNameSpace) Attribute(id *ua.NodeID, attr ua.AttributeID) *ua.DataV
 // attributeOf is Attribute of the node n, which an operation found for id
 // (nil for none).
 func (as *NodeNameSpace) attributeOf(n *Node, id *ua.NodeID, attr ua.AttributeID) *ua.DataValue {
-	if n == nil {
-		return as.attributeWith(n, id, attr, nil)
-	}
-	return as.attributeWith(n, id, attr, n.Value)
+	return as.attributeWith(n, id, attr, valueOf{})
 }
 
 // ownAttributeOf is attributeOf when the Value and the DataType of n come from
@@ -259,17 +256,17 @@ func (as *NodeNameSpace) attributeOf(n *Node, id *ua.NodeID, attr ua.AttributeID
 // without the locks of the server (readAttribute, lockValue).
 func (as *NodeNameSpace) ownAttributeOf(n *Node, id *ua.NodeID, attr ua.AttributeID) (dv *ua.DataValue, ok bool) {
 	if n == nil {
-		return as.attributeWith(n, id, attr, nil), true
+		return as.attributeWith(n, id, attr, valueOf{}), true
 	}
 	val, app := n.valueFunc()
 	if app {
 		return nil, false
 	}
-	return as.attributeWith(n, id, attr, func() *ua.DataValue { return callValue(val) }), true
+	return as.attributeWith(n, id, attr, valueOf{val: val, pinned: true}), true
 }
 
-// attributeWith is attributeOf with the Value of n that value returns.
-func (as *NodeNameSpace) attributeWith(n *Node, id *ua.NodeID, attr ua.AttributeID, value func() *ua.DataValue) *ua.DataValue {
+// attributeWith is attributeOf with the Value of n from value.
+func (as *NodeNameSpace) attributeWith(n *Node, id *ua.NodeID, attr ua.AttributeID, value valueOf) *ua.DataValue {
 	if n == nil {
 		return &ua.DataValue{
 			EncodingMask:    ua.DataValueServerTimestamp | ua.DataValueStatusCode,
@@ -336,7 +333,7 @@ func (as *NodeNameSpace) attributeWith(n *Node, id *ua.NodeID, attr ua.Attribute
 			a = &AttrValue{Value: &cp}
 		}
 	case ua.AttributeIDValue:
-		a, err = n.attributeValue(value)
+		a, err = n.attributeValue(value.of(n))
 	case ua.AttributeIDDataType:
 		a, err = n.Attribute(attr)
 		if err == nil {
@@ -385,12 +382,11 @@ func (as *NodeNameSpace) attributeWith(n *Node, id *ua.NodeID, attr ua.Attribute
 // current value, the same way MapNamespace does. Other stored
 // ExpandedNodeIds are reported as the plain NodeId they wrap.
 func variableDataType(n *Node, stored *ua.DataValue) *ua.NodeID {
-	return variableDataTypeOf(n, stored, n.Value)
+	return variableDataTypeOf(n, stored, valueOf{})
 }
 
-// variableDataTypeOf is variableDataType with the Value of n that value
-// returns.
-func variableDataTypeOf(n *Node, stored *ua.DataValue, value func() *ua.DataValue) *ua.NodeID {
+// variableDataTypeOf is variableDataType with the Value of n from value.
+func variableDataTypeOf(n *Node, stored *ua.DataValue, value valueOf) *ua.NodeID {
 	if n.NodeClass() != ua.NodeClassVariable || stored == nil || stored.Value == nil {
 		return nil
 	}
@@ -401,7 +397,7 @@ func variableDataTypeOf(n *Node, stored *ua.DataValue, value func() *ua.DataValu
 	if en.NodeID.Namespace() != 0 || en.NodeID.IntID() != id.VariableNode {
 		return en.NodeID
 	}
-	if dv := value(); dv != nil {
+	if dv := value.of(n); dv != nil {
 		return variantDataType(dv.Value)
 	}
 	return ua.NewNumericNodeID(0, id.BaseDataType)
@@ -556,12 +552,12 @@ func (as *NodeNameSpace) setAttributeOf(n *Node, id *ua.NodeID, attr ua.Attribut
 	if n == nil {
 		return ua.StatusBadNodeIDUnknown
 	}
-	return as.setAttributeKnowing(n, id, attr, val, n.applicationValue)
+	return as.setAttributeKnowing(n, id, attr, val, valueOf{})
 }
 
-// setAttributeKnowing is setAttributeOf with app the Value of an application's
-// value function of n before (Node.setAttributeKnowing).
-func (as *NodeNameSpace) setAttributeKnowing(n *Node, id *ua.NodeID, attr ua.AttributeID, val *ua.DataValue, app func() *ua.DataValue) ua.StatusCode {
+// setAttributeKnowing is setAttributeOf with the Value before from before
+// (Node.setAttributeKnowing).
+func (as *NodeNameSpace) setAttributeKnowing(n *Node, id *ua.NodeID, attr ua.AttributeID, val *ua.DataValue, before valueOf) ua.StatusCode {
 	if n == nil {
 		return ua.StatusBadNodeIDUnknown
 	}
@@ -576,9 +572,9 @@ func (as *NodeNameSpace) setAttributeKnowing(n *Node, id *ua.NodeID, attr ua.Att
 		}
 	}
 
-	err := n.setAttributeKnowing(attr, val, app)
+	err := n.setAttributeKnowing(attr, val, before)
 	if attr == ua.AttributeIDValue && err == error(ua.StatusBadTypeMismatch) && n.takesOtherValue(val.Value) {
-		n.setOtherValue(val, app)
+		n.setOtherValue(val, before)
 		err = nil
 	}
 	if err != nil {

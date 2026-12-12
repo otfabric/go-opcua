@@ -146,10 +146,11 @@ func TestLockValue(t *testing.T) {
 			}
 			return DataValueFromValue(int32(1))
 		}))
-		cur, relocked := lockValue(context.Background(), ns, n.ID(), n, true)
-		n.valueMu.Unlock()
+		before, relocked := lockValue(context.Background(), ns, n.ID(), n, true)
 		require.True(t, relocked)
-		require.Equal(t, int32(5), cur.Value.Value())
+		require.Equal(t, int32(5), valueBefore(ns, n.ID(), before).Value.Value(), "read under the lock")
+		require.Equal(t, int32(5), before.of(n).Value.Value())
+		n.valueMu.Unlock()
 	})
 
 	t.Run("another value function meanwhile", func(t *testing.T) {
@@ -163,10 +164,12 @@ func TestLockValue(t *testing.T) {
 			}
 			return DataValueFromValue(int32(1))
 		}))
-		cur, relocked := lockValue(context.Background(), ns, n.ID(), n, true)
+		before, relocked := lockValue(context.Background(), ns, n.ID(), n, true)
 		n.valueMu.Unlock()
 		require.True(t, relocked)
-		require.Equal(t, int32(1), cur.Value.Value())
+		require.Equal(t, int32(1), valueBefore(ns, n.ID(), before).Value.Value())
+		require.Equal(t, int32(1), before.of(n).Value.Value())
+		require.Equal(t, int32(1), before.appOf(n).Value.Value(), "the application's")
 	})
 
 	t.Run("a NameSpace of the application", func(t *testing.T) {
@@ -174,11 +177,10 @@ func TestLockValue(t *testing.T) {
 		app := appNameSpace{ns}
 		n := ns.AddNewVariableStringNode("ofApp", ValueFunc(func() *ua.DataValue { return DataValueFromValue(int32(4)) }))
 		require.NoError(t, n.SetAttribute(ua.AttributeIDAccessLevel, DataValueFromValue(byte(3))))
-		require.False(t, ownValue(app, n.ID())() != nil)
-		cur, relocked := lockValue(context.Background(), app, n.ID(), n, true)
+		before, relocked := lockValue(context.Background(), app, n.ID(), n, true)
 		require.True(t, relocked)
-		require.Equal(t, int32(4), cur.Value.Value())
-		require.Equal(t, ua.StatusOK, setValue(app, n.ID(), DataValueFromValue(int32(5)), func() *ua.DataValue { return cur }))
+		require.Equal(t, int32(4), valueBefore(app, n.ID(), before).Value.Value())
+		require.Equal(t, ua.StatusOK, setValue(app, n.ID(), DataValueFromValue(int32(5)), before))
 		n.valueMu.Unlock()
 		require.Equal(t, int32(5), n.Value().Value.Value())
 	})
@@ -188,11 +190,15 @@ func TestLockValue(t *testing.T) {
 			t.Error("the value function is called")
 			return nil
 		}))
-		cur, relocked := lockValue(context.Background(), ns, n.ID(), n, false)
-		require.Nil(t, cur)
+		before, relocked := lockValue(context.Background(), ns, n.ID(), n, false)
 		require.False(t, relocked)
-		require.Nil(t, ownValue(ns, n.ID())(), "the application's")
+		require.Nil(t, before.of(n), "the application's")
+		require.Nil(t, before.appOf(n))
+		require.Nil(t, valueBefore(ns, n.ID(), before))
 		n.valueMu.Unlock()
+		// Of a NameSpace of the application, the NameSpace is asked.
+		stored := ns.AddNewVariableStringNode("stored", int32(2))
+		require.Equal(t, int32(2), valueBefore(appNameSpace{ns}, stored.ID(), before).Value.Value())
 	})
 
 	t.Run("waits without the lock of the request", func(t *testing.T) {
@@ -205,8 +211,8 @@ func TestLockValue(t *testing.T) {
 		}
 		done := make(chan result)
 		go func() {
-			cur, relocked := lockValue(lockedCtx(srv), ns, n.ID(), n, true)
-			done <- result{cur, relocked}
+			before, relocked := lockValue(lockedCtx(srv), ns, n.ID(), n, true)
+			done <- result{valueBefore(ns, n.ID(), before), relocked}
 		}()
 		// The waiting write lets the lock of the request go.
 		require.Eventually(t, func() bool {

@@ -18,10 +18,10 @@ import (
 // Attribute the DataType is defined through the DataType Attribute" (Part 4
 // §5.11.4.2), and no subtype with NoSubDataTypes (Part 3 §8.58).
 //
-// before returns the Value of n, from which the DataType of a Variable that has
-// none of its own follows (variableDataType); it calls no value function of the
-// application.
-func (s *Server) writableValue(n *Node, v *ua.Variant, before func() *ua.DataValue) (*ua.Variant, bool) {
+// before is the Value of n, from which the DataType of a Variable that has
+// none of its own follows (variableDataType); the Write service passes one
+// that calls no value function of the application.
+func (s *Server) writableValue(n *Node, v *ua.Variant, before valueOf) (*ua.Variant, bool) {
 	def := n.ownDataType()
 	if b, ok := n.byteArrayOf(def, v); ok {
 		v = b

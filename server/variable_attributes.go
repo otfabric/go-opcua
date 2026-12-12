@@ -168,7 +168,7 @@ func (n *Node) dataTypeOfValue() bool {
 // is taken as the DataType: "The Server shall assume that by receiving the
 // correct wire representation for a simple DataType the correct type was
 // chosen" (OPC 10000-4 §5.11.4.2).
-func (s *Server) refusesSubtype(n *Node, v *ua.Variant, before func() *ua.DataValue) bool {
+func (s *Server) refusesSubtype(n *Node, v *ua.Variant, before valueOf) bool {
 	if n.accessLevelEx()&uint32(ua.AccessLevelExTypeNoSubDataTypes) == 0 || v == nil || v.Value() == nil {
 		return false
 	}
