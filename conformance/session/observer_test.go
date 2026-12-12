@@ -93,8 +93,12 @@ func TestSession_ObserverReportsLifecycle(t *testing.T) {
 			opcua.SessionName("conformance observer"), opcua.AutoReconnect(false))...)
 		sid := c.Session().SessionID()
 
-		info, ok := events.activation(sid)
-		require.True(t, ok, "ActivateSession is reported before its response")
+		var info server.SessionInfo
+		eventually(t, func() bool {
+			var ok bool
+			info, ok = events.activation(sid)
+			return ok
+		}, "ActivateSession is reported, after the event")
 		require.Equal(t, "conformance observer", info.Name)
 		require.Equal(t, ua.SecurityPolicyURIBasic256Sha256, info.SecurityPolicyURI)
 		require.Equal(t, ua.MessageSecurityModeSignAndEncrypt, info.SecurityMode)

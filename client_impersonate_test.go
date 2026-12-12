@@ -43,6 +43,39 @@ func (a *activations) last() (identity string, session *ua.NodeID, n int) {
 	return fmt.Sprintf("%s %s", s.IdentityType, s.User), s.ID, len(a.list)
 }
 
+// atLeast is last once n activations were reported: the SessionObserver is
+// told after the activation.
+func (a *activations) atLeast(t *testing.T, n int) (identity string, session *ua.NodeID, count int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return len(a.list) >= n
+	}, 10*time.Second, time.Millisecond, "%d activations", n)
+	return a.last()
+}
+
+// until waits for a last activation for which ok holds, and returns it.
+func (a *activations) until(t *testing.T, ok func(identity string, session *ua.NodeID) bool) (identity string, session *ua.NodeID) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		a.mu.Lock()
+		empty := len(a.list) == 0
+		a.mu.Unlock()
+		if empty {
+			return false
+		}
+		identity, session, _ = a.last()
+		return ok(identity, session)
+	}, 10*time.Second, time.Millisecond)
+	return identity, session
+}
+
+// is is an until of the identity want.
+func is(want string) func(string, *ua.NodeID) bool {
+	return func(identity string, _ *ua.NodeID) bool { return identity == want }
+}
+
 // impersonateUser is the validator of the servers of these tests.
 func impersonateUser(user, pass string) error {
 	if pass == "secret-"+user {
@@ -129,7 +162,7 @@ func TestImpersonate(t *testing.T) {
 		{[]opcua.Option{opcua.AuthPolicyID("issuedtoken_basic256sha256"), opcua.AuthIssuedToken([]byte(tokenPrefix))}, "UserTokenTypeIssuedToken ", nil},
 		{[]opcua.Option{opcua.AuthAnonymous()}, "UserTokenTypeAnonymous ", nil},
 	}
-	before, sessionID, n := seen.last()
+	before, sessionID, n := seen.atLeast(t, 1)
 	for _, step := range steps {
 		err := c.Impersonate(ctx, step.auth...)
 		if step.err != nil {
@@ -139,7 +172,7 @@ func TestImpersonate(t *testing.T) {
 			require.NoError(t, err)
 			n++
 		}
-		got, id, count := seen.last()
+		got, id, count := seen.atLeast(t, n)
 		require.Equal(t, n, count)
 		require.Contains(t, got, step.want)
 		require.Equal(t, sessionID, id)
@@ -149,7 +182,7 @@ func TestImpersonate(t *testing.T) {
 		// The identity the client activates is the one the session has.
 		require.NoError(t, c.ActivateSession(ctx, s))
 		n++
-		got, _, count = seen.last()
+		got, _, count = seen.atLeast(t, n)
 		require.Equal(t, n, count)
 		require.Equal(t, before, got)
 	}
@@ -175,8 +208,7 @@ func TestImpersonateReconnect(t *testing.T) {
 	rec.reset()
 	proxy.DropAll()
 	rec.waitRecovered(t, c)
-	got, first, _ := seen.last()
-	require.Equal(t, "UserTokenTypeUserName bob", got)
+	_, first := seen.until(t, is("UserTokenTypeUserName bob"))
 	require.Same(t, s, c.Session())
 
 	// The server lost the session.
@@ -185,9 +217,9 @@ func TestImpersonateReconnect(t *testing.T) {
 		rec.reset()
 		c.TestingInjectChannelError(ua.StatusBadSessionIDInvalid)
 		rec.waitRecovered(t, c)
-		got, next, _ := seen.last()
-		require.Equal(t, "UserTokenTypeUserName bob", got)
-		require.NotEqual(t, previous, next)
+		_, next := seen.until(t, func(identity string, id *ua.NodeID) bool {
+			return identity == "UserTokenTypeUserName bob" && !id.Equal(previous)
+		})
 		require.Equal(t, s.SessionID(), first)
 		previous = next
 	}
@@ -198,21 +230,18 @@ func TestImpersonateReconnect(t *testing.T) {
 	rec.reset()
 	c.TestingInjectChannelError(ua.StatusBadSessionIDInvalid)
 	rec.waitRecovered(t, c)
-	got, _, _ = seen.last()
-	require.Equal(t, "UserTokenTypeIssuedToken ", got)
+	seen.until(t, is("UserTokenTypeIssuedToken "))
 	ts.wait(t, "a token for the new session", func() bool { return ts.n == 2 })
 
 	// A session of the application has the identity of its configuration.
 	s2, err := c.CreateSession(ctx, c.TestingSessionConfig())
 	require.NoError(t, err)
 	require.NoError(t, c.ActivateSession(ctx, s2))
-	got, _, _ = seen.last()
-	require.Equal(t, "UserTokenTypeUserName alice", got)
+	seen.until(t, is("UserTokenTypeUserName alice"))
 	rec.reset()
 	c.TestingInjectChannelError(ua.StatusBadSessionIDInvalid)
 	rec.waitRecovered(t, c)
-	got, _, _ = seen.last()
-	require.Equal(t, "UserTokenTypeUserName alice", got)
+	seen.until(t, is("UserTokenTypeUserName alice"))
 }
 
 // TestImpersonateNotAnswered: without a response the client does not know the
@@ -474,8 +503,7 @@ func TestImpersonateDuringActivation(t *testing.T) {
 	close(r)
 	rec.waitRecovered(t, c)
 	require.Same(t, s, c.Session())
-	got, _, _ = seen.last()
-	require.Equal(t, "UserTokenTypeIssuedToken ", got)
+	seen.until(t, is("UserTokenTypeIssuedToken "))
 	require.False(t, c.TestingRenewToken(), "the token has no source")
 }
 
