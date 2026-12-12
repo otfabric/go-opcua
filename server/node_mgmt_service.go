@@ -954,13 +954,18 @@ func (s *NodeManagementService) checkEnd(ctx context.Context, sc *uasc.SecureCha
 	if st := s.srv.diag.checkNodeManagement(sess, nid); st != ua.StatusOK {
 		return st, noDone
 	}
-	if st := s.mayChangeEnd(ctx, sess, nid, ua.PermissionTypeRemoveReference); st != ua.StatusOK {
-		return st, noDone
-	}
 	if st := s.srv.checkNodeRestrictions(sc, nid); st != ua.StatusOK {
 		return st, noDone
 	}
-	st, done := s.guardNodes(ctx, sess, []*ua.NodeID{nid})
+	// The AccessController and the Guards decide without the lock of the
+	// request; b tells below whether the decision still holds.
+	var st ua.StatusCode
+	done := noDone
+	s.srv.outsideAccess(ctx, func(ctx context.Context) {
+		if st = s.mayChangeEnd(ctx, sess, nid, ua.PermissionTypeRemoveReference); st == ua.StatusOK {
+			st, done = s.guardNodes(ctx, sess, []*ua.NodeID{nid})
+		}
+	})
 	if st == ua.StatusOK {
 		if st = s.srv.holdsUnlessDeleted(&b, ua.PermissionTypeRemoveReference); st != ua.StatusOK {
 			done()

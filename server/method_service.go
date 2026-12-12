@@ -201,7 +201,7 @@ func (s *Server) bindCall(sess *session, objectID, methodID *ua.NodeID) decision
 var methodRegistrations atomic.Uint64
 
 // noteMethodLocked starts a new generation of the registration of the
-// handler of key: it was registered, replaced or unregistered. s.mu is held.
+// handler of key: it was registered or replaced. s.mu is held.
 func (s *Server) noteMethodLocked(key string) {
 	if s.methodGens == nil {
 		s.methodGens = map[string]uint64{}

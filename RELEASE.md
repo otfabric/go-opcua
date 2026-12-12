@@ -28,16 +28,22 @@ WS4a). See [upgrading](docs/upgrading.md#to-v1620).
 - server: the AccessController and the Guards are called without the lock of the
   requests in Write, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query and the
   NodeManagement services, as they were already in Read, Call, HistoryRead,
-  HistoryUpdate and the MonitoredItem services; the Guards of Call too. One that blocks
-  holds up only the session it decides for. The session, its user and Roles, the
+  HistoryUpdate and the MonitoredItem services; the Guards of Call too, also with the
+  DefaultAccessController. One that blocks holds up only the session it decides for. The
+  browse checks of Views, Query and model change events are bound and checked again too. The session, its user and Roles, the
   permissions, the Nodes and the handler of a Method are checked again before the
   operation is carried out.
 
 ### Tests
 
-- `TestAccessControllerOutsideServiceLock` (`server`): an AccessController that blocks
-  in a Write, Browse or AddNodes of one session does not hold up the Read, Browse and
-  Write of another.
+- `TestAccessControllerOutsideServiceLock`, `TestGuardOutsideServiceLock` (`server`): an
+  AccessController that blocks in a Write, Browse or AddNodes of one session, or a Guard
+  with the DefaultAccessController that blocks in a Write or Call, does not hold up the
+  requests of another.
+- `TestBoundBrowseAccessOvertaken`, `TestQueryReadStatusOvertaken`,
+  `TestCallUnregisteredAfterDecision`, `TestMayReceiveEventOvertaken` (`server`): the
+  browse checks of Views, Query and model change events, the read checks of Query, a
+  call whose handler was unregistered and event access refuse once when overtaken.
 - `TestCallHoldsAtHandler`, `TestCallRoles_Handler`, `TestNodeManagementOvertaken`,
   `TestEventSendableOvertaken`, `TestBrowseAndCallOfAddedNodes` (`server`): a decision
   that a change overtook, also by a replaced handler, refuses once.

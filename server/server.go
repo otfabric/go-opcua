@@ -114,8 +114,10 @@ type Server struct {
 	// methods stores registered server-side method handlers keyed by "objectID\x00methodID".
 	methods map[string]MethodHandler
 	// methodGens holds, by the key of methods, the generation of the
-	// registration of each handler: it changes when the handler is
-	// registered, replaced or unregistered (noteMethodLocked). A call is
+	// registration of each handler: a new one when the handler is
+	// registered or replaced (noteMethodLocked), none once it is
+	// unregistered. The generations count up across servers, so a decision
+	// made for a handler matches neither a later one nor none. A call is
 	// carried out only by the handler its decision was made for. Guarded
 	// by mu.
 	methodGens map[string]uint64

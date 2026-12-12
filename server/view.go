@@ -57,7 +57,7 @@ type views struct {
 
 // viewsOf returns the Views of a request.
 func (s *Server) viewsOf(ctx context.Context, sc *uasc.SecureChannel, sess *session) *views {
-	return &views{srv: s, visible: func(view *ua.NodeID) bool { return s.browseAccess(ctx, sc, sess, view) == ua.StatusOK }}
+	return &views{srv: s, visible: func(view *ua.NodeID) bool { return s.boundBrowseAccess(ctx, sc, sess, view) == ua.StatusOK }}
 }
 
 // of returns the content of the View id, the entire AddressSpace for nil.
@@ -169,7 +169,7 @@ func (s *Server) viewOf(ctx context.Context, sc *uasc.SecureChannel, sess *sessi
 		if !s.isView(view) {
 			return nil, ua.StatusBadViewIDUnknown
 		}
-		if st := s.browseAccess(ctx, sc, sess, view); st != ua.StatusOK {
+		if st := s.boundBrowseAccess(ctx, sc, sess, view); st != ua.StatusOK {
 			return nil, st
 		}
 	}

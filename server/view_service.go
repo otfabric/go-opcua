@@ -221,6 +221,18 @@ func (s *ViewService) browseAccess(ctx context.Context, sc *uasc.SecureChannel, 
 	return s.srv.browseAccess(ctx, sc, sess, node)
 }
 
+// boundBrowseAccess is browseAccess bound to what it decided for (the
+// session, its Roles, the permissions and the Node): a decision that a change
+// overtook refuses, and is not made again. A session that is not open, as of
+// a Subscription, binds nothing of a session (liveSession).
+func (s *Server) boundBrowseAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
+	b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeBrowse, node)
+	if st := s.browseAccess(ctx, sc, sess, node); st != ua.StatusOK {
+		return st
+	}
+	return s.holds(&b, ua.PermissionTypeBrowse)
+}
+
 // browseAccess returns the status of browsing a node: what the server itself
 // says, the AccessRestrictions of the node, and what the AccessController
 // and the Guards say, if the application has any.

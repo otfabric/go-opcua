@@ -315,7 +315,7 @@ func (s *QueryService) buildDataSet(scope *queryScope, node *Node, td *ua.NodeID
 // canBrowse returns the browse check of the scope.
 func (q *queryScope) canBrowse(srv *Server) func(*ua.NodeID) bool {
 	return func(id *ua.NodeID) bool {
-		return q.view.hasNode(id) && srv.browseAccess(q.ctx, q.sc, q.sess, id) == ua.StatusOK
+		return q.view.hasNode(id) && srv.boundBrowseAccess(q.ctx, q.sc, q.sess, id) == ua.StatusOK
 	}
 }
 
