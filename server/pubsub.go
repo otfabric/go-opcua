@@ -450,7 +450,9 @@ func (s *Server) writeTarget(t *ua.FieldTargetDataType, dv *ua.DataValue) ua.Sta
 	}
 	cp := *dv
 	if t.WriteIndexRange != "" {
-		merged, st := mergeRange(ns, t.TargetNodeID, attr, t.WriteIndexRange, cp.Value)
+		merged, st := mergeRange(ns, t.TargetNodeID, attr, t.WriteIndexRange, cp.Value, func() *ua.DataValue {
+			return ns.Attribute(t.TargetNodeID, ua.AttributeIDValue)
+		})
 		if st != ua.StatusOK {
 			return st
 		}

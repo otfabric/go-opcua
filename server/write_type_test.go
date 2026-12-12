@@ -251,7 +251,7 @@ func TestWrite_ValueRank(t *testing.T) {
 func TestWrite_DataTypeOfValueWriter(t *testing.T) {
 	s := newTypedServer(t)
 	n := s.variable("writer", i0(id.Byte), 1, ua.ByteArray{1})
-	v, ok := s.srv.writableValue(n, ua.MustVariant([]byte{2}))
+	v, ok := s.srv.writableValue(n, ua.MustVariant([]byte{2}), n.Value)
 	require.True(t, ok)
 	require.Equal(t, ua.ByteArray{2}, v.Value())
 	w := &ua.WriteValue{Value: &ua.DataValue{Value: ua.MustVariant([]byte{2})}}

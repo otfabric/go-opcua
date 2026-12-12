@@ -1,5 +1,48 @@
 # go-opcua Releases
 
+## v1.65.0
+
+**Date:** 2026-12-12
+**Previous release:** v1.64.0
+
+The value function of a Variable that a client writes or queries runs without the locks
+of the server ([design](docs/design/callback-isolation.md) §8, WS4b). See
+[upgrading](docs/upgrading.md#to-v1650).
+
+### Breaking
+
+- `ValueFunc`: the Write service, `WriteValue` and `UpdateValue` call the value function
+  of a Variable for the Value before (what changes, the merge of an IndexRange, the
+  audit, the DataType that follows from the Value with NoSubDataTypes) while the
+  requests of other sessions are served, as a Read already did, and only after the
+  checks that refuse the write. So do Query, for its data and its filter, and Browse
+  and Query for the ViewVersion of a View. A Write waits for the update of
+  `UpdateValue` of the same Variable without holding up other sessions. What a Write or
+  a Query decided is checked again after the function; a decision that a change
+  overtook is refused. A write of the server that replaced the function meanwhile is
+  the Value a Write of an IndexRange merges into.
+
+### Fixed
+
+- A value function the application sets while the server checks whether the Value is
+  its own is no longer called with the lock of the request or of a NodeVersion or
+  ViewVersion update.
+
+### Tests
+
+- `TestWriteValueFuncLock`, `TestQueryValueFuncLock`, `TestViewVersionValueFuncLock`
+  (`server`): the value function is called without the lock of the request and of the
+  Value, for a whole value, an IndexRange and the audit.
+- `TestUpdateValueOffRequests` (`server`): a Write of a Variable waits for the update of
+  `UpdateValue` while another session reads.
+- `TestLockValue` (`server`): the Value a write starts from after a write of the server
+  or another value function meanwhile, of a NameSpace of the application, a lock without
+  a read, and the wait for the lock without the lock of the request.
+- `TestValueFuncDecisionOvertaken` (`server`): a change of the permissions while the
+  value function runs refuses the ViewVersion and the filter read decided before it.
+
+---
+
 ## v1.64.0
 
 **Date:** 2026-12-12

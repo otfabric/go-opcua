@@ -202,19 +202,42 @@ func rangeOf(dv *ua.DataValue, indexRange string) *ua.DataValue {
 // of the request: the values of one Read that a Write or a Method of another
 // session changes together are then read all before or all after it.
 func readAttribute(ctx context.Context, ns NameSpace, nid *ua.NodeID, attr ua.AttributeID) (dv *ua.DataValue) {
-	app := attr == ua.AttributeIDValue || attr == ua.AttributeIDDataType
-	switch ns := ns.(type) {
-	case *MapNamespace:
-		app = false // it has no value functions
-	case *NodeNameSpace, *boundNode, boundNamespace:
-		n := ns.Node(nid)
-		app = app && n != nil && n.appValue()
-	}
-	if !app {
+	if attr != ua.AttributeIDValue && attr != ua.AttributeIDDataType {
 		return ns.Attribute(nid, attr)
+	}
+	if dv, ok := ownAttribute(ns, nid, attr); ok {
+		return dv
 	}
 	outside(ctx, func(context.Context) { dv = ns.Attribute(nid, attr) })
 	return dv
+}
+
+// ownAttribute is ns.Attribute when it calls no code of the application. ok
+// is false for a NameSpace of the application and for the Value and the
+// DataType of a Variable whose value function is the application's.
+func ownAttribute(ns NameSpace, id *ua.NodeID, attr ua.AttributeID) (*ua.DataValue, bool) {
+	if m, ok := ns.(*MapNamespace); ok {
+		return m.Attribute(id, attr), true // it has no value functions
+	}
+	space, n := ownSpace(ns, id)
+	if space == nil {
+		return nil, false
+	}
+	return space.ownAttributeOf(n, id, attr)
+}
+
+// ownSpace is the NodeNameSpace of the server that ns is, and the Node it has
+// for id; nil for a NameSpace of the application.
+func ownSpace(ns NameSpace, id *ua.NodeID) (*NodeNameSpace, *Node) {
+	switch ns := ns.(type) {
+	case *NodeNameSpace:
+		return ns, ns.Node(id)
+	case boundNamespace:
+		return ns.NodeNameSpace, ns.Node(id)
+	case *boundNode:
+		return ns.space(), ns.Node(id)
+	}
+	return nil, nil
 }
 
 // HistoryRead implements the OPC UA HistoryRead service.
@@ -622,10 +645,11 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		// The write goes to the Node the decision was about, not to another
 		// that took its NodeId.
 		ns = bound.boundTo(ns, 0)
-		remember := func() {
-			if audit {
-				old[i] = writeOldValue(ns, n)
-			}
+		node := ns.Node(n.NodeID)
+		// A Value a ValueWriter takes is written by the writer after the loop.
+		var writer ValueWriter
+		if node != nil && n.AttributeID == ua.AttributeIDValue && sess != nil {
+			writer = node.ValueWriter()
 		}
 
 		// Whether the Value may be written at all comes before what the
@@ -634,7 +658,6 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		// Bad_UserAccessDenied (Part 3 §5.6.2, Part 4 §5.11.4), whatever
 		// StatusCode or timestamps the client sent with the value. A Value a
 		// ValueWriter takes is checked the same way.
-		node := ns.Node(n.NodeID)
 		if node != nil {
 			if st := s.srv.checkAccessRestrictions(sc, node); st != ua.StatusOK {
 				return st
@@ -648,11 +671,6 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		if isEnabledFlag(n) {
 			return s.srv.diag.writeEnabledFlag(n)
 		}
-		// A Value a ValueWriter takes is written by the writer after the loop.
-		var writer ValueWriter
-		if node != nil && n.AttributeID == ua.AttributeIDValue && sess != nil {
-			writer = node.ValueWriter()
-		}
 		deferWrite := func(dv *ua.DataValue) {
 			jobs = append(jobs, valueWriteJob{index: i, writer: writer, node: s.srv.writtenNode(&bound, n.NodeID, node), write: &ValueWrite{Session: sess.handle(), NodeID: n.NodeID, Value: dv}})
 		}
@@ -662,8 +680,39 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		if writer == nil && n.Value != nil && n.Value.EncodingMask&unsupportedWriteMask != 0 {
 			return ua.StatusBadWriteNotSupported
 		}
+
+		// The Value before is that of the write, from the read to the write
+		// of it (lockValue): what changes, the merge of a range, the audit
+		// and a DataType that follows from the Value. A value function of
+		// the application is called without the locks, and the decision is
+		// checked again after the wait. A Value a ValueWriter takes needs
+		// it only for a range, the audit or the DataType.
+		before := func() *ua.DataValue { return ns.Attribute(n.NodeID, n.AttributeID) }
+		if node != nil && n.AttributeID == ua.AttributeIDValue {
+			read := writer == nil || n.IndexRange != "" || audit || node.dataTypeOfValue()
+			cur, relocked := lockValue(ctx, ns, n.NodeID, node, read)
+			defer node.valueMu.Unlock()
+			before = func() *ua.DataValue { return cur }
+			if !read {
+				before = ownValue(ns, n.NodeID)
+			}
+			if relocked {
+				st := s.srv.stillAsked(ctx, sess)
+				if st == ua.StatusOK {
+					st = s.srv.holdsUnlessDeleted(&bound, writePermission(n.AttributeID))
+				}
+				if st != ua.StatusOK {
+					return st
+				}
+			}
+		}
+		remember := func() {
+			if audit {
+				old[i] = writeOldValue(before(), n)
+			}
+		}
 		if node != nil && n.AttributeID == ua.AttributeIDValue && n.Value != nil {
-			v, ok := s.srv.writableValue(node, n.Value.Value)
+			v, ok := s.srv.writableValue(node, n.Value.Value, before)
 			if !ok {
 				return ua.StatusBadTypeMismatch
 			}
@@ -685,7 +734,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 				}
 				return st
 			}
-			merged, st := writeValueRange(ns, node, n.NodeID, n.AttributeID, n.IndexRange, v, still, writer == nil)
+			merged, st := writeValueRange(ns, n.NodeID, n.AttributeID, n.IndexRange, v, before, still, writer == nil)
 			if writer != nil && st == ua.StatusOK {
 				deferWrite(&ua.DataValue{EncodingMask: ua.DataValueValue, Value: merged})
 				return ua.StatusOK
@@ -711,7 +760,10 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		if n.AttributeID == ua.AttributeIDValue && val != nil {
 			val = stampWritten(val, time.Now())
 		}
-		return writeNodeValue(ns, node, n.NodeID, n.AttributeID, val)
+		if n.AttributeID == ua.AttributeIDValue {
+			return setValue(ns, n.NodeID, val, before)
+		}
+		return ns.SetAttribute(n.NodeID, n.AttributeID, val)
 	}
 	// Application code that ends the goroutine (runtime.Goexit) ends the
 	// Write at the operation it was called for: the operations before it

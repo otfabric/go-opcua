@@ -265,14 +265,14 @@ func TestWrite_NoSubDataTypes(t *testing.T) {
 
 	// Nothing to compare: no value, and a Variable without a DataType.
 	n := variable("null", id.Number, int32(1), no)
-	require.False(t, srv.refusesSubtype(n, nil))
-	require.False(t, srv.refusesSubtype(n, ua.MustVariant(nil)))
+	require.False(t, srv.refusesSubtype(n, nil, n.Value))
+	require.False(t, srv.refusesSubtype(n, ua.MustVariant(nil), n.Value))
 	n.attr[ua.AttributeIDDataType] = &ua.DataValue{}
-	require.False(t, srv.refusesSubtype(n, ua.MustVariant(int32(1))))
+	require.False(t, srv.refusesSubtype(n, ua.MustVariant(int32(1)), n.Value))
 	// The DataType of a data source is that of its value.
 	f := NewVariableNode(ua.NewStringNodeID(ns.ID(), "f"), "f", func() *ua.DataValue { return DataValueFromValue(int32(1)) })
 	require.NoError(t, f.SetAttribute(ua.AttributeIDAccessLevelEx, constantBits(no)))
-	require.False(t, srv.refusesSubtype(f, ua.MustVariant(int32(1))))
+	require.False(t, srv.refusesSubtype(f, ua.MustVariant(int32(1)), f.Value))
 }
 
 // TestSetNamespaceDefaults_MapNamespace: defaults that would not protect

@@ -966,7 +966,8 @@ requests of other sessions go on while a request waits for the application:
 | Application code | Called for different sessions |
 |---|---|
 | A Method of `RegisterMethod` | concurrently |
-| A `ValueFunc` that is read or monitored | concurrently |
+| A `ValueFunc` that is read, written, queried or monitored | concurrently |
+| The update of `UpdateValue` | concurrently; a write of the same Variable waits for it, other sessions are served |
 | A `HistoryProvider` | concurrently |
 | The `AccessController` of Read, Call, HistoryRead, HistoryUpdate, the MonitoredItem services and Publish | concurrently; that of MonitoredItems also without parallel sessions |
 | `WithUsernameValidator`, `WithIssuedTokenValidator`, `WithX509UserValidator`, `WithClientCertificateValidator` | concurrently |

@@ -122,10 +122,10 @@ func (n *Node) writeFullArrayOnly() bool {
 	return n.accessLevelEx()&uint32(ua.AccessLevelExTypeWriteFullArrayOnly) != 0
 }
 
-// mergeRange returns the Value of the Variable nodeID with v written into the
-// IndexRange rng, or why that cannot be written, for the Write service and for the
-// target variables of PubSub.
-func mergeRange(ns NameSpace, nodeID *ua.NodeID, attr ua.AttributeID, rng string, v *ua.Variant) (*ua.Variant, ua.StatusCode) {
+// mergeRange returns the Value of the Variable nodeID, which value returns,
+// with v written into the IndexRange rng, or why that cannot be written, for
+// the Write service and for the target variables of PubSub.
+func mergeRange(ns NameSpace, nodeID *ua.NodeID, attr ua.AttributeID, rng string, v *ua.Variant, value func() *ua.DataValue) (*ua.Variant, ua.StatusCode) {
 	// "Bad_IndexRangeInvalid is only used for invalid syntax of the NumericRange.
 	// All other invalid requests with a valid syntax shall result in
 	// Bad_IndexRangeNoData" (Part 4 §7.27).
@@ -144,7 +144,7 @@ func mergeRange(ns NameSpace, nodeID *ua.NodeID, attr ua.AttributeID, rng string
 	// The range is merged into the current value, so there has to be one. A value
 	// of Uncertain quality is a value: only a Bad status means there is nothing to
 	// merge into.
-	cur := ns.Attribute(nodeID, ua.AttributeIDValue)
+	cur := value()
 	switch {
 	case cur != nil && cur.Status == ua.StatusBadNodeIDUnknown:
 		return nil, cur.Status
@@ -154,6 +154,13 @@ func mergeRange(ns NameSpace, nodeID *ua.NodeID, attr ua.AttributeID, rng string
 	return ua.MergeVariantWrite(cur.Value, rng, v)
 }
 
+// dataTypeOfValue reports whether the type check of a write of the Value of
+// n may need the Value: with NoSubDataTypes, the DataType of a Variable that
+// has none of its own follows from it (refusesSubtype).
+func (n *Node) dataTypeOfValue() bool {
+	return n.accessLevelEx()&uint32(ua.AccessLevelExTypeNoSubDataTypes) != 0
+}
+
 // refusesSubtype reports whether the Variable n sets the NoSubDataTypes bit
 // of its AccessLevelEx, "a Variable restricts the DataType to only what is
 // defined, that is no subtypes are allowed" (OPC 10000-3 §8.58), and v is of
@@ -161,7 +168,7 @@ func mergeRange(ns NameSpace, nodeID *ua.NodeID, attr ua.AttributeID, rng string
 // is taken as the DataType: "The Server shall assume that by receiving the
 // correct wire representation for a simple DataType the correct type was
 // chosen" (OPC 10000-4 §5.11.4.2).
-func (s *Server) refusesSubtype(n *Node, v *ua.Variant) bool {
+func (s *Server) refusesSubtype(n *Node, v *ua.Variant, before func() *ua.DataValue) bool {
 	if n.accessLevelEx()&uint32(ua.AccessLevelExTypeNoSubDataTypes) == 0 || v == nil || v.Value() == nil {
 		return false
 	}
@@ -171,7 +178,7 @@ func (s *Server) refusesSubtype(n *Node, v *ua.Variant) bool {
 		case *ua.NodeID:
 			def = t
 		case *ua.ExpandedNodeID:
-			def = variableDataType(n, dv)
+			def = variableDataTypeOf(n, dv, before)
 		}
 	}
 	if def == nil {

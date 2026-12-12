@@ -24,7 +24,7 @@ import (
 // It returns Bad_SessionIDInvalid outside a Method call with a session and
 // Bad_NodeIDUnknown for a node the server does not have.
 func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Variant) ua.StatusCode {
-	return s.updateValue(ctx, nodeID, func(func() *ua.Variant) (*ua.Variant, ua.StatusCode) { return value, ua.StatusOK })
+	return s.updateValue(ctx, nodeID, func(func() *ua.Variant) (*ua.Variant, ua.StatusCode) { return value, ua.StatusOK }, false)
 }
 
 // UpdateValue is [Server.WriteValue] of what update returns for the current
@@ -35,14 +35,18 @@ func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Va
 // the write of another part. update must not change the value it gets, nor
 // write to the Variable; a status that is not Good is returned and nothing is
 // written. A ValueWriter of the node is called after update, which another
-// write may precede. The current value is for update alone: the checks do not
-// tell that the caller may read it.
+// write may precede. While update runs, a write of the Variable waits for it;
+// the requests of other sessions are served. The current value is for update
+// alone: the checks do not tell that the caller may read it. ctx is that of
+// the Method call, as for WriteValue: the server then serves other sessions
+// while the call waits for a write of the Variable.
 func (s *Server) UpdateValue(ctx context.Context, nodeID *ua.NodeID, update func(cur *ua.Variant) (*ua.Variant, ua.StatusCode)) ua.StatusCode {
-	return s.updateValue(ctx, nodeID, func(cur func() *ua.Variant) (*ua.Variant, ua.StatusCode) { return update(cur()) })
+	return s.updateValue(ctx, nodeID, func(cur func() *ua.Variant) (*ua.Variant, ua.StatusCode) { return update(cur()) }, true)
 }
 
-// updateValue is UpdateValue with an update that reads the value itself.
-func (s *Server) updateValue(ctx context.Context, nodeID *ua.NodeID, update func(cur func() *ua.Variant) (*ua.Variant, ua.StatusCode)) ua.StatusCode {
+// updateValue is UpdateValue with an update that reads the value itself if
+// reads is set.
+func (s *Server) updateValue(ctx context.Context, nodeID *ua.NodeID, update func(cur func() *ua.Variant) (*ua.Variant, ua.StatusCode), reads bool) ua.StatusCode {
 	caller, sess, ns, node, st := s.callerNode(ctx, nodeID)
 	if st != ua.StatusOK {
 		return st
@@ -64,7 +68,7 @@ func (s *Server) updateValue(ctx context.Context, nodeID *ua.NodeID, update func
 	ns = bound.boundTo(ns, 0)
 	w := node.ValueWriter()
 	still := func() ua.StatusCode { return s.holdsUnlessDeleted(&bound, ua.PermissionTypeWrite) }
-	dv, st := s.updateNodeValue(ns, node, nodeID, update, still, w == nil)
+	dv, st := s.updateNodeValue(ctx, ns, node, nodeID, update, still, w == nil, reads)
 	if w == nil || st != ua.StatusOK {
 		return st
 	}
@@ -73,13 +77,19 @@ func (s *Server) updateValue(ctx context.Context, nodeID *ua.NodeID, update func
 
 // updateNodeValue returns the value update gives for that of node, and writes
 // it when write is set. still tells whether the decision to write holds after
-// update, which is application code.
-func (s *Server) updateNodeValue(ns NameSpace, node *Node, nodeID *ua.NodeID, update func(func() *ua.Variant) (*ua.Variant, ua.StatusCode), still func() ua.StatusCode, write bool) (*ua.DataValue, ua.StatusCode) {
-	node.valueMu.Lock()
+// update, which is application code, and after the wait for the lock of the
+// Value (lockValue).
+func (s *Server) updateNodeValue(ctx context.Context, ns NameSpace, node *Node, nodeID *ua.NodeID, update func(func() *ua.Variant) (*ua.Variant, ua.StatusCode), still func() ua.StatusCode, write, reads bool) (*ua.DataValue, ua.StatusCode) {
+	read := reads || write || node.dataTypeOfValue()
+	cur, _ := lockValue(ctx, ns, nodeID, node, read)
 	defer node.valueMu.Unlock()
+	before := func() *ua.DataValue { return cur }
+	if !read {
+		before = ownValue(ns, nodeID)
+	}
 	value, st := update(func() *ua.Variant {
-		if dv := ns.Attribute(nodeID, ua.AttributeIDValue); dv != nil && !isBad(dv.Status) {
-			return dv.Value
+		if cur != nil && !isBad(cur.Status) {
+			return cur.Value
 		}
 		return nil
 	})
@@ -89,36 +99,78 @@ func (s *Server) updateNodeValue(ns NameSpace, node *Node, nodeID *ua.NodeID, up
 	if st != ua.StatusOK {
 		return nil, st
 	}
-	value, ok := s.writableValue(node, value)
+	value, ok := s.writableValue(node, value, before)
 	if !ok {
 		return nil, ua.StatusBadTypeMismatch
 	}
 	dv := &ua.DataValue{EncodingMask: ua.DataValueValue, Value: value}
 	if write {
-		st = ns.SetAttribute(nodeID, ua.AttributeIDValue, stampWritten(dv, time.Now()))
+		st = setValue(ns, nodeID, stampWritten(dv, time.Now()), before)
 	}
 	return dv, st
 }
 
-// writeNodeValue is ns.SetAttribute, which waits for a write of a part of the
-// Value of node, nil for none.
-func writeNodeValue(ns NameSpace, node *Node, nodeID *ua.NodeID, attr ua.AttributeID, dv *ua.DataValue) ua.StatusCode {
-	if node != nil && attr == ua.AttributeIDValue {
-		node.valueMu.Lock()
-		defer node.valueMu.Unlock()
+// lockValue takes the lock of the Value of node (valueMu), which a write of
+// the Value holds from the read of the Value to its write, and returns the
+// Value, as ns.Attribute gives it. The value function of the application is
+// called before the lock, without the locks of the server: the Value it
+// returns is that of the write, unless a write of the server replaced the
+// function meanwhile. The lock is waited for without the lock of the request,
+// as it is held while the update of UpdateValue runs. relocked tells that the
+// lock of the request was let go: the caller checks again what it decided.
+// Without read, it only takes the lock.
+func lockValue(ctx context.Context, ns NameSpace, nodeID *ua.NodeID, node *Node, read bool) (cur *ua.DataValue, relocked bool) {
+	asked := false
+	for {
+		if !node.valueMu.TryLock() {
+			outside(ctx, func(context.Context) { node.valueMu.Lock() })
+			relocked = true
+		}
+		if !read {
+			return nil, relocked
+		}
+		if dv, ok := ownAttribute(ns, nodeID, ua.AttributeIDValue); ok {
+			return dv, relocked
+		}
+		if asked {
+			return cur, relocked
+		}
+		node.valueMu.Unlock()
+		outside(ctx, func(context.Context) { cur = ns.Attribute(nodeID, ua.AttributeIDValue) })
+		relocked, asked = true, true
 	}
-	return ns.SetAttribute(nodeID, attr, dv)
 }
 
-// writeValueRange merges v into the range rng of the attribute attr of node
-// (nil for a node the namespace does not have), calls merged, and writes the
-// result when write is set and merged returns Good.
-func writeValueRange(ns NameSpace, node *Node, nodeID *ua.NodeID, attr ua.AttributeID, rng string, v *ua.Variant, merged func() ua.StatusCode, write bool) (*ua.Variant, ua.StatusCode) {
-	if node != nil {
-		node.valueMu.Lock()
-		defer node.valueMu.Unlock()
+// ownValue returns the Value of id in ns when no value function of the
+// application gives it, and nil when one does: for a write that did not read
+// the Value before (lockValue), which calls none.
+func ownValue(ns NameSpace, id *ua.NodeID) func() *ua.DataValue {
+	return func() *ua.DataValue {
+		dv, _ := ownAttribute(ns, id, ua.AttributeIDValue)
+		return dv
 	}
-	m, st := mergeRange(ns, nodeID, attr, rng, v)
+}
+
+// setValue is ns.SetAttribute of the Value of id, which before returns as
+// lockValue found it: no value function of the application is called.
+func setValue(ns NameSpace, id *ua.NodeID, dv *ua.DataValue, before func() *ua.DataValue) ua.StatusCode {
+	space, n := ownSpace(ns, id)
+	if space == nil {
+		return ns.SetAttribute(id, ua.AttributeIDValue, dv)
+	}
+	return space.setAttributeKnowing(n, id, ua.AttributeIDValue, dv, func() *ua.DataValue {
+		if _, app := n.valueFunc(); app {
+			return before()
+		}
+		return nil
+	})
+}
+
+// writeValueRange merges v into the range rng of the attribute attr of nodeID,
+// whose Value before returns, calls merged, and writes the result when write
+// is set and merged returns Good.
+func writeValueRange(ns NameSpace, nodeID *ua.NodeID, attr ua.AttributeID, rng string, v *ua.Variant, before func() *ua.DataValue, merged func() ua.StatusCode, write bool) (*ua.Variant, ua.StatusCode) {
+	m, st := mergeRange(ns, nodeID, attr, rng, v, before)
 	if st != ua.StatusOK {
 		return nil, st
 	}
@@ -126,7 +178,7 @@ func writeValueRange(ns NameSpace, node *Node, nodeID *ua.NodeID, attr ua.Attrib
 		return nil, st
 	}
 	if write {
-		st = ns.SetAttribute(nodeID, attr, stampWritten(&ua.DataValue{EncodingMask: ua.DataValueValue, Value: m}, time.Now()))
+		st = setValue(ns, nodeID, stampWritten(&ua.DataValue{EncodingMask: ua.DataValueValue, Value: m}, time.Now()), before)
 	}
 	return m, st
 }

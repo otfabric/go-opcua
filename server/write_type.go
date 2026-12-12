@@ -17,12 +17,16 @@ import (
 // same type or subtype of the Attribute's DataType ... For the Value
 // Attribute the DataType is defined through the DataType Attribute" (Part 4
 // §5.11.4.2), and no subtype with NoSubDataTypes (Part 3 §8.58).
-func (s *Server) writableValue(n *Node, v *ua.Variant) (*ua.Variant, bool) {
+//
+// before returns the Value of n, from which the DataType of a Variable that has
+// none of its own follows (variableDataType); it calls no value function of the
+// application.
+func (s *Server) writableValue(n *Node, v *ua.Variant, before func() *ua.DataValue) (*ua.Variant, bool) {
 	def := n.ownDataType()
 	if b, ok := n.byteArrayOf(def, v); ok {
 		v = b
 	}
-	if takes, known := s.takesType(def, v); known && !takes || s.refusesSubtype(n, v) || s.untrimmed(def, v) {
+	if takes, known := s.takesType(def, v); known && !takes || s.refusesSubtype(n, v, before) || s.untrimmed(def, v) {
 		return nil, false
 	}
 	return v, true

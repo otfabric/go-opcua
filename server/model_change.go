@@ -323,18 +323,23 @@ func affectedType(n *Node) *ua.NodeID {
 // notifies its monitored items.
 func (s *Server) bumpNodeVersion(vid *ua.NodeID) {
 	p := s.Node(vid)
-	if p == nil || p.appValue() {
-		// A NodeVersion whose value is the application's (Node.SetValueFunc)
-		// is the application's: the server neither reads nor replaces it, and
-		// the application changes it for every change it makes.
+	if p == nil {
 		return
 	}
-	func() {
+	bumped := func() bool {
 		// Two updates of one node must not both read the same version.
 		s.nsMeta.versionMu.Lock()
 		defer s.nsMeta.versionMu.Unlock()
 		next := "1"
-		if dv := p.Value(); dv != nil && dv.Value != nil {
+		val, app := p.valueFunc()
+		if app {
+			// A NodeVersion whose value is the application's
+			// (Node.SetValueFunc) is the application's: the server neither
+			// reads nor replaces it, and the application changes it for
+			// every change it makes.
+			return false
+		}
+		if dv := callValue(val); dv != nil && dv.Value != nil {
 			if cur, ok := dv.Value.Value().(string); ok {
 				if v, err := strconv.ParseUint(cur, 10, 64); err == nil && v < 1<<63 {
 					next = strconv.FormatUint(v+1, 10)
@@ -345,9 +350,12 @@ func (s *Server) bumpNodeVersion(vid *ua.NodeID) {
 			EncodingMask:    ua.DataValueValue | ua.DataValueSourceTimestamp,
 			Value:           ua.MustVariant(next),
 			SourceTimestamp: time.Now(),
-		})
+		}, noApplicationValue)
+		return true
 	}()
-	s.ChangeNotification(vid)
+	if bumped {
+		s.ChangeNotification(vid)
+	}
 }
 
 // AddNodeVersion gives n a NodeVersion Property in the namespace as, if it

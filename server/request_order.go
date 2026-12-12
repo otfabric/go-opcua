@@ -58,9 +58,10 @@ import (
 // Bad_TooManyOperations while the handler runs.
 //
 // Some application code is still called while other sessions wait, and must
-// return promptly: the Methods of [FileObject.RegisterFileMethod]; the value
-// function of a Variable that a client writes or queries; the methods of a
-// [NameSpace] of the application other than reading a Value. The
+// return promptly: the Methods of [FileObject.RegisterFileMethod]; the methods
+// of a [NameSpace] of the application other than reading a Value. The value
+// function of a Variable is called without the lock when a client reads,
+// writes or queries the Variable, and for the ViewVersion of a View. The
 // [SessionObserver] is called on a goroutine of its own.
 //
 // WithParallelSessions(false) restores the behaviour of v1.42 and earlier:

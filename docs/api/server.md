@@ -5027,7 +5027,7 @@ The [AccessController](#type-accesscontroller) and the \[Guard]s of the services
 
 A Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod) or [Server.RegisterAuditedMethod](#func-server-registerauditedmethod) is called while the requests of other sessions are handled too, one call of the Method at a time: another call of it is refused with Bad\_TooManyOperations while the handler runs.
 
-Some application code is still called while other sessions wait, and must return promptly: the Methods of [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod); the value function of a Variable that a client writes or queries; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value. The [SessionObserver](#type-sessionobserver) is called on a goroutine of its own.
+Some application code is still called while other sessions wait, and must return promptly: the Methods of [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod); the methods of a [NameSpace](#type-namespace) of the application other than reading a Value. The value function of a Variable is called without the lock when a client reads, writes or queries the Variable, and for the ViewVersion of a View. The [SessionObserver](#type-sessionobserver) is called on a goroutine of its own.
 
 WithParallelSessions(false) restores the behaviour of v1.42 and earlier: one goroutine handles the requests of every session in turn.
 
@@ -7819,7 +7819,7 @@ It returns Bad\_NotSupported when the server has no PubSub information model ([W
 func (s *Server) UpdateValue(ctx context.Context, nodeID *ua.NodeID, update func(cur *ua.Variant) (*ua.Variant, ua.StatusCode)) ua.StatusCode
 ```
 
-UpdateValue is [Server.WriteValue](#func-server-writevalue) of what update returns for the current value of the Variable, nil when it has none. The checks come before update is called, and the value changes by no Write, WriteValue or UpdateValue between update and the write, so that a Method of a companion specification can write a part of a value, such as an element of an array, without undoing the write of another part. update must not change the value it gets, nor write to the Variable; a status that is not Good is returned and nothing is written. A ValueWriter of the node is called after update, which another write may precede. The current value is for update alone: the checks do not tell that the caller may read it.
+UpdateValue is [Server.WriteValue](#func-server-writevalue) of what update returns for the current value of the Variable, nil when it has none. The checks come before update is called, and the value changes by no Write, WriteValue or UpdateValue between update and the write, so that a Method of a companion specification can write a part of a value, such as an element of an array, without undoing the write of another part. update must not change the value it gets, nor write to the Variable; a status that is not Good is returned and nothing is written. A ValueWriter of the node is called after update, which another write may precede. While update runs, a write of the Variable waits for it; the requests of other sessions are served. The current value is for update alone: the checks do not tell that the caller may read it. ctx is that of the Method call, as for WriteValue: the server then serves other sessions while the call waits for a write of the Variable.
 
 #### func (Server) VerifyGroupCertificate
 
