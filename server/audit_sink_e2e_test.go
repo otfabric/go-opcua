@@ -283,7 +283,9 @@ func TestAuditSink_CloseSession(t *testing.T) {
 			require.NoError(t, c.Close(ctx), "CloseSession with DeleteSubscriptions")
 			require.Eventually(t, func() bool { return x.sink.failed.Load() == 1 }, 30*time.Second, time.Millisecond, "the provider is called off the request")
 			require.Zero(t, x.guard.locks(), "the lock is released")
-			require.Equal(t, int32(1), x.obs.closed.Load(), "the SessionObserver is told")
+			// The SessionObserver is called on its own goroutine, after the
+			// event.
+			require.Eventually(t, func() bool { return x.obs.closed.Load() == 1 }, 30*time.Second, time.Millisecond, "the SessionObserver is told")
 			require.Zero(t, subscriptions(t, x), "the subscription is deleted")
 
 			// Control: the next session takes a lock and releases it.
