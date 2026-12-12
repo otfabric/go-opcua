@@ -96,8 +96,9 @@ type decisionBinding struct {
 	nodePerms [maxBoundNodes]uint64
 	n         int
 	// method is the generation of the registration of the handler of a
-	// call (Server.methodGens), set by bindCall.
-	method uint64
+	// call (Server.methodGens), and methodKey its key, set by bindCall.
+	method    uint64
+	methodKey string
 }
 
 // bindDecision records what a decision about the operation op of sess on the

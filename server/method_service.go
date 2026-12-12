@@ -189,8 +189,9 @@ func (s *Server) bindCall(sess *session, objectID, methodID *ua.NodeID) decision
 		b = s.bindDecision(sess, ua.PermissionTypeCall, nids...)
 	}
 	if objectID != nil && methodID != nil {
+		b.methodKey = methodKey(objectID, methodID)
 		s.mu.Lock()
-		b.method = s.methodGenLocked(methodKey(objectID, methodID))
+		b.method = s.methodGenLocked(b.methodKey)
 		s.mu.Unlock()
 	}
 	return b
@@ -242,9 +243,13 @@ func (s *MethodService) callBound(ctx context.Context, m *ua.CallMethodRequest, 
 	}
 
 	// Look up the registered handler.
+	key := bound.methodKey
+	if key == "" {
+		key = methodKey(m.ObjectID, m.MethodID)
+	}
 	s.srv.mu.Lock()
-	h, ok := s.srv.methods[methodKey(m.ObjectID, m.MethodID)]
-	gen := s.srv.methodGenLocked(methodKey(m.ObjectID, m.MethodID))
+	h, ok := s.srv.methods[key]
+	gen := s.srv.methodGenLocked(key)
 	s.srv.mu.Unlock()
 
 	if !ok {
