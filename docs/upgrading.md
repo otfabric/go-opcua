@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.63.0
+
+| Change | What to do |
+|---|---|
+| server: a Method of `RegisterSerialMethod` or `RegisterAuditedMethod` runs while other sessions are served | A handler that relied on no Write, AddNodes or other Method running meanwhile guards that state itself |
+| server: a call of a serial Method while one runs is refused with `Bad_TooManyOperations` instead of waiting | Retry the call once the running one returned; a handler does not call its own Method |
+
 ## To v1.62.0
 
 | Change | What to do |

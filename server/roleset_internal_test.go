@@ -632,7 +632,21 @@ func TestRoleSetAddRemoveRole(t *testing.T) {
 	s.grantRoles(nil, sess, &ua.UserNameIdentityToken{UserName: "alice"})
 	require.Contains(t, sess.currentRoles(), nid)
 
+	s.mu.Lock()
+	kinds := 0
+	for k := range s.methodKinds {
+		if strings.HasPrefix(k, nid.String()+"\x00") {
+			kinds++
+		}
+	}
+	s.mu.Unlock()
+	require.NotZero(t, kinds, "the Methods of the Role are registered")
 	require.NoError(t, rs.RemoveRole(nid))
+	s.mu.Lock()
+	for k := range s.methodKinds {
+		require.False(t, strings.HasPrefix(k, nid.String()+"\x00"), "the Methods of a removed Role keep no kind")
+	}
+	s.mu.Unlock()
 	require.Nil(t, s.Node(nid))
 	for _, n := range roleChildIDs(nid) {
 		require.Nil(t, s.Node(n))

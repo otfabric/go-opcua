@@ -106,7 +106,7 @@ func (rs *RoleSet) handler(name string, f roleCall) MethodHandler {
 // register serves the Method name of object with h, and reports the audit
 // events of the calls that the Call service refuses.
 func (rs *RoleSet) register(object, method *ua.NodeID, name string, h MethodHandler) {
-	rs.s.RegisterSerialMethod(object, method, h)
+	rs.s.registerModuleMethod(object, method, h)
 	rs.s.AuditRefusedCalls(object, method, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
 		rs.audit(ctx, name, object, method, args, nil, sc)
 	})

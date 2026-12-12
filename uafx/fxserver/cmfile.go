@@ -12,6 +12,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/credentials"
 	"github.com/otfabric/go-opcua/internal/methodargs"
+	"github.com/otfabric/go-opcua/internal/modulemethod"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -221,7 +222,7 @@ func (c *ConnectionManager) addFile() (*cmFile, error) {
 		}
 		if m.name == "CloseAndUpdate" {
 			// It modifies the sets (OPC 10000-4 §6.5.9).
-			c.srv.RegisterAuditedMethod(obj.ID(), n.ID(), handler, nil)
+			modulemethod.RegisterAudited(c.srv, obj.ID(), n.ID(), handler, nil)
 			continue
 		}
 		f.file.RegisterFileMethod(obj.ID(), n.ID(), m.name, handler)

@@ -147,7 +147,7 @@ func (m *pubsubModel) buildConfigFile() {
 		}
 		switch x.name {
 		case "ReserveIds", "CloseAndUpdate":
-			s.RegisterAuditedMethod(obj.ID(), mid, h, withoutSecretProperties)
+			s.registerAuditedModuleMethod(obj.ID(), mid, h, withoutSecretProperties)
 		default:
 			f.file.RegisterFileMethod(obj.ID(), mid, x.name, h)
 		}

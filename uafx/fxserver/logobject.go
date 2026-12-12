@@ -17,6 +17,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/methodargs"
+	"github.com/otfabric/go-opcua/internal/modulemethod"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx/fxstore"
@@ -558,7 +559,7 @@ func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefi
 			Severity: SeverityWarning,
 		}, parent)
 	}
-	srv.RegisterSerialMethod(obj.ID(), method.ID(), l.getRecords)
+	modulemethod.Register(srv, obj.ID(), method.ID(), l.getRecords)
 	return added, nil
 }
 

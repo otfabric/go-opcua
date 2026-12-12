@@ -15,9 +15,11 @@ import (
 // AddressSpace, write values or modify the state of the system" and report
 // none.
 
-// RegisterFileMethod is [Server.RegisterSerialMethod] of the Method of FileType
-// name of the file, for one that the caller serves itself ([Server.NewFile]),
-// with the audit events of the Methods that write the file: Open for writing,
+// RegisterFileMethod registers the Method of FileType name of the file, for
+// one that the caller serves itself ([Server.NewFile]). Its handler is called
+// as the Methods of the files of this module are: one call at a time, while
+// the requests of other sessions wait, so it must return promptly. It reports
+// the audit events of the Methods that write the file: Open for writing,
 // Write, and Close of a handle that was opened for writing report an
 // AuditUpdateMethodEventType event (Part 4 §6.5.9), also for a call that the
 // Call service refuses. The Data of a Write is null in the event. handler is
@@ -29,13 +31,13 @@ func (f *FileObject) RegisterFileMethod(objectID, methodID *ua.NodeID, name stri
 	switch name {
 	case "Open", "Write", "Close":
 	default:
-		f.s.RegisterSerialMethod(objectID, methodID, handler)
+		f.s.registerModuleMethod(objectID, methodID, handler)
 		return
 	}
 	report := func(ctx context.Context, object, method *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) {
 		f.s.emitMethodAudit(ctx, id.AuditUpdateMethodEventType, name, object, method, "", fileAuditArguments(name, args), out, sc, nil, nil)
 	}
-	f.s.RegisterSerialMethod(objectID, methodID, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	f.s.registerModuleMethod(objectID, methodID, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		// Before the handler: Close forgets the handle.
 		audit := f.s.auditing.Load() && f.auditsCall(ctx, name, args)
 		out, sc := handler(ctx, object, method, args)

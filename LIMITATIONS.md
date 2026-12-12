@@ -384,16 +384,17 @@ behaviour you may notice, and the deviations of peers are in
   are tested against go-opcua only.
 - Sessions in parallel (`server`): the server does its own work one request at
   a time, with one lock. It releases the lock while application code runs that
-  a request waits for (docs/server-guide.md, Sessions in Parallel). Application
-  code it still calls with the lock holds up every session when it is slow: a
-  Method of `RegisterSerialMethod`, the AccessController in services other than
-  Read, Call, HistoryRead, HistoryUpdate, the MonitoredItem services and
-  Publish, the value function of a Variable that is written, queried or
-  monitored with a deadband, the methods of an application's `NameSpace` other than
-  reading a Value, and the SessionObserver. The Methods of this module (push
-  management, GDS but its queries, PubSub, RoleSet, files, alarms, UAFX) are serial Methods:
-  a slow store or the generation of a key in one of them holds up every
-  session.
+  a request waits for (docs/server-guide.md, Sessions in Parallel): Methods of
+  `RegisterMethod`, `RegisterSerialMethod` and `RegisterAuditedMethod`, the
+  AccessController and the Guards of every service, value functions that are
+  read or monitored, and history providers. Application code it still calls
+  with the lock holds up every session when it is slow: the Methods of
+  `RegisterFileMethod`, the value function of a Variable that is written,
+  queried or monitored with a deadband, the methods of an application's
+  `NameSpace` other than reading a Value, and the SessionObserver. The Methods
+  of this module (push management, GDS but its queries, PubSub, RoleSet, files,
+  alarms, UAFX) are called with the lock: a slow store or the generation of a key in
+  one of them holds up every session.
 - CreateSelfSignedCertificate of push management (OPC 10000-12 §7.10.6): a
   `lifetimeInDays` below 2 is Bad_NotSupported ("A Certificate cannot be
   created that matches the parameters provided"). This is a deliberate library

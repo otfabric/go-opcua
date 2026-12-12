@@ -40,7 +40,12 @@ SessionObserver are not log handlers: the first has its queue (`internal/secobs`
 the second is WS4. WS4a (v1.62.0) calls the AccessController and the Guards
 without `serviceMu` in every service, adds the generation of Method handler
 registrations, and refuses a decision that a change overtook instead of
-making it again (§8.3 point 4, Q2). WS4b and workstreams 5 to 8 are not
+making it again (§8.3 point 4, Q2). WS4b (v1.63.0) calls the Methods of
+`RegisterSerialMethod` and `RegisterAuditedMethod` without `serviceMu`, with
+a per-method reservation taken at admission (§8.4). The rest of WS4b (file
+handles and `RegisterFileMethod`, the value function of written and queried
+Variables, application NameSpaces, the SessionObserver, the server's own
+serial modules, data providers and Close) and workstreams 5 to 8 are not
 implemented yet.
 
 Target release: **v1.55.0**, which this work gates (§15). v1.54.0 to
@@ -365,15 +370,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 899 |
+| Application execution points | 898 |
 | Under an internal lock (static or dispatch path) | 322 |
 | On an essential worker (static or dispatch path) | 301 |
 | Violating R1 | 286 |
 | Violating R2 | 432 |
-| R1? (lock only on a function-value path, or reach possible; review) | 335 |
+| R1? (lock only on a function-value path, or reach possible; review) | 334 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
-| Category hand classified (kinds.go) | 899 |
+| Category hand classified (kinds.go) | 898 |
 
 ### By category
 
@@ -381,7 +386,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 25 | 39 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 420 | 188 | 230 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 419 | 188 | 230 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 45 | 10 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 8 | 17 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -392,7 +397,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 78 |
-| isolated execution with deadline | 224 |
+| isolated execution with deadline | 223 |
 | move out of lock; isolated decision + revalidation | 36 |
 | move out of lock; isolated execution with deadline | 196 |
 | move out of lock; observational lane | 8 |
@@ -411,7 +416,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|
 | 2 | 29 | 8 | 10 |
 | 3 | 5 | 0 | 0 |
-| 4 | 318 | 120 | 130 |
+| 4 | 317 | 120 | 130 |
 | 5 | 132 | 9 | 63 |
 | 6 | 101 | 51 | 56 |
 | 7 | 314 | 98 | 173 |

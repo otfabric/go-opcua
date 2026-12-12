@@ -18,6 +18,7 @@ import (
 	"github.com/otfabric/go-opcua/di/diid"
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/methodargs"
+	"github.com/otfabric/go-opcua/internal/modulemethod"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -433,7 +434,7 @@ func (c *Connections) setupGroup(n *ua.NodeID) error {
 			if err := c.ensureArgumentsIn(mid, m.NodeID(c.ns.DI)); err != nil {
 				return err
 			}
-			c.srv.RegisterAuditedMethod(lock, mid, m.handler(c.lockHandler(l, m.f)), nil)
+			modulemethod.RegisterAudited(c.srv, lock, mid, m.handler(c.lockHandler(l, m.f)), nil)
 		}
 	}
 	c.write(g.isControlled, false)
@@ -455,7 +456,7 @@ func (c *Connections) setupGroup(n *ua.NodeID) error {
 				return err
 			}
 		}
-		c.srv.RegisterAuditedMethod(n, mid, m.h, nil)
+		modulemethod.RegisterAudited(c.srv, n, mid, m.h, nil)
 	}
 	return nil
 }

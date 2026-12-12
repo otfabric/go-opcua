@@ -68,6 +68,16 @@ func (s *Server) ObserveRefusedCalls(objectID, methodID *ua.NodeID, report Refus
 // their secrets (passwords, keys). It gets a copy, which it may change, also
 // of the arguments of a refused call, whose number and types may be wrong.
 func (s *Server) RegisterAuditedMethod(objectID, methodID *ua.NodeID, handler MethodHandler, redact func(args []*ua.Variant) []*ua.Variant) {
+	s.registerAuditedMethod(objectID, methodID, handler, redact, methodSerial)
+}
+
+// registerAuditedModuleMethod is RegisterAuditedMethod for a Method of a
+// module of this package (registerModuleMethod).
+func (s *Server) registerAuditedModuleMethod(objectID, methodID *ua.NodeID, handler MethodHandler, redact func(args []*ua.Variant) []*ua.Variant) {
+	s.registerAuditedMethod(objectID, methodID, handler, redact, methodModule)
+}
+
+func (s *Server) registerAuditedMethod(objectID, methodID *ua.NodeID, handler MethodHandler, redact func(args []*ua.Variant) []*ua.Variant, kind methodKind) {
 	report := func(ctx context.Context, object, method *ua.NodeID, args, out []*ua.Variant, sc ua.StatusCode) {
 		if !s.auditing.Load() {
 			return
@@ -77,11 +87,11 @@ func (s *Server) RegisterAuditedMethod(objectID, methodID *ua.NodeID, handler Me
 		}
 		s.emitMethodAudit(ctx, id.AuditUpdateMethodEventType, s.methodName(method), object, method, "", args, out, sc, nil, nil)
 	}
-	s.RegisterSerialMethod(objectID, methodID, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+	s.registerMethod(objectID, methodID, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		out, sc := handler(ctx, object, method, args)
 		report(ctx, object, method, args, out, sc)
 		return out, sc
-	})
+	}, kind)
 	s.AuditRefusedCalls(objectID, methodID, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {
 		report(ctx, object, method, args, nil, sc)
 	})

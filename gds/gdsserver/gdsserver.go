@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/modulemethod"
 
 	"github.com/otfabric/go-opcua/gds"
 	"github.com/otfabric/go-opcua/gds/gdsid"
@@ -463,7 +464,11 @@ func (g *GDS) buildModel() error {
 		{gdsid.DirectoryCheckRevocationStatus, g.checkRevocationStatus},
 	} {
 		mid, h := m.id, m.h
-		register := g.srv.RegisterSerialMethod
+		// The Methods that change the directory are called with the lock
+		// of the requests, as those of the modules of the server.
+		register := func(object, method *ua.NodeID, h server.MethodHandler) {
+			modulemethod.Register(g.srv, object, method, h)
+		}
 		if concurrentMethods[mid] {
 			register = g.srv.RegisterMethod
 		}

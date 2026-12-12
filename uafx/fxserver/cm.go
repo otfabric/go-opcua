@@ -16,6 +16,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/methodargs"
+	"github.com/otfabric/go-opcua/internal/modulemethod"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -242,8 +243,8 @@ func EnableConnectionManager(srv *server.Server, ns Namespaces, opts ConnectionM
 		}
 	}
 	makeNotifier(srv.Node(c.id))
-	srv.RegisterSerialMethod(c.id, edit, c.editHandler)
-	srv.RegisterSerialMethod(c.id, process, c.processHandler)
+	modulemethod.Register(srv, c.id, edit, c.editHandler)
+	modulemethod.Register(srv, c.id, process, c.processHandler)
 	for _, m := range []*ua.NodeID{edit, process} {
 		// §6.7.4, §6.7.5: an audit event for all calls.
 		srv.AuditRefusedCalls(c.id, m, func(ctx context.Context, _, method *ua.NodeID, args []*ua.Variant, sc ua.StatusCode) {

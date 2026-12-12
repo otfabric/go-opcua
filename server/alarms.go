@@ -628,8 +628,8 @@ func (m *alarmManager) close() {
 func (s *Server) registerAlarmMethods() {
 	refresh, refresh2 := uamethod.ConditionTypeConditionRefresh, uamethod.ConditionTypeConditionRefresh2
 	for _, o := range []*ua.NodeID{refresh.ObjectTypeNodeID(0), ua.NewNumericNodeID(0, id.Server)} {
-		s.RegisterSerialMethod(o, refresh.NodeID(0), s.conditionRefreshMethod)
-		s.RegisterSerialMethod(o, refresh2.NodeID(0), s.conditionRefresh2Method)
+		s.registerModuleMethod(o, refresh.NodeID(0), s.conditionRefreshMethod)
+		s.registerModuleMethod(o, refresh2.NodeID(0), s.conditionRefresh2Method)
 	}
 }
 

@@ -132,7 +132,7 @@ func (s *Server) addMethodNode(ns NameSpace, obj *Node, m *uamethod.Method, h Me
 	linkChild(obj, mn, id.HasComponent)
 	in, out := m.InputArguments(), m.OutputArguments()
 	_ = mn.SetMethodArguments(in, out) // a Method node of a namespace
-	s.RegisterSerialMethod(obj.ID(), mn.ID(), h)
+	s.registerModuleMethod(obj.ID(), mn.ID(), h)
 	added := []*ua.NodeID{mn.ID()}
 	if len(in) > 0 {
 		added = append(added, childPropertyID(mn.ID(), "InputArguments"))

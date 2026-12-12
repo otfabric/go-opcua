@@ -508,8 +508,8 @@ a `ua.StatusCode` in the chain where the specification gives one.
 
 Locks: one Manager mutex for the set table, one mutex per set for its state
 and diagnostics. No lock is held across a network call or a call of the
-Observer. The server side (C2.3) handles its Methods one at a time
-(`server.RegisterSerialMethod`): the
+Observer. The server side (C2.3) handles its Methods one at a time, with the
+lock of the server's requests as the server's own modules (`internal/modulemethod`): the
 ProcessConnectionConfigurationSets handler only takes the transition and
 starts the run, and the run writes the state, events and diagnostics to the
 address space from its own goroutine through the server's thread-safe node

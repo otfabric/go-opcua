@@ -185,8 +185,8 @@ func (s *Server) EnableSecurityKeyService(ks *pubsubsec.KeyService, opts ...SKSO
 	h.folders[""] = root
 
 	pubSub := ua.NewNumericNodeID(0, id.PublishSubscribe)
-	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityKeys), h.reportedSecurityKeys)
-	s.RegisterSerialMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityGroup), h.getSecurityGroup)
+	s.registerModuleMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityKeys), h.reportedSecurityKeys)
+	s.registerModuleMethod(pubSub, ua.NewNumericNodeID(0, id.PublishSubscribeGetSecurityGroup), h.getSecurityGroup)
 	s.restrictSKSMethods(securityGroupMethods)
 	h.change(root, id.PublishSubscribeSecurityGroupsAddSecurityGroup, h.addSecurityGroup)
 	h.change(root, id.PublishSubscribeSecurityGroupsRemoveSecurityGroup, h.removeSecurityGroup)
@@ -264,7 +264,7 @@ func (s *Server) EnableSecurityKeyPush(rings *pubsubsec.KeyRings, opts ...SKSOpt
 	}
 	o.pushed = &keyPushes{}
 	method := ua.NewNumericNodeID(0, id.PublishSubscribeSetSecurityKeys)
-	s.RegisterAuditedMethod(ua.NewNumericNodeID(0, id.PublishSubscribe), method,
+	s.registerAuditedModuleMethod(ua.NewNumericNodeID(0, id.PublishSubscribe), method,
 		func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 			return setSecurityKeys(ctx, rings, &o, args)
 		}, func(args []*ua.Variant) []*ua.Variant {

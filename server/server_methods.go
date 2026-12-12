@@ -22,12 +22,12 @@ import (
 func (s *Server) registerServerMethods() {
 	obj := ua.NewNumericNodeID(0, id.Server)
 	m := func(nid uint32) *ua.NodeID { return ua.NewNumericNodeID(0, nid) }
-	s.RegisterSerialMethod(obj, m(id.ServerGetMonitoredItems), s.getMonitoredItemsMethod)
-	s.RegisterSerialMethod(obj, m(id.ServerResendData), s.resendDataMethod)
+	s.registerModuleMethod(obj, m(id.ServerGetMonitoredItems), s.getMonitoredItemsMethod)
+	s.registerModuleMethod(obj, m(id.ServerResendData), s.resendDataMethod)
 	if !s.cfg.durable.Disabled {
-		s.RegisterSerialMethod(obj, m(id.ServerSetSubscriptionDurable), s.setSubscriptionDurableMethod)
+		s.registerModuleMethod(obj, m(id.ServerSetSubscriptionDurable), s.setSubscriptionDurableMethod)
 	}
-	s.RegisterAuditedMethod(obj, m(id.ServerRequestServerStateChange), s.requestServerStateChangeMethod, nil)
+	s.registerAuditedModuleMethod(obj, m(id.ServerRequestServerStateChange), s.requestServerStateChangeMethod, nil)
 }
 
 // ownedSubscription returns the subscription subID when the session of the

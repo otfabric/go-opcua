@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/otfabric/go-opcua/internal/methodargs"
+	"github.com/otfabric/go-opcua/internal/modulemethod"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -136,9 +137,9 @@ func (c *Connections) setupStorage() error {
 					return err
 				}
 				if h := c.storedHandler(fe, m.name); m.name == "ListStoredVariables" {
-					c.srv.RegisterSerialMethod(folder, mid, h)
+					modulemethod.Register(c.srv, folder, mid, h)
 				} else {
-					c.srv.RegisterAuditedMethod(folder, mid, h, nil)
+					modulemethod.RegisterAudited(c.srv, folder, mid, h, nil)
 				}
 			}
 		}

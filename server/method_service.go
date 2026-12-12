@@ -199,6 +199,58 @@ func (s *Server) bindCall(sess *session, objectID, methodID *ua.NodeID) decision
 // server (Server.methodGens).
 var methodRegistrations atomic.Uint64
 
+// methodKind is how the handler of a Method is called.
+type methodKind uint8
+
+const (
+	// methodModule: with the lock of the requests held, for the Methods of
+	// the modules of this package (registerModuleMethod).
+	methodModule methodKind = iota
+	// methodParallel: without it, and calls of the Method at the same
+	// time (RegisterMethod).
+	methodParallel
+	// methodSerial: without it, one call at a time (RegisterSerialMethod).
+	methodSerial
+)
+
+// admitCall admits a call of the Method of key whose decision is bound: in
+// one hold of s.mu, the handler is the one the decision was made for, and
+// the reservation of a serial Method is taken (decision Q2 of
+// docs/design/callback-isolation.md). It returns the handler, how it is
+// called and the release of the reservation; a handler replaced since the
+// decision is refused with Bad_UserAccessDenied, one unregistered with
+// Bad_MethodInvalid, and a serial Method whose handler runs with
+// Bad_TooManyOperations.
+func (s *Server) admitCall(key string, bound *decisionBinding) (MethodHandler, methodKind, func(), ua.StatusCode) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h, ok := s.methods[key]
+	switch {
+	case !ok:
+		return nil, 0, noDone, ua.StatusBadMethodInvalid
+	case bound.bound && bound.method != s.methodGenLocked(key):
+		// The handler was replaced after the decision: the decision was
+		// not made for it.
+		return nil, 0, noDone, ua.StatusBadUserAccessDenied
+	}
+	kind := s.methodKinds[key]
+	if kind != methodSerial {
+		return h, kind, noDone, ua.StatusOK
+	}
+	if s.methodBusy[key] {
+		return nil, 0, noDone, ua.StatusBadTooManyOperations
+	}
+	if s.methodBusy == nil {
+		s.methodBusy = map[string]bool{}
+	}
+	s.methodBusy[key] = true
+	return h, kind, func() {
+		s.mu.Lock()
+		delete(s.methodBusy, key)
+		s.mu.Unlock()
+	}, ua.StatusOK
+}
+
 // noteMethodLocked starts a new generation of the registration of the
 // handler of key: it was registered or replaced. s.mu is held.
 func (s *Server) noteMethodLocked(key string) {
@@ -246,8 +298,7 @@ func (s *MethodService) callBound(ctx context.Context, m *ua.CallMethodRequest, 
 		key = methodKey(m.ObjectID, m.MethodID)
 	}
 	s.srv.mu.Lock()
-	h, ok := s.srv.methods[key]
-	gen := s.srv.methodGenLocked(key)
+	_, ok := s.srv.methods[key]
 	s.srv.mu.Unlock()
 
 	if !ok {
@@ -261,16 +312,25 @@ func (s *MethodService) callBound(ctx context.Context, m *ua.CallMethodRequest, 
 	}
 
 	st := s.srv.holds(bound, ua.PermissionTypeCall)
-	if st == ua.StatusOK && bound.bound && bound.method != gen {
-		// The handler was replaced after the decision: the decision was
-		// not made for it.
-		st = ua.StatusBadUserAccessDenied
-	}
 	if st != ua.StatusOK {
 		return s.srv.refuseCall(ctx, m, &ua.CallMethodResult{StatusCode: st})
 	}
+	h, kind, release, st := s.srv.admitCall(key, bound)
+	if st != ua.StatusOK {
+		return s.srv.refuseCall(ctx, m, &ua.CallMethodResult{StatusCode: st})
+	}
+	defer release()
 	ar := &methodargs.Results{N: len(m.InputArguments)}
-	outputs, status := h(methodargs.With(ctx, ar), m.ObjectID, m.MethodID, m.InputArguments)
+	var outputs []*ua.Variant
+	var status ua.StatusCode
+	call := func(ctx context.Context) {
+		outputs, status = h(methodargs.With(ctx, ar), m.ObjectID, m.MethodID, m.InputArguments)
+	}
+	if kind == methodModule {
+		call(ctx)
+	} else {
+		outside(ctx, call)
+	}
 	// "The list shall be empty if the statusCode Severity is Bad" (OPC
 	// 10000-4 §5.12.2.2, outputArguments). The inputArgumentResults are
 	// those the handler gave with InvalidArguments, else empty: the list
