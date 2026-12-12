@@ -32,7 +32,9 @@ DeleteNodes without the locks of the server
   the application nothing with the lock of the request, also for References, a type
   and deleted References that lead into it from a Node of the server.
 - `TestNameSpaceDecisionOvertaken` (`server`): a Read and a Write whose session closed
-  while the `NameSpace` answered are refused, and nothing is written.
+  while the `NameSpace` answered are refused, and nothing is written, also with
+  auditing; `TestAddNodesOvertaken` (`server`): an AddNodes whose type the `NameSpace`
+  holds is refused when the session closed or a Node took the NodeId meanwhile.
 - `TestRequestSpace`, `TestOfApplication` (`server`): every method of the `NameSpace`
   is called without the lock, also nested in another call without it.
 - `TestLoggerLevelSnapshot` (`internal/callback`) no longer fails when the lane takes

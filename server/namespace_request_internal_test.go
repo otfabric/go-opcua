@@ -20,8 +20,10 @@ type probedSpace struct {
 	srv    *Server
 	mu     sync.Mutex
 	called map[string]bool // the method, and whether the lock was held
-	// during, if set, is called by each call with the method.
+	// during, if set, is called by each call with the method; onNode by
+	// each call of Node with the NodeId.
 	during func(method string)
+	onNode func(id *ua.NodeID)
 }
 
 func (p *probedSpace) probe(method string) {
@@ -47,9 +49,15 @@ func (p *probedSpace) DeleteNode(id *ua.NodeID) ua.StatusCode {
 	p.probe("DeleteNode")
 	return p.NodeNameSpace.DeleteNode(id)
 }
-func (p *probedSpace) Node(id *ua.NodeID) *Node { p.probe("Node"); return p.NodeNameSpace.Node(id) }
-func (p *probedSpace) Objects() *Node           { p.probe("Objects"); return p.NodeNameSpace.Objects() }
-func (p *probedSpace) Root() *Node              { p.probe("Root"); return p.NodeNameSpace.Root() }
+func (p *probedSpace) Node(id *ua.NodeID) *Node {
+	p.probe("Node")
+	if p.onNode != nil {
+		p.onNode(id)
+	}
+	return p.NodeNameSpace.Node(id)
+}
+func (p *probedSpace) Objects() *Node { p.probe("Objects"); return p.NodeNameSpace.Objects() }
+func (p *probedSpace) Root() *Node    { p.probe("Root"); return p.NodeNameSpace.Root() }
 func (p *probedSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 	p.probe("Browse")
 	return p.NodeNameSpace.Browse(bd)
@@ -272,35 +280,116 @@ func TestNameSpaceOffRequests(t *testing.T) {
 	})
 }
 
-// TestNameSpaceDecisionOvertaken: a Read or a Write that asked a NameSpace
-// of the application without the lock of the request is refused when the
-// session closed meanwhile.
+// TestNameSpaceDecisionOvertaken: a Read or a Write whose session closed
+// while a NameSpace of the application answered its last call before the
+// operation takes effect is refused, and nothing is written.
 func TestNameSpaceDecisionOvertaken(t *testing.T) {
 	t.Parallel()
-	for _, write := range []bool{false, true} {
+	// run closes the session at the closeAt-th call of the NameSpace (never
+	// for 0), and returns the result, the DisplayName after it and the number
+	// of calls before the write, SetAttribute, or of all calls of a Read.
+	run := func(t *testing.T, write, audit bool, closeAt int) (ua.StatusCode, string, int) {
 		srv := newTestServer()
+		defer func() { _ = srv.Close() }()
+		srv.auditing.Store(audit)
 		p, v := newProbedSpace(t, srv)
+		require.NoError(t, v.SetAttribute(ua.AttributeIDWriteMask, DataValueFromValue(uint32(0xFFFFFFFF))))
+		require.NoError(t, v.SetAttribute(ua.AttributeIDUserWriteMask, DataValueFromValue(uint32(0xFFFFFFFF))))
 		sess, hdr := activatedSession(t, srv)
-		var once sync.Once
-		p.during = func(string) { once.Do(func() { _ = srv.CloseSession(sess.ID) }) }
+		calls, before := 0, -1
+		p.during = func(method string) {
+			if method == "SetAttribute" && before < 0 {
+				before = calls
+			}
+			if calls++; calls == closeAt {
+				_ = srv.CloseSession(sess.ID)
+			}
+		}
 		svc := &AttributeService{srv: srv}
 		srv.serviceMu.Lock()
-		var st ua.StatusCode
+		defer srv.serviceMu.Unlock()
 		if write {
 			resp, err := svc.Write(lockedCtx(srv), nil, &ua.WriteRequest{RequestHeader: hdr, NodesToWrite: []*ua.WriteValue{{
 				NodeID: v.ID(), AttributeID: ua.AttributeIDDisplayName, Value: DataValueFromValue(ua.NewLocalizedText("x")),
 			}}}, 1)
 			require.NoError(t, err)
-			st = resp.(*ua.WriteResponse).Results[0]
-		} else {
-			resp, err := svc.Read(lockedCtx(srv), nil, &ua.ReadRequest{RequestHeader: hdr, NodesToRead: []*ua.ReadValueID{{NodeID: v.ID(), AttributeID: ua.AttributeIDDisplayName}}}, 1)
-			require.NoError(t, err)
-			st = resp.(*ua.ReadResponse).Results[0].Status
+			return resp.(*ua.WriteResponse).Results[0], v.DisplayName().Text, before
 		}
-		srv.serviceMu.Unlock()
-		require.NotEqual(t, ua.StatusOK, st, "write %v", write)
-		require.Equal(t, "v", v.DisplayName().Text, "nothing written")
-		_ = srv.Close()
+		resp, err := svc.Read(lockedCtx(srv), nil, &ua.ReadRequest{RequestHeader: hdr, NodesToRead: []*ua.ReadValueID{{NodeID: v.ID(), AttributeID: ua.AttributeIDDisplayName}}}, 1)
+		require.NoError(t, err)
+		return resp.(*ua.ReadResponse).Results[0].Status, v.DisplayName().Text, calls
+	}
+	for _, c := range []struct{ write, audit bool }{{false, false}, {true, false}, {true, true}} {
+		st, _, calls := run(t, c.write, c.audit, 0)
+		require.Equal(t, ua.StatusOK, st, "%+v", c)
+		require.Positive(t, calls)
+		st, name, _ := run(t, c.write, c.audit, calls)
+		require.NotEqual(t, ua.StatusOK, st, "%+v", c)
+		require.Equal(t, "v", name, "nothing written")
+	}
+}
+
+// TestAddNodesOvertaken: an AddNodes whose type a NameSpace of the
+// application holds checks the decision and the NodeId again after asking
+// it: a session that closed, or a Node of the application that took the
+// NodeId, meanwhile refuses it.
+func TestAddNodesOvertaken(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"session closed", "NodeId taken"} {
+		t.Run(how, func(t *testing.T) {
+			srv := newTestServer()
+			defer func() { _ = srv.Close() }()
+			srv.cfg.nodeManagement = true
+			p, _ := newProbedSpace(t, srv)
+			sess, hdr := activatedSession(t, srv)
+			typ := NewFolderNode(ua.NewStringNodeID(p.ID(), "T"), "T")
+			typ.SetNodeClass(ua.NodeClassObjectType)
+			require.NoError(t, typ.SetAttribute(ua.AttributeIDIsAbstract, DataValueFromValue(false)))
+			typ.AddRef(srv.Node(ua.NewNumericNodeID(0, id.BaseObjectType)), id.HasSubtype, false)
+			p.addNode(typ)
+			own := NewNodeNameSpace(srv, "urn:test:own")
+			folder := NewFolderNode(ua.NewStringNodeID(own.ID(), "folder"), "folder")
+			own.AddNode(folder)
+			// The new Node goes to the NameSpace of the application. The type
+			// is looked up for the access check, then, after the NodeId was
+			// checked, by the checks of the Node: the change comes then.
+			added := ua.NewStringNodeID(p.ID(), "typed")
+			var once sync.Once
+			lookups := 0
+			p.onNode = func(id *ua.NodeID) {
+				if !id.Equal(typ.ID()) {
+					return
+				}
+				if lookups++; lookups < 2 {
+					return
+				}
+				once.Do(func() {
+					if how == "session closed" {
+						_ = srv.CloseSession(sess.ID)
+					} else {
+						p.addNode(NewFolderNode(added, "typed"))
+					}
+				})
+			}
+			svc := &NodeManagementService{srv: srv}
+			srv.serviceMu.Lock()
+			resp, err := svc.AddNodes(lockedCtx(srv), nil, &ua.AddNodesRequest{RequestHeader: hdr, NodesToAdd: []*ua.AddNodesItem{{
+				ParentNodeID:       ua.NewExpandedNodeID(folder.ID(), "", 0),
+				ReferenceTypeID:    ua.NewNumericNodeID(0, id.Organizes),
+				RequestedNewNodeID: ua.NewExpandedNodeID(added, "", 0),
+				BrowseName:         &ua.QualifiedName{NamespaceIndex: p.ID(), Name: "typed"},
+				NodeClass:          ua.NodeClassObject,
+				TypeDefinition:     ua.NewExpandedNodeID(typ.ID(), "", 0),
+			}}}, 1)
+			srv.serviceMu.Unlock()
+			require.NoError(t, err)
+			st := resp.(*ua.AddNodesResponse).Results[0].StatusCode
+			if how == "session closed" {
+				require.NotEqual(t, ua.StatusOK, st)
+			} else {
+				require.Equal(t, ua.StatusBadNodeIDExists, st)
+			}
+		})
 	}
 }
 
