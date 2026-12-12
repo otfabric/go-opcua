@@ -387,10 +387,11 @@ behaviour you may notice, and the deviations of peers are in
   a request waits for (docs/server-guide.md, Sessions in Parallel): Methods of
   `RegisterMethod`, `RegisterSerialMethod` and `RegisterAuditedMethod`, the
   AccessController and the Guards of every service, value functions that are
-  read or monitored, and history providers. Application code it still calls
+  read, written, queried or monitored, the update of `UpdateValue`, and
+  history providers. Application code it still calls
   with the lock holds up every session when it is slow: the Methods of
-  `RegisterFileMethod`, the value function of a Variable that is written,
-  queried or monitored with a deadband, the methods of an application's
+  `RegisterFileMethod`, the value function of a Variable monitored with a
+  deadband, the methods of an application's
   `NameSpace` other than reading a Value. The Methods
   of this module (push management, GDS but its queries, PubSub, RoleSet, files,
   alarms, UAFX) are called with the lock: a slow store or the generation of a key in

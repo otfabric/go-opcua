@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.65.0
+
+| Change | What to do |
+|---|---|
+| server: the `ValueFunc` of a Variable that a client writes or queries, or of a ViewVersion, runs while other sessions are served | A function that relied on no other request running meanwhile guards the state it reads itself, as for a Read |
+
 ## To v1.64.0
 
 | Change | What to do |

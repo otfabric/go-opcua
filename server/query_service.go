@@ -324,21 +324,27 @@ func (q *queryScope) canBrowse(srv *Server) func(*ua.NodeID) bool {
 // AccessController is asked without the lock of the request, and its decision
 // counts only if it still holds afterwards (decisionBinding).
 func (q *queryScope) readStatus(srv *Server, id *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
+	st, _ := q.readBound(srv, id, attr)
+	return st
+}
+
+// readBound is readStatus, with the binding of the decision for the read.
+func (q *queryScope) readBound(srv *Server, id *ua.NodeID, attr ua.AttributeID) (ua.StatusCode, decisionBinding) {
 	b := srv.bindDecision(srv.liveSession(q.sess), readPermission(attr), id)
 	var st ua.StatusCode
 	srv.outsideAccess(q.ctx, func(ctx context.Context) { st = srv.checkReadAttribute(ctx, q.sess, id, attr) })
 	if st != ua.StatusOK {
-		return st
+		return st, b
 	}
 	if st := srv.holdsUnlessDeleted(&b, readPermission(attr)); st != ua.StatusOK {
-		return st
+		return st, b
 	}
 	if n := srv.Node(id); n != nil {
 		if st := srv.checkAccessRestrictions(q.sc, n); st != ua.StatusOK {
-			return st
+			return st, b
 		}
 	}
-	return ua.StatusOK
+	return ua.StatusOK, b
 }
 
 // readDataDescription resolves one QueryDataDescription of a node. A value
@@ -392,7 +398,9 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 		return &ua.Variant{}
 	}
 	ns = bound.boundTo(ns, 0)
-	dv := s.srv.forSession(scope.ctx, scope.sess, ns, target, attr, ns.Attribute(target, attr))
+	// A value function of the application is called without the lock of the
+	// request (readAttribute); the decision is checked after it.
+	dv := s.srv.forSession(scope.ctx, scope.sess, ns, target, attr, readAttribute(scope.ctx, ns, target, attr))
 	if st := s.srv.holdsUnlessDeleted(&bound, readPermission(attr)); st != ua.StatusOK {
 		return ua.MustVariant(st)
 	}

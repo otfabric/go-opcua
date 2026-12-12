@@ -152,7 +152,7 @@ func TestView_Description(t *testing.T) {
 		f.view.refs = References{{IsForward: true, ReferenceTypeID: ua.NewNumericNodeID(0, id.HasProperty),
 			NodeID: ua.NewExpandedNodeID(f.version.ID(), "", 0), BrowseName: &ua.QualifiedName{Name: "ViewVersion"}}}
 		f.version.val = func() *ua.DataValue { return DataValueFromValue(v) }
-		require.Zero(t, f.srv.viewVersion(f.view.ID()))
+		require.Zero(t, f.srv.viewVersion(context.Background(), f.view.ID()))
 	}
 }
 

@@ -136,9 +136,9 @@ func TestAuditWriteOldValue(t *testing.T) {
 	s := newTestServer()
 	ns, _ := addTestNamespace(s)
 	arr := ns.AddNewVariableStringNode("arr", []int32{1, 2, 3})
-	require.Equal(t, []int32{3}, writeOldValue(ns, &ua.WriteValue{NodeID: arr.ID(), AttributeID: ua.AttributeIDValue, IndexRange: "2"}).Value())
-	require.Nil(t, writeOldValue(ns, &ua.WriteValue{NodeID: arr.ID(), AttributeID: ua.AttributeIDValue, IndexRange: "7"}))
-	require.Nil(t, writeOldValue(ns, &ua.WriteValue{NodeID: ua.NewStringNodeID(ns.ID(), "nosuch"), AttributeID: ua.AttributeIDValue}))
+	require.Equal(t, []int32{3}, writeOldValue(ns.Attribute(arr.ID(), ua.AttributeIDValue), &ua.WriteValue{NodeID: arr.ID(), AttributeID: ua.AttributeIDValue, IndexRange: "2"}).Value())
+	require.Nil(t, writeOldValue(ns.Attribute(arr.ID(), ua.AttributeIDValue), &ua.WriteValue{NodeID: arr.ID(), AttributeID: ua.AttributeIDValue, IndexRange: "7"}))
+	require.Nil(t, writeOldValue(ns.Attribute(ua.NewStringNodeID(ns.ID(), "nosuch"), ua.AttributeIDValue), &ua.WriteValue{NodeID: ua.NewStringNodeID(ns.ID(), "nosuch"), AttributeID: ua.AttributeIDValue}))
 }
 
 // TestAuditOff: without auditing, and with WithChangeAuditing(false), the

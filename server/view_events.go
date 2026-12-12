@@ -273,12 +273,17 @@ func (s *Server) viewsWith(is func(*viewContent) bool) []*ua.NodeID {
 // application's.
 func (s *Server) bumpViewVersion(view *ua.NodeID) {
 	p := s.viewVersionProperty(view)
-	if p == nil || p.appValue() {
+	if p == nil {
 		return
 	}
 	// Two updates of one View must not both read the same version.
 	s.nsMeta.versionMu.Lock()
-	next := viewVersionOf(p) + 1
+	val, app := p.valueFunc()
+	if app {
+		s.nsMeta.versionMu.Unlock()
+		return
+	}
+	next := versionOf(callValue(val)) + 1
 	if next == 0 {
 		// "always be greater than 0" (Part 3 §5.4).
 		next = 1
@@ -287,7 +292,7 @@ func (s *Server) bumpViewVersion(view *ua.NodeID) {
 		EncodingMask:    ua.DataValueValue | ua.DataValueSourceTimestamp,
 		Value:           ua.MustVariant(next),
 		SourceTimestamp: time.Now(),
-	})
+	}, noApplicationValue)
 	s.nsMeta.versionMu.Unlock()
 	s.ChangeNotification(p.ID())
 }

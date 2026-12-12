@@ -580,15 +580,26 @@ func (ev *filterEvaluator) readAttribute(nodeID *ua.NodeID, attr ua.AttributeID)
 	if nodeID == nil {
 		return nil
 	}
-	if ev.scope != nil && ev.scope.readStatus(ev.srv, nodeID, attr) != ua.StatusOK {
-		return nil
-	}
 	ns, err := ev.srv.Namespace(int(nodeID.Namespace()))
 	if err != nil {
 		return nil
 	}
-	dv := ns.Attribute(nodeID, attr)
-	if ev.scope != nil {
+	var dv *ua.DataValue
+	if ev.scope == nil {
+		dv = ns.Attribute(nodeID, attr)
+	} else {
+		// A query: a value function of the application is called without
+		// the lock of the request (readAttribute), and the decision is
+		// checked after it.
+		st, b := ev.scope.readBound(ev.srv, nodeID, attr)
+		if st != ua.StatusOK {
+			return nil
+		}
+		ns = b.boundTo(ns, 0)
+		dv = readAttribute(ev.scope.ctx, ns, nodeID, attr)
+		if ev.srv.holdsUnlessDeleted(&b, readPermission(attr)) != ua.StatusOK {
+			return nil
+		}
 		dv = ev.srv.forSession(ev.scope.ctx, ev.scope.sess, ns, nodeID, attr, dv)
 	}
 	if dv == nil || dv.Value == nil {

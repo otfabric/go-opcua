@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"math"
 	"sync"
 	"testing"
@@ -104,7 +105,7 @@ func newViewEvents(t *testing.T, opts ...Option) *viewEvents {
 	e.ns.AddNodeVersion(e.b)
 	e.view.AddRef(e.a, id.Organizes, true)
 	e.version = e.addVersion(e.view)
-	require.Equal(t, uint32(1), e.s.viewVersion(e.view.ID()), "not updated before the server starts")
+	require.Equal(t, uint32(1), e.s.viewVersion(context.Background(), e.view.ID()), "not updated before the server starts")
 	e.s.startViews()
 	e.atView = recordEvents(e.s, 901, e.view.ID())
 	e.atServer = recordEvents(e.s, 902, ua.NewNumericNodeID(0, id.Server))
@@ -124,7 +125,7 @@ func (e *viewEvents) addVersion(view *Node) *Node {
 // the View and the Server Object have, and returns the last.
 func (e *viewEvents) expect(version uint32, verbs ...map[string]ua.ModelChangeStructureVerbMask) {
 	e.t.Helper()
-	require.Equal(e.t, version, e.s.viewVersion(e.view.ID()))
+	require.Equal(e.t, version, e.s.viewVersion(context.Background(), e.view.ID()))
 	got := e.atView.take()
 	require.Len(e.t, got, len(verbs))
 	var atServer []viewEvent
@@ -212,7 +213,7 @@ func TestViewEvents(t *testing.T) {
 	e.expect(2)
 	// An update of Nodes in and out of the View; a ViewVersion without a Value.
 	require.NoError(t, e.version.SetAttribute(ua.AttributeIDValue, &ua.DataValue{}))
-	require.Zero(t, e.s.viewVersion(e.view.ID()))
+	require.Zero(t, e.s.viewVersion(context.Background(), e.view.ID()))
 	require.NoError(t, e.view.SetAttribute(ua.AttributeIDEventNotifier, DataValueFromValue(byte(1))))
 	above := permObject(e.ns, "above", "above", false)
 	e.ns.AddNodeVersion(above)
@@ -245,20 +246,20 @@ func TestViewEvents_New(t *testing.T) {
 	}, nil, nil)
 	e.ns.AddNode(second)
 	e.addVersion(second)
-	v := e.s.viewVersion(second.ID())
+	v := e.s.viewVersion(context.Background(), second.ID())
 	second.AddRef(e.b, id.Organizes, true)
-	require.Equal(t, v+1, e.s.viewVersion(second.ID()))
+	require.Equal(t, v+1, e.s.viewVersion(context.Background(), second.ID()))
 	e.ns.AddNode(second) // again
-	require.Equal(t, v+2, e.s.viewVersion(second.ID()), "in place of itself")
+	require.Equal(t, v+2, e.s.viewVersion(context.Background(), second.ID()), "in place of itself")
 	second.AddRef(e.a, id.Organizes, true)
-	require.Equal(t, v+3, e.s.viewVersion(second.ID()))
+	require.Equal(t, v+3, e.s.viewVersion(context.Background(), second.ID()))
 	e.expect(2, verbs{"a": verbRefAdded})
 
 	// References no update reports, as an import has: no Event.
 	e.a.addRef(e.b, ua.NewNumericNodeID(0, id.Organizes), true)
 	e.s.compareViews()
 	e.expect(3)
-	require.Equal(t, v+3, e.s.viewVersion(second.ID()), "no new Node")
+	require.Equal(t, v+3, e.s.viewVersion(context.Background(), second.ID()), "no new Node")
 
 	// A look that is overtaken by a later one has seen nothing new.
 	tracked := e.s.viewTracker.views[e.view.ID().String()]
@@ -274,7 +275,7 @@ func TestViewEvents_Semantic(t *testing.T) {
 	e := newViewEvents(t)
 	inView := semanticProperty(t, e.ns, e.a, "EURange", int32(1))
 	outside := semanticProperty(t, e.ns, e.b, "Other", int32(1))
-	version := e.s.viewVersion(e.view.ID())
+	version := e.s.viewVersion(context.Background(), e.view.ID())
 	e.atView.take()
 	e.atServer.take()
 	require.NoError(t, outside.SetAttribute(ua.AttributeIDValue, DataValueFromValue(int32(2))))
@@ -287,7 +288,7 @@ func TestViewEvents_Semantic(t *testing.T) {
 	require.Len(t, atServer, 2)
 	require.Equal(t, "Server", atServer[0].name)
 	require.Equal(t, got[0], atServer[1])
-	require.Equal(t, version, e.s.viewVersion(e.view.ID()))
+	require.Equal(t, version, e.s.viewVersion(context.Background(), e.view.ID()))
 }
 
 // TestViewEvents_Notifier: a View "shall provide all Events that occur in any
@@ -371,7 +372,7 @@ func TestViewEvents_Concurrent(t *testing.T) {
 	for _, o := range nodes {
 		require.True(t, content.hasNode(o.ID()))
 	}
-	v := e.s.viewVersion(e.view.ID())
+	v := e.s.viewVersion(context.Background(), e.view.ID())
 	require.Greater(t, v, uint32(1))
 	require.LessOrEqual(t, v, uint32(1+n))
 }

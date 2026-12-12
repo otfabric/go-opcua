@@ -164,19 +164,29 @@ func (s *Server) viewOf(ctx context.Context, sc *uasc.SecureChannel, sess *sessi
 		return nil, ua.StatusBadViewParameterMismatch
 	}
 	var view *ua.NodeID
+	var version uint32
 	if d.ViewID != nil && !d.ViewID.Equal(ua.NewTwoByteNodeID(0)) {
 		view = d.ViewID
 		if !s.isView(view) {
 			return nil, ua.StatusBadViewIDUnknown
 		}
-		if st := s.boundBrowseAccess(ctx, sc, sess, view); st != ua.StatusOK {
+		// The ViewVersion of a value function of the application is read
+		// without the lock of the request: the decision holds after it.
+		b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeBrowse, view)
+		if st := s.browseAccess(ctx, sc, sess, view); st != ua.StatusOK {
+			return nil, st
+		}
+		if d.ViewVersion != 0 {
+			version = s.viewVersion(ctx, view)
+		}
+		if st := s.holds(&b, ua.PermissionTypeBrowse); st != ua.StatusOK {
 			return nil, st
 		}
 	}
 	if timed && view != nil {
 		return nil, ua.StatusBadViewTimestampInvalid
 	}
-	if d.ViewVersion != 0 && (view == nil || s.viewVersion(view) != d.ViewVersion) {
+	if d.ViewVersion != 0 && (view == nil || version != d.ViewVersion) {
 		return nil, ua.StatusBadViewVersionInvalid
 	}
 	return view, ua.StatusOK
@@ -184,12 +194,12 @@ func (s *Server) viewOf(ctx context.Context, sc *uasc.SecureChannel, sess *sessi
 
 // viewVersion returns the ViewVersion Property of a View, "always greater than
 // 0" (Part 3 §5.4), and 0 for a View without one.
-func (s *Server) viewVersion(view *ua.NodeID) uint32 {
+func (s *Server) viewVersion(ctx context.Context, view *ua.NodeID) uint32 {
 	p := s.viewVersionProperty(view)
 	if p == nil {
 		return 0
 	}
-	return viewVersionOf(p)
+	return versionOf(valueOutside(ctx, p))
 }
 
 // viewVersionProperty returns the ViewVersion Property of a View, nil for a View
@@ -208,9 +218,8 @@ func (s *Server) viewVersionProperty(view *ua.NodeID) *Node {
 	return nil
 }
 
-// viewVersionOf returns the Value of the ViewVersion Property p.
-func viewVersionOf(p *Node) uint32 {
-	dv := p.Value()
+// versionOf is the ViewVersion in dv, a Value of a ViewVersion Property.
+func versionOf(dv *ua.DataValue) uint32 {
 	if dv == nil || dv.Value == nil {
 		return 0
 	}

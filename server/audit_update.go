@@ -138,8 +138,7 @@ func variantOrNull(v *ua.Variant) *ua.Variant {
 
 // writeOldValue returns the value a WriteValue replaces: the Attribute
 // before the write, limited to its IndexRange; nil when there is none.
-func writeOldValue(ns NameSpace, n *ua.WriteValue) *ua.Variant {
-	dv := ns.Attribute(n.NodeID, n.AttributeID)
+func writeOldValue(dv *ua.DataValue, n *ua.WriteValue) *ua.Variant {
 	if dv == nil || dv.Value == nil || isBad(dv.Status) {
 		return nil
 	}

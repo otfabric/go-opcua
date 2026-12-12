@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -332,15 +333,40 @@ func (n *Node) ID() *ua.NodeID {
 }
 
 func (n *Node) Value() *ua.DataValue {
-	// SetAttribute replaces the value function while requests read the
-	// value (and, through it, the data type) of the node.
-	n.mu.RLock()
-	val := n.val
-	n.mu.RUnlock()
+	val, _ := n.valueFunc()
+	return callValue(val)
+}
+
+// callValue is the Value val returns, nil for no val.
+func callValue(val ValueFunc) *ua.DataValue {
 	if val == nil {
 		return nil
 	}
 	return val()
+}
+
+// valueOutside is the Value of n for a request: a value function of the
+// application is called without the lock of the request.
+func valueOutside(ctx context.Context, n *Node) (dv *ua.DataValue) {
+	val, app := n.valueFunc()
+	if !app {
+		return callValue(val)
+	}
+	outside(ctx, func(context.Context) { dv = val() })
+	return dv
+}
+
+// noApplicationValue is the applicationValue of a write of the server that
+// does not ask the application for its Value: a change is reported.
+func noApplicationValue() *ua.DataValue { return nil }
+
+// valueFunc is the value function of n, and whether it is the application's
+// (appVal). SetAttribute replaces it while requests read the value (and,
+// through it, the data type) of the node.
+func (n *Node) valueFunc() (val ValueFunc, app bool) {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.val, n.appVal
 }
 
 // applicationValue is the Value of a node whose value function is the
@@ -394,23 +420,27 @@ func (n *Node) attribute(id ua.AttributeID) (*AttrValue, error) {
 
 func (n *Node) Attribute(id ua.AttributeID) (*AttrValue, error) {
 	if id == ua.AttributeIDValue {
-		// The value function may be slow or use the node itself: it is
-		// not called with mu held.
-		if val := n.Value(); val != nil {
-			return NewAttrValue(val), nil
-		}
-		if n.NodeClass() == ua.NodeClassVariable {
-			// The Value is Mandatory for a Variable (Part 3 §5.6.2) and
-			// Optional for a VariableType (§5.6.5). Bad_NoValue "is also
-			// used if a Variable is created and no default value or no
-			// initial value is available" (Part 4 Table 179).
-			return nil, ua.StatusBadNoValue
-		}
-		return nil, ua.StatusBadAttributeIDInvalid
+		return n.attributeValue(n.Value)
 	}
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	return n.attribute(id)
+}
+
+// attributeValue is Attribute of the Value, which value returns. The value
+// function may be slow or use the node itself: it is not called with mu held.
+func (n *Node) attributeValue(value func() *ua.DataValue) (*AttrValue, error) {
+	if val := value(); val != nil {
+		return NewAttrValue(val), nil
+	}
+	if n.NodeClass() == ua.NodeClassVariable {
+		// The Value is Mandatory for a Variable (Part 3 §5.6.2) and
+		// Optional for a VariableType (§5.6.5). Bad_NoValue "is also
+		// used if a Variable is created and no default value or no
+		// initial value is available" (Part 4 Table 179).
+		return nil, ua.StatusBadNoValue
+	}
+	return nil, ua.StatusBadAttributeIDInvalid
 }
 
 // SetAttribute sets an attribute of the node from server code. It does not
@@ -419,7 +449,14 @@ func (n *Node) Attribute(id ua.AttributeID) (*AttrValue, error) {
 // UserAccessLevel are a Byte and AccessRestrictions is a UInt16 (Part 3 §5.6.2,
 // §5.2.11): another type is Bad_TypeMismatch.
 func (n *Node) SetAttribute(id ua.AttributeID, val *ua.DataValue) error {
-	change, err := n.setAttribute(id, val)
+	return n.setAttributeKnowing(id, val, n.applicationValue)
+}
+
+// setAttributeKnowing is SetAttribute, with app the Value of an application's
+// value function before (applicationValue): the Write service reads it
+// without its locks.
+func (n *Node) setAttributeKnowing(id ua.AttributeID, val *ua.DataValue, app func() *ua.DataValue) error {
+	change, err := n.setAttribute(id, val, app)
 	if err == nil && accessAttribute(id) {
 		n.permissionsChanged()
 	}
@@ -481,10 +518,10 @@ func (n *Node) renameRefsTo(to *ua.NodeID, name *ua.QualifiedName) {
 
 // setAttribute is SetAttribute without the model and semantic change
 // reports, which it returns for the caller to make once mu is released.
-func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeChange, error) {
+func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue, appValue func() *ua.DataValue) (*attributeChange, error) {
 	var app *ua.DataValue
 	if id == ua.AttributeIDValue {
-		app = n.applicationValue()
+		app = appValue()
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -552,8 +589,8 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue) (*attributeCha
 }
 
 // setOtherValue sets the Value to one of another type (takesOtherValue).
-func (n *Node) setOtherValue(val *ua.DataValue) {
-	app := n.applicationValue()
+func (n *Node) setOtherValue(val *ua.DataValue, appValue func() *ua.DataValue) {
+	app := appValue()
 	n.mu.Lock()
 	change := n.attributeChange(ua.AttributeIDValue, val, app)
 	n.setValueLocked(val)
