@@ -117,6 +117,7 @@ func (s *Server) unregisterMethod(objectID, methodID *ua.NodeID) {
 // unregisterKeyLocked unregisters the handler of a methodKey. s.mu must be held.
 func (s *Server) unregisterKeyLocked(key string) {
 	delete(s.methods, key)
+	delete(s.methodGens, key)
 	delete(s.refusedCalls, key)
 	delete(s.refusedObservers, key)
 	delete(s.callPrivileges, key)

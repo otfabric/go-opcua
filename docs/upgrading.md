@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.62.0
+
+| Change | What to do |
+|---|---|
+| server: the AccessController and the Guards are called without the lock of the requests in every service | Nothing for one that only decides. One that keeps state of its own guards it for concurrent calls of different sessions |
+| server: a decision that a change overtook (session, user, Roles, permissions, Node, Method handler) refuses the operation once instead of deciding again | A client that changes Roles or permissions while it calls retries a refused operation itself |
+
 ## To v1.61.0
 
 | Change | What to do |

@@ -129,7 +129,9 @@ type nodeManagementOp struct {
 // the other operations of the request go on.
 func (s *NodeManagementService) checkNodeManagement(ctx context.Context, sc *uasc.SecureChannel, sess *session, op nodeManagementOp) (st ua.StatusCode, done func(), b decisionBinding) {
 	b = s.srv.bindDecision(sess, op.required, op.node, op.created, op.other)
-	st, done = s.decideNodeManagement(ctx, sc, sess, op)
+	// The decisions are asked without the lock of the request; b tells
+	// whether they still hold.
+	s.srv.outsideAccess(ctx, func(ctx context.Context) { st, done = s.decideNodeManagement(ctx, sc, sess, op) })
 	if st == ua.StatusOK {
 		if st = s.srv.holdsOrGone(&b, op.required, op.gone[:]...); st != ua.StatusOK {
 			done()
@@ -952,13 +954,18 @@ func (s *NodeManagementService) checkEnd(ctx context.Context, sc *uasc.SecureCha
 	if st := s.srv.diag.checkNodeManagement(sess, nid); st != ua.StatusOK {
 		return st, noDone
 	}
-	if st := s.mayChangeEnd(ctx, sess, nid, ua.PermissionTypeRemoveReference); st != ua.StatusOK {
-		return st, noDone
-	}
 	if st := s.srv.checkNodeRestrictions(sc, nid); st != ua.StatusOK {
 		return st, noDone
 	}
-	st, done := s.guardNodes(ctx, sess, []*ua.NodeID{nid})
+	// The AccessController and the Guards decide without the lock of the
+	// request; b tells below whether the decision still holds.
+	var st ua.StatusCode
+	done := noDone
+	s.srv.outsideAccess(ctx, func(ctx context.Context) {
+		if st = s.mayChangeEnd(ctx, sess, nid, ua.PermissionTypeRemoveReference); st == ua.StatusOK {
+			st, done = s.guardNodes(ctx, sess, []*ua.NodeID{nid})
+		}
+	})
 	if st == ua.StatusOK {
 		if st = s.srv.holdsUnlessDeleted(&b, ua.PermissionTypeRemoveReference); st != ua.StatusOK {
 			done()

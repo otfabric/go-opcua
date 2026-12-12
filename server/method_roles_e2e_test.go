@@ -162,7 +162,8 @@ func TestCallRoles_Handler(t *testing.T) {
 	rs, object := f.srv.RoleSet(), f.ns.Objects().ID()
 	c := f.secured(t, signAndEncrypt, "bob")
 
-	// Once: the call is authorized again, and made.
+	// Roles that change while the call is decided: it is refused, not
+	// decided again, and made by the next call with the Roles of then.
 	var once atomic.Bool
 	hook.set(func(*server.Session, *ua.NodeID) {
 		if !once.Swap(true) {
@@ -170,6 +171,11 @@ func TestCallRoles_Handler(t *testing.T) {
 		}
 	})
 	res, err := c.CallMethod(ctx, object, run.ID())
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusBadUserAccessDenied, res.StatusCode)
+	require.Equal(t, ua.StatusBadUserAccessDenied, <-called)
+	require.Equal(t, int32(0), ran.Load())
+	res, err = c.CallMethod(ctx, object, run.ID())
 	require.NoError(t, err)
 	require.Equal(t, ua.StatusOK, res.StatusCode)
 	require.False(t, slices.ContainsFunc(*roles.Load(), ua.RoleSecurityAdmin.NodeID().Equal))

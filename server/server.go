@@ -113,6 +113,14 @@ type Server struct {
 
 	// methods stores registered server-side method handlers keyed by "objectID\x00methodID".
 	methods map[string]MethodHandler
+	// methodGens holds, by the key of methods, the generation of the
+	// registration of each handler: a new one when the handler is
+	// registered or replaced (noteMethodLocked), none once it is
+	// unregistered. The generations count up across servers, so a decision
+	// made for a handler matches neither a later one nor none. A call is
+	// carried out only by the handler its decision was made for. Guarded
+	// by mu.
+	methodGens map[string]uint64
 	// refusedCalls are the reports of the audit events of refused calls and
 	// refusedObservers those of ObserveRefusedCalls,
 	// by the key of methods (AuditRefusedCalls).
@@ -889,6 +897,7 @@ func (s *Server) RegisterSerialMethod(objectID, methodID *ua.NodeID, handler Met
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.methods[methodKey(objectID, methodID)] = handler
+	s.noteMethodLocked(methodKey(objectID, methodID))
 	delete(s.refusedCalls, methodKey(objectID, methodID))
 	delete(s.refusedObservers, methodKey(objectID, methodID))
 	delete(s.callPrivileges, methodKey(objectID, methodID))

@@ -95,6 +95,10 @@ type decisionBinding struct {
 	// nodePerms are the Node.permGen of nodes.
 	nodePerms [maxBoundNodes]uint64
 	n         int
+	// method is the generation of the registration of the handler of a
+	// call (Server.methodGens), and methodKey its key, set by bindCall.
+	method    uint64
+	methodKey string
 }
 
 // bindDecision records what a decision about the operation op of sess on the
@@ -203,10 +207,6 @@ func (s *Server) holdsOrGone(b *decisionBinding, op ua.PermissionType, gone ...u
 	}
 	return st
 }
-
-// maxRedecisions is how often a decision that changes overtook is made again
-// before the operation is refused.
-const maxRedecisions = 3
 
 // liveSession returns sess if it is open, nil otherwise: a Subscription
 // outlives its session (Part 4 §5.14.7), and a decision for it without one is

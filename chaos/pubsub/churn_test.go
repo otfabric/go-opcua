@@ -113,7 +113,11 @@ func (c *churn) check(op string, err error) {
 	switch sc {
 	case ua.StatusBadNotFound, ua.StatusBadNodeIDUnknown, ua.StatusBadInvalidState, ua.StatusBadBrowseNameDuplicated,
 		ua.StatusBadConfigurationError, ua.StatusBadNotSupported, ua.StatusBadInvalidArgument, ua.StatusBadNodeIDInvalid,
-		ua.StatusBadMethodInvalid, ua.StatusBadObjectDeleted:
+		ua.StatusBadMethodInvalid, ua.StatusBadObjectDeleted,
+		// The Node or the handler of a component's Method was replaced
+		// while the call was decided: the call is refused, not decided
+		// again.
+		ua.StatusBadUserAccessDenied:
 		v, _ := c.fails.LoadOrStore(sc.Error(), new(atomic.Int64))
 		v.(*atomic.Int64).Add(1)
 	default:

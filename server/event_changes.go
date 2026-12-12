@@ -117,7 +117,7 @@ func (s *Server) seesNode(nid *ua.NodeID, a changesAccess) bool {
 	if i < 0 && a.known && s.Node(nid) == nil {
 		return false
 	}
-	return s.browseAccess(a.ctx, a.sc, a.sess, nid) == ua.StatusOK
+	return s.boundBrowseAccess(a.ctx, a.sc, a.sess, nid) == ua.StatusOK
 }
 
 // mayStillSee reports whether the session of item may see the Changes that the

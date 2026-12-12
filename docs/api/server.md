@@ -5018,7 +5018,9 @@ func WithParallelSessions(enabled bool) Option
 
 WithParallelSessions sets whether the requests of different sessions are handled in parallel. It is on by default: a slow Method, value function or history provider holds up only the session whose request it serves, and the application code the server calls ([MethodHandler](#type-methodhandler), [ValueFunc](#type-valuefunc), [HistoryProvider](#type-historyprovider), [AccessController](#type-accesscontroller), the validators of user tokens) may be called concurrently for different sessions. The requests of one session are handled one after the other, in the order they arrived.
 
-Some application code is still called while other sessions wait, and must return promptly: a Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod); the AccessController in services other than Read, Call, HistoryRead, HistoryUpdate, the MonitoredItem services and Publish; the value function of a Variable that a client writes or queries; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value; the [SessionObserver](#type-sessionobserver).
+The [AccessController](#type-accesscontroller) and the \[Guard]s of the services are called while the requests of other sessions are handled: Read, Write, Call, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, HistoryRead, HistoryUpdate, the NodeManagement services, the MonitoredItem services and Publish. What a decision was made for (the session, its user and Roles, the permissions, the Nodes and the handler of a Method) is checked again before the operation is carried out; an operation whose decision a change overtook is refused, not decided again.
+
+Some application code is still called while other sessions wait, and must return promptly: a Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod); the value function of a Variable that a client writes or queries; the methods of a [NameSpace](#type-namespace) of the application other than reading a Value; the [SessionObserver](#type-sessionobserver).
 
 WithParallelSessions(false) restores the behaviour of v1.42 and earlier: one goroutine handles the requests of every session in turn.
 
@@ -6772,6 +6774,14 @@ type Server struct {
 	// All services should have a method here.
 
 	// methods stores registered server-side method handlers keyed by "objectID\x00methodID".
+
+	// methodGens holds, by the key of methods, the generation of the
+	// registration of each handler: a new one when the handler is
+	// registered or replaced (noteMethodLocked), none once it is
+	// unregistered. The generations count up across servers, so a decision
+	// made for a handler matches neither a later one nor none. A call is
+	// carried out only by the handler its decision was made for. Guarded
+	// by mu.
 
 	// refusedCalls are the reports of the audit events of refused calls and
 	// refusedObservers those of ObserveRefusedCalls,

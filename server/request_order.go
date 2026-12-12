@@ -43,13 +43,20 @@ import (
 // be called concurrently for different sessions. The requests of one session
 // are handled one after the other, in the order they arrived.
 //
+// The [AccessController] and the [Guard]s of the services are called while
+// the requests of other sessions are handled: Read, Write, Call, Browse,
+// BrowseNext, TranslateBrowsePathsToNodeIds, Query, HistoryRead,
+// HistoryUpdate, the NodeManagement services, the MonitoredItem services and
+// Publish. What a decision was made for (the session, its user and Roles, the
+// permissions, the Nodes and the handler of a Method) is checked again before
+// the operation is carried out; an operation whose decision a change
+// overtook is refused, not decided again.
+//
 // Some application code is still called while other sessions wait, and must
-// return promptly: a Method of [Server.RegisterSerialMethod]; the
-// AccessController in services other than Read, Call, HistoryRead,
-// HistoryUpdate, the MonitoredItem services and Publish; the value function of a Variable
-// that a client writes or queries;
-// the methods of a [NameSpace] of the application
-// other than reading a Value; the [SessionObserver].
+// return promptly: a Method of [Server.RegisterSerialMethod]; the value
+// function of a Variable that a client writes or queries; the methods of a
+// [NameSpace] of the application other than reading a Value; the
+// [SessionObserver].
 //
 // WithParallelSessions(false) restores the behaviour of v1.42 and earlier:
 // one goroutine handles the requests of every session in turn.
@@ -89,15 +96,19 @@ func outside(ctx context.Context, f func(ctx context.Context)) {
 	f(context.WithValue(ctx, serviceLockKey{}, (*serviceLock)(nil)))
 }
 
-// outsideAccess is outside for a call of the AccessController, which the
-// lock is kept for when it is one of this package: it only computes.
+// outsideAccess is outside for a call of the AccessController and the Guards.
+// The lock is kept when the AccessController is one of this package and there
+// is no Guard: then nothing of the application is asked, and the check only
+// computes.
 func (s *Server) outsideAccess(ctx context.Context, f func(ctx context.Context)) {
 	switch s.cfg.accessController.(type) {
 	case DefaultAccessController, *RBACAccessController:
-		f(ctx)
-	default:
-		outside(ctx, f)
+		if len(s.guardList()) == 0 {
+			f(ctx)
+			return
+		}
 	}
+	outside(ctx, f)
 }
 
 // requestOrder orders the requests of each session: a request waits for the

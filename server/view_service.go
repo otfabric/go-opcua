@@ -116,37 +116,28 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 
 // browseBound reads the References of br while the decision to browse its
 // Node holds, of the Node it was made for. A decision that a change overtook
-// is made again for what is now, at most maxRedecisions times. of is the Node
-// the References are of.
+// is refused, not made again. of is the Node the References are of.
 func (s *ViewService) browseBound(ctx context.Context, sc *uasc.SecureChannel, sess *session, br *ua.BrowseDescription) (*ua.BrowseResult, nodeRef, ua.StatusCode) {
-	for attempt := 1; ; attempt++ {
-		st, bound, again := s.boundBrowseNodeAccess(ctx, sc, sess, br.NodeID)
-		if again && attempt < maxRedecisions {
-			continue
-		}
-		if st != ua.StatusOK {
-			return nil, nodeRef{}, st
-		}
-		ns, err := s.srv.Namespace(int(br.NodeID.Namespace()))
-		if err != nil {
-			// A node of a namespace the server does not have is unknown
-			// (Part 4 §5.9.2.4: Bad_NodeIdUnknown).
-			return nil, nodeRef{}, ua.StatusBadNodeIDUnknown
-		}
-		if st := s.checkBrowseDescription(br); st != ua.StatusOK {
-			return nil, nodeRef{}, st
-		}
-		// The References are those of the Node the decision was about,
-		// read while the decision was to hold.
-		result := bound.boundTo(ns, 0).Browse(br)
-		st = s.srv.holds(&bound, ua.PermissionTypeBrowse)
-		if st == ua.StatusOK {
-			return result, bound.nodes[0], ua.StatusOK
-		}
-		if !overtaken(st) || attempt == maxRedecisions {
-			return nil, nodeRef{}, st
-		}
+	st, bound := s.boundBrowseNodeAccess(ctx, sc, sess, br.NodeID)
+	if st != ua.StatusOK {
+		return nil, nodeRef{}, st
 	}
+	ns, err := s.srv.Namespace(int(br.NodeID.Namespace()))
+	if err != nil {
+		// A node of a namespace the server does not have is unknown
+		// (Part 4 §5.9.2.4: Bad_NodeIdUnknown).
+		return nil, nodeRef{}, ua.StatusBadNodeIDUnknown
+	}
+	if st := s.checkBrowseDescription(br); st != ua.StatusOK {
+		return nil, nodeRef{}, st
+	}
+	// The References are those of the Node the decision was about, read
+	// while the decision was to hold.
+	result := bound.boundTo(ns, 0).Browse(br)
+	if st := s.srv.holds(&bound, ua.PermissionTypeBrowse); st != ua.StatusOK {
+		return nil, nodeRef{}, st
+	}
+	return result, bound.nodes[0], ua.StatusOK
 }
 
 // checkBrowseDescription checks the browseDirection and the referenceTypeId of
@@ -183,7 +174,7 @@ func (s *Server) isReferenceType(n *ua.NodeID) bool {
 // the AccessController is asked, and Bad_SessionClosed or Bad_Shutdown when
 // the session was closed or the server is closing once it answered.
 func (s *ViewService) browseNodeAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
-	st, _, _ := s.boundBrowseNodeAccess(ctx, sc, sess, node)
+	st, _ := s.boundBrowseNodeAccess(ctx, sc, sess, node)
 	return st
 }
 
@@ -194,37 +185,32 @@ func (s *ViewService) browseNodeAccess(ctx context.Context, sc *uasc.SecureChann
 //
 // The decision is bound also without application code in it: the application
 // changes the AddressSpace and the Roles without the lock of the requests.
-func (s *ViewService) boundBrowseNodeAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) (ua.StatusCode, decisionBinding, bool) {
+func (s *ViewService) boundBrowseNodeAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) (ua.StatusCode, decisionBinding) {
 	bound := s.srv.bindDecision(sess, ua.PermissionTypeBrowse, node)
 	if !s.srv.asksApplication() {
 		st := s.srv.browseAccess(ctx, sc, sess, node)
-		if st != ua.StatusOK {
-			return st, bound, false
+		if st == ua.StatusOK {
+			st = s.srv.holds(&bound, ua.PermissionTypeBrowse)
 		}
-		st = s.srv.holds(&bound, ua.PermissionTypeBrowse)
-		return st, bound, overtaken(st)
+		return st, bound
 	}
-	st := s.srv.checkBrowse(ctx, sess, node, func() ua.StatusCode {
-		n, st := s.srv.mandatedNode(node)
-		if n == nil {
-			return st
-		}
-		return s.srv.checkAccessRestrictionsForBrowse(sc, n)
+	var st ua.StatusCode
+	s.srv.outsideAccess(ctx, func(ctx context.Context) {
+		st = s.srv.checkBrowse(ctx, sess, node, func() ua.StatusCode {
+			n, st := s.srv.mandatedNode(node)
+			if n == nil {
+				return st
+			}
+			return s.srv.checkAccessRestrictionsForBrowse(sc, n)
+		})
 	})
 	if st == ua.StatusOK {
 		st = s.srv.stillAsked(ctx, sess)
 	}
 	if st != ua.StatusOK {
-		return st, bound, false
+		return st, bound
 	}
-	st = s.srv.holds(&bound, ua.PermissionTypeBrowse)
-	return st, bound, overtaken(st)
-}
-
-// overtaken tells whether st, of holds, is that of a decision that a change
-// overtook, which may be made again; a closed session is not.
-func overtaken(st ua.StatusCode) bool {
-	return st != ua.StatusOK && st != ua.StatusBadSessionClosed
+	return s.srv.holds(&bound, ua.PermissionTypeBrowse), bound
 }
 
 // browseAccess returns the status of browsing the node of a request of the
@@ -235,12 +221,31 @@ func (s *ViewService) browseAccess(ctx context.Context, sc *uasc.SecureChannel, 
 	return s.srv.browseAccess(ctx, sc, sess, node)
 }
 
+// boundBrowseAccess is browseAccess bound to what it decided for (the
+// session, its Roles, the permissions and the Node): a decision that a change
+// overtook refuses, and is not made again. A session that is not open, as of
+// a Subscription, binds nothing of a session (liveSession).
+func (s *Server) boundBrowseAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
+	b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeBrowse, node)
+	if st := s.browseAccess(ctx, sc, sess, node); st != ua.StatusOK {
+		return st
+	}
+	return s.holds(&b, ua.PermissionTypeBrowse)
+}
+
 // browseAccess returns the status of browsing a node: what the server itself
 // says, the AccessRestrictions of the node, and what the AccessController
 // and the Guards say, if the application has any.
-func (s *Server) browseAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) ua.StatusCode {
+//
+// The AccessController and the Guards are asked without the lock of the
+// request: the callers bind the decision (bindDecision) and check that it
+// still holds afterwards. No caller holds another lock of the server.
+func (s *Server) browseAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) (st ua.StatusCode) {
 	if s.asksApplication() {
-		return s.checkBrowse(ctx, sess, node, func() ua.StatusCode { return s.browseRestricted(sc, node) })
+		s.outsideAccess(ctx, func(ctx context.Context) {
+			st = s.checkBrowse(ctx, sess, node, func() ua.StatusCode { return s.browseRestricted(sc, node) })
+		})
+		return st
 	}
 	if st := s.checkBrowse(ctx, sess, node, nil); st != ua.StatusOK {
 		return st
@@ -273,18 +278,16 @@ func (s *Server) seesTarget(ctx context.Context, sc *uasc.SecureChannel, sess *s
 		return true, nil
 	}
 	// Not to a session that is not open, as of a Subscription (liveSession).
-	// A decision that a change overtook is made again for what is now.
-	for range maxRedecisions {
-		b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeBrowse, target.NodeID)
-		if s.browseAccess(ctx, sc, sess, target.NodeID) != ua.StatusOK {
-			return false, nil
-		}
-		if s.holds(&b, ua.PermissionTypeBrowse) == ua.StatusOK {
-			n, _ := b.node(0)
-			return true, n
-		}
+	// A decision that a change overtook does not show the target.
+	b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeBrowse, target.NodeID)
+	if s.browseAccess(ctx, sc, sess, target.NodeID) != ua.StatusOK {
+		return false, nil
 	}
-	return false, nil
+	if s.holds(&b, ua.PermissionTypeBrowse) != ua.StatusOK {
+		return false, nil
+	}
+	n, _ := b.node(0)
+	return true, n
 }
 
 // describedAs returns r with what the ResultMask mask asks of its target
@@ -624,59 +627,46 @@ func (s *ViewService) TranslateBrowsePathsToNodeIDs(ctx context.Context, sc *uas
 // translatePath follows a browse path along the References that the session
 // and the channel may see: what Browse of the starting Node answers when it is
 // refused is the result, and a Reference that Browse leaves out leads nowhere.
-// A decision about the starting Node that a change overtook is made again for
-// what is now, at most maxRedecisions times.
+// A decision about the starting Node that a change overtook is refused, not
+// made again.
 func (s *ViewService) translatePath(ctx context.Context, sc *uasc.SecureChannel, sess *session, bp *ua.BrowsePath) *ua.BrowsePathResult {
-	for attempt := 1; ; attempt++ {
-		res, overtaken := s.translatePathOnce(ctx, sc, sess, bp)
-		if !overtaken || attempt == maxRedecisions {
-			return res
-		}
-	}
-}
-
-// translatePathOnce is translatePath with one decision about the starting
-// Node; overtaken tells that a change overtook it.
-func (s *ViewService) translatePathOnce(ctx context.Context, sc *uasc.SecureChannel, sess *session, bp *ua.BrowsePath) (*ua.BrowsePathResult, bool) {
 	if bp == nil || bp.StartingNode == nil {
-		return &ua.BrowsePathResult{StatusCode: ua.StatusBadBrowseNameInvalid}, false
+		return &ua.BrowsePathResult{StatusCode: ua.StatusBadBrowseNameInvalid}
 	}
-	st, bound, again := s.boundBrowseNodeAccess(ctx, sc, sess, bp.StartingNode)
+	st, bound := s.boundBrowseNodeAccess(ctx, sc, sess, bp.StartingNode)
 	if st != ua.StatusOK {
-		return &ua.BrowsePathResult{StatusCode: st}, again
+		return &ua.BrowsePathResult{StatusCode: st}
 	}
 
 	// "The last element in the relativePath shall always have a targetName
 	// specified" (Part 4 §5.9.4.2), as the others (§7.30), and "the relativePath
 	// contained an empty list" is Bad_NothingToDo (Table 42).
 	if bp.RelativePath == nil || len(bp.RelativePath.Elements) == 0 {
-		return &ua.BrowsePathResult{StatusCode: ua.StatusBadNothingToDo}, false
+		return &ua.BrowsePathResult{StatusCode: ua.StatusBadNothingToDo}
 	}
 	// The path is followed from the Node the decision was about, and through
 	// the Nodes the decisions about them were.
 	w := s.srv.newPathWalk(nil)
 	w.start, _ = bound.node(0)
-	w.seen = func(id *ua.NodeID, n *Node) bool {
-		for range maxRedecisions {
-			b := s.srv.bindDecision(sess, ua.PermissionTypeBrowse, id)
-			if bn, tracked := b.node(0); tracked && bn != n {
-				return false
-			}
-			if s.browseAccess(ctx, sc, sess, id) != ua.StatusOK {
-				return false
-			}
-			if s.srv.holds(&b, ua.PermissionTypeBrowse) == ua.StatusOK {
-				return true
-			}
-		}
-		return false
-	}
+	w.seen = func(id *ua.NodeID, n *Node) bool { return s.pathSees(ctx, sc, sess, id, n) }
 	targets, st := w.targets(bp.StartingNode, bp.RelativePath)
 	// The path was followed while the decision about its start was to hold.
 	if hst := s.srv.holds(&bound, ua.PermissionTypeBrowse); hst != ua.StatusOK {
-		return &ua.BrowsePathResult{StatusCode: hst}, overtaken(hst)
+		return &ua.BrowsePathResult{StatusCode: hst}
 	}
-	return &ua.BrowsePathResult{StatusCode: st, Targets: targets}, false
+	return &ua.BrowsePathResult{StatusCode: st, Targets: targets}
+}
+
+// pathSees reports whether the session may follow a path of
+// TranslateBrowsePathsToNodeIds through n, the Node of id the path found:
+// the decision is bound to n, and refused when n is no longer the Node of id
+// or a change overtook it.
+func (s *ViewService) pathSees(ctx context.Context, sc *uasc.SecureChannel, sess *session, id *ua.NodeID, n *Node) bool {
+	b := s.srv.bindDecision(sess, ua.PermissionTypeBrowse, id)
+	if bn, tracked := b.node(0); tracked && bn != n {
+		return false
+	}
+	return s.browseAccess(ctx, sc, sess, id) == ua.StatusOK && s.srv.holds(&b, ua.PermissionTypeBrowse) == ua.StatusOK
 }
 
 // RegisterNodes implements the OPC UA RegisterNodes service.
