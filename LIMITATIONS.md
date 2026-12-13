@@ -388,16 +388,16 @@ behaviour you may notice, and the deviations of peers are in
   `RegisterMethod`, `RegisterSerialMethod`, `RegisterAuditedMethod` and
   `RegisterFileMethod`, the FileType Methods of `AddFile`, `ServeFile` and the
   files of a FileDirectory with their `FileBackend` and `Authorize`, the
+  `DirectoryBackend` and `Authorize` of the Methods of a FileDirectory, the
   AccessController and the Guards of every service, value functions that are
   read, written, queried or monitored, the update of `UpdateValue`, and
-  history providers. Application code it still calls
-  with the lock holds up every session when it is slow: the `DirectoryBackend`
-  in the Methods of a FileDirectory, the value function of a Variable monitored with a
-  deadband, the methods of an application's
-  `NameSpace` that services other than Read, Write, Browse, BrowseNext,
-  TranslateBrowsePathsToNodeIds, Query, AddNodes and DeleteNodes call. The Methods
+  history providers. Application code it still calls with the lock holds up
+  every session when it is slow: the value function of a Variable monitored
+  with a deadband, the methods of an application's `NameSpace` that services
+  other than Read, Write, Browse, BrowseNext, TranslateBrowsePathsToNodeIds,
+  Query, AddNodes and DeleteNodes call. The Methods
   of this module (push management, GDS but its queries, PubSub, RoleSet,
-  FileDirectory, alarms, UAFX) are called with the lock: a slow store or the generation of a key in
+  alarms, UAFX) are called with the lock: a slow store or the generation of a key in
   one of them holds up every session.
 - CreateSelfSignedCertificate of push management (OPC 10000-12 §7.10.6): a
   `lifetimeInDays` below 2 is Bad_NotSupported ("A Certificate cannot be

@@ -24,6 +24,11 @@ import (
 // backend. An error that wraps fs.ErrExist is Bad_BrowseNameDuplicated,
 // one that wraps fs.ErrNotExist Bad_NotFound, a ua.StatusCode is that
 // status, another error Bad_UnexpectedError.
+//
+// Its methods are called without the server's locks, while the requests of
+// other sessions are served, by one Method of a FileDirectory at a time and
+// by [Server.AddFileDirectory]. The FileBackends File returns are used as
+// those of [Server.AddFile].
 type DirectoryBackend interface {
 	// ReadDir lists the files and directories of a directory.
 	ReadDir(path string) ([]DirEntry, error)

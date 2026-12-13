@@ -1621,6 +1621,8 @@ type DirectoryBackend interface {
 
 DirectoryBackend is the storage of a [FileDirectory](#type-filedirectory) (OPC 10000-20 §4.3). A path is the slash-separated names below the root of the FileSystem, "" for the root; the FileDirectory checks every name before it calls the backend. An error that wraps fs.ErrExist is Bad\_BrowseNameDuplicated, one that wraps fs.ErrNotExist Bad\_NotFound, a ua.StatusCode is that status, another error Bad\_UnexpectedError.
 
+Its methods are called without the server's locks, while the requests of other sessions are served, by one Method of a FileDirectory at a time and by [Server.AddFileDirectory](#func-server-addfiledirectory). The FileBackends File returns are used as those of [Server.AddFile](#func-server-addfile).
+
 ### type DiscoveryService
 
 ```go
@@ -1930,12 +1932,16 @@ type FileDirectory struct {
 
 	// the identifier of the root
 
+	// busy: a Method of a directory runs; the entries change only then.
+
 }
 ```
 
 FileDirectory is a file system of OPC 10000-20 §4.3: a FileDirectoryType Object whose subdirectories (FileDirectoryType Objects) and files (FileType Objects, each a [FileObject](#type-fileobject)) it Organizes, with the Methods CreateDirectory, CreateFile, Delete and MoveOrCopy on each directory. [Server.AddFileDirectory](#func-server-addfiledirectory) adds one.
 
 The children of a directory have string NodeIds in the namespace of the root: "\<root>/\<path>" where \<root> is the identifier of the root (see [Node.SetMethodArguments](#func-node-setmethodarguments)) and \<path> the slash-separated names; a moved object gets the NodeId of its new path, which MoveOrCopy returns ("Even if the Object is moved, the Server may return a new NodeId", §4.3.6).
+
+The Methods of the directories call the [DirectoryBackend](#type-directorybackend), Authorize and, for CreateFile with requestFileOpen, the Open of the new file without the server's locks, so that the requests of other sessions are served meanwhile. One Method of a FileDirectory runs at a time: a call while another one runs returns Bad\_TooManyOperations (library interpretation). A file that Delete or MoveOrCopy deletes, moves or copies, or that CreateFile with requestFileOpen created and has not opened yet, is not opened meanwhile: its Open returns Bad\_InvalidState.
 
 #### func (FileDirectory) Lookup
 
@@ -2001,6 +2007,8 @@ FileModTimer is a FileBackend that knows when its content was last modified: the
 type FileObject struct {
 
 	// the handles that are not being opened
+	// held: a Method of the FileDirectory of the file deletes, moves or
+	// copies it, and no handle is opened meanwhile.
 
 	// the Properties that change, notified by notify
 
@@ -5029,7 +5037,7 @@ The [AccessController](#type-accesscontroller) and the \[Guard]s of the services
 
 A Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod), [Server.RegisterAuditedMethod](#func-server-registerauditedmethod) or [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod) with a handler is called while the requests of other sessions are handled too, one call of the Method at a time: another call of it is refused with Bad\_TooManyOperations while the handler runs.
 
-Some application code is still called while other sessions wait, and must return promptly: the [DirectoryBackend](#type-directorybackend) in the Methods of a [FileDirectory](#type-filedirectory) (CreateDirectory, CreateFile, Delete, MoveOrCopy); the methods of a [NameSpace](#type-namespace) of the application that services other than Read, Write, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, AddNodes and DeleteNodes call. The Methods of a [FileObject](#type-fileobject) of the application ([Server.AddFile](#func-server-addfile), [Server.ServeFile](#func-server-servefile), the files of a FileDirectory, [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod)), with its [FileBackend](#type-filebackend) and Authorize, are called without the lock. The value function of a Variable is called without the lock when a client reads, writes or queries the Variable, and for the ViewVersion of a View. The [SessionObserver](#type-sessionobserver) is called on a goroutine of its own.
+Some application code is still called while other sessions wait, and must return promptly: the methods of a [NameSpace](#type-namespace) of the application that services other than Read, Write, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, AddNodes and DeleteNodes call. The Methods of a [FileObject](#type-fileobject) of the application ([Server.AddFile](#func-server-addfile), [Server.ServeFile](#func-server-servefile), the files of a FileDirectory, [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod)), with its [FileBackend](#type-filebackend) and Authorize, and the [DirectoryBackend](#type-directorybackend) and Authorize of the Methods of a [FileDirectory](#type-filedirectory) (CreateDirectory, CreateFile, Delete, MoveOrCopy, one at a time for a FileDirectory) are called without the lock. The value function of a Variable is called without the lock when a client reads, writes or queries the Variable, and for the ViewVersion of a View. The [SessionObserver](#type-sessionobserver) is called on a goroutine of its own.
 
 WithParallelSessions(false) restores the behaviour of v1.42 and earlier: one goroutine handles the requests of every session in turn.
 

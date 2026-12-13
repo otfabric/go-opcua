@@ -7,6 +7,14 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.68.0
+
+| Change | What to do |
+|---|---|
+| server: the Methods of a FileDirectory call the `DirectoryBackend` and `FileDirectoryConfig.Authorize` while other sessions are served | Guard state they share with other code of the application, as for a `ValueFunc`; `MemoryDirectory` and `OSDirectory` do |
+| server: a Method of a FileDirectory while another one of the same FileDirectory runs is refused with `Bad_TooManyOperations`, instead of waiting | Retry the call once the running one returned |
+| server: the Open of a file that a Delete or MoveOrCopy of its FileDirectory deletes, moves or copies, or that CreateFile with requestFileOpen just created, returns `Bad_InvalidState` while that Method runs | Retry the Open once the Method returned, or handle the file being gone |
+
 ## To v1.67.0
 
 | Change | What to do |

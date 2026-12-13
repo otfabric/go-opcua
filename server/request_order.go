@@ -59,14 +59,15 @@ import (
 // Bad_TooManyOperations while the handler runs.
 //
 // Some application code is still called while other sessions wait, and must
-// return promptly: the [DirectoryBackend] in the Methods of a [FileDirectory]
-// (CreateDirectory, CreateFile, Delete, MoveOrCopy); the methods of a
-// [NameSpace] of the application that services other than Read, Write,
-// Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, AddNodes and
-// DeleteNodes call. The Methods of a [FileObject] of the application
-// ([Server.AddFile], [Server.ServeFile], the files of a FileDirectory,
-// [FileObject.RegisterFileMethod]), with its [FileBackend] and Authorize,
-// are called without the lock. The value
+// return promptly: the methods of a [NameSpace] of the application that
+// services other than Read, Write, Browse, BrowseNext,
+// TranslateBrowsePathsToNodeIds, Query, AddNodes and DeleteNodes call. The
+// Methods of a [FileObject] of the application ([Server.AddFile],
+// [Server.ServeFile], the files of a FileDirectory,
+// [FileObject.RegisterFileMethod]), with its [FileBackend] and Authorize, and
+// the [DirectoryBackend] and Authorize of the Methods of a [FileDirectory]
+// (CreateDirectory, CreateFile, Delete, MoveOrCopy, one at a time for a
+// FileDirectory) are called without the lock. The value
 // function of a Variable is called without the lock when a client reads,
 // writes or queries the Variable, and for the ViewVersion of a View. The
 // [SessionObserver] is called on a goroutine of its own.

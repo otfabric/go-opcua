@@ -1,5 +1,77 @@
 # go-opcua Releases
 
+## v1.68.0
+
+**Date:** 2026-12-13
+**Previous release:** v1.67.0
+
+The Methods of a FileDirectory (CreateDirectory, CreateFile, Delete, MoveOrCopy)
+call the `DirectoryBackend`, `FileDirectoryConfig.Authorize` and, for CreateFile
+with requestFileOpen, the Open of the new file while the requests of other
+sessions are handled: a slow backend holds up only the session whose call it
+serves. No lock of the directory is held while the application runs: each Method
+reserves its FileDirectory until it returns, so that what it checked stays true,
+and holds the files it deletes, moves or copies against an Open. While the
+application runs, Browse, Read and `FileDirectory.Lookup` see the directory as
+it was before the Method; the nodes change when the backend returned.
+
+A `DirectoryBackend` that fails to list a moved or copied directory still gets
+the entries it listed before the failure, and the Method returns the status of
+that failure although the backend moved or copied it, as before. A file whose
+FileObject CreateFile cannot make (a `File` that returns nil) is removed from
+the backend again instead of being left without nodes.
+
+### Breaking
+
+- `server`: the `DirectoryBackend` and `FileDirectoryConfig.Authorize` are called
+  while other sessions are served. `MemoryDirectory` and `OSDirectory` are safe
+  for it.
+- `server`: a Method of a FileDirectory called while another Method of the same
+  FileDirectory runs returns `Bad_TooManyOperations` (library interpretation:
+  OPC 10000-20 names no code for it), instead of waiting.
+- `server`: the Open of a file returns `Bad_InvalidState` while a Delete or
+  MoveOrCopy of its FileDirectory deletes, moves or copies it (library
+  interpretation: an open file cannot be deleted, moved or copied, §4.3.5 and
+  §4.3.6). A handle being opened now counts as open for those Methods too. A
+  file that CreateFile with requestFileOpen created is likewise not opened by
+  another session before its creator's Open returned.
+- `server`: a Method of a directory whose call was admitted before a Delete or
+  move removed the directory returns `Bad_MethodInvalid`.
+
+The nodes of the directories and files are still added to and deleted from the
+NameSpace of the FileDirectory with the locks: a NameSpace of the application
+there is still asked with them. The Methods of the TrustList,
+PubSubConfiguration, push management and the ConnectionManagerConfiguration of
+`uafx/fxserver` are still called with the lock of the requests.
+
+### Tests
+
+- `TestFileDirectoryMethodsOffRequests`: every `DirectoryBackend` method,
+  `Authorize` and the Open of CreateFile are called without the lock of the
+  request and of the directory, and the lock of the request is held again when
+  the Method returns.
+- `TestFileDirectoryBusy`: a second Method meanwhile is `Bad_TooManyOperations`,
+  the directory is looked up meanwhile, and the next call succeeds.
+- `TestFileDirectoryHoldsFiles`: during Delete, a copy and a move, the Open of a
+  file below is `Bad_InvalidState`, and succeeds again when the Method fails.
+- `TestFileDirectoryHoldReleased`: a refused MoveOrCopy, a panic of the backend
+  and a hold that meets an open file release what they held.
+- `TestFileDirectoryScanFails`: a listing failure fails `AddFileDirectory`
+  without nodes, and a MoveOrCopy adds what was listed before it.
+- `TestFileDirectoryHoldEndsWithEntry`: the files below a deleted or moved
+  directory are not held afterwards.
+- `TestFileDirectoryCreateFileOpen`: another session cannot open a file
+  CreateFile with requestFileOpen created before its creator's Open returned,
+  and a panic of that Open frees the file and the directory.
+- `TestFileDirectoryAuthorizePanics`: a panic of `Authorize` frees the directory
+  and the files it held.
+- `TestFileDirectoryRemovedDirectory`: a call admitted before its directory was
+  deleted returns `Bad_MethodInvalid`.
+- `TestFileDirectoryCreateFileRemovesOrphan`: a created file without a
+  FileObject is removed from the backend.
+
+---
+
 ## v1.67.0
 
 **Date:** 2026-12-13

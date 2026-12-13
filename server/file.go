@@ -155,6 +155,9 @@ type FileObject struct {
 	handles map[uint32]*fileHandle
 	next    uint32
 	open    int // the handles that are not being opened
+	// held: a Method of the FileDirectory of the file deletes, moves or
+	// copies it, and no handle is opened meanwhile.
+	held bool
 
 	nodes []*ua.NodeID // the Properties that change, notified by notify
 }
@@ -472,6 +475,12 @@ func fileCaller(ctx context.Context) (*MethodCaller, bool) {
 
 // Open is the Open Method (OPC 10000-20 §4.2.2) for the caller of ctx.
 func (f *FileObject) Open(ctx context.Context, mode ua.OpenFileMode) (uint32, ua.StatusCode) {
+	return f.openHolding(ctx, mode, false)
+}
+
+// openHolding is Open; past opens the file while it is held, for the creator of a
+// file that CreateFile holds until it is opened.
+func (f *FileObject) openHolding(ctx context.Context, mode ua.OpenFileMode, past bool) (uint32, ua.StatusCode) {
 	c, ok := fileCaller(ctx)
 	if !ok {
 		return 0, ua.StatusBadSessionIDInvalid
@@ -490,7 +499,7 @@ func (f *FileObject) Open(ctx context.Context, mode ua.OpenFileMode) (uint32, ua
 			return 0, sc
 		}
 	}
-	return f.openWith(c.SessionID, mode, true, func() (FileContent, error) { return f.cfg.Backend.Open(ctx, mode) })
+	return f.openWith(c.SessionID, mode, true, past, func() (FileContent, error) { return f.cfg.Backend.Open(ctx, mode) })
 }
 
 // OpenBytes opens a handle for reading on data, for an Open Method of a
@@ -502,7 +511,7 @@ func (f *FileObject) OpenBytes(ctx context.Context, data []byte) (uint32, ua.Sta
 	if !ok {
 		return 0, ua.StatusBadSessionIDInvalid
 	}
-	return f.openWith(c.SessionID, fileModeRead, false, func() (FileContent, error) {
+	return f.openWith(c.SessionID, fileModeRead, false, false, func() (FileContent, error) {
 		return &bytesContent{data: data, readOnly: true}, nil
 	})
 }
@@ -511,9 +520,16 @@ func (f *FileObject) OpenBytes(ctx context.Context, data []byte) (uint32, ua.Sta
 // already open, then the content. The handle is reserved while the backend
 // opens the content, so that a second writer is refused before the first
 // one erased the file.
-func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, authorized bool, open func() (FileContent, error)) (uint32, ua.StatusCode) {
+func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, authorized, past bool, open func() (FileContent, error)) (uint32, ua.StatusCode) {
 	f.mu.Lock()
 	f.pruneLocked()
+	if f.held && !past {
+		// Library interpretation: the file is being deleted, moved or
+		// copied, which an open handle prevents (OPC 10000-20 §4.3.5,
+		// §4.3.6), so no handle is opened meanwhile.
+		f.mu.Unlock()
+		return 0, ua.StatusBadInvalidState
+	}
 	for _, o := range f.handles {
 		// "Clients can open the same file several times for read. A
 		// request to open for writing shall return Bad_NotWritable when

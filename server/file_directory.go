@@ -55,6 +55,15 @@ type FileDirectoryConfig struct {
 // [Node.SetMethodArguments]) and <path> the slash-separated names; a moved
 // object gets the NodeId of its new path, which MoveOrCopy returns ("Even
 // if the Object is moved, the Server may return a new NodeId", §4.3.6).
+//
+// The Methods of the directories call the [DirectoryBackend], Authorize
+// and, for CreateFile with requestFileOpen, the Open of the new file
+// without the server's locks, so that the requests of other sessions are
+// served meanwhile. One Method of a FileDirectory runs at a time: a call
+// while another one runs returns Bad_TooManyOperations (library
+// interpretation). A file that Delete or MoveOrCopy deletes, moves or
+// copies, or that CreateFile with requestFileOpen created and has not
+// opened yet, is not opened meanwhile: its Open returns Bad_InvalidState.
 type FileDirectory struct {
 	s    *Server
 	cfg  FileDirectoryConfig
@@ -64,6 +73,8 @@ type FileDirectory struct {
 	mu   sync.Mutex
 	root *dirEntry
 	byID map[string]*dirEntry
+	// busy: a Method of a directory runs; the entries change only then.
+	busy bool
 }
 
 // dirEntry is a directory or a file of a FileDirectory.
@@ -75,6 +86,7 @@ type dirEntry struct {
 	file     *FileObject          // of a file
 	nodes    []*ua.NodeID         // the nodes of the entry, the Object first
 	methods  []*ua.NodeID         // the Methods registered on the Object
+	gone     bool                 // removed: its Methods are no longer called
 }
 
 func (e *dirEntry) id() *ua.NodeID { return e.nodes[0] }
@@ -107,12 +119,16 @@ func (s *Server) AddFileDirectory(parent, nodeID *ua.NodeID, name *ua.QualifiedN
 		return nil, err
 	}
 	d := &FileDirectory{s: s, cfg: cfg, ns: ns, base: childIdentifier(nodeID), byID: map[string]*dirEntry{}}
+	es, err := d.scan("")
+	if err != nil {
+		return nil, fmt.Errorf("server: AddFileDirectory: %w", err)
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.root = &dirEntry{dir: true, children: map[string]*dirEntry{}}
 	d.addDirNodes(d.root, p, nodeID, name, id.HasComponent)
 	d.byID[nodeID.String()] = d.root
-	if err := d.loadLocked(d.root); err != nil {
+	if err := d.buildLocked(d.root, es); err != nil {
 		d.removeLocked(d.root)
 		return nil, fmt.Errorf("server: AddFileDirectory: %w", err)
 	}
@@ -138,48 +154,76 @@ func (d *FileDirectory) Lookup(p string) (*ua.NodeID, *FileObject, bool) {
 	return e.id(), e.file, true
 }
 
-// loadLocked adds the nodes of what the backend has below a directory.
-func (d *FileDirectory) loadLocked(dir *dirEntry) error {
-	es, err := d.cfg.Backend.ReadDir(dir.path)
+// scanned is a directory or file the backend has.
+type scanned struct {
+	name     string
+	dir      bool
+	file     FileBackend // of a file
+	children []scanned   // of a directory
+}
+
+// scan asks the backend for what it has below the directory p, without a
+// lock of the directory: it is application code. On an error it returns
+// what it found before it.
+func (d *FileDirectory) scan(p string) ([]scanned, error) {
+	es, err := d.cfg.Backend.ReadDir(p)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var out []scanned
 	for _, e := range es {
 		if validName(e.Name) != ua.StatusOK {
 			continue // a name the address space cannot have
 		}
-		if d.takenLocked(dir, e.Name) {
-			d.s.cfg.logger.Warn("file directory: the NodeIds of an entry are those of other nodes", "directory", d.base, "path", childPath(dir, e.Name))
+		c := scanned{name: e.Name, dir: e.Dir}
+		cp := joinPath(p, e.Name)
+		if e.Dir {
+			c.children, err = d.scan(cp)
+		} else {
+			c.file = d.cfg.Backend.File(cp)
+		}
+		out = append(out, c)
+		if err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// buildLocked adds the nodes of what scan found below a directory.
+func (d *FileDirectory) buildLocked(dir *dirEntry, es []scanned) error {
+	for _, e := range es {
+		if d.takenLocked(dir, e.name) {
+			d.s.cfg.logger.Warn("file directory: the NodeIds of an entry are those of other nodes", "directory", d.base, "path", childPath(dir, e.name))
 			continue
 		}
-		c, err := d.addEntryLocked(dir, e.Name, e.Dir)
-		if err != nil {
+		if _, err := d.addScannedLocked(dir, e); err != nil {
 			return err
-		}
-		if e.Dir {
-			if err := d.loadLocked(c); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
 }
 
-// childPath returns the path of the entry name of a directory.
-func childPath(dir *dirEntry, name string) string {
-	if dir.path == "" {
-		return name
+// addScannedLocked adds the nodes of a directory or file scan found, and of
+// what is below it.
+func (d *FileDirectory) addScannedLocked(dir *dirEntry, e scanned) (*dirEntry, error) {
+	if !e.dir {
+		return d.addFileLocked(dir, e.name, e.file)
 	}
-	return dir.path + "/" + name
+	c := d.addDirLocked(dir, e.name)
+	return c, d.buildLocked(c, e.children)
 }
 
-// addEntryLocked adds the nodes of a directory or file of the backend.
-func (d *FileDirectory) addEntryLocked(dir *dirEntry, name string, isDir bool) (*dirEntry, error) {
-	if isDir {
-		return d.addDirLocked(dir, name), nil
+// joinPath returns the path of the entry name of the directory p.
+func joinPath(p, name string) string {
+	if p == "" {
+		return name
 	}
-	return d.addFileLocked(dir, name)
+	return p + "/" + name
 }
+
+// childPath returns the path of the entry name of a directory.
+func childPath(dir *dirEntry, name string) string { return joinPath(dir.path, name) }
 
 // entryID returns the NodeId of the entry name of dir.
 func (d *FileDirectory) entryID(dir *dirEntry, name string) *ua.NodeID {
@@ -243,11 +287,11 @@ func (d *FileDirectory) addDirLocked(dir *dirEntry, name string) *dirEntry {
 	return e
 }
 
-// addFileLocked adds the nodes of a file of the backend.
-func (d *FileDirectory) addFileLocked(dir *dirEntry, name string) (*dirEntry, error) {
+// addFileLocked adds the nodes of a file of the backend, whose content is fb.
+func (d *FileDirectory) addFileLocked(dir *dirEntry, name string, fb FileBackend) (*dirEntry, error) {
 	e, nid, bn := d.newEntry(dir, name, false)
 	cfg := d.cfg.File
-	cfg.Backend = d.cfg.Backend.File(e.path)
+	cfg.Backend = fb
 	f, err := d.s.NewFile(cfg)
 	if err != nil {
 		return nil, err
@@ -268,10 +312,10 @@ func (d *FileDirectory) addDirNodes(e *dirEntry, parent *Node, nid *ua.NodeID, n
 	obj := d.s.addObjectNode(d.ns, parent, nid, name, id.FileDirectoryType, refType)
 	e.nodes = []*ua.NodeID{obj.ID()}
 	handlers := map[string]MethodHandler{
-		"CreateDirectory": d.createDirectory(e),
-		"CreateFile":      d.createFile(e),
-		"Delete":          d.delete(e),
-		"MoveOrCopy":      d.moveOrCopy(e),
+		"CreateDirectory": d.serial(e, d.createDirectory(e)),
+		"CreateFile":      d.serial(e, d.createFile(e)),
+		"Delete":          d.serial(e, d.delete(e)),
+		"MoveOrCopy":      d.serial(e, d.moveOrCopy(e)),
 	}
 	for _, m := range dirMethods {
 		added := d.s.addMethodNode(d.ns, obj, m, handlers[m.Name])
@@ -304,21 +348,92 @@ func (d *FileDirectory) removeLocked(e *dirEntry) {
 		_ = d.ns.DeleteNode(e.nodes[i]) // a node the directory added
 	}
 	delete(d.byID, obj.String())
+	e.gone = true
 }
 
-// lockedLocked reports whether a file at or below e has an open handle:
-// such a file "is locked and thus cannot be deleted", moved or copied
-// (OPC 10000-20 §4.3.5, §4.3.6).
-func lockedLocked(e *dirEntry) bool {
-	if e.file != nil && e.file.OpenCount() > 0 {
+// serial makes h, a Method of the directory e, the one Method of the
+// FileDirectory that runs: a call while another one runs returns
+// Bad_TooManyOperations. The entries change only in a Method, so that what h
+// checked stays true while it calls the application without the lock of the
+// directory. A call admitted before e was removed returns Bad_MethodInvalid.
+func (d *FileDirectory) serial(e *dirEntry, h MethodHandler) MethodHandler {
+	return func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		d.mu.Lock()
+		if d.busy {
+			d.mu.Unlock()
+			return nil, ua.StatusBadTooManyOperations
+		}
+		if e.gone {
+			d.mu.Unlock()
+			return nil, ua.StatusBadMethodInvalid
+		}
+		d.busy = true
+		d.mu.Unlock()
+		defer func() {
+			d.mu.Lock()
+			d.busy = false
+			d.mu.Unlock()
+		}()
+		return h(ctx, object, method, args)
+	}
+}
+
+// holdLocked holds the files at and below e, so that none is opened, unless
+// one has a handle: such a file "is locked and thus cannot be deleted",
+// moved or copied (OPC 10000-20 §4.3.5, §4.3.6). It returns the files it
+// held, and whether it held them all.
+func holdLocked(e *dirEntry) ([]*FileObject, bool) {
+	var held []*FileObject
+	ok := walkFiles(e, func(f *FileObject) bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.pruneLocked()
+		if len(f.handles) > 0 {
+			return false
+		}
+		f.held = true
+		held = append(held, f)
 		return true
+	})
+	if !ok {
+		unhold(held)
+		return nil, false
+	}
+	return held, true
+}
+
+// unhold releases the files holdLocked held, also those removed since from
+// the entries.
+func unhold(held []*FileObject) {
+	for _, f := range held {
+		f.unhold()
+	}
+}
+
+func (f *FileObject) hold() {
+	f.mu.Lock()
+	f.held = true
+	f.mu.Unlock()
+}
+
+func (f *FileObject) unhold() {
+	f.mu.Lock()
+	f.held = false
+	f.mu.Unlock()
+}
+
+// walkFiles calls fn for the files at and below e until it returns false,
+// and reports whether it never did.
+func walkFiles(e *dirEntry, fn func(*FileObject) bool) bool {
+	if e.file != nil && !fn(e.file) {
+		return false
 	}
 	for _, c := range e.children {
-		if lockedLocked(c) {
-			return true
+		if !walkFiles(c, fn) {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // validName checks the name of a directory or file (library
@@ -351,19 +466,12 @@ func (d *FileDirectory) authorize(ctx context.Context, op, p string) ua.StatusCo
 	return authorizedBy(ctx, op, decided(d.cfg.Authorize(ctx, c.clone(), op, p)))
 }
 
-// newEntryLocked checks a name for a new entry of dir, the argument of m:
-// "A directory with the name already exists" or a file is Bad_BrowseNameDuplicated (OPC
-// 10000-20 §4.3.3, §4.3.4: the name is the BrowseName of the Object, which
-// is unique among those dir Organizes). One whose nodes would have the NodeIds
-// of others is Bad_InvalidArgument (library interpretation).
-func (d *FileDirectory) newEntryLocked(ctx context.Context, m *uamethod.Method, argument string, dir *dirEntry, name string) ua.StatusCode {
-	if sc := d.checkNameLocked(ctx, m, argument, dir, name); sc != ua.StatusOK {
-		return sc
-	}
-	return d.authorize(ctx, m.Name, childPath(dir, name))
-}
-
-// checkNameLocked is newEntryLocked without the authorization.
+// checkNameLocked checks a name for a new entry of dir, the argument of m:
+// "A directory with the name already exists" or a file is
+// Bad_BrowseNameDuplicated (OPC 10000-20 §4.3.3, §4.3.4: the name is the
+// BrowseName of the Object, which is unique among those dir Organizes). One
+// whose nodes would have the NodeIds of others is Bad_InvalidArgument
+// (library interpretation).
 func (d *FileDirectory) checkNameLocked(ctx context.Context, m *uamethod.Method, argument string, dir *dirEntry, name string) ua.StatusCode {
 	if sc := validName(name); sc != ua.StatusOK {
 		return methodargs.OutOfRange(ctx, sc, m, argument)
@@ -377,6 +485,13 @@ func (d *FileDirectory) checkNameLocked(ctx context.Context, m *uamethod.Method,
 	return ua.StatusOK
 }
 
+// checkName is checkNameLocked with the lock of the directory.
+func (d *FileDirectory) checkName(ctx context.Context, m *uamethod.Method, argument string, dir *dirEntry, name string) ua.StatusCode {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.checkNameLocked(ctx, m, argument, dir, name)
+}
+
 // createDirectory is CreateDirectory (OPC 10000-20 §4.3.3).
 func (d *FileDirectory) createDirectory(dir *dirEntry) MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
@@ -384,15 +499,23 @@ func (d *FileDirectory) createDirectory(dir *dirEntry) MethodHandler {
 		if sc != ua.StatusOK {
 			return nil, sc
 		}
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		if sc := d.newEntryLocked(ctx, uamethod.FileDirectoryTypeCreateDirectory, "DirectoryName", dir, in.DirectoryName); sc != ua.StatusOK {
+		if sc := d.checkName(ctx, uamethod.FileDirectoryTypeCreateDirectory, "DirectoryName", dir, in.DirectoryName); sc != ua.StatusOK {
 			return nil, sc
 		}
-		if err := d.cfg.Backend.Mkdir(childPath(dir, in.DirectoryName)); err != nil {
-			return nil, dirStatus(err)
+		p := childPath(dir, in.DirectoryName)
+		outside(ctx, func(ctx context.Context) {
+			if sc = d.authorize(ctx, "CreateDirectory", p); sc == ua.StatusOK {
+				if err := d.cfg.Backend.Mkdir(p); err != nil {
+					sc = dirStatus(err)
+				}
+			}
+		})
+		if sc != ua.StatusOK {
+			return nil, sc
 		}
+		d.mu.Lock()
 		e := d.addDirLocked(dir, in.DirectoryName)
+		d.mu.Unlock()
 		return (&uamethod.FileDirectoryTypeCreateDirectoryOutput{DirectoryNodeID: e.id()}).Pack(), ua.StatusOK
 	}
 }
@@ -408,25 +531,43 @@ func (d *FileDirectory) createFile(dir *dirEntry) MethodHandler {
 		if sc != ua.StatusOK {
 			return nil, sc
 		}
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		if sc := d.newEntryLocked(ctx, uamethod.FileDirectoryTypeCreateFile, "FileName", dir, in.FileName); sc != ua.StatusOK {
+		if sc := d.checkName(ctx, uamethod.FileDirectoryTypeCreateFile, "FileName", dir, in.FileName); sc != ua.StatusOK {
 			return nil, sc
 		}
-		if err := d.cfg.Backend.CreateFile(childPath(dir, in.FileName)); err != nil {
-			return nil, dirStatus(err)
+		p := childPath(dir, in.FileName)
+		var fb FileBackend
+		outside(ctx, func(ctx context.Context) {
+			if sc = d.authorize(ctx, "CreateFile", p); sc == ua.StatusOK {
+				if err := d.cfg.Backend.CreateFile(p); err != nil {
+					sc = dirStatus(err)
+				} else {
+					fb = d.cfg.Backend.File(p)
+				}
+			}
+		})
+		if sc != ua.StatusOK {
+			return nil, sc
 		}
-		e, err := d.addFileLocked(dir, in.FileName)
+		d.mu.Lock()
+		e, err := d.addFileLocked(dir, in.FileName, fb)
+		if err == nil && in.RequestFileOpen {
+			// No other session opens the file before its creator does.
+			e.file.hold()
+		}
+		d.mu.Unlock()
 		if err != nil {
+			outside(ctx, func(context.Context) { _ = d.cfg.Backend.Remove(p) }) // the error is that of the file
 			return nil, dirStatus(err)
 		}
 		out := &uamethod.FileDirectoryTypeCreateFileOutput{FileNodeID: e.id()}
 		if in.RequestFileOpen {
-			h, sc := e.file.Open(ctx, fileModeRead|fileModeWrite)
+			defer e.file.unhold()
+			outside(ctx, func(ctx context.Context) {
+				out.FileHandle, sc = e.file.openHolding(ctx, fileModeRead|fileModeWrite, true)
+			})
 			if sc != ua.StatusOK {
 				return nil, sc
 			}
-			out.FileHandle = h
 		}
 		return out.Pack(), ua.StatusOK
 	}
@@ -446,6 +587,16 @@ func (d *FileDirectory) childLocked(dir *dirEntry, nid *ua.NodeID) (*dirEntry, u
 	return e, ua.StatusOK
 }
 
+// holdLocked holds the files at and below e (the function holdLocked) and
+// returns the function that releases them.
+func (d *FileDirectory) holdLocked(e *dirEntry) (release func(), ok bool) {
+	held, ok := holdLocked(e)
+	if !ok {
+		return nil, false
+	}
+	return func() { unhold(held) }, true
+}
+
 // delete is Delete (OPC 10000-20 §4.3.5).
 func (d *FileDirectory) delete(dir *dirEntry) MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
@@ -454,21 +605,32 @@ func (d *FileDirectory) delete(dir *dirEntry) MethodHandler {
 			return nil, sc
 		}
 		d.mu.Lock()
-		defer d.mu.Unlock()
 		e, sc := d.childLocked(dir, in.ObjectToDelete)
+		var release func()
+		if sc == ua.StatusOK {
+			var ok bool
+			if release, ok = d.holdLocked(e); !ok {
+				sc = ua.StatusBadInvalidState
+			}
+		}
+		d.mu.Unlock()
 		if sc != ua.StatusOK {
 			return nil, sc
 		}
-		if lockedLocked(e) {
-			return nil, ua.StatusBadInvalidState
-		}
-		if sc := d.authorize(ctx, "Delete", e.path); sc != ua.StatusOK {
+		defer release()
+		outside(ctx, func(ctx context.Context) {
+			if sc = d.authorize(ctx, "Delete", e.path); sc == ua.StatusOK {
+				if err := d.cfg.Backend.Remove(e.path); err != nil {
+					sc = dirStatus(err)
+				}
+			}
+		})
+		if sc != ua.StatusOK {
 			return nil, sc
 		}
-		if err := d.cfg.Backend.Remove(e.path); err != nil {
-			return nil, dirStatus(err)
-		}
+		d.mu.Lock()
 		d.removeLocked(e)
+		d.mu.Unlock()
 		return nil, ua.StatusOK
 	}
 }
@@ -487,6 +649,39 @@ func (d *FileDirectory) authorizeMoveOrCopy(ctx context.Context, from, to string
 	return d.authorize(ctx, "MoveOrCopy", to)
 }
 
+// moveOrCopyLocked checks a MoveOrCopy of the child of dir in.ObjectToMoveOrCopy
+// and holds its files: it returns the entry, the directory and the name of
+// the target.
+func (d *FileDirectory) moveOrCopyLocked(ctx context.Context, dir *dirEntry, in *uamethod.FileDirectoryTypeMoveOrCopyInput) (e, target *dirEntry, name string, release func(), sc ua.StatusCode) {
+	e, sc = d.childLocked(dir, in.ObjectToMoveOrCopy)
+	if sc != ua.StatusOK {
+		return nil, nil, "", nil, sc
+	}
+	if in.TargetDirectory != nil {
+		target = d.byID[in.TargetDirectory.String()]
+	}
+	valid := target != nil && target.dir
+	for t := target; t != nil; t = t.parent {
+		valid = valid && t != e
+	}
+	if !valid {
+		return nil, nil, "", nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.FileDirectoryTypeMoveOrCopy, "TargetDirectory")
+	}
+	name = in.NewName
+	if name == "" {
+		name = e.name()
+	}
+	release, ok := d.holdLocked(e)
+	if !ok {
+		return nil, nil, "", nil, ua.StatusBadInvalidState
+	}
+	if sc := d.checkNameLocked(ctx, uamethod.FileDirectoryTypeMoveOrCopy, "NewName", target, name); sc != ua.StatusOK {
+		release()
+		return nil, nil, "", nil, sc
+	}
+	return e, target, name, release, ua.StatusOK
+}
+
 // moveOrCopy is MoveOrCopy (OPC 10000-20 §4.3.6): "If the file or directory
 // is just renamed, the targetDirectory matches the ObjectId passed to the
 // method call"; an empty newName keeps the name. A targetDirectory that is
@@ -500,55 +695,50 @@ func (d *FileDirectory) moveOrCopy(dir *dirEntry) MethodHandler {
 			return nil, sc
 		}
 		d.mu.Lock()
-		defer d.mu.Unlock()
-		e, sc := d.childLocked(dir, in.ObjectToMoveOrCopy)
+		e, target, name, release, sc := d.moveOrCopyLocked(ctx, dir, in)
+		d.mu.Unlock()
 		if sc != ua.StatusOK {
 			return nil, sc
 		}
-		var target *dirEntry
-		if in.TargetDirectory != nil {
-			target = d.byID[in.TargetDirectory.String()]
-		}
-		valid := target != nil && target.dir
-		for t := target; t != nil; t = t.parent {
-			valid = valid && t != e
-		}
-		if !valid {
-			return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, uamethod.FileDirectoryTypeMoveOrCopy, "TargetDirectory")
-		}
-		name := in.NewName
-		if name == "" {
-			name = e.name()
-		}
-		if lockedLocked(e) {
-			return nil, ua.StatusBadInvalidState
-		}
-		if sc := d.checkNameLocked(ctx, uamethod.FileDirectoryTypeMoveOrCopy, "NewName", target, name); sc != ua.StatusOK {
-			return nil, sc
-		}
+		defer release()
 		to := childPath(target, name)
-		if sc := d.authorizeMoveOrCopy(ctx, e.path, to, in.CreateCopy); sc != ua.StatusOK {
+		n := scanned{name: name, dir: e.dir}
+		var scanErr error
+		outside(ctx, func(ctx context.Context) {
+			if sc = d.authorizeMoveOrCopy(ctx, e.path, to, in.CreateCopy); sc != ua.StatusOK {
+				return
+			}
+			var err error
+			if in.CreateCopy {
+				err = d.cfg.Backend.Copy(e.path, to)
+			} else {
+				err = d.cfg.Backend.Rename(e.path, to)
+			}
+			if err != nil {
+				sc = dirStatus(err)
+				return
+			}
+			if n.dir {
+				n.children, scanErr = d.scan(to)
+			} else {
+				n.file = d.cfg.Backend.File(to)
+			}
+		})
+		if sc != ua.StatusOK {
 			return nil, sc
 		}
-		var err error
-		if in.CreateCopy {
-			err = d.cfg.Backend.Copy(e.path, to)
-		} else {
-			err = d.cfg.Backend.Rename(e.path, to)
-		}
-		if err != nil {
-			return nil, dirStatus(err)
-		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
 		if !in.CreateCopy {
 			d.removeLocked(e)
 		}
-		n, err := d.addEntryLocked(target, name, e.dir)
-		if err == nil && n.dir {
-			err = d.loadLocked(n)
+		c, err := d.addScannedLocked(target, n)
+		if err == nil {
+			err = scanErr
 		}
 		if err != nil {
 			return nil, dirStatus(err)
 		}
-		return (&uamethod.FileDirectoryTypeMoveOrCopyOutput{NewNodeID: n.id()}).Pack(), ua.StatusOK
+		return (&uamethod.FileDirectoryTypeMoveOrCopyOutput{NewNodeID: c.id()}).Pack(), ua.StatusOK
 	}
 }
