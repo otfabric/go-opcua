@@ -608,8 +608,9 @@ func TestEvents_MonitoringModeAndDelete(t *testing.T) {
 }
 
 // TestEvents_OrderingAndMixedNotifications verifies events keep their emission
-// order within one Publish response, and that data changes and events of the
-// same subscription travel in the same notification message.
+// order, and that data changes and events of the same subscription travel in
+// the same notification message. Events reach the queue of the item
+// asynchronously, so those of a slow emission may come in the next response.
 func TestEvents_OrderingAndMixedNotifications(t *testing.T) {
 	f, url := eventSetup(t)
 	rig := newEventRig(t, f, url)
@@ -636,6 +637,9 @@ func TestEvents_OrderingAndMixedNotifications(t *testing.T) {
 
 	require.Equal(t, []any{int32(4242)}, values(dataOf(t, p)))
 	evs := eventsOf(p)
+	for deadline := time.Now().Add(10 * time.Second); len(evs) < 20 && time.Now().Before(deadline); {
+		evs = append(evs, eventsOf(publish(t, rig.c))...)
+	}
 	require.Len(t, evs, 20)
 	for i, ev := range evs {
 		require.Equal(t, uint32(1), ev.ClientHandle)

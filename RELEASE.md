@@ -55,6 +55,9 @@ of the requests.
   closed once.
 - `TestFileCloseAndTakeOvertaken`, `TestRegisterFileMethodKinds` (`server`); a file
   Method of a module of this module is still called with the lock.
+- `TestEvents_OrderingAndMixedNotifications` (`conformance/subscription`) collects
+  the events across Publish responses: those of a slow emission may come in the
+  next one.
 
 ---
 
