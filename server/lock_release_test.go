@@ -145,7 +145,7 @@ func TestSetHistorianEventFails(t *testing.T) {
 			s := newTestServer()
 			h := eventHistoryOf(t, s)
 			folder := organized(s)
-			s.ns0().(*NodeNameSpace).AddNodeVersion(s.Node(ua.NewNumericNodeID(0, aggregateFunctionsFolder)))
+			s.ns0().AddNodeVersion(s.Node(ua.NewNumericNodeID(0, aggregateFunctionsFolder)))
 			h.arm(how)
 			require.True(t, callReturns(t, func() { s.SetHistorian(exitingAggregatesNone{h}) }))
 			require.Eventually(t, func() bool { return h.how.Load() == nil }, 30*time.Second, time.Millisecond, "the event history failed on the event")

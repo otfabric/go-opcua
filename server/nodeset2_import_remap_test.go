@@ -3,7 +3,9 @@
 package server
 
 import (
+	"runtime"
 	"testing"
+	"testing/synctest"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -239,4 +241,56 @@ func TestImportNodeSetXML_DefaultsFirst(t *testing.T) {
 	srv.AddNamespace(o)
 	require.NoError(t, srv.ImportNodeSetXML([]byte(modelNodeSet)))
 	require.Equal(t, 2, added)
+}
+
+// TestImportNodeSetXML_OneAtATime: an import adds the nodes of a NameSpace of
+// the application without the lock of the server; another import meanwhile
+// waits for it, and an import that panics in the NameSpace lets the next one
+// run.
+func TestImportNodeSetXML_OneAtATime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := newTestServer()
+		o := &observedNames{NodeNameSpace: NewNameSpace(""), name: func(int) string { return "urn:test:observed" }}
+		srv.AddNamespace(o)
+		second := make(chan error, 1)
+		held, started := false, false
+		o.added = func(*Node) {
+			if srv.mu.TryLock() {
+				srv.mu.Unlock()
+			} else {
+				held = true
+			}
+			if started {
+				return
+			}
+			started = true
+			go func() { second <- srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:second")) }()
+			go func() { second <- srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:third")) }()
+			synctest.Wait() // both imports wait for this one
+			require.NotContains(t, srv.NamespaceURIs(), "urn:test:second")
+			require.NotContains(t, srv.NamespaceURIs(), "urn:test:third")
+		}
+		second = make(chan error, 2)
+		require.NoError(t, srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:first")))
+		require.NoError(t, <-second)
+		require.NoError(t, <-second)
+		require.Contains(t, srv.NamespaceURIs(), "urn:test:second")
+		require.Contains(t, srv.NamespaceURIs(), "urn:test:third")
+		require.False(t, held, "the NameSpace was asked with the lock of the server")
+
+		o.added = func(*Node) { panic("added") }
+		require.Panics(t, func() { _ = srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:panic")) })
+		o.added = func(*Node) { runtime.Goexit() }
+		exited := make(chan struct{})
+		go func() {
+			defer close(exited)
+			_ = srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:exit"))
+		}()
+		<-exited
+		o.added = nil
+		require.Error(t, srv.ImportNodeSetXML([]byte("<not a nodeset")))
+		require.NoError(t, srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:after")), "the panic, the exit and the error ended their imports")
+		require.NoError(t, srv.Close())
+	})
 }

@@ -36,19 +36,41 @@ import (
 // names no namespace of the document (or, for a document without
 // NamespaceUris, of the server) fails the import.
 //
-// Imports run one after the other. A namespace that the program adds meanwhile
+// Imports run one after the other: a NameSpace that the import calls must not
+// import a NodeSet itself, which would wait for its own import. A namespace that the program adds meanwhile
 // does not get an index of the document, and the nodes of a Model have its
 // default RolePermissions and AccessRestrictions from the beginning.
 //
 // This is the primary public API for loading custom NodeSet data. Users
 // do not need to import the schema package directly.
 func (s *Server) ImportNodeSetXML(data []byte) error {
-	s.importMu.Lock()
-	defer s.importMu.Unlock()
+	s.beginImport()
+	defer s.endImport()
 	return s.importNodeSetXML(data)
 }
 
-// importNodeSetXML is ImportNodeSetXML; importMu must be held.
+// beginImport waits for the import that runs, if any, and reserves the
+// imports; endImport ends the reservation, also when the import panicked.
+func (s *Server) beginImport() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.imported == nil {
+		s.imported = sync.NewCond(&s.mu)
+	}
+	for s.importing {
+		s.imported.Wait()
+	}
+	s.importing = true
+}
+
+func (s *Server) endImport() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.importing = false
+	s.imported.Broadcast()
+}
+
+// importNodeSetXML is ImportNodeSetXML; the imports are reserved (beginImport).
 func (s *Server) importNodeSetXML(data []byte) error {
 	nodes, err := nodeset.Parse(data)
 	if err != nil {

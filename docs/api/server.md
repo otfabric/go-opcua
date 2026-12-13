@@ -6930,7 +6930,10 @@ type Server struct {
 
 	// nsMeta: NamespaceMetadata Objects and namespace defaults.
 
-	// importMu makes the imports of NodeSets run one after the other.
+	// importing is set while a NodeSet is imported: the imports run one
+	// after the other, and one waits on imported (whose lock is mu) for the
+	// one before it, which calls NameSpaces of the application without a
+	// lock of the server.
 
 	// viewTracker has the content of the Views (view_events.go).
 
@@ -7350,7 +7353,7 @@ The NamespaceIndexes of the NodeIds, ExpandedNodeIds and QualifiedNames of a Nod
 
 A BrowseName without a namespace prefix is a name in the OPC UA namespace, 0, whatever the namespace of its node: "The form without a prefix ... shall only be used for QualifiedNames in the OPC UA Namespace" (Part 6 §5.1.12). A companion model writes InputArguments, for one, for the 0:InputArguments Property of its Methods. A prefix that names no namespace of the document (or, for a document without NamespaceUris, of the server) fails the import.
 
-Imports run one after the other. A namespace that the program adds meanwhile does not get an index of the document, and the nodes of a Model have its default RolePermissions and AccessRestrictions from the beginning.
+Imports run one after the other: a NameSpace that the import calls must not import a NodeSet itself, which would wait for its own import. A namespace that the program adds meanwhile does not get an index of the document, and the nodes of a Model have its default RolePermissions and AccessRestrictions from the beginning.
 
 This is the primary public API for loading custom NodeSet data. Users do not need to import the schema package directly.
 

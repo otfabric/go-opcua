@@ -358,9 +358,7 @@ func TestHistoryAggregateFunctionsMalformed(t *testing.T) {
 func TestHistoryAggregateFunctionsWithoutFolder(t *testing.T) {
 	s, err := New(InsecureNoSecurity())
 	require.NoError(t, err)
-	require.Equal(t, ua.StatusOK, s.ns0().(interface {
-		DeleteNode(*ua.NodeID) ua.StatusCode
-	}).DeleteNode(ua.NewNumericNodeID(0, aggregateFunctionsFolder)))
+	require.Equal(t, ua.StatusOK, s.ns0().DeleteNode(ua.NewNumericNodeID(0, aggregateFunctionsFolder)))
 	s.SetHistorian(NewHistorian())
 	require.Nil(t, s.Node(ua.NewNumericNodeID(0, aggregateFunctionsFolder)))
 }

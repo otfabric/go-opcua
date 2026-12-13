@@ -1,5 +1,33 @@
 # go-opcua Releases
 
+## v1.70.1
+
+**Date:** 2026-12-13
+**Previous release:** v1.70.0
+
+A NodeSet import adds the Nodes of a `NameSpace` of the application without a lock
+of the server ([design](docs/design/callback-isolation.md) §8, WS4b).
+
+### Changed
+
+- `ImportNodeSetXML`: the imports still run one after the other, but an import
+  waits for the one before it on a reservation instead of a lock, so that the
+  `NameSpace` an import adds Nodes to is called without a lock held. An import that
+  panics in such a `NameSpace` ends the reservation, as it released the lock before.
+  The Nodes the server adds to its own namespace 0 for PubSub and push management
+  no longer go through the `NameSpace` interface. No API changes; the one change of
+  behaviour is that a `NameSpace` of the application is no longer called with a lock
+  held by an import.
+
+### Tests
+
+- `TestImportNodeSetXML_OneAtATime` (`server`, `testing/synctest`): a second import
+  waits while the first one adds Nodes to a `NameSpace` of the application without
+  the lock of the server, and a third behind it; an import that panics, ends its
+  goroutine or fails in the `NameSpace` lets the next one run.
+
+---
+
 ## v1.70.0
 
 **Date:** 2026-12-13

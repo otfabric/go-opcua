@@ -277,8 +277,12 @@ type Server struct {
 	ps pubsubState
 	// nsMeta: NamespaceMetadata Objects and namespace defaults.
 	nsMeta namespaceMeta
-	// importMu makes the imports of NodeSets run one after the other.
-	importMu sync.Mutex
+	// importing is set while a NodeSet is imported: the imports run one
+	// after the other, and one waits on imported (whose lock is mu) for the
+	// one before it, which calls NameSpaces of the application without a
+	// lock of the server.
+	importing bool
+	imported  *sync.Cond
 	// viewTracker has the content of the Views (view_events.go).
 	viewTracker viewTracker
 
@@ -1840,9 +1844,11 @@ func (s *Server) publishNamespaces() {
 	s.noteTypes()
 }
 
-// ns0 returns namespace 0 without taking mu.
-func (s *Server) ns0() NameSpace {
-	return (*s.nsView.Load())[0]
+// ns0 returns namespace 0, the NodeNameSpace of the server, without
+// taking mu: no NameSpace of the application is at index 0.
+func (s *Server) ns0() *NodeNameSpace {
+	n, _ := (*s.nsView.Load())[0].(*NodeNameSpace)
+	return n
 }
 
 func (s *Server) Node(nid *ua.NodeID) *Node {
