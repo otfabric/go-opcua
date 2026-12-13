@@ -2,7 +2,7 @@
 
 ## v1.70.1
 
-**Date:** 2026-12-13
+**Date:** 2026-12-14
 **Previous release:** v1.70.0
 
 A NodeSet import adds the Nodes of a `NameSpace` of the application without a lock
