@@ -455,3 +455,25 @@ func TestRegisterFileMethodKinds(t *testing.T) {
 		require.Equal(t, c.want, kind, "%+v", c)
 	}
 }
+
+// TestFileValidAsksAuthorize: the check of the FileHandle argument of a
+// refused Read asks Authorize again, as the operation does: a handle it
+// refuses now is not valid, and ends.
+func TestFileValidAsksAuthorize(t *testing.T) {
+	t.Parallel()
+	s := newFileServer(t)
+	allowed := true
+	f := newTestFile(t, s, FileConfig{Backend: NewMemoryFile([]byte("data")), Authorize: func(context.Context, *MethodCaller, ua.OpenFileMode) ua.StatusCode {
+		if allowed {
+			return ua.StatusOK
+		}
+		return ua.StatusBadUserAccessDenied
+	}})
+	ctx, _ := fileSession(s)
+	h, sc := f.Open(ctx, fileModeRead)
+	require.Equal(t, ua.StatusOK, sc)
+	require.True(t, f.valid(ctx, h))
+	allowed = false
+	require.False(t, f.valid(ctx, h))
+	require.Zero(t, f.OpenCount(), "the refused handle ended")
+}

@@ -53,6 +53,8 @@ of the requests.
 - `TestFileConcurrentSessions` (`server`): sessions open, read and close handles of
   one file while CloseAll and the end of sessions close them; every content is
   closed once.
+- `TestFileValidAsksAuthorize` (`server`): the check of the FileHandle of a refused
+  Read asks `Authorize` again.
 - `TestFileCloseAndTakeOvertaken`, `TestRegisterFileMethodKinds` (`server`); a file
   Method of a module of this module is still called with the lock.
 - `TestEvents_OrderingAndMixedNotifications` (`conformance/subscription`) collects
