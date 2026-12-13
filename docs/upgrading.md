@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.67.0
+
+| Change | What to do |
+|---|---|
+| server: the FileType Methods of `AddFile`, `ServeFile`, the files of a FileDirectory and `RegisterFileMethod` without a handler run while other sessions are served; the `FileBackend` and `Authorize` may be called concurrently for different sessions | Guard state a `FileBackend` or `Authorize` shares between handles, as for a `ValueFunc`; the built-in backends do |
+| server: a handler of `RegisterFileMethod` runs as one of `RegisterSerialMethod`: a call while one runs is refused with `Bad_TooManyOperations` | Retry the call once the running one returned; guard state the handler shares with other requests |
+
 ## To v1.66.0
 
 | Change | What to do |

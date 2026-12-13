@@ -53,16 +53,20 @@ import (
 // the operation is carried out; an operation whose decision a change
 // overtook is refused, not decided again.
 //
-// A Method of [Server.RegisterSerialMethod] or [Server.RegisterAuditedMethod]
-// is called while the requests of other sessions are handled too, one call of
+// A Method of [Server.RegisterSerialMethod], [Server.RegisterAuditedMethod] or
+// [FileObject.RegisterFileMethod] with a handler is called while the requests of other sessions are handled too, one call of
 // the Method at a time: another call of it is refused with
 // Bad_TooManyOperations while the handler runs.
 //
 // Some application code is still called while other sessions wait, and must
-// return promptly: the Methods of [FileObject.RegisterFileMethod]; the methods
-// of a [NameSpace] of the application that services other than Read, Write,
+// return promptly: the [DirectoryBackend] in the Methods of a [FileDirectory]
+// (CreateDirectory, CreateFile, Delete, MoveOrCopy); the methods of a
+// [NameSpace] of the application that services other than Read, Write,
 // Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, AddNodes and
-// DeleteNodes call. The value
+// DeleteNodes call. The Methods of a [FileObject] of the application
+// ([Server.AddFile], [Server.ServeFile], the files of a FileDirectory,
+// [FileObject.RegisterFileMethod]), with its [FileBackend] and Authorize,
+// are called without the lock. The value
 // function of a Variable is called without the lock when a client reads,
 // writes or queries the Variable, and for the ViewVersion of a View. The
 // [SessionObserver] is called on a goroutine of its own.

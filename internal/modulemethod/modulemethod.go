@@ -19,6 +19,11 @@ type Handler = func(ctx context.Context, objectID, methodID *ua.NodeID, args []*
 // *server.Server. The package server sets it.
 var Register func(srv any, objectID, methodID *ua.NodeID, h Handler)
 
+// RegisterFile is Register of a Method of FileType name of file, a
+// *server.FileObject, as server.FileObject.RegisterFileMethod reports its
+// audit events. The package server sets it.
+var RegisterFile func(file any, objectID, methodID *ua.NodeID, name string, h Handler)
+
 // RegisterAudited is Register of server.RegisterAuditedMethod. The package
 // server sets it.
 var RegisterAudited func(srv any, objectID, methodID *ua.NodeID, h Handler, redact func(args []*ua.Variant) []*ua.Variant)

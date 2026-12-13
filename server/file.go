@@ -32,10 +32,16 @@ const defaultFileMaxHandles = 32
 
 // FileBackend is the content of a file that a [FileObject] serves.
 //
-// The methods are called from the goroutines of the requests; a backend is
-// used by one FileObject. Errors may be ua.StatusCode values, which the
-// Method returns; another error is Bad_UnexpectedError (OPC 10000-20 §4.2.2,
-// Table 4, §4.2.4, Table 6).
+// The methods are called from the goroutines of the requests, without the
+// locks of the server and concurrently for the handles of different
+// sessions; the methods of the content of one handle are called one at a
+// time. A handle that ends while an operation uses it (the end of its
+// session, [FileObject.CloseAll], a refusal of Authorize) no longer counts
+// at once: the content of a new handle may be opened, also for writing,
+// before the content of the ended one is closed when the operation
+// returns. A backend is used by one FileObject. Errors may be ua.StatusCode
+// values, which the Method returns; another error is Bad_UnexpectedError
+// (OPC 10000-20 §4.2.2, Table 4, §4.2.4, Table 6).
 type FileBackend interface {
 	// Open opens the content for a new handle with the mode of the Open
 	// Method, after the FileObject checked the mode and that the handle
@@ -113,7 +119,9 @@ type FileConfig struct {
 	// caller and the mode of the handle, before each use of a handle of
 	// Open: the user identity of the session may have changed (Part 4
 	// §5.7.3.1). One it refuses then is the result of the call, and ends
-	// the handle; what was written with it and not kept yet is dropped.
+	// the handle; what was written with it and not kept yet is dropped. It
+	// is called without the locks of the server, and may be called
+	// concurrently for different sessions.
 	Authorize func(ctx context.Context, caller *MethodCaller, mode ua.OpenFileMode) ua.StatusCode
 
 	// OnChange, if set, is called in a goroutine of its own after Open or
@@ -151,8 +159,9 @@ type FileObject struct {
 	nodes []*ua.NodeID // the Properties that change, notified by notify
 }
 
-// fileHandle is an open handle. mu serializes the operations on it; the
-// FileObject's mu is taken first.
+// fileHandle is an open handle. Its fields are guarded by the mu of the
+// FileObject, but content and pos, which the operation that reserved the
+// handle (busy) uses without the lock: the content is application code.
 type fileHandle struct {
 	session *ua.NodeID
 	mode    ua.OpenFileMode
@@ -160,10 +169,13 @@ type fileHandle struct {
 	// authorized: Authorize decides every use, not only the Open.
 	authorized bool
 
-	mu      sync.Mutex
 	content FileContent
 	pos     int64
-	closed  bool
+	// busy: an operation reserved the handle. closing: the handle was
+	// removed while it was busy, and the content is closed when the
+	// operation ends; discard: what was written is dropped then. closed:
+	// the content is closed, or being closed.
+	busy, closing, discard, closed bool
 }
 
 // The bits of the mode of Open (OPC 10000-20 §4.2.2, Table 4).
@@ -376,27 +388,58 @@ func (f *FileObject) pruneLocked() {
 // closeHandles closes the content of removed handles and notifies.
 func (f *FileObject) closeHandles(hs []*fileHandle) {
 	for _, x := range hs {
-		f.closeHandle(x)
+		f.closeHandle(x, false)
 	}
 	if len(hs) > 0 {
 		f.notify()
 	}
 }
 
-// closeHandle closes the content of a removed handle. There is nothing to
-// report a failure of the backend to: a panic of it is logged, and the other
-// handles are closed all the same.
-func (f *FileObject) closeHandle(x *fileHandle) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
+// closeHandle closes the content of a handle its caller removed, dropping
+// what was written with it when discard is set: only the one that removes a
+// handle closes it. The content of a handle an operation uses is closed when
+// the operation ends (release): it is never closed under the operation, nor
+// waited for.
+func (f *FileObject) closeHandle(x *fileHandle, discard bool) {
+	f.mu.Lock()
+	if x.busy {
+		x.closing = true
+		x.discard = x.discard || discard
+		f.mu.Unlock()
+		return
+	}
+	x.closed = true
+	f.mu.Unlock()
+	f.shut(x, discard)
+}
+
+// shut closes the content of x. There is nothing to report a failure of the
+// backend to: a panic of it is logged, and the other handles are closed all
+// the same.
+func (f *FileObject) shut(x *fileHandle, discard bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(f.s.cfg.logger, "closing a file", r)
 		}
 	}()
-	if !x.closed {
+	if d, ok := x.content.(fileDiscarder); ok && discard {
+		d.discard()
+	}
+	_ = x.content.Close()
+}
+
+// release ends the reservation of the handle x; the content of a handle
+// removed meanwhile is closed now.
+func (f *FileObject) release(x *fileHandle) {
+	f.mu.Lock()
+	x.busy = false
+	shut, discard := x.closing && !x.closed, x.discard
+	if shut {
 		x.closed = true
-		_ = x.content.Close()
+	}
+	f.mu.Unlock()
+	if shut {
+		f.shut(x, discard)
 	}
 }
 
@@ -557,8 +600,11 @@ func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, authorized 
 	return h, ua.StatusOK
 }
 
-// handle returns the handle h of the caller of ctx, locked: "Invalid file
-// handle in call" is Bad_InvalidArgument (OPC 10000-20 §4.2.3 to §4.2.7).
+// handle reserves the handle h of the caller of ctx, which release ends:
+// "Invalid file handle in call" is Bad_InvalidArgument (OPC 10000-20 §4.2.3
+// to §4.2.7). A handle another operation uses is Bad_TooManyOperations: the
+// requests of a session are handled one after the other, so only a caller
+// of the methods of the FileObject itself meets one.
 func (f *FileObject) handle(ctx context.Context, h uint32) (*fileHandle, ua.StatusCode) {
 	if sc := f.reauthorize(ctx, h); sc != ua.StatusOK {
 		return nil, sc
@@ -566,11 +612,25 @@ func (f *FileObject) handle(ctx context.Context, h uint32) (*fileHandle, ua.Stat
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	x := f.handleLocked(ctx, h)
-	if x == nil {
+	switch {
+	case x == nil:
 		return nil, ua.StatusBadInvalidArgument
+	case x.busy:
+		return nil, ua.StatusBadTooManyOperations
 	}
-	x.mu.Lock()
+	x.busy = true
 	return x, ua.StatusOK
+}
+
+// valid reports whether the caller of ctx has the handle h, which Authorize
+// still allows.
+func (f *FileObject) valid(ctx context.Context, h uint32) bool {
+	if f.reauthorize(ctx, h) != ua.StatusOK {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.handleLocked(ctx, h) != nil
 }
 
 // handleLocked returns the handle h of the caller of ctx, nil when it has
@@ -612,12 +672,8 @@ func (f *FileObject) reauthorize(ctx context.Context, h uint32) ua.StatusCode {
 	}
 	f.mu.Unlock()
 	if ended {
-		x.mu.Lock()
-		if d, ok := x.content.(fileDiscarder); ok {
-			d.discard()
-		}
-		x.mu.Unlock()
-		f.closeHandles([]*fileHandle{x})
+		f.closeHandle(x, true)
+		f.notify()
 	}
 	return sc
 }
@@ -633,48 +689,47 @@ func (f *FileObject) Close(ctx context.Context, h uint32) ua.StatusCode {
 }
 
 // remove removes the handle h of the caller, after check (if not nil)
-// accepted it; the handle stays locked.
+// accepted it; the caller closes its content (closeContent).
 func (f *FileObject) remove(ctx context.Context, h uint32, check func(*fileHandle) ua.StatusCode) (*fileHandle, ua.StatusCode) {
-	if sc := f.reauthorize(ctx, h); sc != ua.StatusOK {
+	x, sc := f.handle(ctx, h)
+	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	x := f.handleLocked(ctx, h)
-	if x == nil {
-		return nil, ua.StatusBadInvalidArgument
-	}
-	x.mu.Lock()
 	if check != nil {
 		// check reads the content, which may panic or end the goroutine:
-		// the handle is not left locked then.
+		// the handle is not left reserved then.
 		checked := false
 		defer func() {
 			if !checked {
-				x.mu.Unlock()
+				f.release(x)
 			}
 		}()
 		sc := check(x)
 		checked = true
 		if sc != ua.StatusOK {
-			x.mu.Unlock()
+			f.release(x)
 			return nil, sc
 		}
 	}
+	f.mu.Lock()
+	if f.handles[h] != x {
+		// The session ended, or CloseAll ran, meanwhile: release closes
+		// the content.
+		f.mu.Unlock()
+		f.release(x)
+		return nil, ua.StatusBadInvalidArgument
+	}
 	delete(f.handles, h)
 	f.open--
+	x.busy, x.closed = false, true
+	f.mu.Unlock()
 	return x, ua.StatusOK
 }
 
-// closeContent closes the content of a removed, locked handle.
+// closeContent closes the content of a removed handle.
 func (f *FileObject) closeContent(x *fileHandle) ua.StatusCode {
-	err := func() error {
-		defer x.mu.Unlock()
-		x.closed = true
-		return x.content.Close()
-	}()
-	f.notify()
-	if err != nil {
+	defer f.notify() // also when Close panics: the handle is gone
+	if err := x.content.Close(); err != nil {
 		return fileStatus(err, ua.StatusBadUnexpectedError)
 	}
 	return ua.StatusOK
@@ -741,7 +796,7 @@ func (f *FileObject) Read(ctx context.Context, h uint32, length int32) ([]byte, 
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	defer x.mu.Unlock()
+	defer f.release(x)
 	if length <= 0 {
 		return nil, ua.StatusBadInvalidArgument
 	}
@@ -771,7 +826,7 @@ func (f *FileObject) Write(ctx context.Context, h uint32, data []byte) ua.Status
 	if sc != ua.StatusOK {
 		return sc
 	}
-	defer x.mu.Unlock()
+	defer f.release(x)
 	if x.mode&fileModeWrite == 0 {
 		return ua.StatusBadInvalidState
 	}
@@ -792,7 +847,7 @@ func (f *FileObject) GetPosition(ctx context.Context, h uint32) (uint64, ua.Stat
 	if sc != ua.StatusOK {
 		return 0, sc
 	}
-	defer x.mu.Unlock()
+	defer f.release(x)
 	return uint64(x.pos), ua.StatusOK
 }
 
@@ -804,7 +859,7 @@ func (f *FileObject) SetPosition(ctx context.Context, h uint32, pos uint64) ua.S
 	if sc != ua.StatusOK {
 		return sc
 	}
-	defer x.mu.Unlock()
+	defer f.release(x)
 	size, err := x.content.Size()
 	if err != nil {
 		return fileStatus(err, ua.StatusBadUnexpectedError)
@@ -847,10 +902,8 @@ func (f *FileObject) handleRead(ctx context.Context, _, _ *ua.NodeID, args []*ua
 	if sc != ua.StatusOK {
 		// "Invalid file handle in call or non-positive length" (§4.2.4)
 		var bad []string
-		if x, sc := f.handle(ctx, in.FileHandle); sc != ua.StatusOK {
+		if !f.valid(ctx, in.FileHandle) {
 			bad = append(bad, "FileHandle")
-		} else {
-			x.mu.Unlock()
 		}
 		if in.Length <= 0 {
 			bad = append(bad, "Length")

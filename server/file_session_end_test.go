@@ -78,10 +78,10 @@ func TestFileSessionEndPaths(t *testing.T) {
 			handles, open := fileState(f)
 			require.Zero(t, handles, "handles of the ended session")
 			require.Zero(t, open, "OpenCount")
-			x.mu.Lock()
+			f.mu.Lock()
 			require.True(t, x.closed, "the content of the handle is closed")
+			f.mu.Unlock()
 			require.Nil(t, x.content.(*bytesContent).commit, "a snapshot is never committed by Close")
-			x.mu.Unlock()
 			require.Equal(t, "committed", string(committed))
 
 			ctxB, _ := fileSession(s)

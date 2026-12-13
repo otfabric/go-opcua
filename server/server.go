@@ -910,6 +910,9 @@ func init() {
 	modulemethod.Register = func(srv any, objectID, methodID *ua.NodeID, h modulemethod.Handler) {
 		srv.(*Server).registerModuleMethod(objectID, methodID, h)
 	}
+	modulemethod.RegisterFile = func(file any, objectID, methodID *ua.NodeID, name string, h modulemethod.Handler) {
+		file.(*FileObject).registerFileMethod(objectID, methodID, name, h, methodModule)
+	}
 	modulemethod.RegisterAudited = func(srv any, objectID, methodID *ua.NodeID, h modulemethod.Handler, redact func([]*ua.Variant) []*ua.Variant) {
 		srv.(*Server).registerAuditedModuleMethod(objectID, methodID, h, redact)
 	}

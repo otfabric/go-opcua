@@ -973,8 +973,9 @@ requests of other sessions go on while a request waits for the application:
 | The `AccessController` of Read, Call, HistoryRead, HistoryUpdate, the MonitoredItem services and Publish | concurrently; that of MonitoredItems also without parallel sessions |
 | `WithUsernameValidator`, `WithIssuedTokenValidator`, `WithX509UserValidator`, `WithClientCertificateValidator` | concurrently |
 | A `ValueWriter` | concurrently; in order within a session |
-| A Method of `RegisterSerialMethod` or `RegisterAuditedMethod` | one call of the Method at a time; another is refused with `Bad_TooManyOperations`; other sessions are served |
-| A Method of this module (push management, GDS, PubSub, RoleSet, files, alarms, UAFX) or of `RegisterFileMethod` | one at a time; other sessions wait |
+| A FileType Method of `AddFile`, `ServeFile`, a FileDirectory's files or `RegisterFileMethod` without a handler, with the `FileBackend` and `Authorize` | concurrently; the operations on one handle one at a time |
+| A Method of `RegisterSerialMethod`, `RegisterAuditedMethod` or `RegisterFileMethod` with a handler | one call of the Method at a time; another is refused with `Bad_TooManyOperations`; other sessions are served |
+| A Method of this module (push management, GDS, PubSub, RoleSet, FileDirectory, alarms, UAFX) | one at a time; other sessions wait |
 | The rest (see LIMITATIONS.md) | one at a time; other sessions wait |
 
 Guard the state these handlers share. A handler that was written for one call

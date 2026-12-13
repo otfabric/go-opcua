@@ -124,7 +124,7 @@ func (s *Server) buildPushModel() error {
 			}
 			if g.file.Method(x.name) != nil {
 				// Its audit events, also of a call that method refuses.
-				g.file.RegisterFileMethod(g.trustList, ua.NewNumericNodeID(0, mid), x.name, m.method(x.name, handlers[x.name]))
+				g.file.registerFileMethod(g.trustList, ua.NewNumericNodeID(0, mid), x.name, m.method(x.name, handlers[x.name]), methodModule)
 				continue
 			}
 			m.register(g.trustList, ua.NewNumericNodeID(0, mid), x.name, handlers[x.name])

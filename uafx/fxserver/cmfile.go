@@ -225,7 +225,7 @@ func (c *ConnectionManager) addFile() (*cmFile, error) {
 			modulemethod.RegisterAudited(c.srv, obj.ID(), n.ID(), handler, nil)
 			continue
 		}
-		f.file.RegisterFileMethod(obj.ID(), n.ID(), m.name, handler)
+		modulemethod.RegisterFile(f.file, obj.ID(), n.ID(), m.name, handler)
 	}
 	return f, nil
 }

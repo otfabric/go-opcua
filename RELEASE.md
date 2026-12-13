@@ -1,5 +1,63 @@
 # go-opcua Releases
 
+## v1.67.0
+
+**Date:** 2026-12-13
+**Previous release:** v1.66.0
+
+The FileType Methods of the files of the application (`Server.AddFile`,
+`Server.ServeFile`, the files of a FileDirectory, `FileObject.RegisterFileMethod`
+without a handler) are called while the requests of other sessions are handled,
+with their `FileBackend` and `FileConfig.Authorize`: a slow backend holds up only
+the session whose call it serves. No lock of the handle is held while the backend
+runs: each operation reserves its handle until the content returns, and a handle
+that is closed meanwhile (`CloseAll`, the end of the session, a refusal of
+`Authorize`) is closed when the operation ends, without the closer waiting for it.
+
+### Breaking
+
+- `server`: the `FileBackend`, the contents it opens and `FileConfig.Authorize`
+  may be called concurrently for the handles of different sessions; the methods
+  of the content of one handle are still called one at a time. The built-in
+  backends (`MemoryFile`, `OSFile`, `SnapshotFile`) are safe for it.
+- `server`: a handler of `FileObject.RegisterFileMethod` is called as one of
+  `Server.RegisterSerialMethod`: one call at a time while other sessions are
+  served, and another call of the Method is refused with `Bad_TooManyOperations`
+  while it runs, instead of waiting.
+- `server`: an operation of `FileObject` (Read, Write, GetPosition, SetPosition,
+  Close, CloseAndTake) on a handle that another operation uses returns
+  `Bad_TooManyOperations`. The requests of a session are handled one after the
+  other, so a client never meets it; only an application calling these methods
+  itself for the same handle at the same time does. A handle closed while
+  CloseAndTake checks what was written returns `Bad_InvalidArgument`. A handle
+  that ends while an operation uses it no longer counts at once: a new handle,
+  also one for writing, may be opened before its content is closed when the
+  operation returns.
+
+The Methods of a FileDirectory (CreateDirectory, CreateFile, Delete, MoveOrCopy)
+and those of the TrustList, PubSubConfiguration, push management and the
+ConnectionManagerConfiguration of `uafx/fxserver` are still called with the lock
+of the requests.
+
+### Tests
+
+- `TestFileMethodsOffRequests` (`server`): the Call service calls Open, Write,
+  SetPosition, GetPosition, Read and Close of a file, its backend, its contents and
+  `Authorize` without the lock of the requests.
+- `TestFileHandleBusy` (`server`): a busy handle refuses another operation, and
+  `CloseAll`, the end of the session (also one the FileObject was not told of) and
+  a refusal of `Authorize` do not close it under the operation; it is closed once
+  when the operation ends, its writes dropped only after a refusal.
+- `TestFileHandleReleasedOnFailure` (`server`): a content that panics or ends the
+  goroutine in Read or CloseAndTake does not leave its handle reserved.
+- `TestFileConcurrentSessions` (`server`): sessions open, read and close handles of
+  one file while CloseAll and the end of sessions close them; every content is
+  closed once.
+- `TestFileCloseAndTakeOvertaken`, `TestRegisterFileMethodKinds` (`server`); a file
+  Method of a module of this module is still called with the lock.
+
+---
+
 ## v1.66.0
 
 **Date:** 2026-12-12

@@ -1849,7 +1849,7 @@ type FileBackend interface {
 
 FileBackend is the content of a file that a [FileObject](#type-fileobject) serves.
 
-The methods are called from the goroutines of the requests; a backend is used by one FileObject. Errors may be ua.StatusCode values, which the Method returns; another error is Bad\_UnexpectedError (OPC 10000-20 §4.2.2, Table 4, §4.2.4, Table 6).
+The methods are called from the goroutines of the requests, without the locks of the server and concurrently for the handles of different sessions; the methods of the content of one handle are called one at a time. A handle that ends while an operation uses it (the end of its session, [FileObject.CloseAll](#func-fileobject-closeall), a refusal of Authorize) no longer counts at once: the content of a new handle may be opened, also for writing, before the content of the ended one is closed when the operation returns. A backend is used by one FileObject. Errors may be ua.StatusCode values, which the Method returns; another error is Bad\_UnexpectedError (OPC 10000-20 §4.2.2, Table 4, §4.2.4, Table 6).
 
 ### type FileConfig
 
@@ -1890,7 +1890,9 @@ type FileConfig struct {
 	// caller and the mode of the handle, before each use of a handle of
 	// Open: the user identity of the session may have changed (Part 4
 	// §5.7.3.1). One it refuses then is the result of the call, and ends
-	// the handle; what was written with it and not kept yet is dropped.
+	// the handle; what was written with it and not kept yet is dropped. It
+	// is called without the locks of the server, and may be called
+	// concurrently for different sessions.
 	Authorize func(ctx context.Context, caller *MethodCaller, mode ua.OpenFileMode) ua.StatusCode
 
 	// OnChange, if set, is called in a goroutine of its own after Open or
@@ -2105,7 +2107,7 @@ Read is the Read Method (OPC 10000-20 §4.2.4): up to length bytes from the posi
 func (f *FileObject) RegisterFileMethod(objectID, methodID *ua.NodeID, name string, handler MethodHandler)
 ```
 
-RegisterFileMethod registers the Method of FileType name of the file, for one that the caller serves itself ([Server.NewFile](#func-server-newfile)). Its handler is called as the Methods of the files of this module are: one call at a time, while the requests of other sessions wait, so it must return promptly. It reports the audit events of the Methods that write the file: Open for writing, Write, and Close of a handle that was opened for writing report an AuditUpdateMethodEventType event (Part 4 §6.5.9), also for a call that the Call service refuses. The Data of a Write is null in the event. handler is the handler of the Method; nil is that of [FileObject.Method](#func-fileobject-method).
+RegisterFileMethod registers the Method of FileType name of the file, for one that the caller serves itself ([Server.NewFile](#func-server-newfile)). handler is the handler of the Method; nil is that of [FileObject.Method](#func-fileobject-method), which is called while the requests of other sessions are handled, also concurrently for different sessions: the operations on one handle are one at a time. Another handler is called as one of [Server.RegisterSerialMethod](#func-server-registerserialmethod): one call at a time, while the requests of other sessions are handled; another call of the Method is refused with Bad\_TooManyOperations while it runs. It reports the audit events of the Methods that write the file: Open for writing, Write, and Close of a handle that was opened for writing report an AuditUpdateMethodEventType event (Part 4 §6.5.9), also for a call that the Call service refuses. The Data of a Write is null in the event.
 
 #### func (FileObject) SetPosition
 
@@ -5025,9 +5027,9 @@ WithParallelSessions sets whether the requests of different sessions are handled
 
 The [AccessController](#type-accesscontroller) and the \[Guard]s of the services are called while the requests of other sessions are handled: Read, Write, Call, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, HistoryRead, HistoryUpdate, the NodeManagement services, the MonitoredItem services and Publish. What a decision was made for (the session, its user and Roles, the permissions, the Nodes and the handler of a Method) is checked again before the operation is carried out; an operation whose decision a change overtook is refused, not decided again.
 
-A Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod) or [Server.RegisterAuditedMethod](#func-server-registerauditedmethod) is called while the requests of other sessions are handled too, one call of the Method at a time: another call of it is refused with Bad\_TooManyOperations while the handler runs.
+A Method of [Server.RegisterSerialMethod](#func-server-registerserialmethod), [Server.RegisterAuditedMethod](#func-server-registerauditedmethod) or [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod) with a handler is called while the requests of other sessions are handled too, one call of the Method at a time: another call of it is refused with Bad\_TooManyOperations while the handler runs.
 
-Some application code is still called while other sessions wait, and must return promptly: the Methods of [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod); the methods of a [NameSpace](#type-namespace) of the application that services other than Read, Write, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, AddNodes and DeleteNodes call. The value function of a Variable is called without the lock when a client reads, writes or queries the Variable, and for the ViewVersion of a View. The [SessionObserver](#type-sessionobserver) is called on a goroutine of its own.
+Some application code is still called while other sessions wait, and must return promptly: the [DirectoryBackend](#type-directorybackend) in the Methods of a [FileDirectory](#type-filedirectory) (CreateDirectory, CreateFile, Delete, MoveOrCopy); the methods of a [NameSpace](#type-namespace) of the application that services other than Read, Write, Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, AddNodes and DeleteNodes call. The Methods of a [FileObject](#type-fileobject) of the application ([Server.AddFile](#func-server-addfile), [Server.ServeFile](#func-server-servefile), the files of a FileDirectory, [FileObject.RegisterFileMethod](#func-fileobject-registerfilemethod)), with its [FileBackend](#type-filebackend) and Authorize, are called without the lock. The value function of a Variable is called without the lock when a client reads, writes or queries the Variable, and for the ViewVersion of a View. The [SessionObserver](#type-sessionobserver) is called on a goroutine of its own.
 
 WithParallelSessions(false) restores the behaviour of v1.42 and earlier: one goroutine handles the requests of every session in turn.
 
