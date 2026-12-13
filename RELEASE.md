@@ -69,6 +69,9 @@ PubSubConfiguration, push management and the ConnectionManagerConfiguration of
   deleted returns `Bad_MethodInvalid`.
 - `TestFileDirectoryCreateFileRemovesOrphan`: a created file without a
   FileObject is removed from the backend.
+- `chaos/session` `TestFileDirectoryParallel` accepts `Bad_TooManyOperations`
+  for a create, move or delete that overlaps the running one; exactly one still
+  succeeds.
 
 ---
 

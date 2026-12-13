@@ -22,7 +22,9 @@ import (
 
 // TestFileDirectoryParallel: several sessions create, move, delete, write and
 // read the same files of a file system (OPC 10000-20 §4.3). Of those that
-// create, move or delete one at the same time exactly one succeeds, the
+// create, move or delete one at the same time exactly one succeeds (one that
+// overlaps the running Method of the file system gets Bad_TooManyOperations,
+// one after it the status of the spec), the
 // address space is as the storage, and a reader gets the content of one
 // writer, whole: a file that is open for writing cannot be read (§4.2.2).
 func TestFileDirectoryParallel(t *testing.T) {
@@ -94,7 +96,7 @@ func TestFileDirectoryParallel(t *testing.T) {
 				return nil, err
 			}
 			return o.NodeID(), nil
-		}, ua.StatusBadBrowseNameDuplicated)
+		}, ua.StatusBadBrowseNameDuplicated, ua.StatusBadTooManyOperations)
 		require.Equal(t, 1, won, "CreateFile")
 
 		// Writers and readers of the file.
@@ -132,14 +134,14 @@ func TestFileDirectoryParallel(t *testing.T) {
 
 		won, moved := race("MoveOrCopy", func(i int) (*ua.NodeID, error) {
 			return dirs[i].MoveOrCopy(ctx, file, setup, false, fmt.Sprintf("moved%d", r))
-		}, ua.StatusBadNotFound, ua.StatusBadBrowseNameDuplicated)
+		}, ua.StatusBadNotFound, ua.StatusBadBrowseNameDuplicated, ua.StatusBadTooManyOperations)
 		require.Equal(t, 1, won, "MoveOrCopy")
 
 		// Everything open on the file is closed: it can be deleted.
 		if r%2 == 0 {
 			won, _ = race("Delete", func(i int) (*ua.NodeID, error) {
 				return nil, dirs[i].Directory(setup).Delete(ctx, moved)
-			}, ua.StatusBadNotFound)
+			}, ua.StatusBadNotFound, ua.StatusBadTooManyOperations)
 			require.Equal(t, 1, won, "Delete")
 		}
 
