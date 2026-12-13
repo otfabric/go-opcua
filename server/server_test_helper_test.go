@@ -79,7 +79,7 @@ func newTestServer() *Server {
 		}
 		ns0.m[k] = c
 	}
-	s.namespaces = []NameSpace{ns0}
+	s.namespaces, s.nsURIs = []NameSpace{ns0}, []string{ns0.Name()}
 	s.publishNamespaces()
 
 	// initHandlers is normally called by Start().

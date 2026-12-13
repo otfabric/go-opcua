@@ -41,12 +41,7 @@ func NamespacesNode(s *Server) *Node {
 		},
 		nil,
 		func() *ua.DataValue {
-			n := s.Namespaces()
-			ns := make([]string, len(n))
-			for i := range ns {
-				ns[i] = n[i].Name()
-			}
-			return DataValueFromValue(ns)
+			return DataValueFromValue(s.NamespaceURIs())
 		},
 	)
 }

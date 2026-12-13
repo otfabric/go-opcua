@@ -140,9 +140,9 @@ func localNamespace(srv *server.Server) error {
 	if uri == "" {
 		return fmt.Errorf("%w: the server has no ApplicationUri to name namespace 1, the namespace of the local server (Part 81 §14.2, Part 5 §6.3.1): set server.ApplicationURI", ErrModel)
 	}
-	nss := srv.Namespaces()
+	nss := srv.NamespaceURIs()
 	if len(nss) > 1 {
-		if got := nss[1].Name(); got != uri {
+		if got := nss[1]; got != uri {
 			return fmt.Errorf("%w: namespace 1 of the server is %s, not its ApplicationUri %s (Part 81 §14.2, Part 5 §6.3.1)", ErrModel, got, uri)
 		}
 		return nil
@@ -258,8 +258,8 @@ func ImportNodeSet(srv *server.Server, data []byte) error {
 // lookup returns the index of the namespace uri on srv.
 func lookup(srv *server.Server, uri string) (uint16, bool) {
 	var idx uint16 // a server has at most 65536 namespaces
-	for _, ns := range srv.Namespaces() {
-		if ns.Name() == uri {
+	for _, name := range srv.NamespaceURIs() {
+		if name == uri {
 			return idx, true
 		}
 		idx++

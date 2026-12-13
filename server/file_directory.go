@@ -64,6 +64,11 @@ type FileDirectoryConfig struct {
 // interpretation). A file that Delete or MoveOrCopy deletes, moves or
 // copies, or that CreateFile with requestFileOpen created and has not
 // opened yet, is not opened meanwhile: its Open returns Bad_InvalidState.
+// The nodes of the directories and files are added to and deleted from
+// their NameSpace, and the handles of a deleted file closed, without the
+// lock of the directory, and a NameSpace of the application without the
+// lock of the request as well. A Method called while AddFileDirectory
+// builds the directory returns Bad_TooManyOperations.
 type FileDirectory struct {
 	s    *Server
 	cfg  FileDirectoryConfig
@@ -73,7 +78,9 @@ type FileDirectory struct {
 	mu   sync.Mutex
 	root *dirEntry
 	byID map[string]*dirEntry
-	// busy: a Method of a directory runs; the entries change only then.
+	// busy: a Method of a directory runs, or AddFileDirectory builds it;
+	// the entries change only then. That one writer reads them without mu
+	// and changes them under it.
 	busy bool
 }
 
@@ -118,20 +125,27 @@ func (s *Server) AddFileDirectory(parent, nodeID *ua.NodeID, name *ua.QualifiedN
 	if err != nil {
 		return nil, err
 	}
-	d := &FileDirectory{s: s, cfg: cfg, ns: ns, base: childIdentifier(nodeID), byID: map[string]*dirEntry{}}
+	// The directory is reserved while it is built: a Method of it called
+	// meanwhile is refused with Bad_TooManyOperations (serial).
+	d := &FileDirectory{s: s, cfg: cfg, ns: ns, base: childIdentifier(nodeID), byID: map[string]*dirEntry{}, busy: true}
 	es, err := d.scan("")
 	if err != nil {
 		return nil, fmt.Errorf("server: AddFileDirectory: %w", err)
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	ctx := context.Background()
 	d.root = &dirEntry{dir: true, children: map[string]*dirEntry{}}
 	d.addDirNodes(d.root, p, nodeID, name, id.HasComponent)
+	d.mu.Lock()
 	d.byID[nodeID.String()] = d.root
-	if err := d.buildLocked(d.root, es); err != nil {
-		d.removeLocked(d.root)
+	d.mu.Unlock()
+	if err := d.build(ctx, d.root, es); err != nil {
+		d.remove(ctx, d.root)
+		p.RemoveRef(ua.NewExpandedNodeID(nodeID, "", 0), ua.NewNumericNodeID(0, id.HasComponent), true)
 		return nil, fmt.Errorf("server: AddFileDirectory: %w", err)
 	}
+	d.mu.Lock()
+	d.busy = false
+	d.mu.Unlock()
 	return d, nil
 }
 
@@ -190,28 +204,29 @@ func (d *FileDirectory) scan(p string) ([]scanned, error) {
 	return out, nil
 }
 
-// buildLocked adds the nodes of what scan found below a directory.
-func (d *FileDirectory) buildLocked(dir *dirEntry, es []scanned) error {
+// build adds the nodes of what scan found below a directory. It is called by
+// the one writer of the entries (see FileDirectory).
+func (d *FileDirectory) build(ctx context.Context, dir *dirEntry, es []scanned) error {
 	for _, e := range es {
-		if d.takenLocked(dir, e.name) {
+		if d.taken(ctx, dir, e.name) {
 			d.s.cfg.logger.Warn("file directory: the NodeIds of an entry are those of other nodes", "directory", d.base, "path", childPath(dir, e.name))
 			continue
 		}
-		if _, err := d.addScannedLocked(dir, e); err != nil {
+		if _, err := d.addScanned(ctx, dir, e); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// addScannedLocked adds the nodes of a directory or file scan found, and of
-// what is below it.
-func (d *FileDirectory) addScannedLocked(dir *dirEntry, e scanned) (*dirEntry, error) {
+// addScanned adds the nodes of a directory or file scan found, and of what is
+// below it.
+func (d *FileDirectory) addScanned(ctx context.Context, dir *dirEntry, e scanned) (*dirEntry, error) {
 	if !e.dir {
-		return d.addFileLocked(dir, e.name, e.file)
+		return d.addFile(ctx, dir, e.name, e.file, false)
 	}
-	c := d.addDirLocked(dir, e.name)
-	return c, d.buildLocked(c, e.children)
+	c := d.addDir(ctx, dir, e.name)
+	return c, d.build(ctx, c, e.children)
 }
 
 // joinPath returns the path of the entry name of the directory p.
@@ -245,25 +260,30 @@ var entryChildren = func() map[string]bool {
 	return names
 }()
 
-// takenLocked reports whether the nodes of an entry name of dir would have the
+// taken reports whether the nodes of an entry name of dir would have the
 // NodeIds of other nodes: of the application, or of another entry, as "a.Open"
-// has that of the Method Open of "a".
-func (d *FileDirectory) takenLocked(dir *dirEntry, name string) bool {
+// has that of the Method Open of "a". The NameSpace of the NodeIds is asked
+// without the lock of the request when it is one of the application.
+func (d *FileDirectory) taken(ctx context.Context, dir *dirEntry, name string) bool {
 	for i := range len(name) {
 		if name[i] == '.' && dir.children[name[:i]] != nil && entryChildren[name[i+1:]] {
 			return true
 		}
 	}
-	nid := d.entryID(dir, name)
-	if d.s.Node(nid) != nil {
-		return true
-	}
 	for c := range entryChildren {
-		if dir.children[name+"."+c] != nil || d.s.Node(childPropertyID(nid, c)) != nil {
+		if dir.children[name+"."+c] != nil {
 			return true
 		}
 	}
-	return false
+	nid := d.entryID(dir, name)
+	taken := false
+	d.s.outsideSpaces(ctx, func(context.Context) {
+		taken = d.s.Node(nid) != nil
+		for c := range entryChildren {
+			taken = taken || d.s.Node(childPropertyID(nid, c)) != nil
+		}
+	})
+	return taken
 }
 
 // newEntry returns the entry name of dir, with its NodeId and BrowseName.
@@ -272,23 +292,27 @@ func (d *FileDirectory) newEntry(dir *dirEntry, name string, isDir bool) (*dirEn
 	return e, d.entryID(dir, name), &ua.QualifiedName{NamespaceIndex: dir.id().Namespace(), Name: name}
 }
 
-// linkLocked adds e to its directory.
-func (d *FileDirectory) linkLocked(e *dirEntry) {
+// link adds e to its directory.
+func (d *FileDirectory) link(e *dirEntry) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	e.parent.children[e.name()] = e
 	d.byID[e.id().String()] = e
 }
 
-// addDirLocked adds the nodes of a directory of the backend.
-func (d *FileDirectory) addDirLocked(dir *dirEntry, name string) *dirEntry {
+// addDir adds the nodes of a directory of the backend.
+func (d *FileDirectory) addDir(ctx context.Context, dir *dirEntry, name string) *dirEntry {
 	e, nid, bn := d.newEntry(dir, name, true)
 	e.children = map[string]*dirEntry{}
-	d.addDirNodes(e, d.s.Node(dir.id()), nid, bn, id.Organizes)
-	d.linkLocked(e)
+	d.s.outsideSpaces(ctx, func(context.Context) { d.addDirNodes(e, d.s.Node(dir.id()), nid, bn, id.Organizes) })
+	d.link(e)
 	return e
 }
 
-// addFileLocked adds the nodes of a file of the backend, whose content is fb.
-func (d *FileDirectory) addFileLocked(dir *dirEntry, name string, fb FileBackend) (*dirEntry, error) {
+// addFile adds the nodes of a file of the backend, whose content is fb; a
+// file held is held before its nodes are added, so that no other session
+// opens it before its creator.
+func (d *FileDirectory) addFile(ctx context.Context, dir *dirEntry, name string, fb FileBackend, held bool) (*dirEntry, error) {
 	e, nid, bn := d.newEntry(dir, name, false)
 	cfg := d.cfg.File
 	cfg.Backend = fb
@@ -296,14 +320,19 @@ func (d *FileDirectory) addFileLocked(dir *dirEntry, name string, fb FileBackend
 	if err != nil {
 		return nil, err
 	}
-	e.file = f
-	e.nodes = d.s.addFileNodes(f, d.ns, d.s.Node(dir.id()), nid, bn, id.Organizes)
-	for _, n := range e.nodes[1:] {
-		if mn := d.s.Node(n); mn != nil && mn.NodeClass() == ua.NodeClassMethod {
-			e.methods = append(e.methods, n)
-		}
+	if held {
+		f.hold()
 	}
-	d.linkLocked(e)
+	e.file = f
+	d.s.outsideSpaces(ctx, func(context.Context) {
+		e.nodes = d.s.addFileNodes(f, d.ns, d.s.Node(dir.id()), nid, bn, id.Organizes)
+		for _, n := range e.nodes[1:] {
+			if mn := d.s.Node(n); mn != nil && mn.NodeClass() == ua.NodeClassMethod {
+				e.methods = append(e.methods, n)
+			}
+		}
+	})
+	d.link(e)
 	return e, nil
 }
 
@@ -325,30 +354,62 @@ func (d *FileDirectory) addDirNodes(e *dirEntry, parent *Node, nid *ua.NodeID, n
 	}
 }
 
-// removeLocked removes the nodes of an entry and of all below it.
-func (d *FileDirectory) removeLocked(e *dirEntry) {
+// remove removes the nodes of an entry and of all below it: the entries
+// under the lock of the directory; then, without it, the handlers of their
+// Methods, the handles of their files (whose FileBackend is called without
+// the lock of the request) and their nodes.
+func (d *FileDirectory) remove(ctx context.Context, e *dirEntry) {
+	var gone []*dirEntry
+	d.mu.Lock()
+	d.unlinkLocked(e, &gone)
+	d.mu.Unlock()
+	for _, x := range gone {
+		for _, m := range x.methods {
+			d.s.unregisterMethod(x.id(), m)
+		}
+	}
+	outside(ctx, func(context.Context) {
+		for _, x := range gone {
+			if x.file != nil {
+				x.file.CloseAll()
+			}
+		}
+	})
+	d.s.outsideSpaces(ctx, func(context.Context) {
+		for _, x := range gone {
+			d.removeNodes(x)
+		}
+	})
+}
+
+// unlinkLocked removes e and all below it from the entries, those below
+// first, and appends them to gone. d.mu is held.
+func (d *FileDirectory) unlinkLocked(e *dirEntry, gone *[]*dirEntry) {
 	for _, c := range e.children {
-		d.removeLocked(c)
+		d.unlinkLocked(c, gone)
 	}
+	if e.parent != nil {
+		delete(e.parent.children, e.name())
+	}
+	delete(d.byID, e.id().String())
+	e.gone = true
+	*gone = append(*gone, e)
+}
+
+// removeNodes removes the nodes of an entry that unlinkLocked removed.
+func (d *FileDirectory) removeNodes(e *dirEntry) {
 	obj := e.id()
-	for _, m := range e.methods {
-		d.s.unregisterMethod(obj, m)
-	}
 	if e.file != nil {
-		e.file.CloseAll()
 		d.s.files.remove(e.file)
 	}
 	if e.parent != nil {
 		if p := d.s.Node(e.parent.id()); p != nil {
 			p.RemoveRef(ua.NewExpandedNodeID(obj, "", 0), ua.NewNumericNodeID(0, id.Organizes), true)
 		}
-		delete(e.parent.children, e.name())
 	}
 	for i := len(e.nodes) - 1; i >= 0; i-- {
 		_ = d.ns.DeleteNode(e.nodes[i]) // a node the directory added
 	}
-	delete(d.byID, obj.String())
-	e.gone = true
 }
 
 // serial makes h, a Method of the directory e, the one Method of the
@@ -466,30 +527,23 @@ func (d *FileDirectory) authorize(ctx context.Context, op, p string) ua.StatusCo
 	return authorizedBy(ctx, op, decided(d.cfg.Authorize(ctx, c.clone(), op, p)))
 }
 
-// checkNameLocked checks a name for a new entry of dir, the argument of m:
+// checkName checks a name for a new entry of dir, the argument of m:
 // "A directory with the name already exists" or a file is
 // Bad_BrowseNameDuplicated (OPC 10000-20 §4.3.3, §4.3.4: the name is the
 // BrowseName of the Object, which is unique among those dir Organizes). One
 // whose nodes would have the NodeIds of others is Bad_InvalidArgument
-// (library interpretation).
-func (d *FileDirectory) checkNameLocked(ctx context.Context, m *uamethod.Method, argument string, dir *dirEntry, name string) ua.StatusCode {
+// (library interpretation). It is called by the one writer of the entries.
+func (d *FileDirectory) checkName(ctx context.Context, m *uamethod.Method, argument string, dir *dirEntry, name string) ua.StatusCode {
 	if sc := validName(name); sc != ua.StatusOK {
 		return methodargs.OutOfRange(ctx, sc, m, argument)
 	}
 	if _, ok := dir.children[name]; ok {
 		return ua.StatusBadBrowseNameDuplicated
 	}
-	if d.takenLocked(dir, name) {
+	if d.taken(ctx, dir, name) {
 		return methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, m, argument)
 	}
 	return ua.StatusOK
-}
-
-// checkName is checkNameLocked with the lock of the directory.
-func (d *FileDirectory) checkName(ctx context.Context, m *uamethod.Method, argument string, dir *dirEntry, name string) ua.StatusCode {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.checkNameLocked(ctx, m, argument, dir, name)
 }
 
 // createDirectory is CreateDirectory (OPC 10000-20 §4.3.3).
@@ -513,9 +567,7 @@ func (d *FileDirectory) createDirectory(dir *dirEntry) MethodHandler {
 		if sc != ua.StatusOK {
 			return nil, sc
 		}
-		d.mu.Lock()
-		e := d.addDirLocked(dir, in.DirectoryName)
-		d.mu.Unlock()
+		e := d.addDir(ctx, dir, in.DirectoryName)
 		return (&uamethod.FileDirectoryTypeCreateDirectoryOutput{DirectoryNodeID: e.id()}).Pack(), ua.StatusOK
 	}
 }
@@ -548,13 +600,8 @@ func (d *FileDirectory) createFile(dir *dirEntry) MethodHandler {
 		if sc != ua.StatusOK {
 			return nil, sc
 		}
-		d.mu.Lock()
-		e, err := d.addFileLocked(dir, in.FileName, fb)
-		if err == nil && in.RequestFileOpen {
-			// No other session opens the file before its creator does.
-			e.file.hold()
-		}
-		d.mu.Unlock()
+		// No other session opens the file before its creator does.
+		e, err := d.addFile(ctx, dir, in.FileName, fb, in.RequestFileOpen)
 		if err != nil {
 			outside(ctx, func(context.Context) { _ = d.cfg.Backend.Remove(p) }) // the error is that of the file
 			return nil, dirStatus(err)
@@ -628,9 +675,7 @@ func (d *FileDirectory) delete(dir *dirEntry) MethodHandler {
 		if sc != ua.StatusOK {
 			return nil, sc
 		}
-		d.mu.Lock()
-		d.removeLocked(e)
-		d.mu.Unlock()
+		d.remove(ctx, e)
 		return nil, ua.StatusOK
 	}
 }
@@ -675,10 +720,6 @@ func (d *FileDirectory) moveOrCopyLocked(ctx context.Context, dir *dirEntry, in 
 	if !ok {
 		return nil, nil, "", nil, ua.StatusBadInvalidState
 	}
-	if sc := d.checkNameLocked(ctx, uamethod.FileDirectoryTypeMoveOrCopy, "NewName", target, name); sc != ua.StatusOK {
-		release()
-		return nil, nil, "", nil, sc
-	}
 	return e, target, name, release, ua.StatusOK
 }
 
@@ -701,6 +742,9 @@ func (d *FileDirectory) moveOrCopy(dir *dirEntry) MethodHandler {
 			return nil, sc
 		}
 		defer release()
+		if sc := d.checkName(ctx, uamethod.FileDirectoryTypeMoveOrCopy, "NewName", target, name); sc != ua.StatusOK {
+			return nil, sc
+		}
 		to := childPath(target, name)
 		n := scanned{name: name, dir: e.dir}
 		var scanErr error
@@ -727,12 +771,11 @@ func (d *FileDirectory) moveOrCopy(dir *dirEntry) MethodHandler {
 		if sc != ua.StatusOK {
 			return nil, sc
 		}
-		d.mu.Lock()
-		defer d.mu.Unlock()
+		// The target is there before a moved source is gone.
+		c, err := d.addScanned(ctx, target, n)
 		if !in.CreateCopy {
-			d.removeLocked(e)
+			d.remove(ctx, e)
 		}
-		c, err := d.addScannedLocked(target, n)
 		if err == nil {
 			err = scanErr
 		}

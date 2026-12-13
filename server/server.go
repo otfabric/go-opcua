@@ -93,6 +93,20 @@ type Server struct {
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
 	nsView atomic.Pointer[[]NameSpace]
+	// nsURIs are the names of namespaces, asked of each NameSpace once,
+	// when it is added, without a lock of the server; uriView is them for
+	// readers that do not take mu. They change with namespaces.
+	nsURIs  []string
+	uriView atomic.Pointer[[]string]
+	// nsAdding is set while a NameSpace is asked for its name and given its
+	// index without mu: an addition waits on nsAdded (whose lock is mu) for
+	// the one before it, so that the index it was given stays its own.
+	nsAdding bool
+	nsAdded  *sync.Cond
+	// namespacesPlanned, when set, is called by a NodeSet import once it
+	// has planned the indexes of the namespaces of the document: a test
+	// adds namespaces there, as a program may meanwhile.
+	namespacesPlanned func()
 	// appSpaces is set once a NameSpace of the application is added: the
 	// checks of access then ask it for Nodes (outsideAccess).
 	appSpaces atomic.Bool
@@ -614,8 +628,9 @@ func New(opts ...Option) (*Server, error) {
 		eventItems:       newEventItemRegistry(),
 		alarms:           newAlarmManager(),
 		namespaces: []NameSpace{
-			NewNameSpace("http://opcfoundation.org/UA/"), // ns:0
+			NewNameSpace(uaNamespaceURI), // ns:0
 		},
+		nsURIs: []string{uaNamespaceURI},
 		status: &ua.ServerStatusDataType{
 			StartTime:   time.Now(),
 			CurrentTime: time.Now(),
@@ -838,6 +853,27 @@ func (s *Server) Namespaces() []NameSpace {
 	return s.namespaces
 }
 
+// NamespaceURIs returns the NamespaceArray of the server: the name of each
+// namespace, by its index, as its NameSpace gave it when it was added. It
+// calls no NameSpace.
+func (s *Server) NamespaceURIs() []string {
+	v := s.uriView.Load()
+	if v == nil {
+		return nil
+	}
+	return slices.Clone(*v)
+}
+
+// namespaceURI returns the name of the namespace idx, as its NameSpace gave
+// it when it was added, and whether there is one.
+func (s *Server) namespaceURI(idx int) (string, bool) {
+	v := s.uriView.Load()
+	if v == nil || idx < 0 || idx >= len(*v) {
+		return "", false
+	}
+	return (*v)[idx], true
+}
+
 // ChangeNotification tells the server that the Value of the node n changed:
 // the MonitoredItems of it sample it. It is how a value from a data source (a
 // [ValueFunc], [Node.SetValueFunc]) reaches the MonitoredItems.
@@ -966,22 +1002,49 @@ func (s *Server) AddNamespace(ns NameSpace) int {
 }
 
 // addNamespace is AddNamespace without the notification of the change; it
-// reports whether ns was added.
+// reports whether ns was added. The NameSpace is asked for its name, given
+// its index and asked for it without a lock of the server; one addition is
+// made at a time (nsAdding), so that the index it was given is its own.
 func (s *Server) addNamespace(ns NameSpace) (int, bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	if s.nsAdded == nil {
+		s.nsAdded = sync.NewCond(&s.mu)
+	}
+	for s.nsAdding {
+		s.nsAdded.Wait()
+	}
 	if idx := slices.Index(s.namespaces, ns); idx >= 0 {
+		s.mu.Unlock()
 		return idx, false
 	}
-	if len(s.namespaces) >= maxNamespaces {
+	idx := len(s.namespaces)
+	full := idx >= maxNamespaces
+	s.nsAdding = !full
+	s.mu.Unlock()
+	if full {
 		s.cfg.logger.Error("server: too many namespaces, namespace not added", "name", ns.Name(), "max", maxNamespaces)
 		return -1, false
 	}
-	ns.SetID(uint16(len(s.namespaces)))
+	added := false
+	defer func() {
+		if !added { // the NameSpace panicked or ended the goroutine
+			s.mu.Lock()
+			s.nsAdding = false
+			s.nsAdded.Broadcast()
+			s.mu.Unlock()
+		}
+	}()
+	name := ns.Name()
+	ns.SetID(uint16(idx))
+
+	s.mu.Lock()
+	s.nsAdding, added = false, true
+	s.nsAdded.Broadcast()
 	if !ownNamespace(ns) {
 		s.appSpaces.Store(true)
 	}
 	s.namespaces = append(slices.Clip(s.namespaces), ns)
+	s.nsURIs = append(slices.Clip(s.nsURIs), name)
 	s.publishNamespaces()
 	s.raiseUrisVersion()
 
@@ -991,12 +1054,13 @@ func (s *Server) addNamespace(ns NameSpace) (int, bool) {
 	if nns, ok := ns.(*NodeNameSpace); ok && nns.srv == nil {
 		nns.srv = s
 	}
+	s.mu.Unlock()
 
+	// A NameSpace that keeps the index 0 is reported at 0.
 	if ns.ID() == 0 {
 		return 0, true
 	}
-
-	return len(s.namespaces) - 1, true
+	return idx, true
 }
 
 func (s *Server) Endpoints() []*ua.EndpointDescription {
@@ -1770,6 +1834,8 @@ func (s *Server) certificateTokenPolicy() string {
 func (s *Server) publishNamespaces() {
 	view := s.namespaces
 	s.nsView.Store(&view)
+	uris := s.nsURIs
+	s.uriView.Store(&uris)
 	nodeIncarnations.Add(1) // the Nodes of a NodeId may be others now
 	s.noteTypes()
 }

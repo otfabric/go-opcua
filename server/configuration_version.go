@@ -66,11 +66,14 @@ func (s *Server) startConfigurationVersion(idx uint16, obj *Node) {
 // constantChanged changes the ConfigurationVersion of the namespace of n, a
 // Variable with the Constant bit whose Value changed.
 func (s *Server) constantChanged(n *Node) {
-	ns, ok := n.nodeNamespace()
+	if _, ok := n.nodeNamespace(); !ok {
+		return
+	}
+	uri, ok := s.namespaceURI(int(n.ID().Namespace()))
 	if !ok {
 		return
 	}
-	obj := s.namespaceMetadataNode(ns.Name())
+	obj := s.namespaceMetadataNode(uri)
 	if obj == nil {
 		return
 	}

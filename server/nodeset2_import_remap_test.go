@@ -140,13 +140,7 @@ func TestImportNodeSetXML_RemapErrors(t *testing.T) {
 // take a new namespace.
 func TestNamespaceIndex_Full(t *testing.T) {
 	srv := newTestServer()
-	filler := NewNameSpace("urn:test:filler")
-	srv.mu.Lock()
-	for len(srv.namespaces) < maxNamespaces {
-		srv.namespaces = append(srv.namespaces, filler)
-	}
-	srv.publishNamespaces()
-	srv.mu.Unlock()
+	fillNamespaces(srv, maxNamespaces)
 
 	idx, err := srv.namespaceIndex("urn:test:filler")
 	require.NoError(t, err)
@@ -155,6 +149,19 @@ func TestNamespaceIndex_Full(t *testing.T) {
 	require.ErrorContains(t, err, "no namespace index left")
 	_, err = srv.addNamespaces([]string{"urn:test:filler", "urn:test:new"})
 	require.ErrorContains(t, err, "no namespace index left")
+}
+
+// fillNamespaces gives srv n namespaces, the new ones the same NameSpace
+// "urn:test:filler".
+func fillNamespaces(srv *Server, n int) {
+	filler := NewNameSpace("urn:test:filler")
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	for len(srv.namespaces) < n {
+		srv.namespaces = append(srv.namespaces, filler)
+		srv.nsURIs = append(srv.nsURIs, filler.Name())
+	}
+	srv.publishNamespaces()
 }
 
 // observedNames is a NameSpace of an application that sees what an import asks
@@ -183,42 +190,37 @@ func (o *observedNames) AddNode(n *Node) *Node {
 func TestImportNodeSetXML_NamespaceAddedMeanwhile(t *testing.T) {
 	srv := newTestServer()
 	var meanwhile *NodeNameSpace
-	srv.AddNamespace(&observedNames{NodeNameSpace: NewNameSpace(""), name: func(call int) string {
-		if call == 3 { // planNamespaces has looked for both
+	o := &observedNames{NodeNameSpace: NewNameSpace(""), name: func(int) string { return "urn:test:observed" }}
+	srv.AddNamespace(o)
+	srv.namespacesPlanned = func() {
+		if meanwhile == nil {
 			meanwhile = NewNodeNameSpace(srv, "urn:test:meanwhile")
 		}
-		return "urn:test:observed"
-	}})
+	}
 	require.NoError(t, srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:doc")))
 	require.Equal(t, uint16(2), meanwhile.ID())
 	require.Nil(t, srv.Node(ua.NewNumericNodeID(2, 7001)))
 	require.NotNil(t, srv.Node(ua.NewNumericNodeID(3, 7001)))
 	require.Equal(t, "urn:test:doc", srv.Namespaces()[3].Name())
+	// The NameSpace of the application was asked for its name once, when it
+	// was added: the import looks up the names the server keeps.
+	require.Equal(t, 1, o.names)
 
-	// One with the URI of the document: the first is that of the URI.
+	// A NameSpace whose name changes after it was added keeps the first.
 	srv.AddNamespace(&observedNames{NodeNameSpace: NewNameSpace(""), name: func(call int) string {
-		return map[bool]string{true: "urn:test:same", false: ""}[call > 1]
+		return map[bool]string{true: "urn:test:later", false: "urn:test:first"}[call > 1]
 	}})
-	idx, err := srv.namespaceIndex("urn:test:same")
+	idx, err := srv.namespaceIndex("urn:test:first")
 	require.NoError(t, err)
 	require.Equal(t, uint16(4), idx)
+	require.Equal(t, "urn:test:first", srv.NamespaceURIs()[4])
 }
 
 // TestImportNodeSetXML_FullMeanwhile: the program takes the last index.
 func TestImportNodeSetXML_FullMeanwhile(t *testing.T) {
 	srv := newTestServer()
-	filler := NewNameSpace("urn:test:filler")
-	srv.AddNamespace(&observedNames{NodeNameSpace: NewNameSpace(""), name: func(call int) string {
-		if call == 3 {
-			srv.mu.Lock()
-			defer srv.mu.Unlock()
-			for len(srv.namespaces) < maxNamespaces {
-				srv.namespaces = append(srv.namespaces, filler)
-			}
-			srv.publishNamespaces()
-		}
-		return "urn:test:observed"
-	}})
+	srv.AddNamespace(&observedNames{NodeNameSpace: NewNameSpace(""), name: func(int) string { return "urn:test:observed" }})
+	srv.namespacesPlanned = func() { fillNamespaces(srv, maxNamespaces) }
 	require.ErrorContains(t, srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:doc")), "no namespace index left")
 	require.Nil(t, srv.Node(ua.NewNumericNodeID(1, 7000)))
 }

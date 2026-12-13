@@ -147,7 +147,7 @@ func (s *Server) BuildPubSubModel() error {
 // once.
 func (s *Server) pubsubNamespace() *NodeNameSpace {
 	for _, x := range s.Namespaces() {
-		if ns, ok := x.(*NodeNameSpace); ok && x.Name() == PubSubNamespaceURI {
+		if ns, ok := x.(*NodeNameSpace); ok && ns.Name() == PubSubNamespaceURI {
 			return ns
 		}
 	}

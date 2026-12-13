@@ -139,8 +139,8 @@ func (s *Server) protectedNode(n *Node, x *nodeset.Node) bool {
 // namespaceOfFoundation reports whether the namespace idx is namespace 0 or a
 // model of the OPC Foundation.
 func (s *Server) namespaceOfFoundation(idx uint16) bool {
-	ns, err := s.Namespace(int(idx))
-	return err != nil || strings.HasPrefix(ns.Name(), uaNamespaceURI)
+	uri, ok := s.namespaceURI(int(idx))
+	return !ok || strings.HasPrefix(uri, uaNamespaceURI)
 }
 
 // ofTypeDefinition reports whether n is a type or a Node that a type has by

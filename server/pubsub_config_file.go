@@ -179,10 +179,7 @@ func encryptedOnly(f pubsubHandler) pubsubHandler {
 // the SKS, in a UABinaryFileDataType.
 func (f *configFile) content() ([]byte, error) {
 	cfg := f.m.rt.StandingConfiguration()
-	var uris []string
-	for _, ns := range f.m.s.Namespaces() {
-		uris = append(uris, ns.Name())
-	}
+	uris := f.m.s.NamespaceURIs()
 	body := &ua.PubSubConfiguration2DataType{
 		PublishedDataSets: cfg.PublishedDataSets,
 		Connections:       cfg.Connections,

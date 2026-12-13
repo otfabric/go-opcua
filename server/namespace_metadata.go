@@ -471,7 +471,7 @@ func (s *Server) publishNamespaceMetadata(idx uint16, m *nodeset.Model) {
 	if err != nil {
 		return
 	}
-	uri := ns.Name()
+	uri, _ := s.namespaceURI(int(idx))
 	obj := s.namespaceMetadataNode(uri)
 	if obj == nil {
 		obj = s.createNamespaceMetadata(ns)

@@ -140,12 +140,7 @@ func openLogStore(o *LogOptions, namespace string, srv *server.Server, log *call
 
 // namespaceArray returns the NamespaceArray of srv.
 func namespaceArray(srv *server.Server) []string {
-	nss := srv.Namespaces()
-	out := make([]string, len(nss))
-	for i, n := range nss {
-		out[i] = n.Name()
-	}
-	return out
+	return srv.NamespaceURIs()
 }
 
 // storeKey is the key of the record seq of l.

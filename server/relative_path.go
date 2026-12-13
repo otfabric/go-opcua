@@ -388,11 +388,11 @@ func (s *Server) absolute(e *ua.ExpandedNodeID) *ua.ExpandedNodeID {
 	if e.NamespaceURI != "" {
 		return e
 	}
-	ns, err := s.Namespace(int(e.NodeID.Namespace()))
-	if err != nil {
+	uri, ok := s.namespaceURI(int(e.NodeID.Namespace()))
+	if !ok {
 		return e
 	}
-	return ua.NewExpandedNodeID(nodeIDIn(e.NodeID, 0), ns.Name(), e.ServerIndex)
+	return ua.NewExpandedNodeID(nodeIDIn(e.NodeID, 0), uri, e.ServerIndex)
 }
 
 // canonical returns absolute, always with the NamespaceIndex 0: "If it is

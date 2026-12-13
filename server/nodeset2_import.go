@@ -61,6 +61,9 @@ func (s *Server) importNodeSetXML(data []byte) error {
 	if err != nil {
 		return err
 	}
+	if s.namespacesPlanned != nil {
+		s.namespacesPlanned()
+	}
 	if identity {
 		// The program may have added a namespace since.
 		if identity, err = s.addNamespaces(nodes.NamespaceURIs); err != nil {
@@ -81,8 +84,8 @@ func (s *Server) importNodeSetXML(data []byte) error {
 // namespaceLookup returns the index of the first namespace of the server
 // named uri.
 func (s *Server) namespaceLookup(uri string) (uint16, bool) {
-	for i, ns := range s.Namespaces() {
-		if ns.Name() == uri {
+	for i, name := range s.NamespaceURIs() {
+		if name == uri {
 			return uint16(i), true // a server has at most maxNamespaces
 		}
 	}

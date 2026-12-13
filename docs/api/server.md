@@ -1932,7 +1932,9 @@ type FileDirectory struct {
 
 	// the identifier of the root
 
-	// busy: a Method of a directory runs; the entries change only then.
+	// busy: a Method of a directory runs, or AddFileDirectory builds it;
+	// the entries change only then. That one writer reads them without mu
+	// and changes them under it.
 
 }
 ```
@@ -1941,7 +1943,7 @@ FileDirectory is a file system of OPC 10000-20 §4.3: a FileDirectoryType Object
 
 The children of a directory have string NodeIds in the namespace of the root: "\<root>/\<path>" where \<root> is the identifier of the root (see [Node.SetMethodArguments](#func-node-setmethodarguments)) and \<path> the slash-separated names; a moved object gets the NodeId of its new path, which MoveOrCopy returns ("Even if the Object is moved, the Server may return a new NodeId", §4.3.6).
 
-The Methods of the directories call the [DirectoryBackend](#type-directorybackend), Authorize and, for CreateFile with requestFileOpen, the Open of the new file without the server's locks, so that the requests of other sessions are served meanwhile. One Method of a FileDirectory runs at a time: a call while another one runs returns Bad\_TooManyOperations (library interpretation). A file that Delete or MoveOrCopy deletes, moves or copies, or that CreateFile with requestFileOpen created and has not opened yet, is not opened meanwhile: its Open returns Bad\_InvalidState.
+The Methods of the directories call the [DirectoryBackend](#type-directorybackend), Authorize and, for CreateFile with requestFileOpen, the Open of the new file without the server's locks, so that the requests of other sessions are served meanwhile. One Method of a FileDirectory runs at a time: a call while another one runs returns Bad\_TooManyOperations (library interpretation). A file that Delete or MoveOrCopy deletes, moves or copies, or that CreateFile with requestFileOpen created and has not opened yet, is not opened meanwhile: its Open returns Bad\_InvalidState. The nodes of the directories and files are added to and deleted from their NameSpace, and the handles of a deleted file closed, without the lock of the directory, and a NameSpace of the application without the lock of the request as well. A Method called while AddFileDirectory builds the directory returns Bad\_TooManyOperations.
 
 #### func (FileDirectory) Lookup
 
@@ -3489,6 +3491,8 @@ MulticastServerName sets the mDNS server name. The service instance is announced
 ```go
 type NameSpace interface {
 	// Name of the namespace.  Per the standard it should be an URI.
+	// AddNamespace asks for it once, without a lock of the server, and the
+	// server keeps it (Server.NamespaceURIs): it does not change after.
 	Name() string
 
 	// This function should create a new node
@@ -3513,7 +3517,9 @@ type NameSpace interface {
 	Browse(req *ua.BrowseDescription) *ua.BrowseResult
 
 	// ID and SetID are the namespace ID number of this namespace.  When you add it to the server
-	// with srv.AddNamespace(xxx) it will set these for you.
+	// with srv.AddNamespace(xxx) it will set these for you, without a lock of
+	// the server; another AddNamespace waits meanwhile, so these must not
+	// call AddNamespace.
 	ID() uint16
 	SetID(uint16)
 
@@ -6776,6 +6782,18 @@ type Server struct {
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
 
+	// nsURIs are the names of namespaces, asked of each NameSpace once,
+	// when it is added, without a lock of the server; uriView is them for
+	// readers that do not take mu. They change with namespaces.
+
+	// nsAdding is set while a NameSpace is asked for its name and given its
+	// index without mu: an addition waits on nsAdded (whose lock is mu) for
+	// the one before it, so that the index it was given stays its own.
+
+	// namespacesPlanned, when set, is called by a NodeSet import once it
+	// has planned the indexes of the namespaces of the document: a test
+	// adds namespaces there, as a program may meanwhile.
+
 	// appSpaces is set once a NameSpace of the application is added: the
 	// checks of access then ask it for Nodes (outsideAccess).
 
@@ -7365,6 +7383,14 @@ func (s *Server) NamespaceDefaults(namespaceURI string) (NamespaceDefaults, bool
 ```
 
 NamespaceDefaults returns the default permissions of the namespace with the URI namespaceURI, false when it has none.
+
+#### func (Server) NamespaceURIs
+
+```go
+func (s *Server) NamespaceURIs() []string
+```
+
+NamespaceURIs returns the NamespaceArray of the server: the name of each namespace, by its index, as its NameSpace gave it when it was added. It calls no NameSpace.
 
 #### func (Server) Namespaces
 

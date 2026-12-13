@@ -916,17 +916,7 @@ func (s *Server) encodeDirectResponse(resp ua.Response, isJSON bool) ([]byte, er
 }
 
 // namespaceURIs returns the NamespaceArray of the server.
-func (s *Server) namespaceURIs() []string {
-	v := s.nsView.Load()
-	if v == nil {
-		return nil
-	}
-	uris := make([]string, len(*v))
-	for i, ns := range *v {
-		uris[i] = ns.Name()
-	}
-	return uris
-}
+func (s *Server) namespaceURIs() []string { return s.NamespaceURIs() }
 
 // deadPeerListener sets the dead-peer detection of uacp on the connections it
 // accepts (uacp.DetectDeadPeer).

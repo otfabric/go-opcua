@@ -62,8 +62,12 @@ it deletes, moves or copies are held against an Open until it returns; its
 nodes are still added to and deleted from its NameSpace with the locks.
 v1.69.0 calls a `NameSpace` of the application without `serviceMu` in Call,
 for the Object, the Method it stands for and its InputArguments; the
-decision is checked again after it. The rest of WS4b (application
-NameSpaces in the server's own work, the server's own
+decision is checked again after it. v1.70.0 asks a `NameSpace` for its
+name once, when it is added, without a lock of the server, and keeps it for
+the NamespaceArray and every lookup by URI; it adds and deletes the Nodes of
+a FileDirectory without `FileDirectory.mu`, and in a `NameSpace` of the
+application without `serviceMu`. The rest of WS4b (application
+NameSpaces in the modules of the server, the server's own
 serial modules, data providers and Close) and workstreams 5 to 8 are not
 implemented yet.
 
@@ -389,15 +393,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 912 |
-| Under an internal lock (static or dispatch path) | 311 |
-| On an essential worker (static or dispatch path) | 300 |
-| Violating R1 | 275 |
-| Violating R2 | 418 |
-| R1? (lock only on a function-value path, or reach possible; review) | 286 |
+| Application execution points | 898 |
+| Under an internal lock (static or dispatch path) | 299 |
+| On an essential worker (static or dispatch path) | 294 |
+| Violating R1 | 263 |
+| Violating R2 | 406 |
+| R1? (lock only on a function-value path, or reach possible; review) | 288 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
-| Category hand classified (kinds.go) | 912 |
+| Category hand classified (kinds.go) | 898 |
 
 ### By category
 
@@ -405,7 +409,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 24 | 38 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 433 | 178 | 220 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 419 | 166 | 208 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 45 | 10 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 8 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -416,9 +420,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 79 |
-| isolated execution with deadline | 247 |
+| isolated execution with deadline | 245 |
 | move out of lock; isolated decision + revalidation | 35 |
-| move out of lock; isolated execution with deadline | 186 |
+| move out of lock; isolated execution with deadline | 174 |
 | move out of lock; observational lane | 8 |
 | move out of lock; post-commit dispatch | 10 |
 | move out of lock; staged persistence | 31 |
@@ -433,9 +437,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
-| 2 | 29 | 8 | 10 |
+| 2 | 28 | 7 | 9 |
 | 3 | 5 | 0 | 0 |
-| 4 | 331 | 109 | 116 |
+| 4 | 318 | 98 | 105 |
 | 5 | 132 | 9 | 63 |
 | 6 | 101 | 51 | 56 |
 | 7 | 314 | 98 | 173 |

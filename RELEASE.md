@@ -1,5 +1,70 @@
 # go-opcua Releases
 
+## v1.70.0
+
+**Date:** 2026-12-13
+**Previous release:** v1.69.0
+
+The server asks a `NameSpace` for its name once, when it is added, and adds and
+deletes the Nodes of a FileDirectory without its locks
+([design](docs/design/callback-isolation.md) §8, WS4b). See
+[upgrading](docs/upgrading.md#to-v1700).
+
+### Added
+
+- `Server.NamespaceURIs`: the NamespaceArray, the name of each namespace by its
+  index as its `NameSpace` gave it when it was added. It calls no `NameSpace`.
+
+### Breaking
+
+- `AddNamespace` asks the `NameSpace` for its `Name` once, without a lock of the
+  server, and the server keeps that name: the NamespaceArray Variable, the
+  NamespaceMetadata, the ExpandedNodeIds of remote targets, a NodeSet import, the
+  PubSub configuration file and UAFX look it up instead of asking the `NameSpace`
+  again. A name that changes after `AddNamespace` is not seen.
+- `AddNamespace` gives the `NameSpace` its index (`SetID`) and asks for it (`ID`)
+  without a lock of the server. One namespace is added at a time: another
+  `AddNamespace` meanwhile waits for it, so that the index given stays the
+  `NameSpace`'s own, and the same `NameSpace` is added once. A `NameSpace` that
+  panics in `Name` or `SetID` is not added, and the next one is. The lookup of the
+  NamespaceUri of an ExpandedNodeId of AddNodes asks no `NameSpace` either.
+- FileDirectory: the Nodes of the directories and files are added to and deleted
+  from their `NameSpace` without `FileDirectory`'s lock, and a `NameSpace` of the
+  application without the lock of the requests, so that other sessions are served
+  meanwhile; the handles of a deleted file are closed without either lock, after the
+  handlers of its Methods are removed. A Method of a FileDirectory called while
+  `AddFileDirectory` builds it returns `Bad_TooManyOperations`, as one called while
+  another runs. A file CreateFile with requestFileOpen creates is held before its
+  Nodes are added. A MoveOrCopy that moves adds the Nodes of the target before it
+  deletes those of the source, so that other sessions see one of them at all times.
+
+### Fixed
+
+- `AddFileDirectory` whose build fails removes the Reference of the parent to the
+  root as well, not only the Nodes it added.
+
+### Tests
+
+- `TestAddNamespaceOffLocks` (`server`, `testing/synctest`): `Name`, `SetID` and `ID`
+  are called without the lock of the server; another namespace and the same one
+  added meanwhile wait and get the next index and the same; a `NameSpace` that keeps
+  the index 0; a panic in `Name` ends the addition; `NamespaceURIs` keeps the name
+  given; resolve finds a NamespaceUri without the `NameSpace`.
+- `TestFileDirectoryBuildFails` (`server`): no Node, handler or Reference of the
+  parent is left; `TestFileDirectoryNameSpaceHolds` (`server`): another session's
+  Open of a file CreateFile with requestFileOpen is adding is `Bad_InvalidState`, and
+  a name whose NodeId a `NameSpace` of the application has is `Bad_InvalidArgument`.
+- `TestFileDirectoryNameSpaceOffLocks` (`server`): CreateDirectory, CreateFile,
+  MoveOrCopy and Delete add and delete the Nodes of a FileDirectory in a `NameSpace`
+  of the application without the lock of the request or of the directory; a Method
+  called while the directory is built is `Bad_TooManyOperations`.
+- `TestImportNodeSetXML_NamespaceAddedMeanwhile`, `TestImportNodeSetXML_FullMeanwhile`
+  (`server`) add their namespaces after the import planned its indexes, which the
+  names kept by the server no longer let a `NameSpace` observe; the first checks that
+  the `NameSpace` was asked for its name once and that a later name is not seen.
+
+---
+
 ## v1.69.0
 
 **Date:** 2026-12-13

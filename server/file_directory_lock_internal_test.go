@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -521,4 +522,157 @@ func TestFileDirectoryCreateFileRemovesOrphan(t *testing.T) {
 	}
 	_, _, ok := d.Lookup("n")
 	require.False(t, ok)
+}
+
+// TestFileDirectoryNameSpaceOffLocks: the nodes of a FileDirectory in a
+// NameSpace of the application are added and deleted without the lock of the
+// request and without the lock of the directory, and a Method of the
+// directory called while AddFileDirectory builds it is Bad_TooManyOperations.
+func TestFileDirectoryNameSpaceOffLocks(t *testing.T) {
+	t.Parallel()
+	srv := newFileServer(t)
+	ctx, _ := fileSession(srv)
+	ps, _ := newProbedSpace(t, srv)
+	md := NewMemoryDirectory()
+	require.NoError(t, md.Mkdir("a"))
+	require.NoError(t, md.WriteFile("a/x", []byte("x")))
+	rootID := ua.NewStringNodeID(ps.ID(), "fs")
+
+	var (
+		mu       sync.Mutex
+		d        *FileDirectory
+		dirHeld  bool
+		building = true
+		inCall   bool
+		duringSC ua.StatusCode
+	)
+	ps.during = func(method string) {
+		// The root has its Methods: the directory below it is being built.
+		rootReady := ps.NodeNameSpace.Node(childPropertyID(rootID, "MoveOrCopy")) != nil
+		mu.Lock()
+		dir, b, in := d, building, inCall
+		ask := b && !in && method == "AddNode" && rootReady
+		if ask {
+			inCall = true
+		}
+		mu.Unlock()
+		if dir != nil {
+			if dir.mu.TryLock() {
+				dir.mu.Unlock()
+			} else {
+				mu.Lock()
+				dirHeld = true
+				mu.Unlock()
+			}
+		}
+		if ask {
+			_, sc := methodCall(t, srv, ctx, rootID, "CreateDirectory", "q")
+			mu.Lock()
+			duringSC = sc
+			mu.Unlock()
+		}
+	}
+	got, err := srv.AddFileDirectory(ua.NewNumericNodeID(ps.ID(), id.ObjectsFolder), rootID,
+		&ua.QualifiedName{NamespaceIndex: ps.ID(), Name: "FileSystem"}, FileDirectoryConfig{Backend: md, File: FileConfig{Writable: true}})
+	require.NoError(t, err)
+	mu.Lock()
+	d, building = got, false
+	require.Equal(t, ua.StatusBadTooManyOperations, duringSC, "a Method while the directory is built")
+	mu.Unlock()
+	ps.locked()
+
+	lctx := context.WithValue(ctx, serviceLockKey{}, &serviceLock{mu: &srv.serviceMu})
+	call := func(name string, args ...any) []*ua.Variant {
+		t.Helper()
+		srv.serviceMu.Lock()
+		defer srv.serviceMu.Unlock()
+		out, sc := methodCall(t, srv, lctx, rootID, name, args...)
+		require.Equal(t, ua.StatusOK, sc, name)
+		require.Empty(t, ps.locked(), name)
+		return out
+	}
+	call("CreateDirectory", "b")
+	out := call("CreateFile", "y", true)
+	_, y := lookup(t, d, "y")
+	require.Equal(t, ua.StatusOK, y.Close(ctx, out[1].Value().(uint32)))
+	a, _ := lookup(t, d, "a")
+	b, _ := lookup(t, d, "b")
+	call("MoveOrCopy", a, b, false, "")
+	require.Nil(t, srv.Node(a), "the nodes of the source are deleted")
+	bax, _ := lookup(t, d, "b/a/x")
+	call("Delete", b)
+	require.Nil(t, srv.Node(bax))
+	_, _, ok := d.Lookup("b")
+	require.False(t, ok)
+	mu.Lock()
+	defer mu.Unlock()
+	require.False(t, dirHeld, "a NameSpace called with the lock of the directory")
+}
+
+// TestFileDirectoryBuildFails: an AddFileDirectory whose build fails leaves no
+// Node, no Method handler and no Reference of the parent to the root.
+func TestFileDirectoryBuildFails(t *testing.T) {
+	t.Parallel()
+	srv := newFileServer(t)
+	p := newProbedDir(srv)
+	require.NoError(t, p.MemoryDirectory.Mkdir("a"))
+	require.NoError(t, p.WriteFile("a/x", []byte("x")))
+	p.set(func() { p.nilPath = "a/x" })
+	ns, objects := fileNS(t, srv)
+	root := ua.NewStringNodeID(ns.ID(), "fs")
+	_, err := srv.AddFileDirectory(objects, root, &ua.QualifiedName{NamespaceIndex: ns.ID(), Name: "FileSystem"}, FileDirectoryConfig{Backend: p})
+	require.Error(t, err)
+	require.Nil(t, srv.Node(root))
+	require.Nil(t, srv.Node(ua.NewStringNodeID(ns.ID(), "fs/a")))
+	for _, r := range srv.Node(objects).refsSnapshot() {
+		require.False(t, r.NodeID.NodeID.Equal(root), "a Reference to the root is left")
+	}
+	srv.mu.Lock()
+	_, ok := srv.methods[methodKey(root, childPropertyID(root, "CreateFile"))]
+	srv.mu.Unlock()
+	require.False(t, ok, "a handler of the root is left")
+}
+
+// TestFileDirectoryNameSpaceHolds: a file that CreateFile with requestFileOpen
+// creates in a NameSpace of the application is held before its Nodes are
+// added, so that the Open of another session meanwhile is Bad_InvalidState;
+// a name whose NodeId the NameSpace has is Bad_InvalidArgument.
+func TestFileDirectoryNameSpaceHolds(t *testing.T) {
+	t.Parallel()
+	srv := newFileServer(t)
+	ctx, _ := fileSession(srv)
+	other, _ := fileSession(srv)
+	ps, _ := newProbedSpace(t, srv)
+	rootID := ua.NewStringNodeID(ps.ID(), "fs")
+	_, err := srv.AddFileDirectory(ua.NewNumericNodeID(ps.ID(), id.ObjectsFolder), rootID,
+		&ua.QualifiedName{NamespaceIndex: ps.ID(), Name: "FileSystem"}, FileDirectoryConfig{Backend: NewMemoryDirectory(), File: FileConfig{Writable: true}})
+	require.NoError(t, err)
+
+	yID := ua.NewStringNodeID(ps.ID(), "fs/y")
+	var mu sync.Mutex
+	opened, asked := ua.StatusOK, false
+	ps.during = func(method string) {
+		ready := method == "AddNode" && ps.NodeNameSpace.Node(childPropertyID(yID, "Close")) != nil
+		mu.Lock()
+		ask := ready && !asked
+		asked = asked || ready
+		mu.Unlock()
+		if ask {
+			_, sc := methodCall(t, srv, other, yID, "Open", byte(1))
+			mu.Lock()
+			opened = sc
+			mu.Unlock()
+		}
+	}
+	out, sc := methodCall(t, srv, ctx, rootID, "CreateFile", "y", true)
+	require.Equal(t, ua.StatusOK, sc)
+	mu.Lock()
+	require.True(t, asked)
+	require.Equal(t, ua.StatusBadInvalidState, opened)
+	mu.Unlock()
+	require.NotZero(t, out[1].Value())
+
+	ps.addNode(NewFolderNode(ua.NewStringNodeID(ps.ID(), "fs/app"), "app"))
+	_, sc = methodCall(t, srv, ctx, rootID, "CreateDirectory", "app")
+	require.Equal(t, ua.StatusBadInvalidArgument, sc)
 }

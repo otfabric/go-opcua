@@ -394,8 +394,9 @@ behaviour you may notice, and the deviations of peers are in
   history providers. Application code it still calls with the lock holds up
   every session when it is slow: the value function of a Variable monitored
   with a deadband, and the methods of an application's `NameSpace` that the
-  server calls for its own work rather than for a service of a client (the
-  Nodes of a FileDirectory, PubSub, UAFX). The Methods
+  modules of the server call for their own Nodes (PubSub, UAFX, a NodeSet
+  import) or that the where clause of an EventFilter asks for References.
+  The Methods
   of this module (push management, GDS but its queries, PubSub, RoleSet,
   alarms, UAFX) are called with the lock: a slow store or the generation of a key in
   one of them holds up every session.

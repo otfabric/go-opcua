@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -575,5 +576,99 @@ func TestCallNameSpace(t *testing.T) {
 		}
 		require.NotEqual(t, ua.StatusOK, call(obj.ID(), int32(1)))
 		require.Equal(t, int32(2), ran.Load(), "the handler did not run")
+	})
+}
+
+// lockedSetID is a NameSpace of the application that records whether the
+// lock of the server was held while it was asked, and calls during in its
+// first SetID.
+type lockedSetID struct {
+	*NodeNameSpace
+	srv       *Server
+	held      bool
+	during    func()
+	id0       bool // ID reports 0
+	panicName bool
+}
+
+func (l *lockedSetID) check() {
+	if l.srv.mu.TryLock() {
+		l.srv.mu.Unlock()
+	} else {
+		l.held = true
+	}
+}
+func (l *lockedSetID) Name() string {
+	l.check()
+	if l.panicName {
+		panic("name")
+	}
+	return l.NodeNameSpace.Name()
+}
+func (l *lockedSetID) SetID(id uint16) {
+	l.check()
+	l.NodeNameSpace.SetID(id)
+	if during := l.during; during != nil {
+		l.during = nil
+		during()
+	}
+}
+func (l *lockedSetID) ID() uint16 {
+	l.check()
+	if l.id0 {
+		return 0
+	}
+	return l.NodeNameSpace.ID()
+}
+
+// TestAddNamespaceOffLocks: AddNamespace asks a NameSpace for its name, gives
+// it its index and asks for it without the lock of the server; another
+// addition meanwhile waits for it, so that the index stays its own, and the
+// same NameSpace is added once. NamespaceURIs keeps the name it gave; resolve
+// asks no NameSpace.
+func TestAddNamespaceOffLocks(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := newTestServer()
+		n := len(srv.Namespaces())
+
+		other := NewNameSpace("urn:test:other")
+		l := &lockedSetID{NodeNameSpace: NewNameSpace("urn:test:l"), srv: srv}
+		got := make(chan int, 2)
+		l.during = func() {
+			go func() { got <- srv.AddNamespace(other) }()
+			go func() { got <- srv.AddNamespace(l) }()
+			synctest.Wait() // both wait for the addition of l
+			require.Len(t, srv.Namespaces(), n)
+		}
+		require.Equal(t, n, srv.AddNamespace(l))
+		require.ElementsMatch(t, []int{n, n + 1}, []int{<-got, <-got})
+		require.False(t, l.held)
+		require.Equal(t, uint16(n), l.ID())
+		require.Equal(t, []string{"urn:test:l", "urn:test:other"}, srv.NamespaceURIs()[n:])
+		require.Len(t, srv.Namespaces(), n+2)
+
+		zero := &lockedSetID{NodeNameSpace: NewNameSpace("urn:test:zero"), srv: srv, id0: true}
+		require.Equal(t, 0, srv.AddNamespace(zero), "a NameSpace that keeps the index 0")
+		require.False(t, zero.held)
+
+		bad := &lockedSetID{NodeNameSpace: NewNameSpace("urn:test:bad"), srv: srv, panicName: true}
+		require.Panics(t, func() { srv.AddNamespace(bad) })
+		require.Equal(t, n+3, srv.AddNamespace(NewNameSpace("urn:test:after")), "the panic ended the addition")
+
+		uri, ok := srv.namespaceURI(n)
+		require.True(t, ok)
+		require.Equal(t, "urn:test:l", uri)
+		_, ok = srv.namespaceURI(len(srv.Namespaces()))
+		require.False(t, ok)
+		_, ok = srv.namespaceURI(-1)
+		require.False(t, ok)
+
+		e, ok := srv.resolve(ua.NewExpandedNodeID(ua.NewStringNodeID(9, "x"), "urn:test:l", 0))
+		require.True(t, ok)
+		require.Equal(t, uint16(n), e.NodeID.Namespace())
+		_, ok = srv.resolve(ua.NewExpandedNodeID(ua.NewStringNodeID(9, "x"), "urn:test:none", 0))
+		require.False(t, ok)
+		require.NoError(t, srv.Close())
 	})
 }

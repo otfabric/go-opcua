@@ -425,13 +425,7 @@ func TestBrowse_TypeDefinition(t *testing.T) {
 // index 0, and that a NodeSet2 import that would need more fails.
 func TestAddNamespace_Limit(t *testing.T) {
 	srv := newTestServer()
-	filler := NewNameSpace("urn:test:filler")
-	srv.mu.Lock()
-	for len(srv.namespaces) < maxNamespaces-1 {
-		srv.namespaces = append(srv.namespaces, filler)
-	}
-	srv.publishNamespaces()
-	srv.mu.Unlock()
+	fillNamespaces(srv, maxNamespaces-1)
 
 	last := NewNameSpace("urn:test:last")
 	require.Equal(t, maxNamespaces-1, srv.AddNamespace(last))

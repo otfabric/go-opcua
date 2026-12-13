@@ -967,7 +967,7 @@ func (d *serverDiagnostics) namespaceLocked() *NodeNameSpace {
 		return d.ns
 	}
 	for _, x := range d.s.Namespaces() {
-		if nns, ok := x.(*NodeNameSpace); ok && x.Name() == DiagnosticsNamespaceURI {
+		if nns, ok := x.(*NodeNameSpace); ok && nns.Name() == DiagnosticsNamespaceURI {
 			d.ns = nns
 		}
 	}

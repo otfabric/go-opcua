@@ -237,7 +237,7 @@ func cloneByteStrings(xs [][]byte) [][]byte {
 // groups of the application and the certificate alarms.
 func (m *pushManager) certNamespace() *NodeNameSpace {
 	for _, x := range m.s.Namespaces() {
-		if nns, ok := x.(*NodeNameSpace); ok && x.Name() == CertificateAlarmsNamespaceURI {
+		if nns, ok := x.(*NodeNameSpace); ok && nns.Name() == CertificateAlarmsNamespaceURI {
 			return nns
 		}
 	}

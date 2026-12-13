@@ -315,8 +315,8 @@ func (s *Server) resolve(e *ua.ExpandedNodeID) (*ua.ExpandedNodeID, bool) {
 	if e == nil || e.NodeID == nil || e.NamespaceURI == "" {
 		return e, true
 	}
-	for i, ns := range s.Namespaces() {
-		if ns.Name() != e.NamespaceURI {
+	for i, name := range s.NamespaceURIs() {
+		if name != e.NamespaceURI {
 			continue
 		}
 		n := nodeIDIn(e.NodeID, uint16(i))

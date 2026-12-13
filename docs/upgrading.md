@@ -7,6 +7,14 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.70.0
+
+| Change | What to do |
+|---|---|
+| server: `AddNamespace` asks a `NameSpace` for its `Name` once, when it is added, and the server keeps it: the NamespaceArray, a NodeSet import and the other lookups no longer ask again | A `NameSpace` whose name changes after it is added is not supported; give it its final name before `AddNamespace` |
+| server: `AddNamespace` calls `Name`, `SetID` and `ID` without a lock of the server; another `AddNamespace` meanwhile waits for it | Do not call `AddNamespace` from `Name`, `SetID` or `ID`: it waits for itself |
+| server: the Nodes of a FileDirectory are added to and deleted from a `NameSpace` of the application while other sessions are served; a Method of a FileDirectory called while `AddFileDirectory` builds it returns `Bad_TooManyOperations` | Guard the `NameSpace` as for Read; retry the call once `AddFileDirectory` returned |
+
 ## To v1.69.0
 
 | Change | What to do |

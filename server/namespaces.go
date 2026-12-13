@@ -25,6 +25,8 @@ var (
 // Custom implementations can be registered with [Server.AddNamespace].
 type NameSpace interface {
 	// Name of the namespace.  Per the standard it should be an URI.
+	// AddNamespace asks for it once, without a lock of the server, and the
+	// server keeps it (Server.NamespaceURIs): it does not change after.
 	Name() string
 
 	// This function should create a new node
@@ -49,7 +51,9 @@ type NameSpace interface {
 	Browse(req *ua.BrowseDescription) *ua.BrowseResult
 
 	// ID and SetID are the namespace ID number of this namespace.  When you add it to the server
-	// with srv.AddNamespace(xxx) it will set these for you.
+	// with srv.AddNamespace(xxx) it will set these for you, without a lock of
+	// the server; another AddNamespace waits meanwhile, so these must not
+	// call AddNamespace.
 	ID() uint16
 	SetID(uint16)
 
