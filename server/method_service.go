@@ -51,12 +51,15 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 	// Call at the method it was called for: the methods before it keep
 	// their results, that one and the rest are Bad_InternalError. That one is
 	// reported as a call refused with Bad_InternalError; the rest were not
-	// called.
+	// called. It is reported for the Method the call was found to be once
+	// instanceMethod returned, else for the Method requested, without asking
+	// a NameSpace again.
 	ran := 0
+	var current *ua.CallMethodRequest
 	defer func() {
 		if ran < len(results) {
-			if m := req.MethodsToCall[ran]; m != nil {
-				s.srv.refuseCall(ctx, s.srv.instanceMethod(m), &ua.CallMethodResult{StatusCode: ua.StatusBadInternalError})
+			if current != nil {
+				s.srv.refuseCall(ctx, current, &ua.CallMethodResult{StatusCode: ua.StatusBadInternalError})
 			}
 			for i := ran; i < len(results); i++ {
 				results[i] = &ua.CallMethodResult{StatusCode: ua.StatusBadInternalError}
@@ -65,7 +68,14 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 		}
 	}()
 	for i, m := range req.MethodsToCall {
-		results[i] = s.callOne(ctx, sess, sc, req.RequestHeader, m)
+		if m == nil {
+			// Nothing to call: no Object and no Method.
+			results[i] = &ua.CallMethodResult{StatusCode: ua.StatusBadMethodInvalid}
+			ran++
+			continue
+		}
+		current = m
+		results[i] = s.callOne(ctx, sess, sc, req.RequestHeader, &current)
 		ran++
 	}
 	return callResponse(req, results), nil
@@ -74,8 +84,10 @@ func (s *MethodService) Call(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 // callOne is one method of a Call. A panic of application code (an
 // AccessController, a Guard, a handler) fails that method with
 // Bad_InternalError, reported as a call refused with it (RefusedCallReport);
-// the others go on.
-func (s *MethodService) callOne(ctx context.Context, sess *session, sc *uasc.SecureChannel, hdr *ua.RequestHeader, m *ua.CallMethodRequest) (res *ua.CallMethodResult) {
+// the others go on. *cur is the method, made the call it was found to be
+// (instanceMethod).
+func (s *MethodService) callOne(ctx context.Context, sess *session, sc *uasc.SecureChannel, hdr *ua.RequestHeader, cur **ua.CallMethodRequest) (res *ua.CallMethodResult) {
+	m := *cur
 	mctx := ctx
 	defer func() {
 		if r := recover(); r != nil {
@@ -83,7 +95,10 @@ func (s *MethodService) callOne(ctx context.Context, sess *session, sc *uasc.Sec
 			res = s.srv.refuseCall(mctx, m, &ua.CallMethodResult{StatusCode: ua.StatusBadInternalError})
 		}
 	}()
-	m = s.srv.instanceMethod(m)
+	// A NameSpace of the application is asked for the Object and the Method
+	// without the lock of the request.
+	s.srv.outsideSpaces(ctx, func(context.Context) { m = s.srv.instanceMethod(m) })
+	*cur = m
 	var done func()
 	var bound decisionBinding
 	var st ua.StatusCode
@@ -286,9 +301,9 @@ func (s *MethodService) callBound(ctx context.Context, m *ua.CallMethodRequest, 
 		return &ua.CallMethodResult{StatusCode: ua.StatusBadMethodInvalid}
 	}
 
-	// Check that the object node exists.
-	objNode := s.srv.Node(m.ObjectID)
-	if objNode == nil {
+	// Check that the object node exists. A NameSpace of the application is
+	// asked without the lock of the request.
+	if s.srv.nodeIn(ctx, m.ObjectID) == nil {
 		return &ua.CallMethodResult{StatusCode: ua.StatusBadNodeIDUnknown}
 	}
 
@@ -306,9 +321,13 @@ func (s *MethodService) callBound(ctx context.Context, m *ua.CallMethodRequest, 
 	}
 
 	// Validate input arguments against the method's InputArguments property
-	// when declared (IEC 62541-4 Call Service).
-	if result := validateMethodInputs(s.srv, m.MethodID, m.InputArguments); result != nil {
-		return s.srv.refuseCall(ctx, m, result)
+	// when declared (IEC 62541-4 Call Service). A NameSpace of the
+	// application, which has the Method, its Property and the DataTypes, is
+	// asked without the lock of the request; the decision is checked after.
+	var invalid *ua.CallMethodResult
+	s.srv.outsideSpaces(ctx, func(context.Context) { invalid = validateMethodInputs(s.srv, m.MethodID, m.InputArguments) })
+	if invalid != nil {
+		return s.srv.refuseCall(ctx, m, invalid)
 	}
 
 	st := s.srv.holds(bound, ua.PermissionTypeCall)

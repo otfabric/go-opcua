@@ -1,5 +1,49 @@
 # go-opcua Releases
 
+## v1.69.0
+
+**Date:** 2026-12-13
+**Previous release:** v1.68.0
+
+A `NameSpace` of the application is asked by the Call service without the locks of
+the server ([design](docs/design/callback-isolation.md) §8, WS4b), as Read, Write,
+Browse, BrowseNext, TranslateBrowsePathsToNodeIds, Query, AddNodes and DeleteNodes
+have asked it since v1.66.0. See [upgrading](docs/upgrading.md#to-v1690).
+
+### Breaking
+
+- `NameSpace`: Call asks a `NameSpace` of the application for the Object of a call,
+  for the Method an InstanceDeclaration of its type stands for (Part 4 §5.12.2.2),
+  and for the Method, its InputArguments Property and their DataTypes when it checks
+  the arguments, while the requests of other sessions are served. The decision of the
+  call is checked again before the handler runs; a decision that a change overtook is
+  refused. As for the other services, a Node of the application that its `NameSpace`
+  deletes or replaces meanwhile is not detected: the `NameSpace` keeps its own Nodes.
+  The order of the checks and their results are unchanged. A call refused because
+  application code ended its goroutine is reported for the Method the call was found
+  to be, without asking the `NameSpace` again. The Message of the audit event of a
+  Method of `RegisterAuditedMethod` names the Method from a `NameSpace` of the
+  application without the lock as well.
+
+### Fixed
+
+- Call: a null element of MethodsToCall is `Bad_MethodInvalid`; it failed while its
+  panic was reported, and ended the request.
+
+### Tests
+
+- `TestNameSpaceOffRequests` (`server`): Call asks a `NameSpace` of the application
+  nothing with the lock of the request, for a Method with a handler and for one
+  without, whose InstanceDeclaration is looked for.
+- `TestCallNameSpace` (`server`): the Object, the Method and its InputArguments of a
+  `NameSpace` of the application are asked without the lock, with the results
+  `Bad_InvalidArgument`, `Bad_ArgumentsMissing` and `Bad_NodeIdUnknown` as before; a
+  call whose session closed while the `NameSpace` answered is refused and its handler
+  does not run; the name of an audited Method is asked without the lock; a null
+  element of MethodsToCall is `Bad_MethodInvalid`.
+
+---
+
 ## v1.68.0
 
 **Date:** 2026-12-13

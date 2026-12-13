@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/otfabric/go-opcua/id"
@@ -202,6 +203,28 @@ func TestNameSpaceOffRequests(t *testing.T) {
 			resp, _ = svc.DeleteNodes(lockedCtx(srv), nil, &ua.DeleteNodesRequest{RequestHeader: hdr, NodesToDelete: []*ua.DeleteNodesItem{{NodeID: added}}}, 1)
 		}))
 		require.Equal(t, ua.StatusOK, resp.(*ua.DeleteNodesResponse).Results[0])
+	})
+
+	t.Run("Call", func(t *testing.T) {
+		obj := p.Node(ua.NewNumericNodeID(p.ID(), id.ObjectsFolder))
+		m := NewFolderNode(ua.NewStringNodeID(p.ID(), "m"), "m")
+		m.SetNodeClass(ua.NodeClassMethod)
+		p.addNode(m)
+		obj.AddRef(m, id.HasComponent, true)
+		srv.RegisterMethod(obj.ID(), m.ID(), func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+			return nil, ua.StatusOK
+		})
+		clear(p.called)
+		svc := &MethodService{srv: srv}
+		// A Method with a handler, and one without, whose InstanceDeclaration
+		// is looked for.
+		for mid, want := range map[*ua.NodeID]ua.StatusCode{m.ID(): ua.StatusOK, ua.NewStringNodeID(p.ID(), "none"): ua.StatusBadMethodInvalid} {
+			var resp ua.Response
+			assert.Empty(t, call(func() {
+				resp, _ = svc.Call(lockedCtx(srv), nil, &ua.CallRequest{RequestHeader: hdr, MethodsToCall: []*ua.CallMethodRequest{{ObjectID: obj.ID(), MethodID: mid}}}, 1)
+			}), mid)
+			require.Equal(t, want, resp.(*ua.CallResponse).Results[0].StatusCode, mid)
+		}
 	})
 
 	// A Node of the server whose References, type or deleted References lead
@@ -464,4 +487,93 @@ func TestOfApplication(t *testing.T) {
 	plain.outsideSpaces(lockedCtx(plain), free(plain))
 	plain.serviceMu.Unlock()
 	require.False(t, called)
+}
+
+// newProbedMethod adds to the Objects of p a Method "m" with one Int32 input
+// argument and a handler that counts its calls.
+func newProbedMethod(t *testing.T, srv *Server, p *probedSpace) (obj, m *Node, ran *atomic.Int32) {
+	t.Helper()
+	obj = p.NodeNameSpace.Node(ua.NewNumericNodeID(p.ID(), id.ObjectsFolder))
+	m = NewFolderNode(ua.NewStringNodeID(p.ID(), "m"), "m")
+	m.SetNodeClass(ua.NodeClassMethod)
+	p.addNode(m)
+	obj.AddRef(m, id.HasComponent, true)
+	in := NewVariableNode(ua.NewStringNodeID(p.ID(), "m.in"), "InputArguments", []*ua.ExtensionObject{
+		ua.NewExtensionObject(&ua.Argument{Name: "a", DataType: ua.NewNumericNodeID(0, id.Int32), ValueRank: -1}),
+	})
+	p.addNode(in)
+	m.AddRef(in, id.HasProperty, true)
+	ran = &atomic.Int32{}
+	srv.RegisterMethod(obj.ID(), m.ID(), func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		ran.Add(1)
+		return nil, ua.StatusOK
+	})
+	clear(p.called)
+	return obj, m, ran
+}
+
+// TestCallNameSpace: Call asks a NameSpace of the application for the Object,
+// the Method and its InputArguments without the lock of the request, with
+// the results it had with the lock; a call whose session closed while the
+// NameSpace answered is refused and the handler does not run.
+func TestCallNameSpace(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer()
+	defer func() { _ = srv.Close() }()
+	p, _ := newProbedSpace(t, srv)
+	obj, m, ran := newProbedMethod(t, srv, p)
+	sess, hdr := activatedSession(t, srv)
+	svc := &MethodService{srv: srv}
+	call := func(objectID *ua.NodeID, args ...any) ua.StatusCode {
+		t.Helper()
+		vs := make([]*ua.Variant, len(args))
+		for i, a := range args {
+			vs[i] = ua.MustVariant(a)
+		}
+		srv.serviceMu.Lock()
+		resp, err := svc.Call(lockedCtx(srv), nil, &ua.CallRequest{RequestHeader: hdr, MethodsToCall: []*ua.CallMethodRequest{
+			{ObjectID: objectID, MethodID: m.ID(), InputArguments: vs},
+		}}, 1)
+		srv.serviceMu.Unlock()
+		require.NoError(t, err)
+		assert.Empty(t, p.locked())
+		return resp.(*ua.CallResponse).Results[0].StatusCode
+	}
+	require.Equal(t, ua.StatusOK, call(obj.ID(), int32(1)))
+	require.Equal(t, ua.StatusBadInvalidArgument, call(obj.ID(), "x"))
+	require.Equal(t, ua.StatusBadArgumentsMissing, call(obj.ID()))
+	require.Equal(t, ua.StatusBadNodeIDUnknown, call(ua.NewStringNodeID(p.ID(), "nothing"), int32(1)))
+	require.Equal(t, int32(1), ran.Load())
+
+	t.Run("audit name", func(t *testing.T) {
+		srv.serviceMu.Lock()
+		name := srv.methodName(lockedCtx(srv), m.ID())
+		srv.serviceMu.Unlock()
+		require.Equal(t, "m", name)
+		assert.Empty(t, p.locked())
+	})
+
+	t.Run("nil method", func(t *testing.T) {
+		srv.serviceMu.Lock()
+		resp, err := svc.Call(lockedCtx(srv), nil, &ua.CallRequest{RequestHeader: hdr, MethodsToCall: []*ua.CallMethodRequest{nil}}, 1)
+		srv.serviceMu.Unlock()
+		require.NoError(t, err)
+		require.Equal(t, ua.StatusBadMethodInvalid, resp.(*ua.CallResponse).Results[0].StatusCode)
+	})
+
+	t.Run("session closed meanwhile", func(t *testing.T) {
+		// The last call of the NameSpace is that of the check of the
+		// arguments, after the decision.
+		calls, last := 0, 0
+		p.during = func(string) { calls++ }
+		require.Equal(t, ua.StatusOK, call(obj.ID(), int32(1)))
+		last, calls = calls, 0
+		p.during = func(string) {
+			if calls++; calls == last {
+				_ = srv.CloseSession(sess.ID)
+			}
+		}
+		require.NotEqual(t, ua.StatusOK, call(obj.ID(), int32(1)))
+		require.Equal(t, int32(2), ran.Load(), "the handler did not run")
+	})
 }

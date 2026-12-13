@@ -393,9 +393,9 @@ behaviour you may notice, and the deviations of peers are in
   read, written, queried or monitored, the update of `UpdateValue`, and
   history providers. Application code it still calls with the lock holds up
   every session when it is slow: the value function of a Variable monitored
-  with a deadband, the methods of an application's `NameSpace` that services
-  other than Read, Write, Browse, BrowseNext, TranslateBrowsePathsToNodeIds,
-  Query, AddNodes and DeleteNodes call. The Methods
+  with a deadband, and the methods of an application's `NameSpace` that the
+  server calls for its own work rather than for a service of a client (the
+  Nodes of a FileDirectory, PubSub, UAFX). The Methods
   of this module (push management, GDS but its queries, PubSub, RoleSet,
   alarms, UAFX) are called with the lock: a slow store or the generation of a key in
   one of them holds up every session.

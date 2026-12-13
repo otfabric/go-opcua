@@ -85,7 +85,7 @@ func (s *Server) registerAuditedMethod(objectID, methodID *ua.NodeID, handler Me
 		if redact != nil {
 			args = redact(append([]*ua.Variant(nil), args...))
 		}
-		s.emitMethodAudit(ctx, id.AuditUpdateMethodEventType, s.methodName(method), object, method, "", args, out, sc, nil, nil)
+		s.emitMethodAudit(ctx, id.AuditUpdateMethodEventType, s.methodName(ctx, method), object, method, "", args, out, sc, nil, nil)
 	}
 	s.registerMethod(objectID, methodID, func(ctx context.Context, object, method *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 		out, sc := handler(ctx, object, method, args)
@@ -97,9 +97,11 @@ func (s *Server) registerAuditedMethod(objectID, methodID *ua.NodeID, handler Me
 	})
 }
 
-// methodName is the name of the Method nid in the Message of its events.
-func (s *Server) methodName(nid *ua.NodeID) string {
-	if n := s.Node(nid); n != nil {
+// methodName is the name of the Method nid in the Message of its events. A
+// NameSpace of the application is asked without the lock of the request of
+// ctx.
+func (s *Server) methodName(ctx context.Context, nid *ua.NodeID) string {
+	if n := s.nodeIn(ctx, nid); n != nil {
 		return n.BrowseName().Name
 	}
 	return nid.String()

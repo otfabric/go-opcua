@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.69.0
+
+| Change | What to do |
+|---|---|
+| server: a `NameSpace` of the application is called by Call, for the Object, the Method and its InputArguments, while other sessions are served | Guard the state of the `NameSpace` for concurrent calls of different sessions, as for Read |
+
 ## To v1.68.0
 
 | Change | What to do |

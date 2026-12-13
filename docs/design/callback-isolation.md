@@ -59,9 +59,11 @@ of `RegisterFileMethod` is serial (§8.4). v1.68.0 calls the
 without `serviceMu` and without `FileDirectory.mu`: one Method of a
 FileDirectory runs at a time, reserved at its start (§8.4), and the files
 it deletes, moves or copies are held against an Open until it returns; its
-nodes are still added to and deleted from its NameSpace with the locks. The
-rest of WS4b (application NameSpaces
-in the other services and in the server's own work, the server's own
+nodes are still added to and deleted from its NameSpace with the locks.
+v1.69.0 calls a `NameSpace` of the application without `serviceMu` in Call,
+for the Object, the Method it stands for and its InputArguments; the
+decision is checked again after it. The rest of WS4b (application
+NameSpaces in the server's own work, the server's own
 serial modules, data providers and Close) and workstreams 5 to 8 are not
 implemented yet.
 
