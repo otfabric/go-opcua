@@ -389,8 +389,9 @@ func (p *PubSub) defaultKeyServices() (defaults []*ua.EndpointDescription) {
 }
 
 // checkKeyServicesLocked is checkKeyServices of the runtime with added, with
-// the DefaultSecurityKeyServices defaults (defaultKeyServices). p.mu is held.
-func (p *PubSub) checkKeyServicesLocked(defaults []*ua.EndpointDescription, added func(defaults []*ua.EndpointDescription) []keyservices.Use) error {
+// the DefaultSecurityKeyServices the call that holds p.mu asked (p.asked).
+func (p *PubSub) checkKeyServicesLocked(added func(defaults []*ua.EndpointDescription) []keyservices.Use) error {
+	defaults := p.asked.keyDefaults
 	more := added(defaults)
 	if len(more) == 0 {
 		return nil

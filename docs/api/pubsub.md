@@ -1660,6 +1660,9 @@ type PubSub struct {
 	// subscriptions) collected under mu; unlock runs them after releasing
 	// it, in order.
 
+	// asked are the answers of the options the call that holds mu asked
+	// before it took mu: application code.
+
 	// requestRecords are the MessageNonces of the ActionRequests that
 	// connections which were removed received.
 

@@ -32,6 +32,8 @@
   and not for a missing variable or one without a NodeId.
 - `TestOptionAnswersNew` (`pubsub`): `New` asks the resolver and the default
   Security Key Services for its configuration.
+- `TestPubSubInformationModel` (`server`): waits until the DataSetWriter is
+  Operational instead of reading its State once.
 
 ---
 

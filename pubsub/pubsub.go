@@ -42,6 +42,9 @@ type PubSub struct {
 	// subscriptions) collected under mu; unlock runs them after releasing
 	// it, in order.
 	pending []func()
+	// asked are the answers of the options the call that holds mu asked
+	// before it took mu: application code.
+	asked   asked
 	enabled bool
 	running bool
 	closed  bool
@@ -177,13 +180,16 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 	ks := p.defaultKeyServices()
 	p.lock()
 	defer p.unlock()
+	p.asked = asked{keyDefaults: ks}
+	defer func() { p.asked = asked{} }()
 	for i, pds := range cfg.PublishedDataSets {
-		if _, err := p.addPublishedDataSetLocked(pds, fields[i], nil); err != nil {
+		p.asked.fields = fields[i]
+		if _, err := p.addPublishedDataSetLocked(pds); err != nil {
 			return nil, err
 		}
 	}
 	for _, c := range cfg.Connections {
-		if _, err := p.addConnectionLocked(c, ks); err != nil {
+		if _, err := p.addConnectionLocked(c); err != nil {
 			return nil, err
 		}
 	}

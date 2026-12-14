@@ -116,9 +116,11 @@ func TestPubSubInformationModel(t *testing.T) {
 	st := browseNames(t, c, wn["Status"].NodeID.NodeID)
 	require.Contains(t, st, "Enable")
 	require.Contains(t, st, "Disable")
-	v, err = c.Node(st["State"].NodeID.NodeID).Value(ctx)
-	require.NoError(t, err)
-	require.Equal(t, int32(ua.PubSubStateOperational), v.Value())
+	// The writer becomes Operational once its connection opened.
+	require.Eventually(t, func() bool {
+		v, err := c.Node(st["State"].NodeID.NodeID).Value(ctx)
+		return err == nil && v.Value() == int32(ua.PubSubStateOperational)
+	}, 10*time.Second, 5*time.Millisecond)
 
 	rn := browseNames(t, c, browseNames(t, c, cn["rg"].NodeID.NodeID)["r"].NodeID.NodeID)
 	for _, name := range []string{"PublisherId", "WriterGroupId", "DataSetWriterId", "DataSetMetaData", "MessageReceiveTimeout", "SubscribedDataSet", "Status"} {
