@@ -9,11 +9,11 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | | Sites |
 |---|---:|
 | Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 229 |
+| Under an internal lock (static or dispatch path) | 226 |
 | On an essential worker (static or dispatch path) | 280 |
-| Violating R1 | 194 |
+| Violating R1 | 191 |
 | Violating R2 | 359 |
-| R1? (lock only on a function-value path, or reach possible; review) | 329 |
+| R1? (lock only on a function-value path, or reach possible; review) | 331 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 893 |
@@ -24,7 +24,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 |---|---:|---:|---:|---|
 | authorization | 114 | 12 | 33 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 116 | 169 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 413 | 113 | 169 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -35,9 +35,9 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 91 |
-| isolated execution with deadline | 289 |
+| isolated execution with deadline | 292 |
 | move out of lock; isolated decision + revalidation | 23 |
-| move out of lock; isolated execution with deadline | 124 |
+| move out of lock; isolated execution with deadline | 121 |
 | move out of lock; observational lane | 5 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
@@ -55,7 +55,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 45 | 72 |
-| 5 | 132 | 8 | 62 |
+| 5 | 132 | 5 | 62 |
 | 6 | 102 | 51 | 57 |
 | 7 | 314 | 84 | 160 |
 
@@ -110,7 +110,6 @@ Static or dispatch paths only.
 | `server.SecurityKeyService.mu` | 5 | data provider |
 | `server.Server.histSetMu` | 5 | data provider |
 | `uafx/fxstore.Domain.mu` | 5 | persistence, transport |
-| `pubsub.nonceTracker.mu` | 4 | data provider |
 | `uafx/fxcm.persistence.mu` | 4 | data provider, persistence, transport |
 | `uafx/fxcm.set.mu` | 4 | data provider, persistence, transport |
 | `internal/websocket.Conn.dlmu` | 3 | transport |
@@ -187,7 +186,6 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:397 locked in (*gds/gdsserver.GDS).finishRequest | 4 | 6 |
 | `monitor.Subscription.mu` | monitor/subscription.go:374 locked in (*monitor.Subscription).AddMonitorItems | 4 | 4 5 7 |
 | `pubsub.PubSub.mu` | pubsub/publisher.go:258 locked in (*pubsub.PubSub).publishLayout | 4 | 4 5 7 |
-| `pubsub.nonceTracker.mu` | pubsub/nonce.go:238 locked in (*pubsub.nonceTracker).accept | 4 | 5 |
 | `server.RoleSet.opMu` | server/roleset.go:1078 locked in (*server.RoleSet).removeRole$1 | 4 | 4 |
 | `server.groupState.evalMu` | server/alarms_groups.go:203 locked in (*server.Server).RemoveAlarmGroup | 4 | 4 |
 | `server.pubsubState.mu` | server/pubsub_credentials_push.go:465 locked in (*server.pubsubModel).deleteCredential | 4 | 4 |
@@ -771,16 +769,16 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/lifecycle.go:433 | `(*pubsub.topicSubs).close` | `pubsub/transport.Connection.Subscribe result 0` | notification | R2 |  | PubSub broker link loop; PubSub connection loop |
 | pubsub/lifecycle.go:441 | `(*pubsub.topicSubs).sync` | `pubsub/transport.Connection.Subscribe result 0` | notification | R2 |  | PubSub broker link loop; PubSub connection loop |
 | pubsub/lifecycle.go:455 | `(*pubsub.topicSubs).sync` | `pubsub/transport.Connection.Subscribe result 0` | notification | R2 |  | PubSub broker link loop; PubSub connection loop |
-| pubsub/nonce.go:210 | `pubsub.nonceSequence` | `pubsub/security.Policy.URI` | data provider | R2 |  | the transport's receive goroutine |
-| pubsub/nonce.go:210 | `pubsub.nonceSequence` | `pubsub/security.Policy.URI` | data provider | R2 |  | the transport's receive goroutine |
-| pubsub/nonce.go:397 | `(*pubsub.nonceTracker).heldLocked` | `pubsub/security.KeySource.KeysForToken` | data provider | R1 R2 | `pubsub.nonceTracker.mu` s | the transport's receive goroutine |
-| pubsub/pubsub.go:250 | `(*pubsub.PubSub).protect` | `pubsub.EventSource.SubscribeEvents result 0`, `pubsub/security.KeySource.RequestKeys` | data provider | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` d, `pubsub.nonceTracker.mu` d, `pubsub/sks.Puller.mu` s, `pubsub/uadp.rawTypes.mu` d, `server.configFile.mu` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +14 |
+| pubsub/nonce.go:213 | `pubsub.nonceSequence` | `pubsub/security.Policy.URI` | data provider | R2 |  | the transport's receive goroutine |
+| pubsub/nonce.go:213 | `pubsub.nonceSequence` | `pubsub/security.Policy.URI` | data provider | R2 |  | the transport's receive goroutine |
+| pubsub/nonce.go:497 | `pubsub.heldBy` | `pubsub/security.KeySource.KeysForToken` | data provider | R2 |  | the transport's receive goroutine |
+| pubsub/pubsub.go:250 | `(*pubsub.PubSub).protect` | `pubsub.EventSource.SubscribeEvents result 0`, `pubsub/security.KeySource.RequestKeys` | data provider | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` d, `pubsub/sks.Puller.mu` s, `pubsub/uadp.rawTypes.mu` d, `server.configFile.mu` s, `server.pubsubState.background` s, `server.pubsubState.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +14 |
 | pubsub/security/keyring.go:249 | `(*pubsub/security.KeyRing).setKeys` | `pubsub/security.Policy.URI` | data provider | R1? R2 |  | SKS key source loop |
 | pubsub/security/keyring.go:250 | `(*pubsub/security.KeyRing).setKeys` | `pubsub/security.Policy.URI` | data provider | R1? R2 |  | SKS key source loop |
 | pubsub/security/keyring.go:261 | `(*pubsub/security.KeyRing).setKeys` | `pubsub/security.Policy.SplitKey` | data provider | R1? R2 |  | SKS key source loop |
 | pubsub/security/keyring.go:269 | `(*pubsub/security.KeyRing).setKeys` | `pubsub/security.WithClock param 0` | data provider | R1? R2 |  | SKS key source loop |
-| pubsub/security/keyring.go:338 | `(*pubsub/security.KeyRing).KeysForToken` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub.nonceTracker.mu` d | the transport's receive goroutine |
-| pubsub/security/keyring.go:366 | `(*pubsub/security.KeyRing).TokenIDs` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub.nonceTracker.mu` d | the transport's receive goroutine |
+| pubsub/security/keyring.go:338 | `(*pubsub/security.KeyRing).KeysForToken` | `pubsub/security.WithClock param 0` | data provider | R1? R2 |  | the transport's receive goroutine |
+| pubsub/security/keyring.go:366 | `(*pubsub/security.KeyRing).TokenIDs` | `pubsub/security.WithClock param 0` | data provider | R1? R2 |  | the transport's receive goroutine |
 | pubsub/security/keyring.go:379 | `(*pubsub/security.KeyRing).FutureKeyCount` | `pubsub/security.WithClock param 0` | data provider | R2 |  | SKS key source loop |
 | pubsub/security/keyring.go:392 | `(*pubsub/security.KeyRing).TimeToNextKey` | `pubsub/security.WithClock param 0` | data provider | R1? R2 |  | SKS key source loop |
 | pubsub/security/policy.go:122 | `(*pubsub/security.ctrPolicy).NewMessageNonce` | `io.Reader.Read`, `net.Conn.Read` | transport | R1? R2 |  | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); the transport's receive goroutine |

@@ -1,5 +1,32 @@
 # go-opcua Releases
 
+## v1.78.2
+
+**Date:** 2026-12-14
+**Previous release:** v1.78.1
+
+### Changed
+
+- pubsub: the replay check of secured messages asks the KeySources
+  (`KeysForToken`) and the SecurityGroup lookup without its lock
+  ([design](docs/design/callback-isolation.md), WS5): a KeySource that is
+  slow or calls the runtime no longer holds up the other receivers. A record
+  is dropped after the check only if it took no message meanwhile; a message
+  of a new sender into a full table checks the oldest record at most four
+  times, and is ignored if each took a message meanwhile (logged at debug
+  level with the other ignored messages).
+
+### Tests
+
+- `TestNonceRoomOffLock`, `TestNonceSweepOffLock`,
+  `TestNonceRoomChangedMeanwhile` (`pubsub`): a KeySource that delivers a
+  message for the record it is asked about, or for the new sender, frees a
+  record, or panics.
+- `TestNonceMergedExpired` (`pubsub`): a merged table over its limit stays
+  full when its oldest record expired.
+
+---
+
 ## v1.78.1
 
 **Date:** 2026-12-14

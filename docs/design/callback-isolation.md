@@ -102,7 +102,8 @@ connection, and asks a transport whether its address is unicast, without
 `WithDefaultSecurityKeyServices` function and the `WithNamespaceArray`
 function before `p.mu` in `New`, `Start`, `FillNamespaces` and the `Add`
 methods. v1.78.1 encodes the JSON Action announcements after `p.mu` is
-released; the inventory still lists paths from the type caches of the codecs
+released; v1.78.2 asks the KeySources and the SecurityGroup lookup of the
+replay check (`nonceTracker`) without its lock. The inventory still lists paths from the type caches of the codecs
 (`uadp.rawTypes.mu`) to the DataTypeEncodings that only dynamic dispatch
 reaches.
 The rest of WS4b (application NameSpaces in the modules of the server, the
@@ -432,11 +433,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 229 |
+| Under an internal lock (static or dispatch path) | 226 |
 | On an essential worker (static or dispatch path) | 280 |
-| Violating R1 | 194 |
+| Violating R1 | 191 |
 | Violating R2 | 359 |
-| R1? (lock only on a function-value path, or reach possible; review) | 329 |
+| R1? (lock only on a function-value path, or reach possible; review) | 331 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 893 |
@@ -447,7 +448,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 12 | 33 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 116 | 169 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 413 | 113 | 169 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -458,9 +459,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 91 |
-| isolated execution with deadline | 289 |
+| isolated execution with deadline | 292 |
 | move out of lock; isolated decision + revalidation | 23 |
-| move out of lock; isolated execution with deadline | 124 |
+| move out of lock; isolated execution with deadline | 121 |
 | move out of lock; observational lane | 5 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
@@ -478,7 +479,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 45 | 72 |
-| 5 | 132 | 8 | 62 |
+| 5 | 132 | 5 | 62 |
 | 6 | 102 | 51 | 57 |
 | 7 | 314 | 84 | 160 |
 

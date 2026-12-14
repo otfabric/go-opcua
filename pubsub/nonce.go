@@ -147,6 +147,9 @@ type nonceRecord struct {
 	// unchecked is set for a sender whose numbers are not a sequence (see
 	// accept).
 	unchecked bool
+	// gen counts the messages the record took: a record checked without
+	// the lock is dropped only if it did not change.
+	gen uint64
 	// elem is the place of the record in the order of its table.
 	elem *list.Element
 }
@@ -231,54 +234,124 @@ func nonceSequence(h *message.SecurityHeader, p security.Policy) (uint32, bool) 
 // A message of a new sender is ignored while its table is full of records that
 // still count: none is given up for it, as a copy of a message of its sender would
 // then be taken again.
+//
+// The KeySources are application code: they are asked without t.mu, and a
+// record is dropped only if it did not take a message meanwhile.
 func (t *nonceTracker) accept(key nonceKey, ks security.KeySource, seq uint32, expiry time.Duration, now time.Time) bool {
 	if t == nil {
 		return true
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if now.Sub(t.lastSweep) >= nonceSweepInterval || now.Before(t.lastSweep) {
-		t.sweepLocked(now)
+	sweep := now.Sub(t.lastSweep) >= nonceSweepInterval || now.Before(t.lastSweep)
+	if sweep {
+		t.lastSweep = now
 	}
+	t.mu.Unlock()
+	if sweep {
+		t.sweep(now)
+	}
+	for range nonceRoomTries {
+		ok, done := t.acceptOnce(key, ks, seq, expiry, now)
+		if done {
+			return ok
+		}
+	}
+	// The oldest record of the table took messages while it was checked:
+	// it counts.
+	return false
+}
+
+// nonceRoomTries bounds the checks of the oldest record of a full table for
+// one message.
+const nonceRoomTries = 4
+
+// acceptOnce is one attempt of accept; done is false when the oldest record of
+// a full table was checked and changed meanwhile.
+func (t *nonceTracker) acceptOnce(key nonceKey, ks security.KeySource, seq uint32, expiry time.Duration, now time.Time) (ok, done bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	r := t.records[key]
 	if r != nil && t.expiredLocked(key, r, now) {
 		t.removeLocked(key)
 		r = nil
 	}
 	if r == nil {
-		if !t.roomLocked(key.table(), now) {
-			return false
+		switch room, old := t.roomLocked(key.table(), now); {
+		case old != nil:
+			// Asked without the lock, then dropped if it did not
+			// change.
+			oldKey, last, gen := old.key, old.r.ks, old.r.gen
+			held := t.heldUnlocked(oldKey, last)
+			if x := t.records[oldKey]; t.records[key] != nil || x != old.r || x.gen != gen {
+				// The sender, or the oldest record, took a message
+				// meanwhile: checked again.
+				return false, false
+			}
+			if !held {
+				// One record is dropped for a message: a table over
+				// its limit (mergedNonces) stays full.
+				t.removeLocked(oldKey)
+			}
+			if t.fullLocked(key.table()) {
+				return false, true
+			}
+			return false, false
+		case !room:
+			return false, true
 		}
 		r = t.addLocked(key)
 	} else {
 		switch d := seq - r.last; {
 		case r.unchecked:
 		case d == 0 || d > 1<<32-nonceWindow:
-			return false
+			return false, true
 		case d >= nonceWindow:
 			r.unchecked = true
 		}
 		t.order[key.table()].MoveToBack(r.elem)
 	}
 	r.last, r.accepted, r.expiry, r.ks = seq, now, expiry, ks
+	r.gen++
 	t.senders[key.of()].accepted = now
-	return true
+	return true, true
+}
+
+// fullLocked reports whether a table has no room for a record.
+func (t *nonceTracker) fullLocked(tab nonceTable) bool {
+	o := t.order[tab]
+	return o != nil && o.Len() >= tab.limit()
+}
+
+// heldUnlocked is held, called with t.mu held, which it releases meanwhile.
+// t.mu is held again when it returns, also when the KeySource panics.
+func (t *nonceTracker) heldUnlocked(key nonceKey, last security.KeySource) bool {
+	t.mu.Unlock()
+	defer t.mu.Lock()
+	return t.held(key, last)
+}
+
+// oldestRecord is the record that took a message least recently in a full
+// table, which counts unless its token left its KeySource.
+type oldestRecord struct {
+	key nonceKey
+	r   *nonceRecord
 }
 
 // roomLocked reports whether a table has room for a record. In a full one the
-// record that took a message least recently is dropped if it no longer counts.
-func (t *nonceTracker) roomLocked(tab nonceTable, now time.Time) bool {
+// record that took a message least recently is dropped if it expired;
+// otherwise it is returned, to be checked without the lock (held).
+func (t *nonceTracker) roomLocked(tab nonceTable, now time.Time) (bool, *oldestRecord) {
 	o := t.order[tab]
 	if o == nil || o.Len() < tab.limit() {
-		return true
+		return true, nil
 	}
 	key := o.Front().Value.(nonceKey)
 	r := t.records[key]
-	if !t.expiredLocked(key, r, now) && t.heldLocked(key, r, t.sourceLocked(key.group)) {
-		return false
+	if !t.expiredLocked(key, r, now) {
+		return false, &oldestRecord{key: key, r: r}
 	}
 	t.removeLocked(key)
-	return o.Len() < tab.limit()
+	return o.Len() < tab.limit(), nil
 }
 
 // addLocked adds a record, the last one of its table.
@@ -354,13 +427,20 @@ func (t *nonceTracker) removeLocked(key nonceKey) {
 	}
 }
 
-// sweepLocked drops the records whose token left the KeySource of their group,
-// or the last one it had (a token the keys of which are gone verifies no
-// message any more, and a new token starts its sequence at 1), and the expired
-// ones.
-func (t *nonceTracker) sweepLocked(now time.Time) {
-	t.lastSweep = now
-	sources := map[string]security.KeySource{}
+// sweep drops the records whose token left the KeySource of their group, or
+// the last one it had (a token the keys of which are gone verifies no message
+// any more, and a new token starts its sequence at 1), and the expired ones.
+// The KeySources are asked without t.mu; a record that took a message
+// meanwhile stays.
+func (t *nonceTracker) sweep(now time.Time) {
+	type check struct {
+		key  nonceKey
+		r    *nonceRecord
+		last security.KeySource
+		gen  uint64
+	}
+	var checks []check
+	t.mu.Lock()
 	for k, r := range t.records {
 		if t.expiredLocked(k, r, now) {
 			t.removeLocked(k)
@@ -369,30 +449,50 @@ func (t *nonceTracker) sweepLocked(now time.Time) {
 		if now.Sub(r.accepted) < nonceTokenCheck {
 			continue
 		}
-		ks, ok := sources[k.group]
+		checks = append(checks, check{key: k, r: r, last: r.ks, gen: r.gen})
+	}
+	t.mu.Unlock()
+	sources := map[string]security.KeySource{}
+	var gone []check
+	for _, c := range checks {
+		ks, ok := sources[c.key.group]
 		if !ok {
-			ks = t.sourceLocked(k.group)
-			sources[k.group] = ks
+			ks = t.sourceOf(c.key.group)
+			sources[c.key.group] = ks
 		}
-		if !t.heldLocked(k, r, ks) {
-			t.removeLocked(k)
+		if !heldBy(c.key, ks, c.last) {
+			gone = append(gone, c)
+		}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, c := range gone {
+		if x := t.records[c.key]; x == c.r && x.gen == c.gen {
+			t.removeLocked(c.key)
 		}
 	}
 }
 
-// sourceLocked returns the KeySource a SecurityGroup has now, nil for none.
-func (t *nonceTracker) sourceLocked(group string) security.KeySource {
+// sourceOf returns the KeySource a SecurityGroup has now, nil for none. It
+// calls application code: t.mu is not held.
+func (t *nonceTracker) sourceOf(group string) security.KeySource {
 	if t.source == nil {
 		return nil
 	}
 	return t.source(group)
 }
 
-// heldLocked reports whether ks, or the last KeySource the record had if it is
-// nil, has the token of a record.
-func (t *nonceTracker) heldLocked(key nonceKey, r *nonceRecord, ks security.KeySource) bool {
+// held reports whether the KeySource of the group of a record, or last, the
+// last one it had, has its token. t.mu is not held.
+func (t *nonceTracker) held(key nonceKey, last security.KeySource) bool {
+	return heldBy(key, t.sourceOf(key.group), last)
+}
+
+// heldBy reports whether ks, or last if it is nil, has the token of key. It
+// calls application code: no lock is held.
+func heldBy(key nonceKey, ks, last security.KeySource) bool {
 	if ks == nil {
-		ks = r.ks
+		ks = last
 	}
 	keys, err := ks.KeysForToken(key.token)
 	if errors.Is(err, security.ErrKeyExpired) {
@@ -489,7 +589,7 @@ func (p *PubSub) freshNonce(c *connection, gen uint64, nm *message.NetworkMessag
 		}
 	}
 	p.unlock()
-	p.log.Debug("pubsub: secured message ignored, its MessageNonce sequence number is not newer or there are too many senders", "connection", c.name, "sequence", seq, "token", key.token)
+	p.log.Debug("pubsub: secured message ignored, its MessageNonce sequence number is not newer, or there are too many senders or their records took messages while checked", "connection", c.name, "sequence", seq, "token", key.token)
 	return false
 }
 
