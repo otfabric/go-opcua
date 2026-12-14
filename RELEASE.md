@@ -1,5 +1,49 @@
 # go-opcua Releases
 
+## v1.72.0
+
+**Date:** 2026-12-14
+**Previous release:** v1.71.1
+
+The PubSub transaction of the server is a reservation instead of a lock: the
+PubSubConfigurationHook, the PubSubConfigurationRestorer and the other application
+code a change of the PubSub configuration calls run without a lock of the server,
+and a call that waits for the transaction ends its wait with its context
+([design](docs/design/callback-isolation.md) §8.4, WS4b).
+
+### Breaking
+
+- server: the PubSub Methods that change the configuration, ReserveIds and
+  CloseAndUpdate of the PubSubConfiguration, `ReservePubSubIDs` and
+  `UpdatePubSubConfiguration` return `Bad_Timeout` when the context of the call
+  ends while they wait for another change of the PubSub configuration, and
+  `PersistPubSubConfiguration` returns the error of its context; they waited
+  until the other change ended. A change still waits for the one before it,
+  now in the order the changes came (OPC 10000-14 §9.1.2), and one that gave up
+  changes nothing.
+
+### Changed
+
+- server: ReserveIds asks `HeldPubSubIDs` of the PubSubConfigurationHook without
+  the lock of the PubSubConfiguration file, and not for a reservation over the
+  limit of the session. The API without a context
+  (`ChangePubSubConfiguration`, `HoldPubSubConfiguration`,
+  `CheckPubSubConfigurationChange`, `SetPubSubConfigurationHook`,
+  `SetPubSubComponentOwner`) waits as before. No API changes.
+
+### Tests
+
+- `TestPubSubTxn`, `TestPubSubTxnWaits` (`server`): one holder at a time, handed
+  over in order, also past a waiter that gives up; the waits
+  of the Methods, ReserveIds, CloseAndUpdate and `PersistPubSubConfiguration` end
+  with their context and change nothing; `HeldPubSubIDs` is asked without the lock
+  of the file, its refusal is `Bad_ResourceUnavailable`, and a reservation over the
+  limit does not ask it.
+- `TestPubSubHookOffLock` (`server`): a Method call is served while the hook runs,
+  and an `UpdatePubSubConfiguration` that gives up its wait changes nothing.
+
+---
+
 ## v1.71.1
 
 **Date:** 2026-12-14

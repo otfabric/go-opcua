@@ -76,11 +76,15 @@ the lock. v1.71.1 opens and closes the TrustList files of push management
 without `pushManager.mu`: an Open counts as an open handle for
 AddCertificate and RemoveCertificate while it runs, and the SecureChannels
 are checked again with the certificate validator once the lock is released;
-the stores of push management stay under it until WS6b. The rest of WS4b
-(application
-NameSpaces in the modules of the server, the server's own
-serial modules, data providers and Close) and workstreams 5 to 8 are not
-implemented yet.
+the stores of push management stay under it until WS6b. v1.72.0 makes the
+PubSub transaction (`pubsubState.txn`) a reservation of the configuration
+instead of a mutex: the PubSubConfigurationHook, the
+PubSubConfigurationRestorer, the Guards and NameSpaces a change calls run
+without a lock of the server, a change still waits, in turn, for the one
+before it (Part 14 §9.1.2), and a call with a context ends its wait with it.
+The rest of WS4b (application NameSpaces in the modules of the server, the
+server's own serial modules, data providers and Close) and workstreams 5 to 8
+are not implemented yet.
 
 Target release: **v1.55.0**, which this work gates (§15). v1.54.0 to
 v1.54.2 were released independently of it (§12.2). v1.53.0 shipped
@@ -405,11 +409,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 268 |
+| Under an internal lock (static or dispatch path) | 263 |
 | On an essential worker (static or dispatch path) | 295 |
-| Violating R1 | 232 |
-| Violating R2 | 376 |
-| R1? (lock only on a function-value path, or reach possible; review) | 298 |
+| Violating R1 | 227 |
+| Violating R2 | 372 |
+| R1? (lock only on a function-value path, or reach possible; review) | 303 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 893 |
@@ -418,9 +422,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Category | Sites | R1 | R2 | Execution model |
 |---|---:|---:|---:|---|
-| authorization | 114 | 23 | 37 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
+| authorization | 114 | 21 | 35 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 137 | 179 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 413 | 134 | 177 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 8 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -430,10 +434,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Remediation | Sites |
 |---|---:|
-| isolated decision + revalidation | 80 |
-| isolated execution with deadline | 268 |
-| move out of lock; isolated decision + revalidation | 34 |
-| move out of lock; isolated execution with deadline | 145 |
+| isolated decision + revalidation | 82 |
+| isolated execution with deadline | 271 |
+| move out of lock; isolated decision + revalidation | 32 |
+| move out of lock; isolated execution with deadline | 142 |
 | move out of lock; observational lane | 8 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
@@ -450,7 +454,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
-| 4 | 313 | 80 | 87 |
+| 4 | 313 | 75 | 83 |
 | 5 | 132 | 9 | 63 |
 | 6 | 102 | 51 | 57 |
 | 7 | 314 | 86 | 161 |
@@ -1256,7 +1260,7 @@ code at the merge of v1.53.0:
 | Method call | `s.mu` for the method table; serial methods run under `serviceMu` (`method_service.go:201`); `RegisterMethod` handlers run in `outside` (`server.go:809-812`); the server's own modules (file, PubSub, push, RoleSet, audit) register serial methods | serial-method state (PubSub configuration, RoleSet, push transaction, file handles) | the same executable method and the admitted operation | session, roles, `callable`, the handler still registered, the node incarnation | no |
 | Write and ValueWriter | `n.valueMu`; per-session `writeQueue` (`value_writer.go:146`) | in-lock check-then-apply; the ValueFunc of a written Variable runs under the lock (`request_order.go:49-50`) | lost or reordered writes; a Guard-locked node written anyway | the same validated value and target state: node incarnation, Guard, permissions | no |
 | Guards (LockingServices) | called on the request goroutine under `serviceMu` for Write, Call and NodeManagement (`guard.go:103-116`, `method_service.go:146`) | Guard allow, then apply | another session takes the lock between allow and apply | the Guard's lock state at admission of the effect | no |
-| PubSub configuration | `ps.txn` + `ps.mu` | serial audited methods (`pubsub_model.go:184`); hook and authorizer in-lock | mostly covered by `txn` already | configuration generation | **yes**: `ps.version` (`pubsub_config_version.go:59`) |
+| PubSub configuration | `ps.txn` + `ps.mu` | serial audited methods (`pubsub_model.go:184`); hook and authorizer in the reservation `txn` (a mutex before v1.72.0), without a lock | covered by `txn` | configuration generation | **yes**: `ps.version` (`pubsub_config_version.go:59`) |
 | Server configuration (push) | `pushManager.mu`, transaction | serial methods (`push.go:696`); `recheckSessions` takes `serviceMu` to wait for ApplyChanges (`client_trust.go:216-238`) | snapshot taken mid-ApplyChanges | configuration generation | **yes**: `userTrust` (`push.go:1040`) |
 | File objects and FileDirectory | `FileObject.mu`, `fileHandle.mu`, `fileRegistry.mu` | file methods are serial (`file_node.go:135`); backend and Authorize in-lock | a handle used after its session ended or its rights were revoked | the same handle, resource identity and rights | handle pointer identity; `reauthorize` exists (`file.go:591`) |
 | Continuation points | `cpStore.mu`, `cpMemory.mu` | per-session accounting assumes one request per session (`continuation_points.go:238-255`) | wrong limits if requests of one session overlap | session generation; release of ended sessions (`server.go:1210`) | no |
@@ -1525,7 +1529,7 @@ to be settled (the existing fence of #173). `KeyPusher` pushes outside
 
 | Store | Today | Change |
 |---|---|---|
-| `PubSubConfigurationStore` | under `s.ps.txn`; unsettled + `settlePubSubLater` back-off (`server/pubsub_group_version.go:248`) | staged; the txn becomes a reservation of the configuration domain, not held across the store; the settle loop becomes the reconcile step |
+| `PubSubConfigurationStore` | under `s.ps.txn`; unsettled + `settlePubSubLater` back-off (`server/pubsub_group_version.go:248`) | staged; the txn, a reservation of the configuration domain since v1.72.0, is not held across the store; the settle loop becomes the reconcile step |
 | RoleSet store | `persistLocked` under `opMu` (`server/roleset_store.go:248`) | staged; the domain is the whole RoleSet as written; generation check at finalize |
 | Push certificate store (`server/push_store.go`) | under `pushManager.mu` | staged; the domain is the certificate group as written |
 | GDS (`gds/gdsserver`) | `g.mu` held across store calls; `finishRequest` writes the application then deletes the request (two writes) | staged; the two writes as one prepared batch, reconciled |

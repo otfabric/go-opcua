@@ -397,14 +397,19 @@ behaviour you may notice, and the deviations of peers are in
   modules of the server call for their own Nodes (PubSub, UAFX) or that the
   where clause of an EventFilter asks for References.
   The Methods
-  of this module (push management, GDS but its queries, PubSub, RoleSet,
+  of this module (push management, GDS but its queries, RoleSet,
   alarms, UAFX) are called with the lock: a slow store or the generation of a key in
   one of them holds up every session. A TrustList of `ServeTrustList` calls its
   `Load`, `Authorize` and `Update` without a lock of its own. Push management
   opens and closes the TrustList files of its groups, and checks the
   SecureChannels again with the certificate validator of the application after
   a change of the trust list, without its lock; its stores are still called with
-  it.
+  it. The PubSub Methods and the other changes of the PubSub configuration run
+  in the PubSub transaction, a reservation of the configuration and not a lock
+  of the server, also while they call the PubSubConfigurationHook, the
+  PubSubConfigurationRestorer and the PubSub stores: a slow one holds up the
+  other changes of the PubSub configuration, which wait in turn, and a call
+  with a context gives up once that ends.
 - CreateSelfSignedCertificate of push management (OPC 10000-12 §7.10.6): a
   `lifetimeInDays` below 2 is Bad_NotSupported ("A Certificate cannot be
   created that matches the parameters provided"). This is a deliberate library

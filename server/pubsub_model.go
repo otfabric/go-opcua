@@ -971,8 +971,10 @@ func (m *pubsubModel) sessionOnly(f pubsubHandler) MethodHandler {
 // what it applies (§9.1.2: the mechanisms coordinate access).
 func (m *pubsubModel) change(name string, f pubsubHandler) MethodHandler {
 	return m.method(name, func(ctx context.Context, obj *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		m.s.ps.txn.Lock()
-		defer m.s.ps.txn.Unlock()
+		if m.s.ps.txn.begin(ctx) != nil {
+			return nil, ua.StatusBadTimeout
+		}
+		defer m.s.ps.txn.end()
 		if err := m.s.checkPubSubVersion(lastPubSubVersion); err != nil {
 			return nil, statusOf(err)
 		}

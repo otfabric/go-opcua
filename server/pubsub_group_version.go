@@ -86,8 +86,8 @@ func (s *Server) HoldPubSubConfiguration() (release func(settled func() bool), e
 	if s.PubSub() == nil {
 		return nil, ua.StatusBadNotSupported
 	}
-	s.ps.txn.Lock()
-	defer s.ps.txn.Unlock()
+	s.ps.txn.hold()
+	defer s.ps.txn.end()
 	if err := s.restorePubSubLocked(); err != nil {
 		return nil, err
 	}
@@ -95,8 +95,8 @@ func (s *Server) HoldPubSubConfiguration() (release func(settled func() bool), e
 	var once sync.Once
 	return func(settled func() bool) {
 		once.Do(func() {
-			s.ps.txn.Lock()
-			defer s.ps.txn.Unlock()
+			s.ps.txn.hold()
+			defer s.ps.txn.end()
 			s.ps.holds--
 			defer s.beginPubSubChange()()
 			if settled != nil {
@@ -185,8 +185,8 @@ func (s *Server) persistedGroup(conn string, g *ua.WriterGroupDataType, writers 
 // If it cannot be stored the runtime does not start: no one has seen it.
 func (s *Server) publishRestored(ctx context.Context) error {
 	ps := &s.ps
-	ps.txn.Lock()
-	defer ps.txn.Unlock()
+	ps.txn.hold()
+	defer ps.txn.end()
 	if ps.started {
 		return nil
 	}
@@ -252,8 +252,8 @@ func (s *Server) settlePubSubLater() {
 	}
 	ps.wait = min(max(2*ps.wait, settleMin), settleMax)
 	stop := s.settleClock().AfterFunc(ps.wait, func() {
-		ps.txn.Lock()
-		defer ps.txn.Unlock()
+		ps.txn.hold()
+		defer ps.txn.end()
 		ps.background.Lock()
 		defer ps.background.Unlock()
 		if ps.closed.Load() {

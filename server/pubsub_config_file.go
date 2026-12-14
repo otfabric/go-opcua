@@ -304,23 +304,34 @@ func (f *configFile) reserve(ctx context.Context, profile string, ng, nw uint16)
 	if sess == nil {
 		return nil, ua.StatusBadSessionIDInvalid
 	}
-	f.m.s.ps.txn.Lock()
-	defer f.m.s.ps.txn.Unlock()
+	if f.m.s.ps.txn.begin(ctx) != nil {
+		return nil, ua.StatusBadTimeout
+	}
+	defer f.m.s.ps.txn.end()
 	cfg := f.m.rt.Configuration()
+	// Only reserve adds ids, in the transaction: the count checked here does
+	// not grow until f.mu is taken again.
+	f.mu.Lock()
+	f.pruneLocked()
+	over := f.reservedCountLocked(sess)+int(ng)+int(nw) > maxReservedIDs
+	f.mu.Unlock()
+	if over {
+		return nil, ua.StatusBadResourceUnavailable
+	}
+	// The hook is asked without f.mu: it is application code.
+	heldG, heldW := map[uint16]bool{}, map[uint16]bool{}
+	if f.m.s.heldPubSubIDs(heldG, heldW) {
+		return nil, ua.StatusBadResourceUnavailable
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.pruneLocked()
 	r := f.reserved[sess.String()]
 	if r == nil {
 		r = &idReservation{session: sess, groups: map[uint16]bool{}, writers: map[uint16]bool{}}
 	}
-	if len(r.groups)+len(r.writers)+int(ng)+int(nw) > maxReservedIDs {
-		return nil, ua.StatusBadResourceUnavailable
-	}
 	usedG, usedW := f.usedIDsLocked(cfg.Connections)
-	if f.m.s.heldPubSubIDs(usedG, usedW) {
-		return nil, ua.StatusBadResourceUnavailable
-	}
+	maps.Copy(usedG, heldG)
+	maps.Copy(usedW, heldW)
 	take := func(n uint16, used map[uint16]bool) ([]uint16, bool) {
 		out := make([]uint16, 0, n)
 		for range n {
@@ -345,6 +356,15 @@ func (f *configFile) reserve(ctx context.Context, profile string, ng, nw uint16)
 	}
 	f.reserved[sess.String()] = r
 	return &PubSubIDReservation{DefaultPublisherID: f.m.rt.DefaultPublisherID(profile), WriterGroupIDs: gs, DataSetWriterIDs: ws}, ua.StatusOK
+}
+
+// reservedCountLocked is the number of ids reserved for sess.
+func (f *configFile) reservedCountLocked(sess *ua.NodeID) int {
+	r := f.reserved[sess.String()]
+	if r == nil {
+		return 0
+	}
+	return len(r.groups) + len(r.writers)
 }
 
 // reservedElsewhere returns the ids that other Sessions than the one of ctx have
@@ -436,8 +456,10 @@ func (f *configFile) releaseUsedLocked(conns []*ua.PubSubConnectionDataType) {
 
 func (f *configFile) closeAndUpdate(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	defer f.m.s.ps.sks.Load().limitLog()() // after the locks
-	f.m.s.ps.txn.Lock()
-	defer f.m.s.ps.txn.Unlock()
+	if f.m.s.ps.txn.begin(ctx) != nil {
+		return nil, ua.StatusBadTimeout
+	}
+	defer f.m.s.ps.txn.end()
 
 	// The handle stays open when the arguments or what was written are
 	// refused: the client may close it, or write again.

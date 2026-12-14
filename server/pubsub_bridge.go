@@ -109,8 +109,8 @@ func (u *PubSubConfigurationUpdate) RevertMoves() ([]PubSubComponentMove, error)
 		return nil, nil
 	}
 	f := u.f
-	f.m.s.ps.txn.Lock()
-	defer f.m.s.ps.txn.Unlock()
+	f.m.s.ps.txn.hold()
+	defer f.m.s.ps.txn.end()
 	defer f.m.s.beginPubSubChange()()
 	if u.before == nil {
 		return nil, nil // reverted already
@@ -206,8 +206,8 @@ func (s *Server) changePubSub(fn func(rt *pubsub.PubSub) error, then func(rt *pu
 	if rt == nil {
 		return ua.StatusBadNotSupported
 	}
-	s.ps.txn.Lock()
-	defer s.ps.txn.Unlock()
+	s.ps.txn.hold()
+	defer s.ps.txn.end()
 	err := s.changeLocked(rt, fn, undo)
 	if then != nil {
 		then(rt, err)
@@ -426,8 +426,8 @@ type pubsubHookBox struct{ h PubSubConfigurationHook }
 // PubSub configuration; nil removes it. One hook at a time: a second call
 // replaces the first.
 func (s *Server) SetPubSubConfigurationHook(h PubSubConfigurationHook) {
-	s.ps.txn.Lock()
-	defer s.ps.txn.Unlock()
+	s.ps.txn.hold()
+	defer s.ps.txn.end()
 	if h == nil {
 		s.ps.hook.Store(nil)
 		return
@@ -612,8 +612,10 @@ func (s *Server) UpdatePubSubConfiguration(ctx context.Context, cfg *ua.PubSubCo
 	if len(refs) == 0 {
 		return nil, ua.StatusBadNothingToDo
 	}
-	f.m.s.ps.txn.Lock()
-	defer f.m.s.ps.txn.Unlock()
+	if f.m.s.ps.txn.begin(ctx) != nil {
+		return nil, ua.StatusBadTimeout
+	}
+	defer f.m.s.ps.txn.end()
 	return f.applyLocked(ctx, cfg, requireCompleteUpdate, refs, false)
 }
 

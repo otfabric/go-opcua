@@ -78,8 +78,8 @@ func (s *Server) CheckPubSubConfigurationChange() error {
 	if s.PubSub() == nil {
 		return ua.StatusBadNotSupported
 	}
-	s.ps.txn.Lock()
-	defer s.ps.txn.Unlock()
+	s.ps.txn.hold()
+	defer s.ps.txn.end()
 	return s.checkPubSubVersion(lastPubSubVersion - pubsubVersionReserve)
 }
 
@@ -155,8 +155,8 @@ func (s *Server) notePubSubThen(ctx context.Context, locked func()) {
 		return
 	}
 	ps := &s.ps
-	ps.txn.Lock()
-	defer ps.txn.Unlock()
+	ps.txn.hold()
+	defer ps.txn.end()
 	ps.background.Lock()
 	defer ps.background.Unlock()
 	if locked != nil {

@@ -132,8 +132,8 @@ var reconcileTo = reconcilePubSub
 // [WithPubSubStore] leaves out; nil removes it. One owner at a time: a
 // second call replaces the first.
 func (s *Server) SetPubSubComponentOwner(o PubSubComponentOwner) {
-	s.ps.txn.Lock()
-	defer s.ps.txn.Unlock()
+	s.ps.txn.hold()
+	defer s.ps.txn.end()
 	if o == nil {
 		s.ps.owner.Store(nil)
 		return
@@ -165,8 +165,10 @@ func (s *Server) PersistPubSubConfiguration(ctx context.Context) error {
 	if s.cfg.pubsubStore == nil {
 		return nil
 	}
-	s.ps.txn.Lock()
-	defer s.ps.txn.Unlock()
+	if err := s.ps.txn.begin(ctx); err != nil {
+		return err
+	}
+	defer s.ps.txn.end()
 	if err := s.restorePubSubLocked(); err != nil {
 		return err
 	}
@@ -182,8 +184,8 @@ func (s *Server) PersistPubSubConfiguration(ctx context.Context) error {
 
 // restorePubSub is restorePubSubLocked in the PubSub transaction.
 func (s *Server) restorePubSub() error {
-	s.ps.txn.Lock()
-	defer s.ps.txn.Unlock()
+	s.ps.txn.hold()
+	defer s.ps.txn.end()
 	return s.restorePubSubLocked()
 }
 

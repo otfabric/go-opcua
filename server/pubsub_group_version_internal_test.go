@@ -150,7 +150,7 @@ func TestPubSubSettleClosed(t *testing.T) {
 	st, clk := &fakeStore{}, fakeclock.New(time.Unix(1_700_000_000, 0))
 	s := versionedServer(t, versionedConfig("opc.udp://127.0.0.1:4853", 10, 1), st, WithPubSubSettleClock(clk))
 	require.NotNil(t, s.PubSub())
-	s.ps.txn.Lock()
+	s.ps.txn.hold()
 	s.settlePubSubLater()
 	s.settlePubSubLater()
 	require.Equal(t, 2*settleMin, s.ps.wait)
@@ -167,10 +167,10 @@ func TestPubSubSettleClosed(t *testing.T) {
 	s.settlePubSubLater()
 	require.Equal(t, 2*settleMin, s.ps.wait)
 	require.Zero(t, clk.Pending())
-	s.ps.txn.Unlock()
+	s.ps.txn.end()
 	<-fired
-	s.ps.txn.Lock()
-	defer s.ps.txn.Unlock()
+	s.ps.txn.hold()
+	defer s.ps.txn.end()
 	require.True(t, s.ps.unsettled)
 	require.Nil(t, st.cfg)
 }
@@ -184,20 +184,20 @@ func TestPubSubNoteBroken(t *testing.T) {
 	s := versionedServer(t, versionedConfig("opc.udp://127.0.0.1:4855", 10, 1), st)
 	require.NoError(t, s.startPubSub(ctx))
 	require.NoError(t, s.publishRestored(ctx))
-	s.ps.txn.Lock()
+	s.ps.txn.hold()
 	s.ps.broken = true
 	shown := s.ps.shown
-	s.ps.txn.Unlock()
+	s.ps.txn.end()
 	_, err := s.PubSub().AddConnection(pubsub.UDPConnection("other", "opc.udp://127.0.0.1:4856", uint16(6)))
 	require.NoError(t, err)
 	s.notePubSub(ctx)
-	s.ps.txn.Lock()
+	s.ps.txn.hold()
 	require.NoError(t, s.writePubSubLocked(ctx))
 	require.Equal(t, shown, s.ps.shown)
-	s.ps.txn.Unlock()
+	s.ps.txn.end()
 	require.NoError(t, s.PersistPubSubConfiguration(ctx))
-	s.ps.txn.Lock()
-	defer s.ps.txn.Unlock()
+	s.ps.txn.hold()
+	defer s.ps.txn.end()
 	require.NotEqual(t, shown, s.ps.shown)
 	require.False(t, s.ps.broken)
 }
@@ -228,7 +228,7 @@ func TestNotePubSubSoonCoalesces(t *testing.T) {
 	require.NoError(t, s.publishRestored(ctx))
 	before := notingGoroutines()
 
-	s.ps.txn.Lock()
+	s.ps.txn.hold()
 	s.notePubSubSoon()
 	// Once the note waits for the transaction, later changes are its own.
 	require.Eventually(t, func() bool { return notingGoroutines()-before == 1 }, 10*time.Second, time.Millisecond)
@@ -240,16 +240,16 @@ func TestNotePubSubSoonCoalesces(t *testing.T) {
 	_, err := s.PubSub().AddConnection(pubsub.UDPConnection("other", "opc.udp://127.0.0.1:4858", uint16(6)))
 	require.NoError(t, err)
 	shown := s.ps.shown
-	s.ps.txn.Unlock()
+	s.ps.txn.end()
 
 	// The note runs and shows the configuration with the connection.
 	require.Eventually(t, func() bool {
-		s.ps.txn.Lock()
-		defer s.ps.txn.Unlock()
+		s.ps.txn.hold()
+		defer s.ps.txn.end()
 		return !s.ps.noting.Load() && s.ps.shown != shown
 	}, 10*time.Second, time.Millisecond)
-	s.ps.txn.Lock()
-	defer s.ps.txn.Unlock()
+	s.ps.txn.hold()
+	defer s.ps.txn.end()
 	require.Equal(t, s.pubsubDigest(s.PubSub().Configuration(), nil), s.ps.shown)
 }
 

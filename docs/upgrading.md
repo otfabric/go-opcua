@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.72.0
+
+| Change | What to do |
+|---|---|
+| server: a PubSub Method that changes the configuration, ReserveIds, CloseAndUpdate, `ReservePubSubIDs` and `UpdatePubSubConfiguration` return `Bad_Timeout`, and `PersistPubSubConfiguration` the error of its context, when that context ends while another change of the PubSub configuration runs; the PubSubConfigurationHook and the PubSubConfigurationRestorer run without a lock of the server | A client retries the call; give `PersistPubSubConfiguration` a context that lasts as long as it may wait; do not wait in a hook for another change of the PubSub configuration |
+
 ## To v1.71.0
 
 | Change | What to do |
