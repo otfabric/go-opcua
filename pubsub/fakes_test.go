@@ -186,7 +186,7 @@ func (b *memBus) watch(t *testing.T, url string, p *PubSub) {
 		b.runtimes = map[string][]*PubSub{}
 	}
 	b.runtimes[url] = append(b.runtimes[url], p)
-	t.Cleanup(func() {
+	cleanup.Register(t, func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		delete(b.runtimes, url)

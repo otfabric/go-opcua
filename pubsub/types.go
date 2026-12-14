@@ -328,6 +328,10 @@ type ReceivedDataSet struct {
 	Fields []ReceivedField
 	// Changed are the indexes of the fields this message carried.
 	Changed []int
+	// Gap is the number of DataSets of the reader dropped right before
+	// this one because its DataSetHandlers fell behind
+	// (Counters.DataSetsDropped): for events, the loss before this event.
+	Gap uint64
 	// Complete reports whether every field has a value: a key frame (or an
 	// event) was received.
 	Complete bool

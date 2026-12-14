@@ -3306,6 +3306,16 @@
         "server/diagnostics_nodes.go:239 in (*server.serverDiagnostics).components"
       ]
     },
+    "P02f3a622": {
+      "acquired": "gds/pull.go:53 locked in (*gds.PullClient).Namespace",
+      "calls": [
+        "gds/pull.go:58 in (*gds.PullClient).Namespace",
+        "client.go:3226 in (*opcua.Client).FindNamespace",
+        "... 17 calls ...",
+        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
+        "pubsub/options.go:223 in (pubsub.protectedEncodings).DataTypeOf"
+      ]
+    },
     "P033496af": {
       "acquired": "monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems",
       "calls": [
@@ -4076,6 +4086,16 @@
         "uafx/codec_gen.go:680 in (*uafx.AddressSelection).encode"
       ]
     },
+    "P1fb54786": {
+      "acquired": "monitor/subscription.go:374 locked in (*monitor.Subscription).AddMonitorItems",
+      "calls": [
+        "monitor/subscription.go:411 in (*monitor.Subscription).AddMonitorItems",
+        "subscription.go:395 in (*opcua.Subscription).Monitor",
+        "... 9 calls ...",
+        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
+        "pubsub/options.go:223 in (pubsub.protectedEncodings).DataTypeOf"
+      ]
+    },
     "P208542de": {
       "acquired": "monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems",
       "calls": [
@@ -4797,16 +4817,6 @@
         "pubsub/security/update.go:116 in (*pubsub/security.KeyService).SettleUpdate"
       ]
     },
-    "P3ddad80c": {
-      "acquired": "client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo",
-      "calls": [
-        "client_sub.go:433 in (*opcua.Client).sendRepublishRequestsUpTo",
-        "uasc/secure_channel.go:1726 in (*uasc.SecureChannel).SendRequest",
-        "... 8 calls ...",
-        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
-        "pubsub/options.go:222 in (pubsub.protectedEncodings).DataTypeOf"
-      ]
-    },
     "P3ddc4870": {
       "acquired": "client.go:2146 locked in (*opcua.Client).sendActivateSession",
       "calls": [
@@ -5241,16 +5251,6 @@
         "uapolicy/x509_ext.go:169 in uapolicy.parseExtendedPublicKey"
       ]
     },
-    "P4f51659e": {
-      "acquired": "client.go:2146 locked in (*opcua.Client).sendActivateSession",
-      "calls": [
-        "client.go:2276 in (*opcua.Client).sendActivateSession",
-        "uasc/secure_channel.go:1726 in (*uasc.SecureChannel).SendRequest",
-        "... 8 calls ...",
-        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
-        "pubsub/options.go:222 in (pubsub.protectedEncodings).DataTypeOf"
-      ]
-    },
     "P4f59c346": {
       "acquired": "gds/pull.go:53 locked in (*gds.PullClient).Namespace",
       "calls": [
@@ -5384,6 +5384,16 @@
         "server/typetree.go:135 in (*server.Server).subtypesOf"
       ]
     },
+    "P5889f5fd": {
+      "acquired": "client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic",
+      "calls": [
+        "client_datatypes.go:463 in (*opcua.Client).decodeDynamic",
+        "client_datatypes.go:577 in (*opcua.Client).resolveEncodingsLocked",
+        "... 15 calls ...",
+        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
+        "pubsub/options.go:223 in (pubsub.protectedEncodings).DataTypeOf"
+      ]
+    },
     "P58c71ee7": {
       "acquired": "uafx/fxserver/cm.go:852 locked in (*uafx/fxserver.ConnectionManager).dropAll",
       "calls": [
@@ -5439,6 +5449,16 @@
         "... 4 calls ...",
         "uapolicy/x509_ext.go:419 in uapolicy.parseBrainpoolCertificate",
         "uapolicy/x509_ext.go:423 in uapolicy.parseBrainpoolCertificate$1"
+      ]
+    },
+    "P5c42c233": {
+      "acquired": "client_sub.go:240 locked in (*opcua.Client).recreateSubscription",
+      "calls": [
+        "client_sub.go:253 in (*opcua.Client).recreateSubscription",
+        "subscription.go:955 in (*opcua.Subscription).recreateCreate",
+        "... 12 calls ...",
+        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
+        "pubsub/options.go:223 in (pubsub.protectedEncodings).DataTypeOf"
       ]
     },
     "P5c572b67": {
@@ -5999,16 +6019,6 @@
         "uapolicy/ecc.go:293 in (uapolicy.ecdsaSuite).signer"
       ]
     },
-    "P70ca85b1": {
-      "acquired": "gds/pull.go:53 locked in (*gds.PullClient).Namespace",
-      "calls": [
-        "gds/pull.go:58 in (*gds.PullClient).Namespace",
-        "client.go:3226 in (*opcua.Client).FindNamespace",
-        "... 17 calls ...",
-        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
-        "pubsub/options.go:222 in (pubsub.protectedEncodings).DataTypeOf"
-      ]
-    },
     "P70e4c729": {
       "acquired": "uafx/fxstore/domain.go:251 locked in (*uafx/fxstore.Domain).Apply",
       "calls": [
@@ -6355,6 +6365,16 @@
         "internal/websocket/websocket.go:407 in (*internal/websocket.Conn).writeFrameLocked"
       ]
     },
+    "P7e62bd73": {
+      "acquired": "client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo",
+      "calls": [
+        "client_sub.go:433 in (*opcua.Client).sendRepublishRequestsUpTo",
+        "uasc/secure_channel.go:1726 in (*uasc.SecureChannel).SendRequest",
+        "... 8 calls ...",
+        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
+        "pubsub/options.go:223 in (pubsub.protectedEncodings).DataTypeOf"
+      ]
+    },
     "P7efb79b7": {
       "acquired": "uafx/fxserver/cm.go:701 locked in (*uafx/fxserver.ConnectionManager).apply",
       "calls": [
@@ -6382,16 +6402,6 @@
         "... 1 calls ...",
         "internal/websocket/websocket.go:367 in (*internal/websocket.Conn).Write",
         "internal/websocket/websocket.go:400 in (*internal/websocket.Conn).writeFrame"
-      ]
-    },
-    "P7f3430cc": {
-      "acquired": "client_sub.go:240 locked in (*opcua.Client).recreateSubscription",
-      "calls": [
-        "client_sub.go:253 in (*opcua.Client).recreateSubscription",
-        "subscription.go:955 in (*opcua.Subscription).recreateCreate",
-        "... 12 calls ...",
-        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
-        "pubsub/options.go:222 in (pubsub.protectedEncodings).DataTypeOf"
       ]
     },
     "P7f58428e": {
@@ -6495,16 +6505,6 @@
         "... 2 calls ...",
         "server/node.go:504 in (*server.Node).setAttributeKnowing",
         "server/node.go:584 in (*server.Node).setAttribute"
-      ]
-    },
-    "P838d5d3e": {
-      "acquired": "client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic",
-      "calls": [
-        "client_datatypes.go:463 in (*opcua.Client).decodeDynamic",
-        "client_datatypes.go:577 in (*opcua.Client).resolveEncodingsLocked",
-        "... 15 calls ...",
-        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
-        "pubsub/options.go:222 in (pubsub.protectedEncodings).DataTypeOf"
       ]
     },
     "P8396d1eb": {
@@ -6712,16 +6712,6 @@
         "uapolicy/ecc_curve448.go:93 in (uapolicy.x448Agreement).generate"
       ]
     },
-    "P8e4b2f45": {
-      "acquired": "monitor/subscription.go:374 locked in (*monitor.Subscription).AddMonitorItems",
-      "calls": [
-        "monitor/subscription.go:411 in (*monitor.Subscription).AddMonitorItems",
-        "subscription.go:395 in (*opcua.Subscription).Monitor",
-        "... 9 calls ...",
-        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
-        "pubsub/options.go:222 in (pubsub.protectedEncodings).DataTypeOf"
-      ]
-    },
     "P8f3fe9fd": {
       "acquired": "client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo",
       "calls": [
@@ -6906,6 +6896,16 @@
         "... 18 calls ...",
         "ua/json_decode.go:497 in (*ua.jsonDecoder).builtin",
         "ua/json_decode.go:792 in (*ua.jsonDecoder).extensionObject"
+      ]
+    },
+    "P957a6bdd": {
+      "acquired": "client.go:2146 locked in (*opcua.Client).sendActivateSession",
+      "calls": [
+        "client.go:2276 in (*opcua.Client).sendActivateSession",
+        "uasc/secure_channel.go:1726 in (*uasc.SecureChannel).SendRequest",
+        "... 8 calls ...",
+        "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf",
+        "pubsub/options.go:223 in (pubsub.protectedEncodings).DataTypeOf"
       ]
     },
     "P95f09736": {
@@ -8363,16 +8363,6 @@
         "uapolicy/x509_ext.go:169 in uapolicy.parseExtendedPublicKey"
       ]
     },
-    "Pdb8c87b7": {
-      "acquired": "pubsub/uadp/rawtypes.go:274 locked in (*pubsub/uadp.rawTypes).field",
-      "calls": [
-        "pubsub/uadp/rawtypes.go:278 in (*pubsub/uadp.rawTypes).field",
-        "pubsub/uadp/rawtypes.go:300 in (*pubsub/uadp.rawTypes).resolve",
-        "... 10 calls ...",
-        "ua/json_type_id.go:75 in (*ua.jsonDecoder).encodingOf",
-        "pubsub/options.go:227 in (pubsub.protectedEncodings).EncodingOf"
-      ]
-    },
     "Pdcfb0698": {
       "acquired": "gds/gdsserver/directory.go:271 locked in (*gds/gdsserver.GDS).registerApplication"
     },
@@ -8978,6 +8968,16 @@
         "internal/websocket/websocket.go:407 in (*internal/websocket.Conn).writeFrameLocked"
       ]
     },
+    "Pf8bc389e": {
+      "acquired": "pubsub/uadp/rawtypes.go:274 locked in (*pubsub/uadp.rawTypes).field",
+      "calls": [
+        "pubsub/uadp/rawtypes.go:278 in (*pubsub/uadp.rawTypes).field",
+        "pubsub/uadp/rawtypes.go:300 in (*pubsub/uadp.rawTypes).resolve",
+        "... 10 calls ...",
+        "ua/json_type_id.go:75 in (*ua.jsonDecoder).encodingOf",
+        "pubsub/options.go:228 in (pubsub.protectedEncodings).EncodingOf"
+      ]
+    },
     "Pf8e00dbb": {
       "acquired": "server/https.go:583 locked in (*server.httpsServer).start",
       "calls": [
@@ -9381,7 +9381,7 @@
     {"id":"pubsub/compression.go:95:27","file":"pubsub/compression.go","line":95,"function":"pubsub.decompress","call":"compress/gzip.NewReader","via_external":["compress/gzip.NewReader"],"reach":"possible","application_code":["crypto/tls.ClientSessionCache.Put","crypto/tls.Config.Time","io.ReadCloser.Read","io.Reader.Read","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"transport","workstream":5,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":4,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/mqtt.Client).deliverLoop","(*pubsub/transport/eth.Conn).receive"],"application_api_count":0,"possible_essential_worker_count":4},"cancellation":"none: reached through external code","panic":"unrecovered on 4 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R2?"],"resources_held":["the transport's receive goroutine"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames"},
     {"id":"pubsub/compression.go:99:22","file":"pubsub/compression.go","line":99,"function":"pubsub.decompress","call":"io.ReadAll","via_external":["io.ReadAll"],"reach":"direct","application_code":["io.ReadCloser.Read"],"category":"transport","workstream":5,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":4,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/mqtt.Client).deliverLoop","(*pubsub/transport/eth.Conn).receive"],"application_api_count":0,"possible_essential_worker_count":4},"cancellation":"none: reached through external code","panic":"unrecovered on 4 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"resources_held":["the transport's receive goroutine"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames"},
     {"id":"pubsub/config.go:386:68","file":"pubsub/config.go","line":386,"function":"(*pubsub.PubSub).defaultKeyServices$1","call":"func value t0 (func() []*ua.EndpointDescription)","reach":"direct","application_code":["pubsub.WithDefaultSecurityKeyServices param 0"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"pubsub/delivery.go:133:42","file":"pubsub/delivery.go","line":133,"function":"(*pubsub.PubSub).laneLoop$2","call":"func value t0 (pubsub.DataSetHandler)","reach":"direct","application_code":["pubsub.WithDataSetHandler param 0"],"category":"notification","workstream":5,"remediation":"post-commit dispatch","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"pubsub/delivery.go:139:42","file":"pubsub/delivery.go","line":139,"function":"(*pubsub.PubSub).laneLoop$2","call":"func value t0 (pubsub.DataSetHandler)","reach":"direct","application_code":["pubsub.WithDataSetHandler param 0"],"category":"notification","workstream":5,"remediation":"post-commit dispatch","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
     {"id":"pubsub/diagnostics.go:458:29","file":"pubsub/diagnostics.go","line":458,"function":"pubsub.tokenOf","call":"pubsub/security.KeySource.CurrentKeys","reach":"direct","application_code":["pubsub/security.KeySource.CurrentKeys"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
     {"id":"pubsub/diagnostics.go:464:25","file":"pubsub/diagnostics.go","line":464,"function":"pubsub.tokenOf","call":"interface{TimeToNextKey() time.Duration}.TimeToNextKey","reach":"direct","application_code":["interface{TimeToNextKey() time.Duration}.TimeToNextKey"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
     {"id":"pubsub/diagnostics.go:466:17","file":"pubsub/diagnostics.go","line":466,"function":"pubsub.tokenOf","call":"interface{Ring() *pubsub/security.KeyRing}.Ring","reach":"direct","application_code":["interface{Ring() *pubsub/security.KeyRing}.Ring"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
@@ -9412,13 +9412,13 @@
     {"id":"pubsub/nonce.go:213:23","file":"pubsub/nonce.go","line":213,"function":"pubsub.nonceSequence","call":"pubsub/security.Policy.URI","reach":"direct","application_code":["pubsub/security.Policy.URI"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":4,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/mqtt.Client).deliverLoop","(*pubsub/transport/eth.Conn).receive"],"application_api_count":0,"possible_essential_worker_count":4},"cancellation":"none: no context parameter","panic":"unrecovered on 4 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"resources_held":["the transport's receive goroutine"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames"},
     {"id":"pubsub/nonce.go:213:65","file":"pubsub/nonce.go","line":213,"function":"pubsub.nonceSequence","call":"pubsub/security.Policy.URI","reach":"direct","application_code":["pubsub/security.Policy.URI"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":4,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/mqtt.Client).deliverLoop","(*pubsub/transport/eth.Conn).receive"],"application_api_count":0,"possible_essential_worker_count":4},"cancellation":"none: no context parameter","panic":"unrecovered on 4 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"resources_held":["the transport's receive goroutine"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames"},
     {"id":"pubsub/nonce.go:497:30","file":"pubsub/nonce.go","line":497,"function":"pubsub.heldBy","call":"pubsub/security.KeySource.KeysForToken","reach":"direct","application_code":["pubsub/security.KeySource.KeysForToken"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":4,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/mqtt.Client).deliverLoop","(*pubsub/transport/eth.Conn).receive"],"application_api_count":0,"possible_essential_worker_count":4},"cancellation":"none: no context parameter","panic":"unrecovered on 4 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"resources_held":["the transport's receive goroutine"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames"},
-    {"id":"pubsub/options.go:194:65","file":"pubsub/options.go","line":194,"function":"(*pubsub.PubSub).namespaceArray$1","call":"func value pubsub.options.namespaces","reach":"direct","application_code":["pubsub.WithNamespaceArray param 0"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"pubsub/options.go:222:79","file":"pubsub/options.go","line":222,"function":"(pubsub.protectedEncodings).DataTypeOf$1","call":"ua.DataTypeEncodings.DataTypeOf","reach":"direct","application_code":["ua.DataTypeEncodings.DataTypeOf"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"pubsub/options.go:227:79","file":"pubsub/options.go","line":227,"function":"(pubsub.protectedEncodings).EncodingOf$1","call":"ua.DataTypeEncodings.EncodingOf","reach":"direct","application_code":["ua.DataTypeEncodings.EncodingOf"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"pubsub/options.go:195:65","file":"pubsub/options.go","line":195,"function":"(*pubsub.PubSub).namespaceArray$1","call":"func value pubsub.options.namespaces","reach":"direct","application_code":["pubsub.WithNamespaceArray param 0"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"pubsub/options.go:223:79","file":"pubsub/options.go","line":223,"function":"(pubsub.protectedEncodings).DataTypeOf$1","call":"ua.DataTypeEncodings.DataTypeOf","reach":"direct","application_code":["ua.DataTypeEncodings.DataTypeOf"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"pubsub/options.go:228:79","file":"pubsub/options.go","line":228,"function":"(pubsub.protectedEncodings).EncodingOf$1","call":"ua.DataTypeEncodings.EncodingOf","reach":"direct","application_code":["ua.DataTypeEncodings.EncodingOf"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
     {"id":"pubsub/publisher.go:418:63","file":"pubsub/publisher.go","line":418,"function":"(*pubsub.PubSub).sample$1","call":"pubsub.DataSource.ReadPublishedData","reach":"direct","application_code":["pubsub.DataSource.ReadPublishedData"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
     {"id":"pubsub/publisher.go:1277:32","file":"pubsub/publisher.go","line":1277,"function":"(*pubsub.encoder).dataMessage","call":"github.com/google/uuid.NewString","via_external":["github.com/google/uuid.NewString"],"reach":"possible","application_code":["crypto/tls.ClientSessionCache.Put","crypto/tls.Config.Time","io.ReadCloser.Read","io.Reader.Read","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"transport","workstream":5,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*pubsub.PubSub).runWriterGroup"],"application_api_count":0,"essential_workers":["PubSub publish loop (WriterGroup)"]},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2?"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
     {"id":"pubsub/publisher.go:1400:35","file":"pubsub/publisher.go","line":1400,"function":"(*pubsub.encoder).sendMetaData","call":"github.com/google/uuid.NewString","via_external":["github.com/google/uuid.NewString"],"reach":"possible","application_code":["crypto/tls.ClientSessionCache.Put","crypto/tls.Config.Time","io.ReadCloser.Read","io.Reader.Read","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"transport","workstream":5,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*pubsub.PubSub).runWriterGroup"],"application_api_count":0,"essential_workers":["PubSub publish loop (WriterGroup)"]},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2?"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
-    {"id":"pubsub/pubsub.go:252:3","file":"pubsub/pubsub.go","line":252,"function":"(*pubsub.PubSub).protect","call":"func value parameter f","reach":"direct","application_code":["pubsub.EventSource.SubscribeEvents result 0","pubsub/security.KeySource.RequestKeys"],"category":"data provider","workstream":5,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","pubsub.PubSub.mu","pubsub/sks.Puller.mu","pubsub/uadp.rawTypes.mu","server.configFile.mu","server.pubsubState.background","server.pubsubState.mu","uafx/fxserver.Connections.call","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P70ca85b1"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P8e4b2f45"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P3ddad80c"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7f3430cc"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P4f51659e"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"P838d5d3e"},{"lock":"pubsub.PubSub.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P51cff1f8"},{"lock":"pubsub/sks.Puller.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P0d07dafe"},{"lock":"pubsub/uadp.rawTypes.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pdb8c87b7"},{"lock":"server.configFile.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P1f15bb4f"},{"lock":"server.pubsubState.background","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P7dc04fcb"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P4a7d13bf"},{"lock":"uafx/fxserver.Connections.call","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb2104f6f"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P378a1a8f"}],"possible_lock_count":22,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub/security.KeyService.mu","rolemgmt.resolver.mu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"essential_workers":["PubSub Action acknowledgement loop","PubSub broker link loop","PubSub connection loop","PubSub publish loop (WriterGroup)","PubSub reader key watch","PubSub receive loop","PubSub runtime supervisor","SKS key pull loop","SKS key source loop","UAFX connection manager verify loop","UAFX connection monitor","client connection monitor (reconnect, recovery)","client publish loop","server LDS registration loop","server WebSocket JSON receive loop"],"possible_essential_worker_count":10},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"leaves held: opcua.dynamicTypes.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":685,"lock_cycle_api_examples":["(*pubsub.Change).End","(*pubsub.Change).Holds","(*pubsub.PubSub).AddConnection"]},"violates":["R1","R2"],"resources_held":["client delivery order (deliverMu, also needed by republish)","the transport's receive goroutine"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
+    {"id":"pubsub/pubsub.go:252:3","file":"pubsub/pubsub.go","line":252,"function":"(*pubsub.PubSub).protect","call":"func value parameter f","reach":"direct","application_code":["pubsub.EventSource.SubscribeEvents result 0","pubsub/security.KeySource.RequestKeys"],"category":"data provider","workstream":5,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","pubsub.PubSub.mu","pubsub/sks.Puller.mu","pubsub/uadp.rawTypes.mu","server.configFile.mu","server.pubsubState.background","server.pubsubState.mu","uafx/fxserver.Connections.call","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P02f3a622"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P1fb54786"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7e62bd73"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P5c42c233"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P957a6bdd"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"P5889f5fd"},{"lock":"pubsub.PubSub.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P51cff1f8"},{"lock":"pubsub/sks.Puller.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P0d07dafe"},{"lock":"pubsub/uadp.rawTypes.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf8bc389e"},{"lock":"server.configFile.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P1f15bb4f"},{"lock":"server.pubsubState.background","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P7dc04fcb"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P4a7d13bf"},{"lock":"uafx/fxserver.Connections.call","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb2104f6f"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P378a1a8f"}],"possible_lock_count":22,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub/security.KeyService.mu","rolemgmt.resolver.mu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"essential_workers":["PubSub Action acknowledgement loop","PubSub broker link loop","PubSub connection loop","PubSub publish loop (WriterGroup)","PubSub reader key watch","PubSub receive loop","PubSub runtime supervisor","SKS key pull loop","SKS key source loop","UAFX connection manager verify loop","UAFX connection monitor","client connection monitor (reconnect, recovery)","client publish loop","server LDS registration loop","server WebSocket JSON receive loop"],"possible_essential_worker_count":10},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"leaves held: opcua.dynamicTypes.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":685,"lock_cycle_api_examples":["(*pubsub.Change).End","(*pubsub.Change).Holds","(*pubsub.PubSub).AddConnection"]},"violates":["R1","R2"],"resources_held":["client delivery order (deliverMu, also needed by republish)","the transport's receive goroutine"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
     {"id":"pubsub/pubsub.go:284:5","file":"pubsub/pubsub.go","line":284,"function":"(*pubsub.PubSub).emit$1","call":"func value t6 (func(pubsub.Event))","reach":"direct","application_code":["pubsub.WithEventHandler param 0"],"category":"notification","workstream":5,"remediation":"post-commit dispatch","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["external: (*net/http.Server).Shutdown starts it"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
     {"id":"pubsub/pubsub.go:535:47","file":"pubsub/pubsub.go","line":535,"function":"(*pubsub.PubSub).sourceOf$1","call":"func value t0 (pubsub.KeySourceLookup)","reach":"direct","application_code":["pubsub.WithKeySourceLookup param 0"],"category":"data provider","workstream":5,"remediation":"isolated execution with deadline","possible_lock_count":36,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":105,"goroutine_root_examples":["(*pubsub.PubSub).Start$1","(*pubsub.PubSub).acknowledge","(*pubsub.PubSub).announceActions$1"],"application_api_count":455,"application_api_examples":["(*pubsub.PubSub).CallAction","(*pubsub.PubSub).DiscoverAction"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
     {"id":"pubsub/reader_address.go:243:12","file":"pubsub/reader_address.go","line":243,"function":"(*pubsub.PubSub).openReceiver$3","call":"func value t0 (func() error)","reach":"direct","application_code":["pubsub/transport.Connection.Subscribe result 0"],"category":"notification","workstream":5,"remediation":"post-commit dispatch","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*pubsub.PubSub).runReceiver"],"application_api_count":0,"possible_essential_worker_count":1},"cancellation":"none: no context parameter","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},

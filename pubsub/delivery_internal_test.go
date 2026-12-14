@@ -23,6 +23,13 @@ type blockingLane struct {
 	release chan struct{}
 	mu      sync.Mutex
 	got     []uint32
+	gap     []uint64
+}
+
+func (b *blockingLane) gaps() []uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]uint64(nil), b.gap...)
 }
 
 func newBlockingLane(p *PubSub) *blockingLane {
@@ -36,6 +43,7 @@ func newBlockingLane(p *PubSub) *blockingLane {
 		}
 		b.mu.Lock()
 		b.got = append(b.got, ds.SequenceNumber)
+		b.gap = append(b.gap, ds.Gap)
 		b.mu.Unlock()
 	}
 	p.lock()
@@ -73,6 +81,7 @@ func TestDeliveryLaneOverflow(t *testing.T) {
 	require.Eventually(t, func() bool { return len(b.received()) == maxLaneDataSets+1 }, 5*time.Second, time.Millisecond)
 	got := b.received()
 	require.Equal(t, uint32(0), got[0])
+	require.Equal(t, []uint64{0, extra, 0}, b.gaps()[:3])
 	for i, s := range got[1:] {
 		require.Equal(t, uint32(extra+i+1), s)
 	}
@@ -103,6 +112,7 @@ func TestDeliveryLaneBytes(t *testing.T) {
 	close(b.release)
 	require.Eventually(t, func() bool { return len(b.received()) == 3 }, 5*time.Second, time.Millisecond)
 	require.Equal(t, []uint32{0, 3, 4}, b.received())
+	require.Equal(t, []uint64{0, 2, 0}, b.gaps())
 }
 
 // Close ends a lane: what waits is not delivered, and nothing is delivered

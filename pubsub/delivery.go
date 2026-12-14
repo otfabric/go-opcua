@@ -22,8 +22,9 @@ const (
 // which decodes, verifies, tracks sequence numbers and reconstructs delta
 // frames, nor the other readers. A lane that falls behind by more than
 // maxLaneDataSets or maxLaneBytes drops its oldest waiting DataSets, counts
-// them (Counters.DataSetsDropped) and logs a warning once until it caught
-// up. Its goroutine runs while DataSets wait, and ends when the runtime is
+// them (Counters.DataSetsDropped), gives their number to the next DataSet it
+// delivers (ReceivedDataSet.Gap: the gap marker of events) and logs a warning
+// once until it caught up. Its goroutine runs while DataSets wait, and ends when the runtime is
 // closed. The DataSets a reader received before it stopped are still
 // delivered, in order also after it starts again (the lane is the reader's);
 // a reader that is removed and added again is a new reader with a lane of its
@@ -45,6 +46,8 @@ type deliveryLane struct {
 type laneItem struct {
 	ds   *ReceivedDataSet
 	size int
+	// gap counts the DataSets dropped right before this one.
+	gap uint64
 }
 
 // laneLocked returns the lane of a reader. p.mu is held.
@@ -63,9 +66,11 @@ func (p *PubSub) deliver(l *deliveryLane, ds *ReceivedDataSet) {
 	l.bytes += size
 	dropped := 0
 	for len(l.queue) > maxLaneDataSets || (l.bytes > maxLaneBytes && len(l.queue) > 1) {
+		gap := l.queue[0].gap + 1
 		l.bytes -= l.queue[0].size
 		l.queue[0] = laneItem{}
 		l.queue = l.queue[1:]
+		l.queue[0].gap += gap
 		dropped++
 	}
 	warn := dropped > 0 && !l.dropping
@@ -129,6 +134,7 @@ func (p *PubSub) laneLoop(l *deliveryLane) {
 		l.queue = l.queue[1:]
 		l.bytes -= it.size
 		l.mu.Unlock()
+		it.ds.Gap = it.gap
 		for _, h := range l.hs {
 			p.protect("DataSetHandler", func() { h(it.ds) })
 		}

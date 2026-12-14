@@ -125,9 +125,11 @@ func (f *processingFixture) tick(ms int64) {
 	}
 	require.Eventually(f.t, func() bool {
 		f.p.lock()
-		defer f.p.unlock()
 		s := f.r.proc
-		return !s.running && (len(s.queue) == 0 || !s.isDue(s.queue[0].due))
+		done := !s.running && (len(s.queue) == 0 || !s.isDue(s.queue[0].due))
+		f.p.unlock()
+		// What was processed is delivered on the lane of the reader.
+		return done && f.p.lanesIdle()
 	}, 5*time.Second, time.Millisecond)
 }
 

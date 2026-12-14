@@ -620,7 +620,9 @@ The DataSetHandlers of a reader run on a goroutine of the reader, in the order
 of its DataSets, those of different readers concurrently. At most 256 DataSets,
 an estimated 16 MiB, wait for them; beyond, the oldest are dropped, counted in
 `Counters.DataSetsDropped` and reported once by a warning until the reader
-caught up. Reception (decoding, security, sequence numbers, delta frames,
+caught up; the next DataSet delivered carries their number in
+`ReceivedDataSet.Gap`, which tells a reader of events how many it lost before
+this one. Reception (decoding, security, sequence numbers, delta frames,
 target writes) does not wait for them.
 
 ### Security observations

@@ -109,7 +109,8 @@ type MirrorWriter interface {
 // security, sequence numbers, delta frames, targets) nor the other readers:
 // the DataSets of a reader that wait for its handlers are bounded (256
 // DataSets, an estimated 16 MiB). Beyond, the oldest waiting ones are dropped,
-// counted in Counters.DataSetsDropped and reported by a warning in the log.
+// counted in Counters.DataSetsDropped and reported by a warning in the log;
+// the next DataSet delivered carries their number (ReceivedDataSet.Gap).
 // The DataSets a reader received before it stopped are still delivered.
 // [PubSub.Close] waits for a handler that runs, and drops the
 // DataSets that wait, uncounted: a handler must not call Close (it may start

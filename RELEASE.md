@@ -17,7 +17,8 @@
   - At most 256 DataSets, an estimated 16 MiB, wait for the handlers of a
     reader. Beyond, the oldest ones are dropped, counted in the new
     `Counters.DataSetsDropped` and reported by a warning, once until the
-    reader caught up.
+    reader caught up. The next DataSet delivered carries their number in the
+    new `ReceivedDataSet.Gap`: the gap marker of a reader of events.
   - The DataSets a reader received before it stopped are still delivered.
     `Close` waits for a handler that runs and drops the DataSets that wait,
     uncounted.
@@ -30,7 +31,8 @@
 
 ### Tests
 
-- `TestDeliveryLaneOverflow`, `TestDeliveryLaneBytes`, `TestDeliveryLaneClose`,
+- `TestDeliveryLaneOverflow` (with the Gap of the next DataSet),
+  `TestDeliveryLaneBytes`, `TestDeliveryLaneClose`,
   `TestDeliveryLaneSlowHandler`, `TestValueSize` (`pubsub`).
 - Tests that checked a DataSetHandler right after a message wait for its
   delivery; `TestCallbackGoexitUDP` ends the receive goroutine with an event

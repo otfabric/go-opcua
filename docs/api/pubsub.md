@@ -898,7 +898,7 @@ type DataSetHandler func(ds *ReceivedDataSet)
 
 DataSetHandler receives the DataSets of all DataSetReaders. It is called outside the runtime's lock, on a goroutine of the DataSetReader (its delivery lane), in the order its DataSets were received (at its ProcessingOffset, Part 14 §6.3.1.4.9, where it has one). The DataSets of different readers are delivered concurrently: a handler of several readers is safe for concurrent use.
 
-A slow handler holds up neither the reception of messages (decoding, security, sequence numbers, delta frames, targets) nor the other readers: the DataSets of a reader that wait for its handlers are bounded (256 DataSets, an estimated 16 MiB). Beyond, the oldest waiting ones are dropped, counted in Counters.DataSetsDropped and reported by a warning in the log. The DataSets a reader received before it stopped are still delivered. [PubSub.Close](#func-pubsub-close) waits for a handler that runs, and drops the DataSets that wait, uncounted: a handler must not call Close (it may start it in a goroutine of its own).
+A slow handler holds up neither the reception of messages (decoding, security, sequence numbers, delta frames, targets) nor the other readers: the DataSets of a reader that wait for its handlers are bounded (256 DataSets, an estimated 16 MiB). Beyond, the oldest waiting ones are dropped, counted in Counters.DataSetsDropped and reported by a warning in the log; the next DataSet delivered carries their number (ReceivedDataSet.Gap). The DataSets a reader received before it stopped are still delivered. [PubSub.Close](#func-pubsub-close) waits for a handler that runs, and drops the DataSets that wait, uncounted: a handler must not call Close (it may start it in a goroutine of its own).
 
 ### type DataSource
 
@@ -2253,6 +2253,10 @@ type ReceivedDataSet struct {
 	Fields []ReceivedField
 	// Changed are the indexes of the fields this message carried.
 	Changed []int
+	// Gap is the number of DataSets of the reader dropped right before
+	// this one because its DataSetHandlers fell behind
+	// (Counters.DataSetsDropped): for events, the loss before this event.
+	Gap uint64
 	// Complete reports whether every field has a value: a key frame (or an
 	// event) was received.
 	Complete bool
