@@ -79,8 +79,11 @@ func (m *pushManager) readContent(g *certGroup, masks ua.TrustListMasks) ([]byte
 	return b, ua.StatusOK
 }
 
-// fileOpen is Open (Part 12 §7.8.2.2). It holds m.mu, so that no handle is
-// opened while AddCertificate or RemoveCertificate checks that none is.
+// fileOpen is Open (Part 12 §7.8.2.2). It opens the file without m.mu,
+// counted in opening, so that AddCertificate and RemoveCertificate see the
+// handle that is being opened; a transaction of another session that began
+// meanwhile closes the handle again, and so does a reset to the defaults,
+// which closes every handle.
 //
 // "If a transaction is in progress on another Session then the Server shall
 // return Bad_TransactionPending if Open is called with the Write Mode bit set",
@@ -91,17 +94,43 @@ func (m *pushManager) fileOpen(ctx context.Context, c *MethodCaller, g *certGrou
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	writes := mode&fileModeWrite != 0
+	m.mu.Lock()
 	if writes && m.otherTxLocked(c.SessionID) {
+		m.unlock()
 		return nil, ua.StatusBadTransactionPending
 	}
+	g.opening++
+	resets := g.resets
+	m.unlock()
 	out, sc := g.file.handleOpen(ctx, nil, nil, args)
-	if sc == ua.StatusOK && writes && !m.cfg.ApplyImmediately {
-		_, sc = m.txLocked(c.SessionID) // checked above
+	m.mu.Lock()
+	defer m.unlock()
+	g.opening--
+	if sc != ua.StatusOK {
+		return nil, sc
 	}
-	return out, sc
+	h := out[0].Value().(uint32) // the output of Open
+	switch {
+	case g.resets != resets:
+		// A reset ran meanwhile, which closes the handles.
+		m.closeLater(ctx, g, h)
+	case writes && !m.cfg.ApplyImmediately:
+		if _, sc := m.txLocked(c.SessionID); sc != ua.StatusOK {
+			// The transaction of another session began meanwhile.
+			m.closeLater(ctx, g, h)
+			return nil, sc
+		}
+	}
+	return out, ua.StatusOK
+}
+
+// closeLater closes the handle h of the caller, just opened, once m.mu is
+// released.
+func (m *pushManager) closeLater(ctx context.Context, g *certGroup, h uint32) {
+	ctx = context.WithoutCancel(ctx)
+	// The session's own handle: closing it succeeds.
+	m.after = append(m.after, func() { _ = g.file.Close(ctx, h) })
 }
 
 // fileOpenWithMasks is OpenWithMasks (Part 12 §7.8.2.2): reads only the
@@ -111,13 +140,25 @@ func (m *pushManager) fileOpenWithMasks(ctx context.Context, _ *MethodCaller, g 
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
+	m.mu.Lock()
+	g.opening++
+	resets := g.resets
+	m.unlock()
 	b, sc := m.readContent(g, ua.TrustListMasks(in.Masks))
-	if sc != ua.StatusOK {
-		return nil, sc
+	if m.masksRead != nil {
+		m.masksRead()
+	}
+	var h uint32
+	if sc == ua.StatusOK {
+		h, sc = g.file.OpenBytes(ctx, b)
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	h, sc := g.file.OpenBytes(ctx, b)
+	g.opening--
+	if sc == ua.StatusOK && g.resets != resets {
+		// A reset ran meanwhile, which closes the handles.
+		m.closeLater(ctx, g, h)
+	}
+	m.unlock()
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -140,11 +181,16 @@ func (m *pushManager) fileCloseAndUpdate(ctx context.Context, c *MethodCaller, g
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	// The handle is closed whatever the outcome: the client cannot fix
-	// what it wrote.
+	// what it wrote. It is closed without m.mu, counted in opening as an
+	// open handle until the change is made.
+	m.mu.Lock()
+	g.opening++
+	m.unlock()
 	b, sc := g.file.CloseAndTake(ctx, in.FileHandle, nil)
+	m.mu.Lock()
+	defer m.unlock()
+	g.opening--
 	if sc != ua.StatusOK {
 		return nil, fileHandleStatus(ctx, sc, uamethod.TrustListTypeCloseAndUpdate)
 	}
@@ -172,7 +218,7 @@ func (m *pushManager) fileCloseAndUpdate(ctx context.Context, c *MethodCaller, g
 // openLocked reports whether the trust list has open handles, during which
 // AddCertificate and RemoveCertificate are refused.
 func (m *pushManager) openLocked(g *certGroup) bool {
-	return g.file.OpenCount() > 0
+	return g.opening > 0 || g.file.OpenCount() > 0
 }
 
 // changeLocked reports whether AddCertificate and RemoveCertificate may change
@@ -219,7 +265,7 @@ func (m *pushManager) addCertificate(ctx context.Context, c *MethodCaller, g *ce
 		return nil, sc
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	if sc := m.changeLocked(g, c.SessionID); sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -250,7 +296,7 @@ func (m *pushManager) removeCertificate(ctx context.Context, c *MethodCaller, g 
 	}
 	thumb, trusted := in.Thumbprint, in.IsTrustedCertificate
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	if sc := m.changeLocked(g, c.SessionID); sc != ua.StatusOK {
 		return nil, sc
 	}

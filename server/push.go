@@ -391,6 +391,13 @@ type certGroup struct {
 	// file are the handles of the TrustList file (Part 12 §7.8.2.1); nil
 	// until the server is built.
 	file *FileObject
+	// opening counts the Opens, OpenWithMasks and closes of CloseAndUpdate
+	// of the file that run without pushManager.mu, its guard:
+	// AddCertificate and RemoveCertificate count them as open handles.
+	// resets counts the resets to the defaults: a handle opened while one
+	// ran is closed, as the reset closes the others.
+	opening int
+	resets  uint64
 
 	// nodes are the properties that change.
 	nodes []*ua.NodeID
@@ -450,8 +457,16 @@ type pushManager struct {
 	// initial is the configuration the server started with.
 	initial identitySnapshot
 
-	mu sync.Mutex
-	tx *pushTx
+	// mu guards the push state below and the opening of the groups. It is
+	// released with unlock, which then runs after: the work of a change
+	// that calls application code or the files of the groups, which runs
+	// without mu.
+	mu    sync.Mutex
+	after []func()
+	tx    *pushTx
+	// masksRead, a test seam, is called by OpenWithMasks after it read the
+	// trust list, without mu.
+	masksRead func()
 	// csrKeys are the keys CreateSigningRequest generated, by group and
 	// certificate type, for the certificate UpdateCertificate brings.
 	csrKeys map[certKey]crypto.Signer
@@ -749,7 +764,7 @@ func (m *pushManager) sessionEnded(session *ua.NodeID) {
 		return
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	if m.tx != nil && m.tx.session.Equal(session) {
 		m.tx = nil
 		m.endDiagnostics(ua.StatusBadSessionClosed)
@@ -1013,7 +1028,7 @@ func (m *pushManager) setTrust(ctx context.Context, g *certGroup, d *ua.TrustLis
 		return sc
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	if m.otherTxLocked(nil) {
 		return ua.StatusBadTransactionPending
 	}
@@ -1047,7 +1062,9 @@ func (m *pushManager) recheckLocked(trust map[groupKind]*trustList) {
 		m.userTrust.Add(1)
 	}
 	if app {
-		m.s.recheckChannels()
+		// The channels are checked with the validator of the application,
+		// once mu is released.
+		m.after = append(m.after, m.s.recheckChannels)
 	}
 	if trust[groupHTTPS] != nil && m.cfg.HTTPSClientCertificates != HTTPSClientCertificatesIgnore {
 		m.s.cb.spawn(m.s.recheckTLS)
@@ -1055,6 +1072,25 @@ func (m *pushManager) recheckLocked(trust map[groupKind]*trustList) {
 	if app || user {
 		m.s.cb.spawn(func() { m.s.recheckSessions(app, user) })
 	}
+}
+
+// unlock releases mu and then runs the work a change left for after it.
+// Only the holder of mu queues work, so the work is that of the caller.
+func (m *pushManager) unlock() {
+	after := m.after
+	m.after = nil
+	m.mu.Unlock()
+	runAll(after)
+}
+
+// runAll runs fs in order; one that panics does not stop the others, and
+// the panic goes on after them.
+func runAll(fs []func()) {
+	if len(fs) == 0 {
+		return
+	}
+	defer runAll(fs[1:])
+	fs[0]()
 }
 
 // userChanges is the number of changes of the trust list of the

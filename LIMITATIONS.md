@@ -400,7 +400,11 @@ behaviour you may notice, and the deviations of peers are in
   of this module (push management, GDS but its queries, PubSub, RoleSet,
   alarms, UAFX) are called with the lock: a slow store or the generation of a key in
   one of them holds up every session. A TrustList of `ServeTrustList` calls its
-  `Load`, `Authorize` and `Update` without a lock of its own.
+  `Load`, `Authorize` and `Update` without a lock of its own. Push management
+  opens and closes the TrustList files of its groups, and checks the
+  SecureChannels again with the certificate validator of the application after
+  a change of the trust list, without its lock; its stores are still called with
+  it.
 - CreateSelfSignedCertificate of push management (OPC 10000-12 §7.10.6): a
   `lifetimeInDays` below 2 is Bad_NotSupported ("A Certificate cannot be
   created that matches the parameters provided"). This is a deliberate library

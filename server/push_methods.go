@@ -350,7 +350,7 @@ func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, ar
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	if priv == nil {
 		// The key of the last CreateSigningRequest that regenerated it, or
 		// the key the server has.
@@ -736,7 +736,7 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 		return nil, ua.StatusBadNotSupported
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	if _, sc := m.addCertLocked(ctx, c.SessionID, g, &pendingCert{key: key, old: cur.cert, cert: der, priv: signer}); sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -751,7 +751,7 @@ func (m *pushManager) createSelfSignedCertificate(ctx context.Context, c *Method
 // 12 §7.10.6).
 func (m *pushManager) checkEmpty(key certKey, cur groupCert, session *ua.NodeID) ua.StatusCode {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	switch {
 	case m.otherTxLocked(session):
 		return ua.StatusBadTransactionPending
@@ -809,7 +809,7 @@ func (m *pushManager) deleteCertificate(ctx context.Context, c *MethodCaller, ar
 		return nil, sc
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	key := certKey{g.kind, certType}
 	if !m.assignedLocked(key, cur, c.SessionID) {
 		return nil, ua.StatusBadInvalidState
@@ -870,7 +870,7 @@ func (m *pushManager) getRejectedList(_ context.Context, _ *MethodCaller, _ []*u
 // TrustList is closed" (all §7.10.9).
 func (m *pushManager) applyChanges(ctx context.Context, c *MethodCaller, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	if sc := m.ownTxLocked(c.SessionID); sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -886,7 +886,7 @@ func (m *pushManager) applyChanges(ctx context.Context, c *MethodCaller, _ []*ua
 // another session.
 func (m *pushManager) cancelChanges(_ context.Context, c *MethodCaller, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	if sc := m.ownTxLocked(c.SessionID); sc != ua.StatusOK {
 		return nil, sc
 	}
@@ -962,7 +962,7 @@ func (m *pushManager) announceReset() {
 // resetDefaults applies the configuration of the server.
 func (m *pushManager) resetDefaults(ctx context.Context, c *MethodCaller) ua.StatusCode {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.unlock()
 	if m.otherTxLocked(c.SessionID) {
 		return ua.StatusBadTransactionPending
 	}
@@ -1011,7 +1011,8 @@ func (m *pushManager) resetDefaults(ctx context.Context, c *MethodCaller) ua.Sta
 		}
 		g.trust.Store(tl)
 		g.lastUpdate.Store(now.UnixNano())
-		g.file.CloseAll()
+		g.resets++
+		m.after = append(m.after, g.file.CloseAll)
 	}
 	clear(m.csrKeys)
 	before := m.currentCerts()

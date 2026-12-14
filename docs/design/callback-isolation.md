@@ -72,7 +72,12 @@ called without a lock of the server. v1.71.0 reserves a TrustList of
 `ServeTrustList` instead of locking it: a change runs alone, Opens run
 together, a call that meets one it cannot run with fails with
 `Bad_TooManyOperations`, and `Load`, `Authorize` and `Update` run without
-the lock. The rest of WS4b (application
+the lock. v1.71.1 opens and closes the TrustList files of push management
+without `pushManager.mu`: an Open counts as an open handle for
+AddCertificate and RemoveCertificate while it runs, and the SecureChannels
+are checked again with the certificate validator once the lock is released;
+the stores of push management stay under it until WS6b. The rest of WS4b
+(application
 NameSpaces in the modules of the server, the server's own
 serial modules, data providers and Close) and workstreams 5 to 8 are not
 implemented yet.
@@ -399,24 +404,24 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 892 |
-| Under an internal lock (static or dispatch path) | 275 |
-| On an essential worker (static or dispatch path) | 294 |
-| Violating R1 | 239 |
-| Violating R2 | 382 |
-| R1? (lock only on a function-value path, or reach possible; review) | 290 |
+| Application execution points | 893 |
+| Under an internal lock (static or dispatch path) | 268 |
+| On an essential worker (static or dispatch path) | 295 |
+| Violating R1 | 232 |
+| Violating R2 | 376 |
+| R1? (lock only on a function-value path, or reach possible; review) | 298 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
-| Category hand classified (kinds.go) | 892 |
+| Category hand classified (kinds.go) | 893 |
 
 ### By category
 
 | Category | Sites | R1 | R2 | Execution model |
 |---|---:|---:|---:|---|
-| authorization | 114 | 24 | 38 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
+| authorization | 114 | 23 | 37 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 143 | 185 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
-| notification | 45 | 9 | 20 | post-commit delivery outside every lock, ordered by commit sequence |
+| data provider | 413 | 137 | 179 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 8 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 24 | 94 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
@@ -425,17 +430,17 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Remediation | Sites |
 |---|---:|
-| isolated decision + revalidation | 79 |
-| isolated execution with deadline | 262 |
-| move out of lock; isolated decision + revalidation | 35 |
-| move out of lock; isolated execution with deadline | 151 |
+| isolated decision + revalidation | 80 |
+| isolated execution with deadline | 268 |
+| move out of lock; isolated decision + revalidation | 34 |
+| move out of lock; isolated execution with deadline | 145 |
 | move out of lock; observational lane | 8 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
 | move out of lock; transport deadlines | 37 |
 | none (construction time) | 1 |
 | observational lane | 28 |
-| post-commit dispatch | 36 |
+| post-commit dispatch | 37 |
 | staged persistence | 33 |
 | transport deadlines | 182 |
 
@@ -445,9 +450,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
-| 4 | 313 | 87 | 94 |
+| 4 | 313 | 80 | 87 |
 | 5 | 132 | 9 | 63 |
-| 6 | 101 | 51 | 56 |
+| 6 | 102 | 51 | 57 |
 | 7 | 314 | 86 | 161 |
 
 <!-- END generated -->

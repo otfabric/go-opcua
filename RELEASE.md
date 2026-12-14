@@ -1,5 +1,42 @@
 # go-opcua Releases
 
+## v1.71.1
+
+**Date:** 2026-12-14
+**Previous release:** v1.71.0
+
+Push management opens and closes the TrustList files of its groups, and checks the
+SecureChannels with the certificate validator of the application, without its lock
+([design](docs/design/callback-isolation.md) §8.4, WS4b).
+
+### Changed
+
+- Push management: Open, OpenWithMasks and the close of CloseAndUpdate of a
+  TrustList of a certificate group run without the lock of push management. An Open
+  that runs counts as an open handle, so AddCertificate and RemoveCertificate still
+  return `Bad_InvalidState` meanwhile, and so does the close of CloseAndUpdate until
+  its change is made. An Open for writing whose session finds that another session
+  began a transaction meanwhile closes its handle again and returns
+  `Bad_TransactionPending`, as it would have after that transaction; a handle opened
+  while a reset to the defaults ran is closed, as the reset closes the others.
+- After a change of the trust list of the DefaultApplicationGroup, the
+  SecureChannels are checked with `WithClientCertificateValidator`, and a reset to
+  the defaults closes the handles of the TrustList files, once the lock of push
+  management is released, still before the Method returns. The stores of push
+  management are still called with the lock. No API changes.
+
+### Tests
+
+- `TestPushFilesOffLock` (`server`): the TrustList file of a group is opened
+  without the lock of push management; AddCertificate and RemoveCertificate during
+  an Open and during the close of CloseAndUpdate return `Bad_InvalidState`; an
+  Open for writing during which another session began a transaction returns
+  `Bad_TransactionPending` and leaves no handle; a reset during an Open or an
+  OpenWithMasks closes its handle; the work left for after the lock runs without
+  it, and one that panics does not stop the others.
+
+---
+
 ## v1.71.0
 
 **Date:** 2026-12-14
