@@ -303,7 +303,12 @@ func TestV5MaximumQoSResend(t *testing.T) {
 	var b *mqttbroker.Broker
 	seen := make(chan byte, 10)
 	b = startBroker(t, mqttbroker.Options{OnPublish: func(_ string, p *mqtt.Publish) {
-		seen <- p.QoS
+		// The client sends it again after each reconnect until the
+		// broker stops: a full channel must not hold up Stop.
+		select {
+		case seen <- p.QoS:
+		default:
+		}
 		b.DropConnections()
 	}})
 	c := dial5(t, mqtt.Options{Server: b.URL(), ClientID: "c", PersistentSession: true, MinReconnectDelay: 100 * time.Millisecond})

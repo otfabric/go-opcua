@@ -24,6 +24,8 @@
   encoded.
 - `TestActionAnnouncementEncodeFails` (`pubsub`): an announcement that cannot
   be encoded is skipped and the next one is sent.
+- `TestV5MaximumQoSResend` (`internal/mqtt`) no longer hangs when the client
+  resends more often than the test reads, on a slow runner.
 
 ---
 
