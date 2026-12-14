@@ -104,6 +104,8 @@ func TestServerShutdownWithoutReconnect(t *testing.T) {
 
 	srv.SetServerState(server.ServerStateChange{State: ua.ServerStateShutdown})
 	require.Eventually(t, func() bool { return c.State() == opcua.Closed }, recoveryTimeout, 5*time.Millisecond)
+	// The SessionObserver is told after the session closed.
+	require.Eventually(t, func() bool { return ended.n.Load() >= 1 }, recoveryTimeout, 5*time.Millisecond)
 	require.EqualValues(t, 1, ended.n.Load())
 	require.Nil(t, c.Session())
 	require.Nil(t, c.SecureChannel())

@@ -34,6 +34,8 @@ SecureChannels with the certificate validator of the application, without its lo
   `Bad_TransactionPending` and leaves no handle; a reset during an Open or an
   OpenWithMasks closes its handle; the work left for after the lock runs without
   it, and one that panics does not stop the others.
+- `TestServerShutdownWithoutReconnect` (root): waits until the server reported the
+  closed session; the SessionObserver is told after it.
 
 ---
 
