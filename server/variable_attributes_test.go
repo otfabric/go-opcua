@@ -73,6 +73,7 @@ func TestVariableMandatoryAttributes(t *testing.T) {
 	odd := ns.AddNewVariableStringNode("odd", int32(1))
 	obj.AddRef(odd, id.HasComponent, true)
 	require.NoError(t, odd.SetAttribute(ua.AttributeIDAccessLevelEx, DataValueFromValue("not a UInt32")))
+	waitAnnounced(t, srv) // which reads the attributes changed below
 	odd.mu.Lock()
 	odd.attr[ua.AttributeIDAccessLevel] = &ua.DataValue{}
 	odd.mu.Unlock()

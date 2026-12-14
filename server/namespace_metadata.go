@@ -713,7 +713,7 @@ func (s *Server) setDefault(obj *Node, p metadataProperty, has bool, v any, prep
 	if !has {
 		if prop != nil && hasValue(prop) {
 			prop.SetValueFunc(nil)
-			s.ChangeNotification(prop.ID())
+			s.notifyLater(prop.ID())
 		}
 		return
 	}
@@ -726,5 +726,5 @@ func (s *Server) setDefault(obj *Node, p metadataProperty, has bool, v any, prep
 		prepare(prop)
 	}
 	setPropertyValue(prop, v)
-	s.ChangeNotification(prop.ID())
+	s.notifyLater(prop.ID())
 }

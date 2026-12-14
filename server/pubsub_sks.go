@@ -1004,7 +1004,7 @@ func (h *SecurityKeyService) removeObject(n *Node) {
 		}
 	}
 	_ = h.ns.DeleteNode(n.ID())
-	h.srv.ChangeNotification(n.ID())
+	h.srv.notifyLater(n.ID())
 }
 
 // modifyGroupNode brings the node of a SecurityGroup to its folder after a
@@ -1012,7 +1012,7 @@ func (h *SecurityKeyService) removeObject(n *Node) {
 // KeyService.
 func (h *SecurityKeyService) modifyGroupNode(securityGroupID string) {
 	for _, p := range h.moveGroupNode(securityGroupID) {
-		h.srv.ChangeNotification(p)
+		h.srv.notifyLater(p)
 	}
 }
 

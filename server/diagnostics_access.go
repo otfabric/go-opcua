@@ -170,7 +170,7 @@ func (d *serverDiagnostics) writeEnabledFlag(wv *ua.WriteValue) ua.StatusCode {
 		return ua.StatusBadTypeMismatch
 	}
 	d.setEnabled(on)
-	d.s.ChangeNotification(wv.NodeID)
+	d.s.notifyLater(wv.NodeID)
 	return ua.StatusOK
 }
 

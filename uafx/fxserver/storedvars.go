@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/otfabric/go-opcua/internal/methodargs"
+	"github.com/otfabric/go-opcua/internal/modulechange"
 	"github.com/otfabric/go-opcua/internal/modulemethod"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -556,7 +557,7 @@ func (c *Connections) applyOne(sv *storedVar, vars map[string]bool) string {
 	if err := c.node(n).SetAttribute(ua.AttributeIDValue, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v}); err != nil {
 		return fmt.Sprintf("the stored value is a %T, the Variable has a %T: %v", val(v), val(c.value(n)), err)
 	}
-	c.srv.ChangeNotification(n)
+	modulechange.NotifyLater(c.srv, n)
 	return ""
 }
 

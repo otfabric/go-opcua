@@ -392,10 +392,12 @@ behaviour you may notice, and the deviations of peers are in
   AccessController and the Guards of every service, value functions that are
   read, written, queried or monitored, the update of `UpdateValue`, and
   history providers. Application code it still calls with the lock holds up
-  every session when it is slow: the value function of a Variable monitored
-  with a deadband, and the methods of an application's `NameSpace` that the
-  modules of the server call for their own Nodes (PubSub, UAFX) or that the
-  where clause of an EventFilter asks for References.
+  every session when it is slow: the methods of an application's `NameSpace`
+  that the modules of the server call for their own Nodes (PubSub, UAFX) or
+  that the where clause of an EventFilter asks for References. The changes of
+  the Nodes of the server and its modules are sampled later, on another
+  goroutine, without their locks: a Node that changes again before is
+  reported once, with its later value.
   The Methods
   of this module (push management, GDS but its queries, RoleSet,
   alarms, UAFX) are called with the lock: a slow store or the generation of a key in

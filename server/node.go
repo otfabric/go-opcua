@@ -517,7 +517,7 @@ func (n *Node) setAttributeKnowing(id ua.AttributeID, val *ua.DataValue, before 
 		// MonitoredItems report the change of the access rights (Part 4
 		// §5.13.2.1).
 		if s := n.server(); s != nil {
-			s.ChangeNotification(n.ID())
+			s.notifyLater(n.ID())
 			s.constantAdded(n)
 		}
 	case ua.AttributeIDBrowseName:

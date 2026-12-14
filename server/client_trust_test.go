@@ -128,7 +128,7 @@ func TestCreateSession_CertificateAudit(t *testing.T) {
 	p := pushPKI(t)
 	rec := &rejectRecorder{}
 	srv, _, audits := auditTestServer(t, WithClientTrustList(caList(p, false)), WithSessionObserver(rec))
-	srv.initHandlers()
+	reinitHandlers(t, srv)
 	sc := uasc.NewCryptoChannel(&uasc.Config{
 		SecurityMode:      ua.MessageSecurityModeSignAndEncrypt,
 		SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256,
@@ -369,7 +369,7 @@ func TestRecheckApplications(t *testing.T) {
 		}
 		return nil
 	}))
-	srv.initHandlers()
+	reinitHandlers(t, srv)
 	const policy = ua.SecurityPolicyURIBasic256Sha256
 	channel := func(local, remote []byte, key crypto.Signer) *uasc.SecureChannel {
 		return uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: policy, SecurityMode: ua.MessageSecurityModeSign,

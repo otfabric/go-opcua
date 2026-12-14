@@ -537,7 +537,7 @@ func roleStatus(err error) ua.StatusCode {
 // again.
 func (rs *RoleSet) changed(props []*ua.NodeID) {
 	for _, p := range props {
-		rs.s.ChangeNotification(p)
+		rs.s.notifyLater(p)
 	}
 	rs.reevaluate()
 }

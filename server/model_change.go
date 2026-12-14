@@ -354,7 +354,7 @@ func (s *Server) bumpNodeVersion(vid *ua.NodeID) {
 		return true
 	}()
 	if bumped {
-		s.ChangeNotification(vid)
+		s.notifyLater(vid)
 	}
 }
 

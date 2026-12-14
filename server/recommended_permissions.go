@@ -54,7 +54,7 @@ func (s *Server) SetRolePermissionsUnlessConfigured(nodeID *ua.NodeID, perms []*
 	n.mu.Unlock()
 	if set {
 		s.permissionsChanged()
-		s.ChangeNotification(n.ID())
+		s.notifyLater(n.ID())
 	}
 	return set
 }

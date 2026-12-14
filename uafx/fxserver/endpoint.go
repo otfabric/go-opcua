@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/modulechange"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -257,7 +258,7 @@ func (c *Connections) refresh(health bool) {
 		c.mu.Unlock()
 	}
 	for _, n := range changed {
-		c.srv.ChangeNotification(n)
+		modulechange.NotifyLater(c.srv, n)
 	}
 	if health || len(changed) > 0 {
 		c.refreshHealth()
@@ -369,7 +370,7 @@ const (
 // AutomationComponents (§9.1.2).
 func (c *Connections) refreshHealth() {
 	for _, n := range c.writeHealth() {
-		c.srv.ChangeNotification(n)
+		modulechange.NotifyLater(c.srv, n)
 	}
 }
 
@@ -655,7 +656,7 @@ func (c *Connections) deleteEndpoint(e *endpoint) {
 			f.RemoveRef(ua.NewExpandedNodeID(e.id, "", 0), ua.NewNumericNodeID(c.ns.AC, fxacid.HasConnectionEndpoint), true)
 		}
 		c.dropNodes(e)
-		c.srv.ChangeNotification(e.folder)
+		modulechange.NotifyLater(c.srv, e.folder)
 	}
 	c.mu.Lock()
 	delete(c.endpoints, e.id.String())

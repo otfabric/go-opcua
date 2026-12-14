@@ -22,6 +22,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/modulechange"
 	"github.com/otfabric/go-opcua/internal/modulemethod"
 	"github.com/otfabric/go-opcua/internal/nodeset"
 	"github.com/otfabric/go-opcua/internal/schema"
@@ -61,6 +62,8 @@ var (
 // Create a Server with [New], configure it with [Option] functions, and
 // start it with [Server.Start]. Call [Server.Close] to shut down.
 type Server struct {
+	// laterChanges are the changes notifyLater announces.
+	laterChanges laterChanges
 	// journal is the commit journal of model changes (model_journal.go).
 	journal     *modelJournal
 	journalOnce sync.Once
@@ -880,7 +883,12 @@ func (s *Server) namespaceURI(idx int) (string, bool) {
 
 // ChangeNotification tells the server that the Value of the node n changed:
 // the MonitoredItems of it sample it. It is how a value from a data source (a
-// [ValueFunc], [Node.SetValueFunc]) reaches the MonitoredItems.
+// [ValueFunc], [Node.SetValueFunc]) reaches the MonitoredItems. The
+// MonitoredItems sample the node before ChangeNotification returns, on the
+// goroutine of the caller, which must not hold a lock the application code
+// the samples call (the AccessController, the NameSpaces, the value
+// functions) waits for. The server announces the changes of its own Nodes
+// later, on another goroutine.
 //
 // For a Property with the SemanticChange bit of its AccessLevel the server
 // also compares the Value with the one it last saw (from SetAttribute, a
@@ -947,6 +955,7 @@ func (s *Server) RegisterSerialMethod(objectID, methodID *ua.NodeID, handler Met
 }
 
 func init() {
+	modulechange.NotifyLater = func(srv any, n *ua.NodeID) { srv.(*Server).notifyLater(n) }
 	modulemethod.Register = func(srv any, objectID, methodID *ua.NodeID, h modulemethod.Handler) {
 		srv.(*Server).registerModuleMethod(objectID, methodID, h)
 	}
@@ -1324,6 +1333,7 @@ func (s *Server) Close() error {
 	s.mu.Lock()
 	s.status.State, s.running = ua.ServerStateShutdown, false
 	s.mu.Unlock()
+	s.laterChanges.close()
 
 	// Leave the discovery servers and the network first, while the server
 	// can still be reached: unregister (IsOnline false) and say goodbye on

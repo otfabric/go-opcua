@@ -465,6 +465,6 @@ func (m *pubsubModel) deleteCredential(ctx context.Context, c *credential, _ []*
 	m.s.ps.mu.Lock()
 	defer m.s.ps.mu.Unlock()
 	m.drop(c.comp)
-	m.s.ChangeNotification(c.comp.obj.ID())
+	m.s.notifyLater(c.comp.obj.ID())
 	return nil, ua.StatusOK
 }

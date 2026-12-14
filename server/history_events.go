@@ -1212,6 +1212,6 @@ func (s *Server) bindHistoryCapabilities() {
 // change monitored items after the history provider changed.
 func (s *Server) notifyHistoryCapabilities() {
 	for _, c := range historyCapabilities {
-		s.ChangeNotification(ua.NewNumericNodeID(0, c.nodeID))
+		s.notifyLater(ua.NewNumericNodeID(0, c.nodeID))
 	}
 }

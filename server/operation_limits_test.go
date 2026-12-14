@@ -92,7 +92,7 @@ func TestOperationLimitsEnforced(t *testing.T) {
 
 func TestOperationLimitsServeRejectsWholeRequest(t *testing.T) {
 	srv := newTestServer()
-	srv.initHandlers()
+	reinitHandlers(t, srv)
 	_, hdr := activatedSession(t, srv)
 
 	resp := srv.serve(context.Background(), nil, 1, &ua.ReadRequest{RequestHeader: hdr, NodesToRead: readIDs(33)})
@@ -130,7 +130,7 @@ func TestWithOperationLimitsConfigurableAndAdvertised(t *testing.T) {
 func TestNothingToDo(t *testing.T) {
 	srv := newTestServer()
 	srv.cfg.nodeManagement = true
-	srv.initHandlers()
+	reinitHandlers(t, srv)
 	sess, hdr := activatedSession(t, srv)
 	sub := NewSubscription()
 	sub.ID, sub.srv, sub.Session = 7, srv.SubscriptionService, sess

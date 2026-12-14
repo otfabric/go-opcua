@@ -245,7 +245,7 @@ func TestSessionService_ECC_KeyOfRefusal(t *testing.T) {
 		require.Equal(t, uint32(7), fault.ResponseHeader.RequestHandle)
 		return f.ephemeralKey(fault.ResponseHeader)
 	}
-	f.svc.srv.initHandlers()
+	reinitHandlers(t, f.svc.srv)
 	key1 := f.ephemeralKey(cs.ResponseHeader)
 	key2 := refuse(f.username("guess", key1, cs.ServerNonce), "", ua.StatusBadUserAccessDenied)
 	require.Len(t, key2, 64)

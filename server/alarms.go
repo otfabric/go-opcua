@@ -1310,7 +1310,7 @@ func (c *Condition) deliver(ev *BaseEvent) {
 // change monitored items.
 func (c *Condition) notifyChanges() {
 	for _, v := range c.vars {
-		c.srv.ChangeNotification(v)
+		c.srv.notifyLater(v)
 	}
 	c.mu.Lock()
 	touched, actions := c.metricsTouched, c.actions

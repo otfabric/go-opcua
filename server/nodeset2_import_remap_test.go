@@ -256,9 +256,7 @@ func TestImportNodeSetXML_OneAtATime(t *testing.T) {
 		second := make(chan error, 1)
 		held, started := false, false
 		o.added = func(*Node) {
-			if srv.mu.TryLock() {
-				srv.mu.Unlock()
-			} else {
+			if !freeOf(&srv.mu) {
 				held = true
 			}
 			if started {

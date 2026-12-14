@@ -60,7 +60,7 @@ func decisionServer(t *testing.T, ac AccessController, opts ...Option) (*Server,
 	if s.cfg.accessController == nil {
 		s.cfg.accessController = DefaultAccessController{}
 	}
-	s.initHandlers()
+	reinitHandlers(t, s)
 	_, audits := auditHistory(t, s)
 	ns, _ := addTestNamespace(s)
 	sess, hdr := activatedSession(t, s)

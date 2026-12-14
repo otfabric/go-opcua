@@ -299,7 +299,7 @@ func (m *AlarmMetrics) reAlarmed(count int16) {
 // releases it (Condition.notifyChanges).
 func (m *AlarmMetrics) notify() {
 	for _, v := range m.vars {
-		m.srv.ChangeNotification(v)
+		m.srv.notifyLater(v)
 	}
 }
 

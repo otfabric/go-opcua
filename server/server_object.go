@@ -201,6 +201,6 @@ func (s *Server) raiseUrisVersionAt(now time.Time) {
 // NamespaceArray or the ServerArray, and of the UrisVersion. It is called
 // without a lock of the arrays held.
 func (s *Server) urisChanged(array uint32) {
-	s.ChangeNotification(ua.NewNumericNodeID(0, array))
-	s.ChangeNotification(ua.NewNumericNodeID(0, id.ServerURIsVersion))
+	s.notifyLater(ua.NewNumericNodeID(0, array))
+	s.notifyLater(ua.NewNumericNodeID(0, id.ServerURIsVersion))
 }

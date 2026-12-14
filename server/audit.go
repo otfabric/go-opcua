@@ -44,7 +44,7 @@ func WithAuditing(enabled bool) Option {
 // SetAuditing turns the audit events on or off.
 func (s *Server) SetAuditing(enabled bool) {
 	s.auditing.Store(enabled)
-	s.ChangeNotification(ua.NewNumericNodeID(0, id.ServerAuditing))
+	s.notifyLater(ua.NewNumericNodeID(0, id.ServerAuditing))
 }
 
 // Auditing reports whether the server reports audit events.

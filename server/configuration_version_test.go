@@ -267,6 +267,7 @@ func TestWrite_NoSubDataTypes(t *testing.T) {
 	n := variable("null", id.Number, int32(1), no)
 	require.False(t, srv.refusesSubtype(n, nil, valueOf{}))
 	require.False(t, srv.refusesSubtype(n, ua.MustVariant(nil), valueOf{}))
+	waitAnnounced(t, srv) // which reads the attributes changed below
 	n.attr[ua.AttributeIDDataType] = &ua.DataValue{}
 	require.False(t, srv.refusesSubtype(n, ua.MustVariant(int32(1)), valueOf{}))
 	// The DataType of a data source is that of its value.

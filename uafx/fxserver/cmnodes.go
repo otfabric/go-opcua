@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/modulechange"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
@@ -220,7 +221,7 @@ func (c *ConnectionManager) refreshSetLocked(s *cmSet, v *cmView) {
 		dv.SourceTimestamp = time.Now()
 		dv.EncodingMask |= ua.DataValueSourceTimestamp
 		x.cur.Store(dv)
-		c.srv.ChangeNotification(x.id)
+		modulechange.NotifyLater(c.srv, x.id)
 	}
 }
 
@@ -297,7 +298,7 @@ func (c *ConnectionManager) folderLocked(path []string) (*ua.NodeID, error) {
 			return nil, err
 		}
 		c.srv.Node(parent).AddRef(f, server.RefTypeIDOrganizes, true)
-		c.srv.ChangeNotification(parent)
+		modulechange.NotifyLater(c.srv, parent)
 		c.folders[k] = f.ID()
 		parent = f.ID()
 	}
@@ -314,7 +315,7 @@ func (c *ConnectionManager) dropSetLocked(s *cmSet) {
 	}
 	delete(c.sets, s.key.String())
 	delete(c.byNode, s.id.String())
-	c.srv.ChangeNotification(s.parent)
+	modulechange.NotifyLater(c.srv, s.parent)
 }
 
 // ref adds a forward Reference of type t from a to b.
@@ -430,7 +431,7 @@ func (c *ConnectionManager) buildSetLocked(k fxcm.SetKey, conf *uafx.ConnectionC
 		rt = server.RefTypeIDOrganizes
 	}
 	c.srv.Node(parent).AddRef(obj, rt, true)
-	c.srv.ChangeNotification(parent)
+	modulechange.NotifyLater(c.srv, parent)
 	c.sets[k.String()] = s
 	c.byNode[s.id.String()] = s
 	ok = true

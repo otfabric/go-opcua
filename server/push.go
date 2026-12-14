@@ -1146,11 +1146,11 @@ func (m *pushManager) logger() *callback.Logger { return m.s.cfg.logger }
 // changed notifies the monitored items of the properties that changed.
 func (m *pushManager) changed() {
 	for _, n := range m.nodes {
-		m.s.ChangeNotification(n)
+		m.s.notifyLater(n)
 	}
 	for _, g := range m.groups {
 		for _, n := range g.nodes {
-			m.s.ChangeNotification(n)
+			m.s.notifyLater(n)
 		}
 	}
 }

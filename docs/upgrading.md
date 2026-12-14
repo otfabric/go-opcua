@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.76.0
+
+| Change | What to do |
+|---|---|
+| server, uafx/fxserver: MonitoredItems of the Nodes of the server and its modules are sampled after the change, on another goroutine; a Node that changes again before is reported once | A client that needs every value of such a Node reads its history or events; an application that waits for the notification of a server Node waits for the Publish, not for the call that changed it |
+
 ## To v1.75.0
 
 | Change | What to do |

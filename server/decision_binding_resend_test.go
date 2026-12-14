@@ -95,6 +95,7 @@ func TestDecisionBinding_RepublishData(t *testing.T) {
 			item := f.add(1, nid, nil)
 			f.sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: 1}, []sentItem{{item: item}})
 			require.NotNil(t, f.sub.resendable(1))
+			waitAnnounced(t, f.srv) // whose samples ask the AccessController
 			ac.arm(func() { resendChange(t, f, nid, kind) })
 			require.Nil(t, f.sub.resendable(1))
 		})
@@ -119,6 +120,7 @@ func TestDecisionBinding_RepublishEvent(t *testing.T) {
 			require.Len(t, evs, 1)
 			f.sub.storeSentMessage(&ua.NotificationMessage{SequenceNumber: 1}, sent)
 			require.NotNil(t, f.sub.resendable(1))
+			waitAnnounced(t, f.srv) // whose samples ask the AccessController
 			ac.arm(func() { resendChange(t, f, src.ID(), kind) })
 			require.Nil(t, f.sub.resendable(1))
 		})

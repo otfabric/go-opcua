@@ -342,6 +342,8 @@ func TestMonitoredItemFilter_NoLockHeld(t *testing.T) {
 		}
 		return DataValueFromValue(int32(1))
 	})
+	// The announcements of the namespace take Mu while they run.
+	waitAnnounced(t, svc.SubService.srv)
 	params := func() *ua.MonitoringParameters {
 		return &ua.MonitoringParameters{SamplingInterval: -1, QueueSize: 1, Filter: ua.NewExtensionObject(&ua.DataChangeFilter{
 			Trigger: ua.DataChangeTriggerStatusValue, DeadbandType: uint32(ua.DeadbandTypeAbsolute), DeadbandValue: 1,

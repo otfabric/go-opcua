@@ -461,12 +461,15 @@ func TestMonitoredItemAccess_AccessLevel(t *testing.T) {
 	n := f.srv.Node(node)
 
 	require.NoError(t, n.SetAttribute(ua.AttributeIDAccessLevel, DataValueFromValue(byte(ua.AccessLevelTypeCurrentWrite))))
+	waitAnnounced(t, f.srv)
 	require.Equal(t, []any{nil}, f.queued(item), "the value is gone, the status is there")
 	require.Equal(t, []any{ua.StatusBadNotReadable}, f.drain())
 	require.NoError(t, n.SetAttribute(ua.AttributeIDAccessLevel, DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead|ua.AccessLevelTypeCurrentWrite))))
+	waitAnnounced(t, f.srv)
 	require.Equal(t, []any{int32(1)}, f.drain())
 
 	require.NoError(t, n.SetAttribute(ua.AttributeIDAccessRestrictions, DataValueFromValue(uint16(ua.AccessRestrictionTypeSigningRequired))))
+	waitAnnounced(t, f.srv)
 	require.Equal(t, []any{ua.StatusBadSecurityModeInsufficient}, f.drain())
 	// The channel of the session counts.
 	f.sub.Session.channel.Store(uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, SecurityMode: ua.MessageSecurityModeSign}))

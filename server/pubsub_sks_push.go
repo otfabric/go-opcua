@@ -151,7 +151,7 @@ func (h *SecurityKeyService) pushChanged(applicationURI string) {
 		}
 	}()
 	for _, n := range times {
-		h.srv.ChangeNotification(n.ID())
+		h.srv.notifyLater(n.ID())
 	}
 	if changed {
 		h.srv.touchConfigFile()

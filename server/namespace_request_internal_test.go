@@ -592,9 +592,7 @@ type lockedSetID struct {
 }
 
 func (l *lockedSetID) check() {
-	if l.srv.mu.TryLock() {
-		l.srv.mu.Unlock()
-	} else {
+	if !freeOf(&l.srv.mu) {
 		l.held = true
 	}
 }

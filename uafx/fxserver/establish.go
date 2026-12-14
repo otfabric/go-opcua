@@ -15,6 +15,7 @@ import (
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/internal/credentials"
+	"github.com/otfabric/go-opcua/internal/modulechange"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
@@ -1024,7 +1025,7 @@ func (c *Connections) inUse(v *ua.Variant) bool {
 // read-only to clients. It notifies the monitored items of n.
 func (c *Connections) write(n *ua.NodeID, v any) {
 	if c.set(n, v) {
-		c.srv.ChangeNotification(n)
+		modulechange.NotifyLater(c.srv, n)
 	}
 }
 

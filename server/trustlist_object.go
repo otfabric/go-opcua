@@ -257,12 +257,12 @@ func (t *TrustListObject) setProperty(name string, nid *ua.NodeID) {
 // LastUpdateTime and Size properties are updated.
 func (t *TrustListObject) Changed() {
 	t.lastUpdate.Store(time.Now().UnixNano())
-	go t.notify()
+	t.notify()
 }
 
 func (t *TrustListObject) notify() {
 	for _, n := range t.props {
-		t.s.ChangeNotification(n)
+		t.s.notifyLater(n)
 	}
 }
 

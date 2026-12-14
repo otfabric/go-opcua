@@ -30,8 +30,7 @@ func TestManagedCredentials_OffLock(t *testing.T) {
 			saves++
 			k := s.cfg.keyCredentials
 			for name, mu := range map[string]*sync.Mutex{"KeyCredentials": &k.mu, "server": &s.mu, "service": &s.serviceMu, "model": &s.ps.mu} {
-				require.True(t, mu.TryLock(), "save runs without the lock of the %s", name)
-				mu.Unlock()
+				require.True(t, freeOf(mu), "save runs without the lock of the %s", name)
 			}
 			require.True(t, k.change.held)
 			return nil

@@ -6765,6 +6765,8 @@ SecurityObserverOptions are the options of [WithSecurityObserver](#func-withsecu
 
 ```go
 type Server struct {
+	// laterChanges are the changes notifyLater announces.
+
 	// journal is the commit journal of model changes (model_journal.go).
 
 	// cbExec runs the application code of the authorization stages.
@@ -7112,7 +7114,7 @@ CertificateGroupID returns the NodeId of the certificate group with the BrowseNa
 func (s *Server) ChangeNotification(n *ua.NodeID)
 ```
 
-ChangeNotification tells the server that the Value of the node n changed: the MonitoredItems of it sample it. It is how a value from a data source (a [ValueFunc](#type-valuefunc), [Node.SetValueFunc](#func-node-setvaluefunc)) reaches the MonitoredItems.
+ChangeNotification tells the server that the Value of the node n changed: the MonitoredItems of it sample it. It is how a value from a data source (a [ValueFunc](#type-valuefunc), [Node.SetValueFunc](#func-node-setvaluefunc)) reaches the MonitoredItems. The MonitoredItems sample the node before ChangeNotification returns, on the goroutine of the caller, which must not hold a lock the application code the samples call (the AccessController, the NameSpaces, the value functions) waits for. The server announces the changes of its own Nodes later, on another goroutine.
 
 For a Property with the SemanticChange bit of its AccessLevel the server also compares the Value with the one it last saw (from SetAttribute, a client's Write or the previous ChangeNotification) and, when it differs or there is none to compare with, reports a semantic change: a SemanticChangeEvent and the SemanticsChanged bit on the next data change Notification of each MonitoredItem of the Value of the parent node (Part 3 §5.6.2, §9.33; Part 4 §7.38.1). See [WithModelChangeEvents](#func-withmodelchangeevents). In the same way it changes the ConfigurationVersion of the namespace for a Variable with the Constant bit of its AccessLevelEx (Part 3 §8.58).
 

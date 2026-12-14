@@ -294,5 +294,5 @@ func (s *Server) bumpViewVersion(view *ua.NodeID) {
 		SourceTimestamp: time.Now(),
 	}, noApplicationValue)
 	s.nsMeta.versionMu.Unlock()
-	s.ChangeNotification(p.ID())
+	s.notifyLater(p.ID())
 }

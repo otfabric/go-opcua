@@ -129,6 +129,7 @@ func TestUrisVersion_Notified(t *testing.T) {
 	}
 	first := queued()
 	NewNodeNameSpace(srv, "urn:test:uris:notified")
+	waitAnnounced(t, srv)
 	after := queued()
 	for _, n := range []uint32{id.ServerURIsVersion, id.ServerNamespaceArray} {
 		require.Equal(t, first[n]+1, after[n], "i=%d", n)

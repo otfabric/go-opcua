@@ -101,6 +101,7 @@ func TestRolePermissionsAttribute(t *testing.T) {
 	require.Empty(t, perms)
 
 	// A WriteMask that is none.
+	waitAnnounced(t, srv) // which reads the attributes changed below
 	mask := v.attr[ua.AttributeIDWriteMask]
 	v.attr[ua.AttributeIDWriteMask] = DataValueFromValue("x")
 	st, _ = read(ua.AttributeIDRolePermissions)

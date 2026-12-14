@@ -1,5 +1,39 @@
 # go-opcua Releases
 
+## v1.76.0
+
+**Date:** 2026-12-14
+**Previous release:** v1.75.0
+
+The server and its modules announce the changes of their own Nodes to the
+MonitoredItems later, on another goroutine, instead of sampling them with
+their locks held: the AccessController, the NameSpaces and the value
+functions of the application that a sample calls run without a lock of the
+server ([design](docs/design/callback-isolation.md) §6.6, WS4b).
+
+### Breaking
+
+- server, uafx/fxserver: a MonitoredItem of a Node of the server or of one of
+  its modules (the Server Object, diagnostics, Conditions, RoleSets, PubSub,
+  push management, UAFX, namespace metadata) samples it after the change, on
+  another goroutine; it sampled it before the change returned. A Node that
+  changes again before it is sampled is reported once, with its later value.
+  `Server.ChangeNotification`, `NodeNameSpace.ChangeNotification` and
+  `MapNamespace.ChangeNotification` of the application still sample before
+  they return. After `Close` the changes not announced yet are not.
+
+### Tests
+
+- `TestNotifyLater` (`server`): a change is announced on another goroutine,
+  once while it waits, in the order the changes came, and the changes left are
+  announced after an application panics or ends the goroutine
+  (`runtime.Goexit`); nothing is announced before `Start` or after `Close`.
+- Tests that make the handlers of a server again, or change the attributes of
+  a Node directly, wait for the announcements first (`reinitHandlers`,
+  `waitAnnounced`).
+
+---
+
 ## v1.75.0
 
 **Date:** 2026-12-14

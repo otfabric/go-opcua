@@ -25,7 +25,7 @@ import (
 func auditServices(t *testing.T) (srv *Server, sess *session, serve func(req ua.Request, typ uint32, source string) []*HistoricalEvent) {
 	t.Helper()
 	srv, _, audits := auditTestServer(t)
-	srv.initHandlers()
+	reinitHandlers(t, srv)
 	sc := scNone()
 	sess = srv.sb.NewSession()
 	sess.channel.Store(sc)

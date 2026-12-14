@@ -203,7 +203,7 @@ func (s *Server) credentialAttempted(c *credential, err error) {
 	node := c.statusNode
 	k.mu.Unlock()
 	if changed {
-		s.ChangeNotification(node)
+		s.notifyLater(node)
 	}
 }
 

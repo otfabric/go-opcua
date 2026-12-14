@@ -102,5 +102,5 @@ func (s *Server) advanceConfigurationVersion(prop *Node) {
 		}
 		setPropertyValue(prop, next)
 	}()
-	s.ChangeNotification(prop.ID())
+	s.notifyLater(prop.ID())
 }

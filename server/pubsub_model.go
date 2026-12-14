@@ -267,17 +267,17 @@ func (s *Server) onPubSubEvent(ev pubsub.Event) {
 	case pubsub.EventAdded:
 		m.add(ev.Component)
 		if n := m.comps[ev.Component.Parent]; n != nil && n.publisher != nil && ev.Component.Kind == pubsub.KindWriterGroup {
-			s.ChangeNotification(n.publisher)
+			s.notifyLater(n.publisher)
 		}
 	case pubsub.EventRemoved:
 		m.remove(ev.Component.ID)
 	case pubsub.EventStateChanged:
 		if n := m.comps[ev.Component.ID]; n != nil && n.obj != nil {
-			s.ChangeNotification(n.obj.ID())
+			s.notifyLater(n.obj.ID())
 		}
 	case pubsub.EventGroupVersionChanged:
 		if n := m.comps[ev.Component.ID]; n != nil && n.version != nil {
-			s.ChangeNotification(n.version)
+			s.notifyLater(n.version)
 		}
 	}
 }
@@ -794,7 +794,7 @@ func (m *pubsubModel) remove(cid pubsub.ComponentID) {
 		c.pds.obj.RemoveRef(ua.NewExpandedNodeID(c.obj.ID(), "", 0), ua.NewNumericNodeID(0, id.DataSetToWriter), true)
 	}
 	m.drop(c)
-	m.s.ChangeNotification(c.obj.ID())
+	m.s.notifyLater(c.obj.ID())
 }
 
 // drop deletes the nodes of a component and its method registrations.
@@ -822,7 +822,7 @@ func (s *Server) writeMirror(mw *pubsub.MirrorWrite) error {
 		w.n.mu.Lock()
 		w.n.val = func() *ua.DataValue { return &dv }
 		w.n.mu.Unlock()
-		s.ChangeNotification(w.n.ID())
+		s.notifyLater(w.n.ID())
 	}
 	return nil
 }

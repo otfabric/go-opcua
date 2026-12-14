@@ -204,7 +204,7 @@ func (f *configFile) content() ([]byte, error) {
 // changed notifies the monitored items of the file's properties.
 func (f *configFile) changed() {
 	for _, n := range f.nodes {
-		f.m.s.ChangeNotification(n)
+		f.m.s.notifyLater(n)
 	}
 }
 

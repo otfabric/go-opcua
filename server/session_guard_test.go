@@ -119,7 +119,7 @@ func TestCreateSession_RefusedMakesNoRoom(t *testing.T) {
 	t.Parallel()
 	p := pushPKI(t)
 	srv, _, _ := auditTestServer(t, WithClientTrustList(caList(p, false)), WithMaxSessions(1))
-	srv.initHandlers()
+	reinitHandlers(t, srv)
 	abandoned := guardSession(t, &SessionService{srv: srv}, scNone())
 	srv.sb.peek(abandoned).channelID.Store(12345) // not open
 	sc := uasc.NewCryptoChannel(&uasc.Config{

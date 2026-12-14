@@ -372,7 +372,7 @@ func TestRequestSecurity(t *testing.T) {
 // authenticated client.
 func TestCheckSessionOfServices(t *testing.T) {
 	s := newTestServer()
-	s.initHandlers()
+	reinitHandlers(t, s)
 	sc := uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: ua.SecurityPolicyURINone, SecurityMode: ua.MessageSecurityModeNone})
 	other := uasc.NewCryptoChannel(&uasc.Config{SecurityPolicyURI: ua.SecurityPolicyURINone, SecurityMode: ua.MessageSecurityModeNone})
 	sess := s.sb.NewSession()

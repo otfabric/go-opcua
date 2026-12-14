@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/modulechange"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/methodargs"
@@ -837,12 +838,12 @@ func (c *ConnectionManager) aggregated() any {
 }
 
 func (c *ConnectionManager) refreshAggregated() {
-	c.srv.ChangeNotification(ua.NewStringNodeID(c.ns.CM, "cm.AggregatedCurrentState"))
+	modulechange.NotifyLater(c.srv, ua.NewStringNodeID(c.ns.CM, "cm.AggregatedCurrentState"))
 }
 
 func (c *ConnectionManager) refreshCounters() {
 	for _, k := range []string{"EstablishCallCount", "EstablishCallFailedCount", "CloseCallCount", "CloseCallFailedCount"} {
-		c.srv.ChangeNotification(ua.NewStringNodeID(c.ns.CM, "cm.Diagnostics."+k))
+		modulechange.NotifyLater(c.srv, ua.NewStringNodeID(c.ns.CM, "cm.Diagnostics."+k))
 	}
 }
 
