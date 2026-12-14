@@ -26,11 +26,15 @@ WS4b).
 ### Tests
 
 - `TestTrustListOffLocks` (`server`): `Load`, `Authorize` and `Update` run without
-  the lock of the TrustList; during a change, another change, Open and
+  the lock of the TrustList; during a change, another change (CloseAndUpdate,
+  AddCertificate, RemoveCertificate), Open and
   OpenWithMasks return `Bad_TooManyOperations`; during an Open, another Open runs
   and a change returns `Bad_TooManyOperations`; CloseAndUpdate is reserved as a
   change; a change that panics or ends its goroutine and an Open whose `Load`
   panics end their reservations.
+- `TestImpersonateEphemeralKey`, `TestImpersonateSourceFails`,
+  `TestImpersonateErrors` (root): wait until the server reported the activation
+  before they count the activations; the SessionObserver is told after it.
 
 ---
 

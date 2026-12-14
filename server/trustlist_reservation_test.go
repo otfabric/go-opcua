@@ -72,6 +72,8 @@ func TestTrustListOffLocks(t *testing.T) {
 		require.Equal(t, ua.StatusBadTooManyOperations, sc)
 		_, sc = tlCall(t, s, other, mRemove, "00", true)
 		require.Equal(t, ua.StatusBadTooManyOperations, sc)
+		_, sc = tlCall(t, s, other, mCloseUpd, uint32(1))
+		require.Equal(t, ua.StatusBadTooManyOperations, sc)
 		_, sc = tlCall(t, s, other, mOpen, byte(fileModeRead))
 		require.Equal(t, ua.StatusBadTooManyOperations, sc)
 		_, sc = tlCall(t, s, other, mOpenMasks, uint32(ua.TrustListMasksAll))

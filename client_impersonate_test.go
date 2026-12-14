@@ -376,7 +376,7 @@ func TestImpersonateSourceFails(t *testing.T) {
 	proxy := testutil.NewChaosProxy(t, "", 1)
 	p, seen, ep := impersonateServer(t, proxy)
 	c := connectCovClient(t, proxy.EndpointURL(), impersonateOptions(p, ep, ua.UserTokenTypeAnonymous)...)
-	_, _, n := seen.last()
+	_, _, n := seen.atLeast(t, 1)
 	failure := errors.New("no token")
 	ts := &tokens{err: failure}
 	require.ErrorIs(t, c.Impersonate(ctx, opcua.AuthIssuedTokenSource(ts.source)), failure)
@@ -431,7 +431,7 @@ func TestImpersonateErrors(t *testing.T) {
 	s, err := c.CreateSession(ctx, c.TestingSessionConfig())
 	require.NoError(t, err)
 	require.NoError(t, c.ActivateSession(ctx, s))
-	_, _, n := seen.last()
+	_, _, n := seen.atLeast(t, 1)
 
 	require.ErrorContains(t, c.Impersonate(ctx), "no identity")
 	require.ErrorContains(t, c.Impersonate(ctx, opcua.AuthPolicyID("x")), "no identity")
@@ -566,7 +566,7 @@ func TestImpersonateEphemeralKey(t *testing.T) {
 		opcua.Certificate(client.Cert), opcua.PrivateKeySigner(client.Key), opcua.InsecureSkipVerify())
 
 	require.NoError(t, c.Impersonate(ctx, opcua.AuthIssuedTokenSource(ts.source)))
-	_, _, n := seen.last()
+	_, _, n := seen.atLeast(t, 3)
 	require.Equal(t, 3, n)
 	alice := func() error { return c.Impersonate(ctx, opcua.AuthUsername("alice", "secret-alice")) }
 	failure := errors.New("no token")
