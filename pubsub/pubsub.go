@@ -169,15 +169,21 @@ func New(cfg *ua.PubSubConfigurationDataType, opts ...Option) (*PubSub, error) {
 	p.root = base{id: Root, kind: KindPubSub, name: "PublishSubscribe", enabled: cfg.Enabled, state: ua.PubSubStateDisabled}
 	p.enabled = cfg.Enabled
 
+	// The options are application code: asked before the lock.
+	fields := make([][]*ua.FieldMetaData, len(cfg.PublishedDataSets))
+	for i, pds := range cfg.PublishedDataSets {
+		fields[i] = p.resolveFields(pds)
+	}
+	ks := p.defaultKeyServices()
 	p.lock()
 	defer p.unlock()
-	for _, pds := range cfg.PublishedDataSets {
-		if _, err := p.addPublishedDataSetLocked(pds); err != nil {
+	for i, pds := range cfg.PublishedDataSets {
+		if _, err := p.addPublishedDataSetLocked(pds, fields[i], nil); err != nil {
 			return nil, err
 		}
 	}
 	for _, c := range cfg.Connections {
-		if _, err := p.addConnectionLocked(c); err != nil {
+		if _, err := p.addConnectionLocked(c, ks); err != nil {
 			return nil, err
 		}
 	}
@@ -312,6 +318,7 @@ func (p *PubSub) Start(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	uris := p.namespaceArray()
 	p.lock()
 	defer p.unlock()
 	if p.closed {
@@ -327,7 +334,7 @@ func (p *PubSub) Start(ctx context.Context) error {
 		p.running = false
 		p.reconcileLocked()
 	}
-	p.fillAllNamespaces()
+	p.fillAllNamespaces(uris)
 	p.ctx, p.cancel = context.WithCancel(ctx)
 	p.running = true
 	runCtx := p.ctx

@@ -47,6 +47,13 @@ func (r *reentrancy) check(site string) {
 	}
 }
 
+// reset forgets the sites proven so far.
+func (r *reentrancy) reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.proven = nil
+}
+
 func (r *reentrancy) has(site string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()

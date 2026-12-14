@@ -390,15 +390,70 @@ func (m *chanMutex) unlock() { <-m.ch }
 // variables (through the [FieldMetaDataResolver] of the DataSource if it has
 // one). A ConfigurationVersion of 0 is set to the current VersionTime.
 func (p *PubSub) AddPublishedDataSet(cfg *ua.PublishedDataSetDataType) (ComponentID, error) {
+	fields, uris := p.resolveFields(cfg), p.namespaceArray()
 	p.lock()
 	defer p.unlock()
 	if p.closed {
 		return 0, ErrClosed
 	}
-	return p.addPublishedDataSetLocked(cfg)
+	return p.addPublishedDataSetLocked(cfg, fields, uris)
 }
 
-func (p *PubSub) addPublishedDataSetLocked(in *ua.PublishedDataSetDataType) (ComponentID, error) {
+// resolveFields are the FieldMetaData of the FieldMetaDataResolver of the
+// DataSource for the PublishedData of a PublishedDataSet without fields, by
+// index, each asked with a copy of the variable (copyVariable); nil for
+// another, and for a PublishedDataSet or variable the runtime refuses. A field
+// whose resolver panicked is nil. It calls application code: p.mu is not
+// held.
+func (p *PubSub) resolveFields(in *ua.PublishedDataSetDataType) []*ua.FieldMetaData {
+	res, _ := p.opts.dataSource.(FieldMetaDataResolver)
+	if res == nil || in == nil || (in.DataSetMetaData != nil && len(in.DataSetMetaData.Fields) > 0) {
+		return nil
+	}
+	src, ok := eoValue(in.DataSetSource).(*ua.PublishedDataItemsDataType)
+	if !ok {
+		return nil
+	}
+	if checkFieldCount("", len(src.PublishedData)) != nil {
+		// Refused by the runtime.
+		return nil
+	}
+	fields := make([]*ua.FieldMetaData, len(src.PublishedData))
+	for i, v := range src.PublishedData {
+		if v == nil || v.PublishedVariable == nil {
+			// Refused by the runtime.
+			continue
+		}
+		cp := copyVariable(v)
+		p.protect("FieldMetaDataResolver", func() { fields[i] = res.FieldMetaData(cp) })
+	}
+	return fields
+}
+
+// copyVariable copies a published variable for the resolver, with its
+// NodeId, substitute value and properties.
+func copyVariable(v *ua.PublishedVariableDataType) *ua.PublishedVariableDataType {
+	cp := *v
+	n := *v.PublishedVariable
+	cp.PublishedVariable = &n
+	if v.SubstituteValue != nil {
+		sv := *v.SubstituteValue
+		cp.SubstituteValue = &sv
+	}
+	cp.MetaDataProperties = make([]*ua.QualifiedName, len(v.MetaDataProperties))
+	for i, q := range v.MetaDataProperties {
+		if q != nil {
+			c := *q
+			cp.MetaDataProperties[i] = &c
+		}
+	}
+	return &cp
+}
+
+// addPublishedDataSetLocked adds a PublishedDataSet with the fields of
+// resolveFields and, if the runtime runs, the Namespaces uris of
+// namespaceArray. p.mu is held.
+func (p *PubSub) addPublishedDataSetLocked(in *ua.PublishedDataSetDataType, fields []*ua.FieldMetaData, uris []string) (ComponentID, error) {
 	path := "published data set"
 	if in != nil {
 		path = fmt.Sprintf("published data set %q", in.Name)
@@ -435,7 +490,7 @@ func (p *PubSub) addPublishedDataSetLocked(in *ua.PublishedDataSetDataType) (Com
 			d.methods[t.ActionTargetID] = src.ActionMethods[i]
 		}
 	}
-	d.md = p.completeMetaData(cfg)
+	d.md = p.completeMetaData(cfg, fields)
 	if d.action != nil {
 		d.action.RequestDataSetMetaData = completeActionMetaData(d.action.RequestDataSetMetaData, cfg.Name+"Request", d.md.ConfigurationVersion)
 		if src, ok := eoValue(cfg.DataSetSource).(*ua.PublishedActionMethodDataType); ok {
@@ -444,7 +499,7 @@ func (p *PubSub) addPublishedDataSetLocked(in *ua.PublishedDataSetDataType) (Com
 	}
 	cfg.DataSetMetaData = d.md
 	if p.running {
-		p.fillNamespaces(d, p.namespaceArray())
+		p.fillNamespaces(d, uris)
 	}
 	p.pdss = append(p.pdss, d)
 	p.comps[d.id] = d
@@ -456,13 +511,15 @@ func (p *PubSub) addPublishedDataSetLocked(in *ua.PublishedDataSetDataType) (Com
 // PublishedDataSets that have none ([WithNamespaceArray]) as Start does, for an
 // application that stores the configuration before it is published.
 func (p *PubSub) FillNamespaces() {
+	uris := p.namespaceArray()
 	p.lock()
 	defer p.unlock()
-	p.fillAllNamespaces()
+	p.fillAllNamespaces(uris)
 }
 
-func (p *PubSub) fillAllNamespaces() {
-	uris := p.namespaceArray()
+// fillAllNamespaces fills in the Namespaces uris of namespaceArray. p.mu is
+// held.
+func (p *PubSub) fillAllNamespaces(uris []string) {
 	for _, d := range p.pdss {
 		p.fillNamespaces(d, uris)
 	}
@@ -503,8 +560,8 @@ func (p *PubSub) fillNamespaces(d *publishedDataSet, uris []string) {
 }
 
 // completeMetaData returns the DataSetMetaData of a PublishedDataSet with the
-// fields, names and version filled in.
-func (p *PubSub) completeMetaData(cfg *ua.PublishedDataSetDataType) *ua.DataSetMetaDataType {
+// fields, names and version filled in; fields are those of resolveFields.
+func (p *PubSub) completeMetaData(cfg *ua.PublishedDataSetDataType, fields []*ua.FieldMetaData) *ua.DataSetMetaDataType {
 	md := cfg.DataSetMetaData
 	if md == nil {
 		md = &ua.DataSetMetaDataType{}
@@ -527,11 +584,10 @@ func (p *PubSub) completeMetaData(cfg *ua.PublishedDataSetDataType) *ua.DataSetM
 	case *ua.PublishedDataItemsDataType:
 		n = len(src.PublishedData)
 		if len(md.Fields) == 0 {
-			res, _ := p.opts.dataSource.(FieldMetaDataResolver)
-			for i, v := range src.PublishedData {
+			for i := range src.PublishedData {
 				var f *ua.FieldMetaData
-				if res != nil {
-					p.protect("FieldMetaDataResolver", func() { f = res.FieldMetaData(v) })
+				if i < len(fields) {
+					f = fields[i]
 				}
 				if f == nil {
 					f = &ua.FieldMetaData{BuiltInType: uint8(ua.TypeIDVariant), DataType: ua.NewNumericNodeID(0, 24), ValueRank: -1}
@@ -651,12 +707,13 @@ func (p *PubSub) pdsNames() dataSets {
 // readers. It returns the id of the connection. One with WriterGroups and no
 // PublisherId has the default one (see [PubSub.DefaultPublisherID]).
 func (p *PubSub) AddConnection(cfg *ua.PubSubConnectionDataType) (ComponentID, error) {
+	ks := p.defaultKeyServices()
 	p.lock()
 	defer p.unlock()
 	if p.closed {
 		return 0, ErrClosed
 	}
-	id, err := p.addConnectionLocked(cfg)
+	id, err := p.addConnectionLocked(cfg, ks)
 	if err != nil {
 		return 0, err
 	}
@@ -664,7 +721,7 @@ func (p *PubSub) AddConnection(cfg *ua.PubSubConnectionDataType) (ComponentID, e
 	return id, nil
 }
 
-func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (ComponentID, error) {
+func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType, ks []*ua.EndpointDescription) (ComponentID, error) {
 	path := "connection"
 	if in != nil {
 		path = fmt.Sprintf("connection %q", in.Name)
@@ -691,7 +748,7 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 			return 0, err
 		}
 	}
-	if err := p.checkKeyServicesLocked(func(d []*ua.EndpointDescription) []keyservices.Use { return keyservices.Connection(in, d) }); err != nil {
+	if err := p.checkKeyServicesLocked(ks, func(d []*ua.EndpointDescription) []keyservices.Use { return keyservices.Connection(in, d) }); err != nil {
 		return 0, err
 	}
 	cfg, err := clone(in)
@@ -724,13 +781,13 @@ func (p *PubSub) addConnectionLocked(in *ua.PubSubConnectionDataType) (Component
 	p.comps[c.id] = c
 	p.emit(Event{Type: EventAdded, Component: c.info()})
 	for _, g := range wgs {
-		if _, err := p.addWriterGroupLocked(c, g); err != nil {
+		if _, err := p.addWriterGroupLocked(c, g, ks); err != nil {
 			p.removeConnectionLocked(c)
 			return 0, err
 		}
 	}
 	for _, g := range rgs {
-		if _, err := p.addReaderGroupLocked(c, g); err != nil {
+		if _, err := p.addReaderGroupLocked(c, g, ks); err != nil {
 			p.removeConnectionLocked(c)
 			return 0, err
 		}
@@ -792,13 +849,14 @@ func (p *PubSub) ConnectionConfig(id ComponentID) (*ua.PubSubConnectionDataType,
 // connection. One without a PublisherId then has the default one (see
 // [PubSub.DefaultPublisherID]).
 func (p *PubSub) AddWriterGroup(conn ComponentID, cfg *ua.WriterGroupDataType) (ComponentID, error) {
+	ks := p.defaultKeyServices()
 	p.lock()
 	defer p.unlock()
 	c, ok := p.comps[conn].(*connection)
 	if !ok {
 		return 0, notFound(KindConnection, conn)
 	}
-	id, err := p.addWriterGroupLocked(c, cfg)
+	id, err := p.addWriterGroupLocked(c, cfg, ks)
 	if err != nil {
 		return 0, err
 	}
@@ -806,7 +864,7 @@ func (p *PubSub) AddWriterGroup(conn ComponentID, cfg *ua.WriterGroupDataType) (
 	return id, nil
 }
 
-func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType) (ComponentID, error) {
+func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType, ks []*ua.EndpointDescription) (ComponentID, error) {
 	path := fmt.Sprintf("connection %q: writer group", c.name)
 	if in != nil {
 		path = fmt.Sprintf("connection %q: writer group %q", c.name, in.Name)
@@ -828,7 +886,7 @@ func (p *PubSub) addWriterGroupLocked(c *connection, in *ua.WriterGroupDataType)
 	if err := p.checkIDs(path, c.pubID, in); err != nil {
 		return 0, err
 	}
-	if err := p.checkKeyServicesLocked(func(d []*ua.EndpointDescription) []keyservices.Use {
+	if err := p.checkKeyServicesLocked(ks, func(d []*ua.EndpointDescription) []keyservices.Use {
 		return keyservices.WriterGroup(c.name, in, d)
 	}); err != nil {
 		return 0, err
@@ -1094,13 +1152,14 @@ func (p *PubSub) DataSetWriterConfig(id ComponentID) (*ua.DataSetWriterDataType,
 // AddReaderGroup adds a ReaderGroup (with its DataSetReaders) to a
 // connection.
 func (p *PubSub) AddReaderGroup(conn ComponentID, cfg *ua.ReaderGroupDataType) (ComponentID, error) {
+	ks := p.defaultKeyServices()
 	p.lock()
 	defer p.unlock()
 	c, ok := p.comps[conn].(*connection)
 	if !ok {
 		return 0, notFound(KindConnection, conn)
 	}
-	id, err := p.addReaderGroupLocked(c, cfg)
+	id, err := p.addReaderGroupLocked(c, cfg, ks)
 	if err != nil {
 		return 0, err
 	}
@@ -1108,7 +1167,7 @@ func (p *PubSub) AddReaderGroup(conn ComponentID, cfg *ua.ReaderGroupDataType) (
 	return id, nil
 }
 
-func (p *PubSub) addReaderGroupLocked(c *connection, in *ua.ReaderGroupDataType) (ComponentID, error) {
+func (p *PubSub) addReaderGroupLocked(c *connection, in *ua.ReaderGroupDataType, ks []*ua.EndpointDescription) (ComponentID, error) {
 	path := fmt.Sprintf("connection %q: reader group", c.name)
 	if in != nil {
 		path = fmt.Sprintf("connection %q: reader group %q", c.name, in.Name)
@@ -1124,7 +1183,7 @@ func (p *PubSub) addReaderGroupLocked(c *connection, in *ua.ReaderGroupDataType)
 			return 0, fmt.Errorf("pubsub: %s: duplicate name: %w", path, ua.StatusBadBrowseNameDuplicated)
 		}
 	}
-	if err := p.checkKeyServicesLocked(func(d []*ua.EndpointDescription) []keyservices.Use {
+	if err := p.checkKeyServicesLocked(ks, func(d []*ua.EndpointDescription) []keyservices.Use {
 		return keyservices.ReaderGroup(c.name, in, d)
 	}); err != nil {
 		return 0, err
@@ -1144,7 +1203,7 @@ func (p *PubSub) addReaderGroupLocked(c *connection, in *ua.ReaderGroupDataType)
 	p.comps[g.id] = g
 	p.emit(Event{Type: EventAdded, Component: g.info()})
 	for _, r := range readers {
-		if _, err := p.addReaderLocked(g, r); err != nil {
+		if _, err := p.addReaderLocked(g, r, ks); err != nil {
 			p.removeReaderGroupLocked(g)
 			return 0, err
 		}
@@ -1212,13 +1271,14 @@ func (p *PubSub) ReaderGroupConfig(id ComponentID) (*ua.ReaderGroupDataType, err
 
 // AddDataSetReader adds a DataSetReader to a ReaderGroup.
 func (p *PubSub) AddDataSetReader(group ComponentID, cfg *ua.DataSetReaderDataType) (ComponentID, error) {
+	ks := p.defaultKeyServices()
 	p.lock()
 	defer p.unlock()
 	g, ok := p.comps[group].(*readerGroup)
 	if !ok {
 		return 0, notFound(KindReaderGroup, group)
 	}
-	id, err := p.addReaderLocked(g, cfg)
+	id, err := p.addReaderLocked(g, cfg, ks)
 	if err != nil {
 		return 0, err
 	}
@@ -1226,7 +1286,7 @@ func (p *PubSub) AddDataSetReader(group ComponentID, cfg *ua.DataSetReaderDataTy
 	return id, nil
 }
 
-func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (ComponentID, error) {
+func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType, ks []*ua.EndpointDescription) (ComponentID, error) {
 	path := fmt.Sprintf("connection %q: reader group %q: reader", g.conn.name, g.name)
 	if in != nil {
 		path = fmt.Sprintf("connection %q: reader group %q: reader %q", g.conn.name, g.name, in.Name)
@@ -1251,7 +1311,7 @@ func (p *PubSub) addReaderLocked(g *readerGroup, in *ua.DataSetReaderDataType) (
 			return 0, configErr(path, "a reader on a broker connection needs a BrokerDataSetReaderTransportDataType with a QueueName")
 		}
 	}
-	if err := p.checkKeyServicesLocked(func(d []*ua.EndpointDescription) []keyservices.Use {
+	if err := p.checkKeyServicesLocked(ks, func(d []*ua.EndpointDescription) []keyservices.Use {
 		return keyservices.Reader(g.conn.name, g.cfg, in, d)
 	}); err != nil {
 		return 0, err

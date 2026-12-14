@@ -1,5 +1,40 @@
 # go-opcua Releases
 
+## v1.78.0
+
+**Date:** 2026-12-14
+**Previous release:** v1.77.0
+
+### Breaking
+
+- pubsub: three functions of the application are called before the runtime
+  takes its lock, not with it held, and may call the runtime there
+  ([design](docs/design/callback-isolation.md), WS5): the
+  `FieldMetaDataResolver` of the DataSource in `New` and
+  `AddPublishedDataSet`, `WithDefaultSecurityKeyServices` in `New`,
+  `AddConnection`, `AddWriterGroup`, `AddReaderGroup` and `AddDataSetReader`,
+  and `WithNamespaceArray` in `Start`, `FillNamespaces` and
+  `AddPublishedDataSet`. They are asked also when the call then fails (a
+  PublishedDataSet the runtime refuses, a parent that is not found, a closed
+  or stopped runtime), and their answer is that of the moment before the
+  lock. The resolver gets a copy of each variable, and is not asked for a
+  variable without a NodeId or for more variables than fit into a
+  DataSetMessage.
+
+### Tests
+
+- `TestOptionAnswersOffLock` (`pubsub`): the resolver, the default Security
+  Key Services and the NamespaceArray call the runtime from each of those
+  methods, and the resolver's change of a variable, also through its NodeId,
+  substitute value and properties, stays out of the configuration.
+- `TestResolveFieldsNone` (`pubsub`): nothing is resolved without a resolver,
+  for a PublishedDataSet with fields, with events or with too many variables,
+  and not for a missing variable or one without a NodeId.
+- `TestOptionAnswersNew` (`pubsub`): `New` asks the resolver and the default
+  Security Key Services for its configuration.
+
+---
+
 ## v1.77.0
 
 **Date:** 2026-12-14

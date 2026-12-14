@@ -119,7 +119,7 @@ func (panicResolver) FieldMetaData(*ua.PublishedVariableDataType) *ua.FieldMetaD
 	panic("resolver bug")
 }
 
-// A FieldMetaDataResolver that panics under the lock of the runtime leaves the
+// A FieldMetaDataResolver that panics, asked before the lock of the runtime, leaves the
 // fields as without one.
 func TestRecoversResolverPanic(t *testing.T) {
 	t.Parallel()

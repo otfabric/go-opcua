@@ -98,7 +98,11 @@ of the limit.
 v1.77.0 starts WS5: the PubSub runtime calls the `WithTransportConfig` and
 `WithKeyCredentials` hooks, with a copy of the configuration of the
 connection, and asks a transport whether its address is unicast, without
-`p.mu`.
+`p.mu`. v1.78.0 asks the `FieldMetaDataResolver`, the
+`WithDefaultSecurityKeyServices` function and the `WithNamespaceArray`
+function before `p.mu` in `New`, `Start`, `FillNamespaces` and the `Add`
+methods; the codecs still ask the NamespaceArray and the DataTypeEncodings
+under it.
 The rest of WS4b (application NameSpaces in the modules of the server, the
 server's own serial modules, data providers and Close), the rest of WS5 and
 workstreams 6b to 8 are not implemented yet.

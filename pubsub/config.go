@@ -378,12 +378,19 @@ func checkKeyServices(uses []keyservices.Use) error {
 	return nil
 }
 
-// checkKeyServicesLocked is checkKeyServices of the runtime with added. p.mu is held.
-func (p *PubSub) checkKeyServicesLocked(added func(defaults []*ua.EndpointDescription) []keyservices.Use) error {
-	var defaults []*ua.EndpointDescription
+// defaultKeyServices are the DefaultSecurityKeyServices of
+// WithDefaultSecurityKeyServices, nil without. It calls application code:
+// p.mu is not held.
+func (p *PubSub) defaultKeyServices() (defaults []*ua.EndpointDescription) {
 	if f := p.opts.defaultKeyServices; f != nil {
 		p.protect("WithDefaultSecurityKeyServices", func() { defaults = f() })
 	}
+	return defaults
+}
+
+// checkKeyServicesLocked is checkKeyServices of the runtime with added, with
+// the DefaultSecurityKeyServices defaults (defaultKeyServices). p.mu is held.
+func (p *PubSub) checkKeyServicesLocked(defaults []*ua.EndpointDescription, added func(defaults []*ua.EndpointDescription) []keyservices.Use) error {
 	more := added(defaults)
 	if len(more) == 0 {
 		return nil

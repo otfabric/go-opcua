@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.78.0
+
+| Change | What to do |
+|---|---|
+| pubsub: the `FieldMetaDataResolver`, `WithDefaultSecurityKeyServices` and `WithNamespaceArray` are called before the runtime's lock in `New`, `Start`, `FillNamespaces` and the `Add` methods; the resolver gets a copy of each variable, also for a PublishedDataSet that is then refused | The resolver may be asked about a PublishedDataSet the runtime then refuses: one that recorded the variables it was asked about as configured checks the result of `AddPublishedDataSet` instead; one that changed the variable changes the configuration it adds |
+
 ## To v1.77.0
 
 | Change | What to do |

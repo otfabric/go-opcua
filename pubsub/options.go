@@ -34,8 +34,11 @@ func (f DataSourceFunc) ReadPublishedData(ctx context.Context, vars []*ua.Publis
 
 // FieldMetaDataResolver is implemented by a [DataSource] that can describe a
 // published variable. The runtime uses it to complete the DataSetMetaData of
-// PublishedDataItems that were configured without one. The returned
-// FieldMetaData needs no name; nil means unknown.
+// PublishedDataItems that were configured without one, when the
+// PublishedDataSet is added ([New], [PubSub.AddPublishedDataSet]), without the
+// locks of the runtime and with a copy of the variable, also for a
+// PublishedDataSet the runtime then refuses. The returned FieldMetaData needs
+// no name; nil means unknown.
 type FieldMetaDataResolver interface {
 	FieldMetaData(v *ua.PublishedVariableDataType) *ua.FieldMetaData
 }
@@ -165,6 +168,10 @@ func WithLogger(l *slog.Logger) Option {
 // the Namespaces of the DataSetMetaData, if it has any, in UADP messages (Part
 // 14 §6.2.3.2.2). f is called for every message, as the array of a server
 // grows, and must not call the runtime, which does not change the result.
+// [PubSub.Start], [PubSub.FillNamespaces] and [PubSub.AddPublishedDataSet] call
+// it before they take the locks of the runtime, also when the result is not
+// used (the runtime does not run, or is closed): it may call the runtime there,
+// and a NamespaceArray that grows meanwhile is used the next time.
 // A DataSetMetaData of a PublishedDataSet without Namespaces gets those of the
 // array, when the runtime starts or it is added to one that runs.
 // Without it the indexes of the application are those of the Namespaces of the
@@ -275,8 +282,9 @@ func WithKeySource(securityGroupID string, ks security.KeySource) Option {
 // WithDefaultSecurityKeyServices sets the DefaultSecurityKeyServices of the
 // configuration (Part 14 §6.2.12.4), those of the groups and DataSetReaders that have
 // none, for the check that one SecurityGroupId has one Security Key Service (see
-// [Validate]). f is called with the locks of the runtime held: it must not call the
-// runtime. The server sets it to its own; an sks.Puller on a runtime without a server has
+// [Validate]). f is called without the locks of the runtime, once by [New] and
+// by each Add of a connection, group or DataSetReader, before the runtime
+// checks it: a change meanwhile is used by the next one. The server sets it to its own; an sks.Puller on a runtime without a server has
 // PullerOptions.DefaultSecurityKeyServices, which should be the same.
 func WithDefaultSecurityKeyServices(f func() []*ua.EndpointDescription) Option {
 	return func(o *options) { o.defaultKeyServices = f }
