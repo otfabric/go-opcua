@@ -179,9 +179,9 @@ func (p *PubSub) publishLayout(ctx context.Context, g *writerGroup, gen uint64, 
 	}
 
 	p.lock()
-	// Released with defer: building the Action announcements can reach
-	// application code (WithNamespaceArray, WithDataTypeEncodings), which
-	// may end the goroutine.
+	// Released with defer, also when the goroutine ends. The Action
+	// announcements are encoded after the unlock (sendActionAnnouncements):
+	// the NamespaceArray is application code.
 	locked := true
 	defer func() {
 		if locked {

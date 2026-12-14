@@ -101,8 +101,10 @@ connection, and asks a transport whether its address is unicast, without
 `p.mu`. v1.78.0 asks the `FieldMetaDataResolver`, the
 `WithDefaultSecurityKeyServices` function and the `WithNamespaceArray`
 function before `p.mu` in `New`, `Start`, `FillNamespaces` and the `Add`
-methods; the codecs still ask the NamespaceArray and the DataTypeEncodings
-under it.
+methods. v1.78.1 encodes the JSON Action announcements after `p.mu` is
+released; the inventory still lists paths from the type caches of the codecs
+(`uadp.rawTypes.mu`) to the DataTypeEncodings that only dynamic dispatch
+reaches.
 The rest of WS4b (application NameSpaces in the modules of the server, the
 server's own serial modules, data providers and Close), the rest of WS5 and
 workstreams 6b to 8 are not implemented yet.
@@ -430,7 +432,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 230 |
+| Under an internal lock (static or dispatch path) | 229 |
 | On an essential worker (static or dispatch path) | 280 |
 | Violating R1 | 194 |
 | Violating R2 | 359 |
@@ -462,12 +464,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | move out of lock; observational lane | 5 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
-| move out of lock; transport deadlines | 34 |
+| move out of lock; transport deadlines | 33 |
 | none (construction time) | 1 |
 | observational lane | 31 |
 | post-commit dispatch | 37 |
 | staged persistence | 33 |
-| transport deadlines | 185 |
+| transport deadlines | 186 |
 
 ### By workstream
 

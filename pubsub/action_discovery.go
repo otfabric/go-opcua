@@ -164,11 +164,17 @@ func actionResponderConfig(c *connection) *ua.PubSubConnectionDataType {
 // actionAnnouncement is an Action discovery message of a Responder, ready
 // to be encoded: a UADP NetworkMessage secured like g or a JSON message.
 type actionAnnouncement struct {
-	nm   *message.NetworkMessage
-	json []byte
-	g    *writerGroup
-	w    *dataSetWriter
-	tc   transport.Connection
+	nm *message.NetworkMessage
+	// json encodes a JSON message with the NamespaceArray (namespaceArray),
+	// application code: after p.mu is released.
+	// The values it captures are taken under p.mu and are not changed in
+	// place afterwards, as those of nm, which is encoded after the unlock too.
+	json func(namespaces []string) ([]byte, error)
+	// writer is the name of w, for the log.
+	writer string
+	g      *writerGroup
+	w      *dataSetWriter
+	tc     transport.Connection
 	// topic is the retained broker topic, empty on a datagram transport.
 	topic string
 }
@@ -205,16 +211,14 @@ func (p *PubSub) actionAnnouncementsLocked(g *writerGroup, ws []*dataSetWriter, 
 		if w.brokerTS == nil || w.brokerTS.MetaDataQueueName == "" {
 			continue
 		}
-		a := actionAnnouncement{g: g, w: w, tc: w.tc(), topic: w.brokerTS.MetaDataQueueName}
+		a := actionAnnouncement{g: g, w: w, writer: w.name, tc: w.tc(), topic: w.brokerTS.MetaDataQueueName}
 		m := actionMetaDataOf(w, c.pubID)
 		if g.enc == encJSON {
-			b, err := jsonmsg.EncodeActionMetaData(&jsonmsg.ActionMetaDataMessage{PublisherID: c.pubID, DataSetWriterID: m.DataSetWriterID,
-				DataSetWriterName: w.name, Timestamp: now, ActionTargets: m.ActionTargets, Request: m.Request, Response: m.Response, ActionMethods: m.ActionMethods}, &jsonmsg.EncodeOptions{NamespaceArray: p.namespaceArray()})
-			if err != nil {
-				p.log.Warn("pubsub: ActionMetaData message failed", "writer", w.name, "error", err)
-				continue
+			msg := &jsonmsg.ActionMetaDataMessage{PublisherID: c.pubID, DataSetWriterID: m.DataSetWriterID,
+				DataSetWriterName: w.name, Timestamp: now, ActionTargets: m.ActionTargets, Request: m.Request, Response: m.Response, ActionMethods: m.ActionMethods}
+			a.json = func(ns []string) ([]byte, error) {
+				return jsonmsg.EncodeActionMetaData(msg, &jsonmsg.EncodeOptions{NamespaceArray: ns})
 			}
-			a.json = b
 		} else {
 			a.nm = uadpNM(m.discovery())
 		}
@@ -230,12 +234,10 @@ func (p *PubSub) actionAnnouncementsLocked(g *writerGroup, ws []*dataSetWriter, 
 	}
 	a := actionAnnouncement{tc: c.tc, topic: topic}
 	if g.enc == encJSON {
-		b, err := jsonmsg.EncodeActionResponder(&jsonmsg.ActionResponderMessage{PublisherID: c.pubID, Timestamp: now, Connection: cfg}, &jsonmsg.EncodeOptions{NamespaceArray: p.namespaceArray()})
-		if err != nil {
-			p.log.Warn("pubsub: ActionResponder message failed", "connection", c.name, "error", err)
-			return out
+		msg := &jsonmsg.ActionResponderMessage{PublisherID: c.pubID, Timestamp: now, Connection: cfg}
+		a.json = func(ns []string) ([]byte, error) {
+			return jsonmsg.EncodeActionResponder(msg, &jsonmsg.EncodeOptions{NamespaceArray: ns})
 		}
-		a.json = b
 	} else {
 		// Unsecured: it describes the connection, not one group.
 		a.nm = uadpNM(&message.Discovery{Type: message.DiscoveryActionResponder, Connections: []*ua.PubSubConnectionDataType{cfg}})
@@ -272,6 +274,31 @@ func (p *PubSub) announceActions(g *writerGroup, ws []*dataSetWriter) {
 // UADP ones secured like their group and chunked above the discovery
 // message size; on a broker retained.
 func (p *PubSub) sendActionAnnouncements(ctx context.Context, c *connection, gen uint64, anns []actionAnnouncement) {
+	var namespaces []string
+	if slices.ContainsFunc(anns, func(a actionAnnouncement) bool { return a.json != nil }) {
+		returned := false
+		defer func() {
+			if !returned {
+				// The NamespaceArray ended the goroutine (counted by
+				// protect): the announcements go out without it, as
+				// after a panic. The caller runs on a goroutine of
+				// p.wg, which is not done before this one is added.
+				p.wg.Add(1)
+				go func() {
+					defer p.wg.Done()
+					p.sendActionAnnouncementsWith(ctx, c, gen, anns, nil)
+				}()
+			}
+		}()
+		namespaces = p.namespaceArray()
+		returned = true
+	}
+	p.sendActionAnnouncementsWith(ctx, c, gen, anns, namespaces)
+}
+
+// sendActionAnnouncementsWith is sendActionAnnouncements with the
+// NamespaceArray namespaces for the JSON messages.
+func (p *PubSub) sendActionAnnouncementsWith(ctx context.Context, c *connection, gen uint64, anns []actionAnnouncement, namespaces []string) {
 	var sent, chunks uint64
 	var meta []*dataSetWriter
 	for _, a := range anns {
@@ -296,10 +323,12 @@ func (p *PubSub) sendActionAnnouncements(ctx context.Context, c *connection, gen
 				parts, err = cd.EncodeChunks(a.nm, opts, maxSize)
 			}
 		} else {
-			parts = [][]byte{a.json}
+			var b []byte
+			b, err = a.json(namespaces)
+			parts = [][]byte{b}
 		}
 		if err != nil {
-			p.log.Warn("pubsub: Action discovery message failed", "connection", c.name, "error", err)
+			p.log.Warn("pubsub: Action discovery message failed", "connection", c.name, "writer", a.writer, "error", err)
 			continue
 		}
 		opts := transport.PublishOptions{}

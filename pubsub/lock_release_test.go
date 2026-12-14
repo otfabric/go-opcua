@@ -18,9 +18,10 @@ import (
 
 // TestNamespaceArrayFailsUnderLock: the NamespaceArray of the application
 // (WithNamespaceArray), called while the runtime encodes the ActionMetaData
-// of a JSON Responder with its lock held, panics or ends the goroutine
-// (runtime.Goexit). The lock is released: the Responder announces its
-// ActionMetaData, answers a call, and Close returns.
+// of a JSON Responder (without its lock since v1.78.1), panics or ends the
+// goroutine (runtime.Goexit). The Responder still announces its
+// ActionMetaData, without the NamespaceArray, answers a call, and Close
+// returns.
 func TestNamespaceArrayFailsUnderLock(t *testing.T) {
 	for _, f := range []failure{failPanic, failGoexit} {
 		t.Run(f.String(), func(t *testing.T) {
