@@ -6,7 +6,6 @@ import (
 	"context"
 	"runtime"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,7 +34,7 @@ func (p *valueLockProbe) fn() *ua.DataValue {
 	if held(&p.srv.serviceMu) {
 		p.heldService.Store(true)
 	}
-	if n := p.node; n != nil && held(&n.valueMu) {
+	if n := p.node; n != nil && held(reservationLock{&n.valueMu}) {
 		p.heldValue.Store(true)
 	}
 	if p.during != nil {
@@ -47,7 +46,19 @@ func (p *valueLockProbe) fn() *ua.DataValue {
 // held reports whether mu stays locked for 200 ms: a lock that the caller of
 // the value function holds is held until the function returns, one that
 // another request holds for a moment is free again.
-func held(mu *sync.Mutex) bool {
+// tryLocker is a sync.Mutex or a reservationLock.
+type tryLocker interface {
+	TryLock() bool
+	Unlock()
+}
+
+// reservationLock is a reservation as a tryLocker.
+type reservationLock struct{ r *reservation }
+
+func (l reservationLock) TryLock() bool { return l.r.tryBegin() }
+func (l reservationLock) Unlock()       { l.r.end() }
+
+func held(mu tryLocker) bool {
 	for deadline := time.Now().Add(200 * time.Millisecond); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 		if mu.TryLock() {
 			mu.Unlock()
@@ -146,11 +157,11 @@ func TestLockValue(t *testing.T) {
 			}
 			return DataValueFromValue(int32(1))
 		}))
-		before, relocked := lockValue(context.Background(), ns, n.ID(), n, true)
+		before, relocked, _ := lockValue(context.Background(), ns, n.ID(), n, true)
 		require.True(t, relocked)
 		require.Equal(t, int32(5), valueBefore(ns, n.ID(), before).Value.Value(), "read under the lock")
 		require.Equal(t, int32(5), before.of(n).Value.Value())
-		n.valueMu.Unlock()
+		n.valueMu.end()
 	})
 
 	t.Run("another value function meanwhile", func(t *testing.T) {
@@ -164,8 +175,8 @@ func TestLockValue(t *testing.T) {
 			}
 			return DataValueFromValue(int32(1))
 		}))
-		before, relocked := lockValue(context.Background(), ns, n.ID(), n, true)
-		n.valueMu.Unlock()
+		before, relocked, _ := lockValue(context.Background(), ns, n.ID(), n, true)
+		n.valueMu.end()
 		require.True(t, relocked)
 		require.Equal(t, int32(1), valueBefore(ns, n.ID(), before).Value.Value())
 		require.Equal(t, int32(1), before.of(n).Value.Value())
@@ -177,11 +188,11 @@ func TestLockValue(t *testing.T) {
 		app := appNameSpace{ns}
 		n := ns.AddNewVariableStringNode("ofApp", ValueFunc(func() *ua.DataValue { return DataValueFromValue(int32(4)) }))
 		require.NoError(t, n.SetAttribute(ua.AttributeIDAccessLevel, DataValueFromValue(byte(3))))
-		before, relocked := lockValue(context.Background(), app, n.ID(), n, true)
+		before, relocked, _ := lockValue(context.Background(), app, n.ID(), n, true)
 		require.True(t, relocked)
 		require.Equal(t, int32(4), valueBefore(app, n.ID(), before).Value.Value())
 		require.Equal(t, ua.StatusOK, setValue(app, n.ID(), DataValueFromValue(int32(5)), before))
-		n.valueMu.Unlock()
+		n.valueMu.end()
 		require.Equal(t, int32(5), n.Value().Value.Value())
 	})
 
@@ -190,12 +201,12 @@ func TestLockValue(t *testing.T) {
 			t.Error("the value function is called")
 			return nil
 		}))
-		before, relocked := lockValue(context.Background(), ns, n.ID(), n, false)
+		before, relocked, _ := lockValue(context.Background(), ns, n.ID(), n, false)
 		require.False(t, relocked)
 		require.Nil(t, before.of(n), "the application's")
 		require.Nil(t, before.appOf(n))
 		require.Nil(t, valueBefore(ns, n.ID(), before))
-		n.valueMu.Unlock()
+		n.valueMu.end()
 		// Of a NameSpace of the application, the NameSpace is asked.
 		stored := ns.AddNewVariableStringNode("stored", int32(2))
 		require.Equal(t, int32(2), valueBefore(appNameSpace{ns}, stored.ID(), before).Value.Value())
@@ -203,7 +214,7 @@ func TestLockValue(t *testing.T) {
 
 	t.Run("waits without the lock of the request", func(t *testing.T) {
 		n := ns.AddNewVariableStringNode("held", int32(3))
-		n.valueMu.Lock()
+		n.valueMu.hold()
 		srv.serviceMu.Lock()
 		type result struct {
 			cur      *ua.DataValue
@@ -211,7 +222,7 @@ func TestLockValue(t *testing.T) {
 		}
 		done := make(chan result)
 		go func() {
-			before, relocked := lockValue(lockedCtx(srv), ns, n.ID(), n, true)
+			before, relocked, _ := lockValue(lockedCtx(srv), ns, n.ID(), n, true)
 			done <- result{valueBefore(ns, n.ID(), before), relocked}
 		}()
 		// The waiting write lets the lock of the request go.
@@ -222,13 +233,13 @@ func TestLockValue(t *testing.T) {
 			srv.serviceMu.Unlock()
 			return true
 		}, 10*time.Second, time.Millisecond)
-		n.valueMu.Unlock()
+		n.valueMu.end()
 		r := <-done
 		require.True(t, r.relocked)
 		require.Equal(t, int32(3), r.cur.Value.Value())
 		require.False(t, srv.serviceMu.TryLock(), "taken again for the request")
 		srv.serviceMu.Unlock()
-		n.valueMu.Unlock()
+		n.valueMu.end()
 	})
 }
 
@@ -311,7 +322,7 @@ func TestUpdateValueOffRequests(t *testing.T) {
 func waitsInLockValue() bool {
 	buf := make([]byte, 1<<20)
 	for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
-		if strings.Contains(g, "server.lockValue.func1") && strings.Contains(g, "sync.(*Mutex).Lock") {
+		if strings.Contains(g, "server.lockValue.func1") && strings.Contains(g, "server.(*reservation).begin") {
 			return true
 		}
 	}

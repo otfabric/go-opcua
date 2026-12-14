@@ -104,6 +104,7 @@ func clientEventSetup(t *testing.T, n int) (*opcua.Client, *testutil.Fixture, *r
 			Severity:   1,
 			Fields:     map[string]*ua.Variant{"Temperature": ua.MustVariant(21.5)},
 		}))
+		waitRecorded(t, rh.Historian, f.EventObject, n+1)
 	})
 	return c, f, rh, url
 }

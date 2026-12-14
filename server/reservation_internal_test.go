@@ -35,6 +35,9 @@ func TestReservation(t *testing.T) {
 	tx.end()
 	require.NoError(t, tx.begin(ctx), "a free reservation is taken also with an ended context")
 	tx.end()
+	require.True(t, tx.tryBegin())
+	require.False(t, tx.tryBegin(), "a held reservation is not taken")
+	tx.end()
 	require.PanicsWithValue(t, "server: end of a reservation that is not held", tx.end)
 
 	// The waiters take it in the order they came.

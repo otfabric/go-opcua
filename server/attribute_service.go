@@ -705,8 +705,12 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		if node != nil && n.AttributeID == ua.AttributeIDValue {
 			read := writer == nil || n.IndexRange != "" || audit || node.dataTypeOfValue()
 			var relocked bool
-			before, relocked = lockValue(ctx, ns, n.NodeID, node, read)
-			defer node.valueMu.Unlock()
+			var st ua.StatusCode
+			before, relocked, st = lockValue(ctx, ns, n.NodeID, node, read)
+			if st != ua.StatusOK {
+				return st
+			}
+			defer node.valueMu.end()
 			if relocked {
 				st := s.srv.stillAsked(ctx, sess)
 				if st == ua.StatusOK {

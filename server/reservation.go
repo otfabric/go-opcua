@@ -12,11 +12,13 @@ import (
 // the PubSubConfigurationHook, the PubSubConfigurationRestorer, the
 // OperationGuards and the NameSpaces a change calls) and the changes of the
 // KeyCredentials (with their save function and the validator of client
-// certificates). One holder at a time; others wait for it in the order they
-// came (for the PubSub transaction, Part 14 §9.1.2 asks to delay rather than
-// fail parallel access); a wait with a context ends with it, and a free
-// reservation is taken also with a context that ended. It is not reentrant: a holder that waits for it
-// again waits forever, as with the mutexes it replaced.
+// certificates), and the Value of a Node from its read to its write (with
+// UpdateValue's update and the NameSpace of the application). One holder at
+// a time; others wait for it in the order they came (for the PubSub
+// transaction, Part 14 §9.1.2 asks to delay rather than fail parallel
+// access); a wait with a context ends with it, and a free reservation is
+// taken also with a context that ended. It is not reentrant: a holder that
+// waits for it again waits forever, as with the mutexes it replaced.
 type reservation struct {
 	mu   sync.Mutex
 	held bool
@@ -58,6 +60,17 @@ func (t *reservation) begin(ctx context.Context) error {
 		t.mu.Unlock()
 	}
 	return ctx.Err()
+}
+
+// tryBegin takes the reservation if it is free, without waiting.
+func (t *reservation) tryBegin() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.held {
+		return false
+	}
+	t.held = true
+	return true
 }
 
 // hold is begin without an end of the wait: for the server's own work and for

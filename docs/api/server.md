@@ -3564,8 +3564,8 @@ NamespaceDefaults are the default permissions of the nodes of a namespace that h
 
 ```go
 type Node struct {
-	// valueMu is held from the read of the Value to its write by a write of a
-	// part of it, and by every other write of it (writeNodeValue).
+	// valueMu is reserved from the read of the Value to its write by a write
+	// of a part of it, and by every other write of it (writeNodeValue).
 
 	// remoteRefs are the References to Nodes of other servers that
 	// AddReferences added (addRemoteRef).
@@ -7863,7 +7863,7 @@ It returns Bad\_NotSupported when the server has no PubSub information model ([W
 func (s *Server) UpdateValue(ctx context.Context, nodeID *ua.NodeID, update func(cur *ua.Variant) (*ua.Variant, ua.StatusCode)) ua.StatusCode
 ```
 
-UpdateValue is [Server.WriteValue](#func-server-writevalue) of what update returns for the current value of the Variable, nil when it has none. The checks come before update is called, and the value changes by no Write, WriteValue or UpdateValue between update and the write, so that a Method of a companion specification can write a part of a value, such as an element of an array, without undoing the write of another part. update must not change the value it gets, nor write to the Variable; a status that is not Good is returned and nothing is written. A ValueWriter of the node is called after update, which another write may precede. While update runs, a write of the Variable waits for it; the requests of other sessions are served. The current value is for update alone: the checks do not tell that the caller may read it. ctx is that of the Method call, as for WriteValue: the server then serves other sessions while the call waits for a write of the Variable.
+UpdateValue is [Server.WriteValue](#func-server-writevalue) of what update returns for the current value of the Variable, nil when it has none. The checks come before update is called, and the value changes by no Write, WriteValue or UpdateValue between update and the write, so that a Method of a companion specification can write a part of a value, such as an element of an array, without undoing the write of another part. update must not change the value it gets, nor write to the Variable; a status that is not Good is returned and nothing is written. A ValueWriter of the node is called after update, which another write may precede. While update runs, a write of the Variable waits for it, and returns Bad\_Timeout without a change once its context ends first; the requests of other sessions are served. The current value is for update alone: the checks do not tell that the caller may read it. ctx is that of the Method call, as for WriteValue: the server then serves other sessions while the call waits for a write of the Variable.
 
 #### func (Server) VerifyGroupCertificate
 

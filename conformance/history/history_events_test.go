@@ -37,7 +37,18 @@ func eventHistorySetup(t *testing.T, n int) (*opcua.Client, *testutil.Fixture, *
 		for i := range n {
 			emitHistEvent(srv, f.EventObject, i)
 		}
+		waitRecorded(t, h, f.EventObject, n)
 	})
+}
+
+// waitRecorded waits until h holds n events of notifier: the server records
+// an event in the history after EmitBaseEvent returns.
+func waitRecorded(t *testing.T, h *server.Historian, notifier *ua.NodeID, n int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		evs, _, _ := h.ReadEvents(notifier, histAt(0), histAt(1000), 0, nil, nil)
+		return len(evs) >= n
+	}, 10*time.Second, time.Millisecond, "%d events recorded", n)
 }
 
 func emitHistEvent(srv *server.Server, notifier *ua.NodeID, i int) {

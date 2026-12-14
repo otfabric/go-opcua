@@ -1,5 +1,36 @@
 # go-opcua Releases
 
+## v1.75.0
+
+**Date:** 2026-12-14
+**Previous release:** v1.74.0
+
+The Value of a Variable is reserved from its read to its write instead of
+locked: the update of `UpdateValue` and the `NameSpace` of the application a
+write calls run without a lock of the server, and a write that waits for another
+ends its wait with its context ([design](docs/design/callback-isolation.md)
+§8.4, WS4b).
+
+### Breaking
+
+- server: a Write of a Value, `WriteValue` and `UpdateValue` that wait for
+  another write of the same Variable (such as one whose `UpdateValue` update
+  runs) return `Bad_Timeout` without a change once their context ends; they
+  waited until the other write ended. A write that does not have to wait is
+  made also with a context that ended. Writes of a Value still run one at a
+  time, now in the order they came.
+
+### Tests
+
+- `TestValueReservationWaitEnds` (`server`): the Write service, `WriteValue` and
+  `UpdateValue` end their wait with their context, without a change, and a free
+  Value is reserved also with an ended context.
+- `TestReservation` (`server`): `tryBegin` takes only a free reservation.
+- `conformance/history`: the event history setups wait until the events are
+  recorded, which the server does after `EmitBaseEvent` returns.
+
+---
+
 ## v1.74.0
 
 **Date:** 2026-12-14

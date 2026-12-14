@@ -99,9 +99,9 @@ func (s *Server) lockService(ctx context.Context) (context.Context, func()) {
 
 // outside calls f without the lock of the request ctx belongs to, so that the
 // requests of other sessions are handled meanwhile. f gets a context that
-// holds no lock. No other lock may be held by the caller, but for the lock of
-// the Value of a Node (Node.valueMu), which is never waited for with the lock
-// of the request: the one of the request is taken again when f returns.
+// holds no lock. No other lock may be held by the caller; the reservation of
+// the Value of a Node (Node.valueMu) may be, as it is never waited for with
+// the lock of the request: the one of the request is taken again when f returns.
 // Without a request (a service called directly), or within outside, f is just
 // called.
 func outside(ctx context.Context, f func(ctx context.Context)) {

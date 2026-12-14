@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.75.0
+
+| Change | What to do |
+|---|---|
+| server: a Write of a Value, `WriteValue` and `UpdateValue` return `Bad_Timeout` when their context ends while another write of the same Variable runs | A client retries the write; give `WriteValue` and `UpdateValue` a context that lasts as long as they may wait |
+
 ## To v1.74.0
 
 | Change | What to do |

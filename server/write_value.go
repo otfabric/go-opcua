@@ -35,8 +35,9 @@ func (s *Server) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Va
 // the write of another part. update must not change the value it gets, nor
 // write to the Variable; a status that is not Good is returned and nothing is
 // written. A ValueWriter of the node is called after update, which another
-// write may precede. While update runs, a write of the Variable waits for it;
-// the requests of other sessions are served. The current value is for update
+// write may precede. While update runs, a write of the Variable waits for it,
+// and returns Bad_Timeout without a change once its context ends first; the
+// requests of other sessions are served. The current value is for update
 // alone: the checks do not tell that the caller may read it. ctx is that of
 // the Method call, as for WriteValue: the server then serves other sessions
 // while the call waits for a write of the Variable.
@@ -81,8 +82,11 @@ func (s *Server) updateValue(ctx context.Context, nodeID *ua.NodeID, update func
 // Value (lockValue).
 func (s *Server) updateNodeValue(ctx context.Context, ns NameSpace, node *Node, nodeID *ua.NodeID, update func(func() *ua.Variant) (*ua.Variant, ua.StatusCode), still func() ua.StatusCode, write, reads bool) (*ua.DataValue, ua.StatusCode) {
 	read := reads || write || node.dataTypeOfValue()
-	before, _ := lockValue(ctx, ns, nodeID, node, read)
-	defer node.valueMu.Unlock()
+	before, _, st := lockValue(ctx, ns, nodeID, node, read)
+	if st != ua.StatusOK {
+		return nil, st
+	}
+	defer node.valueMu.end()
 	value, st := update(func() *ua.Variant {
 		if cur := valueBefore(ns, nodeID, before); cur != nil && !isBad(cur.Status) {
 			return cur.Value
@@ -106,34 +110,40 @@ func (s *Server) updateNodeValue(ctx context.Context, ns NameSpace, node *Node, 
 	return dv, st
 }
 
-// lockValue takes the lock of the Value of node (valueMu), which a write of
-// the Value holds from the read of the Value to its write, and returns where
-// the write gets the Value before. The value function of the application is
-// called before the lock, without the locks of the server, when read is set:
-// the Value it returns is that of the write, unless a write of the server
-// replaced the function meanwhile. A Value of the server is read under the
-// lock, when the write needs it (valueOf.own, valueBefore). The lock is waited
-// for without the lock of the request, as it is held while the update of
-// UpdateValue runs. relocked tells that the lock of the request was let go:
-// the caller checks again what it decided.
-func lockValue(ctx context.Context, ns NameSpace, nodeID *ua.NodeID, node *Node, read bool) (before valueOf, relocked bool) {
+// lockValue takes the reservation of the Value of node (valueMu), which a
+// write of the Value holds from the read of the Value to its write, and
+// returns where the write gets the Value before. The value function of the
+// application is called before the reservation, without the locks of the
+// server, when read is set: the Value it returns is that of the write, unless
+// a write of the server replaced the function meanwhile. A Value of the server
+// is read in the reservation, when the write needs it (valueOf.own,
+// valueBefore). The reservation is waited for without the lock of the request,
+// as it is held while the update of UpdateValue runs; the wait ends with
+// ctx, and then Bad_Timeout is returned and nothing is reserved. relocked
+// tells that the lock of the request was let go: the caller checks again what
+// it decided.
+func lockValue(ctx context.Context, ns NameSpace, nodeID *ua.NodeID, node *Node, read bool) (before valueOf, relocked bool, st ua.StatusCode) {
 	asked := false
 	for {
-		if !node.valueMu.TryLock() {
-			outside(ctx, func(context.Context) { node.valueMu.Lock() })
+		if !node.valueMu.tryBegin() {
+			var err error
+			outside(ctx, func(context.Context) { err = node.valueMu.begin(ctx) })
 			relocked = true
+			if err != nil {
+				return valueOf{}, relocked, ua.StatusBadTimeout
+			}
 		}
 		if !read {
-			return valueOf{own: true}, relocked
+			return valueOf{own: true}, relocked, ua.StatusOK
 		}
 		space, _ := ownSpace(ns, nodeID)
 		if _, app := node.valueFunc(); !app && space != nil {
-			return valueOf{own: true}, relocked
+			return valueOf{own: true}, relocked, ua.StatusOK
 		}
 		if asked {
-			return before, relocked
+			return before, relocked, ua.StatusOK
 		}
-		node.valueMu.Unlock()
+		node.valueMu.end()
 		outside(ctx, func(context.Context) { before = readBefore(ns, nodeID, node) })
 		relocked, asked = true, true
 	}
@@ -153,8 +163,8 @@ func readBefore(ns NameSpace, nodeID *ua.NodeID, node *Node) valueOf {
 }
 
 // valueBefore is the Value of nodeID in ns, as ns.Attribute gives it, for a
-// write that gets it from before and holds the lock of the Value: no value
-// function of the application is called under the lock; one that the
+// write that gets it from before and holds the reservation of the Value: no
+// value function of the application is called in it; one that the
 // application set after lockValue gives none.
 func valueBefore(ns NameSpace, nodeID *ua.NodeID, before valueOf) *ua.DataValue {
 	if before.known {
