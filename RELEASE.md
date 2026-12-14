@@ -1,5 +1,39 @@
 # go-opcua Releases
 
+## v1.71.0
+
+**Date:** 2026-12-14
+**Previous release:** v1.70.1
+
+A TrustList of `ServeTrustList` is reserved instead of locked, and calls its
+application code without a lock ([design](docs/design/callback-isolation.md) §8.4,
+WS4b).
+
+### Breaking
+
+- `ServeTrustList`: a call no longer waits for another call of the same TrustList.
+  CloseAndUpdate, AddCertificate and RemoveCertificate run alone; Open and
+  OpenWithMasks run together but not during one of them. A call that meets one it
+  cannot run with returns `Bad_TooManyOperations` (before, it waited, as long as
+  `Load` or `Update` of the other call took). The rule that AddCertificate and
+  RemoveCertificate return `Bad_InvalidState` while a handle is open stays. See
+  [docs/upgrading.md](docs/upgrading.md#to-v1710).
+- `TrustListConfig.Load`, `Authorize` and `Update` are called without a lock of the
+  TrustList. They may be called for different sessions at the same time: `Load` for
+  Opens that run together, and, as before, for the Size property while a change
+  runs. A call that panics or ends its goroutine ends its reservation.
+
+### Tests
+
+- `TestTrustListOffLocks` (`server`): `Load`, `Authorize` and `Update` run without
+  the lock of the TrustList; during a change, another change, Open and
+  OpenWithMasks return `Bad_TooManyOperations`; during an Open, another Open runs
+  and a change returns `Bad_TooManyOperations`; CloseAndUpdate is reserved as a
+  change; a change that panics or ends its goroutine and an Open whose `Load`
+  panics end their reservations.
+
+---
+
 ## v1.70.1
 
 **Date:** 2026-12-14

@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.71.0
+
+| Change | What to do |
+|---|---|
+| server: a TrustList of `ServeTrustList` no longer makes a call wait for another one: Open or OpenWithMasks during CloseAndUpdate, AddCertificate or RemoveCertificate, and one of these during an Open or another change, return `Bad_TooManyOperations`; `Load`, `Authorize` and `Update` are called without a lock of the TrustList | A client retries the call; guard the state behind `Load` and `Update` for concurrent calls, and do not wait in them for another call of the same TrustList |
+
 ## To v1.70.0
 
 | Change | What to do |

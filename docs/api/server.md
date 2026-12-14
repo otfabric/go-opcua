@@ -7657,6 +7657,8 @@ ServeTrustList serves the TrustList object obj of the address space: an object o
 
 Each handle of the file belongs to the session that opened it. A reader sees the trust list at the time of the Open; writes are kept until CloseAndUpdate.
 
+Load, Authorize and Update are called without a lock of the object. A change (CloseAndUpdate, AddCertificate, RemoveCertificate) runs alone, and Open and OpenWithMasks run together but not during a change: a call that meets one it cannot run with fails with Bad\_TooManyOperations instead of waiting for it.
+
 #### func (Server) ServerDiagnosticsEnabled
 
 ```go
@@ -8465,9 +8467,13 @@ type TrustListObject struct {
 
 	// file are the handles of the TrustList file (Part 12 §7.8.2.1).
 
-	// mu is held by Open, OpenWithMasks, CloseAndUpdate, AddCertificate
-	// and RemoveCertificate: no handle is opened while one of the last
-	// two checks that none is.
+	// The TrustList is reserved (design §8.4) without a lock held while
+	// Load, Authorize or Update runs: opening counts the Open and
+	// OpenWithMasks that run, changing is set while CloseAndUpdate,
+	// AddCertificate or RemoveCertificate runs. A change runs alone, so that
+	// no handle is opened while AddCertificate or RemoveCertificate checks
+	// that none is; a call that finds the TrustList reserved against it
+	// fails with Bad_TooManyOperations. mu guards opening and changing.
 
 	// the properties that change
 

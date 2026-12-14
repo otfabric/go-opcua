@@ -71,11 +71,17 @@ type TrustListObject struct {
 
 	// file are the handles of the TrustList file (Part 12 §7.8.2.1).
 	file *FileObject
-	// mu is held by Open, OpenWithMasks, CloseAndUpdate, AddCertificate
-	// and RemoveCertificate: no handle is opened while one of the last
-	// two checks that none is.
-	mu    sync.Mutex
-	props []*ua.NodeID // the properties that change
+	// The TrustList is reserved (design §8.4) without a lock held while
+	// Load, Authorize or Update runs: opening counts the Open and
+	// OpenWithMasks that run, changing is set while CloseAndUpdate,
+	// AddCertificate or RemoveCertificate runs. A change runs alone, so that
+	// no handle is opened while AddCertificate or RemoveCertificate checks
+	// that none is; a call that finds the TrustList reserved against it
+	// fails with Bad_TooManyOperations. mu guards opening and changing.
+	mu       sync.Mutex
+	opening  int
+	changing bool
+	props    []*ua.NodeID // the properties that change
 }
 
 // ServeTrustList serves the TrustList object obj of the address space: an
@@ -88,6 +94,12 @@ type TrustListObject struct {
 // Each handle of the file belongs to the session that opened it. A reader
 // sees the trust list at the time of the Open; writes are kept until
 // CloseAndUpdate.
+//
+// Load, Authorize and Update are called without a lock of the object. A
+// change (CloseAndUpdate, AddCertificate, RemoveCertificate) runs alone, and
+// Open and OpenWithMasks run together but not during a change: a call that
+// meets one it cannot run with fails with Bad_TooManyOperations instead of
+// waiting for it.
 func (s *Server) ServeTrustList(obj *ua.NodeID, cfg TrustListConfig) (*TrustListObject, error) {
 	n := s.Node(obj)
 	if n == nil {
@@ -284,9 +296,47 @@ func (t *TrustListObject) open(ctx context.Context, _ *MethodCaller, args []*ua.
 	if _, sc := trustListMode(ctx, args); sc != ua.StatusOK {
 		return nil, sc
 	}
+	if sc := t.beginOpen(); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer t.endOpen()
+	return t.file.handleOpen(ctx, nil, nil, args)
+}
+
+// beginOpen reserves the TrustList for an Open, which other Opens may share;
+// endOpen ends it.
+func (t *TrustListObject) beginOpen() ua.StatusCode {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.file.handleOpen(ctx, nil, nil, args)
+	if t.changing {
+		return ua.StatusBadTooManyOperations
+	}
+	t.opening++
+	return ua.StatusOK
+}
+
+func (t *TrustListObject) endOpen() {
+	t.mu.Lock()
+	t.opening--
+	t.mu.Unlock()
+}
+
+// beginChange reserves the TrustList for a change, which runs alone;
+// endChange ends it.
+func (t *TrustListObject) beginChange() ua.StatusCode {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.changing || t.opening > 0 {
+		return ua.StatusBadTooManyOperations
+	}
+	t.changing = true
+	return ua.StatusOK
+}
+
+func (t *TrustListObject) endChange() {
+	t.mu.Lock()
+	t.changing = false
+	t.mu.Unlock()
 }
 
 // trustListMode returns the mode of Open of a TrustList: "If other modes are
@@ -308,12 +358,14 @@ func (t *TrustListObject) openWithMasks(ctx context.Context, _ *MethodCaller, ar
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
+	if sc := t.beginOpen(); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer t.endOpen()
 	b, sc := t.readContent(ua.TrustListMasks(in.Masks))
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	h, sc := t.file.OpenBytes(ctx, b)
 	if sc != ua.StatusOK {
 		return nil, sc
@@ -338,8 +390,9 @@ func (t *TrustListObject) verify(ctx context.Context, tl *trustList, trusted, is
 	return tl.verifyEntries(pushReportOf(ctx), trusted, issuers)
 }
 
-// updateLocked validates a new trust list, with check, and hands it to Update.
-func (t *TrustListObject) updateLocked(ctx context.Context, c *MethodCaller, d *ua.TrustListDataType, check func(*trustList) ua.StatusCode) ua.StatusCode {
+// update validates a new trust list, with check, and hands it to Update;
+// the TrustList is reserved for the change (beginChange).
+func (t *TrustListObject) update(ctx context.Context, c *MethodCaller, d *ua.TrustListDataType, check func(*trustList) ua.StatusCode) ua.StatusCode {
 	if t.cfg.Update == nil {
 		return ua.StatusBadNotWritable
 	}
@@ -362,8 +415,10 @@ func (t *TrustListObject) closeAndUpdate(ctx context.Context, c *MethodCaller, a
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	if sc := t.beginChange(); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer t.endChange()
 	b, sc := t.file.CloseAndTake(ctx, in.FileHandle, nil)
 	if sc != ua.StatusOK {
 		return nil, fileHandleStatus(ctx, sc, uamethod.TrustListTypeCloseAndUpdate)
@@ -372,7 +427,7 @@ func (t *TrustListObject) closeAndUpdate(ctx context.Context, c *MethodCaller, a
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	sc = t.updateLocked(ctx, c, mergeTrustList(t.load(), upd), func(tl *trustList) ua.StatusCode {
+	sc = t.update(ctx, c, mergeTrustList(t.load(), upd), func(tl *trustList) ua.StatusCode {
 		return t.verify(ctx, tl, tl.trusted, tl.issuers)
 	})
 	if sc != ua.StatusOK {
@@ -394,14 +449,16 @@ func (t *TrustListObject) addCertificate(ctx context.Context, c *MethodCaller, a
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	if sc := t.beginChange(); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer t.endChange()
 	if t.file.OpenCount() > 0 {
 		return nil, ua.StatusBadInvalidState
 	}
 	d := cloneTrustListData(t.load())
 	d.TrustedCertificates = append(d.TrustedCertificates, cert.Raw)
-	return nil, t.updateLocked(ctx, c, d, func(tl *trustList) ua.StatusCode {
+	return nil, t.update(ctx, c, d, func(tl *trustList) ua.StatusCode {
 		return t.verify(ctx, tl, []*x509.Certificate{cert}, nil)
 	})
 }
@@ -415,8 +472,10 @@ func (t *TrustListObject) removeCertificate(ctx context.Context, c *MethodCaller
 	if t.cfg.Update == nil {
 		return nil, ua.StatusBadNotWritable
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	if sc := t.beginChange(); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer t.endChange()
 	if t.file.OpenCount() > 0 {
 		return nil, ua.StatusBadInvalidState
 	}
@@ -436,7 +495,7 @@ func (t *TrustListObject) removeCertificate(ctx context.Context, c *MethodCaller
 	if err == nil {
 		*crls = withoutCRLsOf(*crls, cert, slices.Concat(d.TrustedCertificates, d.IssuerCertificates))
 	}
-	return nil, t.updateLocked(ctx, c, d, func(tl *trustList) ua.StatusCode {
+	return nil, t.update(ctx, c, d, func(tl *trustList) ua.StatusCode {
 		if err == nil && tl.needs(cert) {
 			return ua.StatusBadCertificateChainIncomplete
 		}
