@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.77.0
+
+| Change | What to do |
+|---|---|
+| pubsub: a `WithTransportConfig` hook gets a copy of the configuration of the connection, and it and the `WithKeyCredentials` lookups run without the locks of the runtime, for several connections concurrently | A hook that changed the configuration of the connection changes it in the configuration given to `New` or `AddConnection` instead, and sets only the `transport.Config` it is given; a hook or lookup that relied on the lock to serialise its own state uses a mutex of its own |
+
 ## To v1.76.0
 
 | Change | What to do |

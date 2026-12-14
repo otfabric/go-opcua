@@ -168,9 +168,10 @@ func (c *connection) stopLinks() {
 }
 
 // linkConfig builds the transport configuration of the queues with the
-// credentials auth. p.mu is held.
-func (p *PubSub) linkConfig(c *connection, auth brokerAuth) (openConfig, error) {
-	cfg, err := p.connectionConfig(c, c.url, c.iface)
+// credentials auth, from cc, the hookConfig of the connection. p.mu is not
+// held: the hooks of the options are application code.
+func (p *PubSub) linkConfig(cc *ua.PubSubConnectionDataType, url, iface string, auth brokerAuth) (openConfig, error) {
+	cfg, err := p.connectionConfig(cc, url, iface)
 	if err != nil {
 		return cfg, err
 	}
@@ -224,9 +225,11 @@ func (p *PubSub) runLinkLoop(ctx context.Context, c *connection, gen uint64, l *
 	var tc transport.Connection
 	for tc == nil {
 		// The credentials may be others at the next attempt.
-		var cfg openConfig
-		var err error
-		p.withLock(func() { cfg, err = p.linkConfig(c, l.auth) })
+		var cc *ua.PubSubConnectionDataType
+		var url, iface string
+		p.withLock(func() { cc, url, iface = c.hookConfig(), c.url, c.iface })
+		// A link stopped meanwhile fails to open with the ctx it ended.
+		cfg, err := p.linkConfig(cc, url, iface, l.auth)
 		if err == nil {
 			tc, err = p.open(ctx, cfg)
 		}

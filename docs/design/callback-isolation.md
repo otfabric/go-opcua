@@ -95,9 +95,13 @@ later, on another goroutine (§6.6): the samples of their MonitoredItems run
 without their locks. v1.76.1 asks and closes the connections of the HTTPS
 transport, and stops the timer of the handshake rate limit, without the lock
 of the limit.
+v1.77.0 starts WS5: the PubSub runtime calls the `WithTransportConfig` and
+`WithKeyCredentials` hooks, with a copy of the configuration of the
+connection, and asks a transport whether its address is unicast, without
+`p.mu`.
 The rest of WS4b (application NameSpaces in the modules of the server, the
-server's own serial modules, data providers and Close) and workstreams 5 to 8
-are not implemented yet.
+server's own serial modules, data providers and Close), the rest of WS5 and
+workstreams 6b to 8 are not implemented yet.
 
 Target release: **v1.55.0**, which this work gates (§15). v1.54.0 to
 v1.54.2 were released independently of it (§12.2). v1.53.0 shipped
@@ -422,11 +426,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 231 |
-| On an essential worker (static or dispatch path) | 281 |
-| Violating R1 | 195 |
-| Violating R2 | 360 |
-| R1? (lock only on a function-value path, or reach possible; review) | 328 |
+| Under an internal lock (static or dispatch path) | 230 |
+| On an essential worker (static or dispatch path) | 280 |
+| Violating R1 | 194 |
+| Violating R2 | 359 |
+| R1? (lock only on a function-value path, or reach possible; review) | 329 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 893 |
@@ -441,7 +445,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 219 | 22 | 92 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
 
@@ -454,12 +458,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | move out of lock; observational lane | 5 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
-| move out of lock; transport deadlines | 35 |
+| move out of lock; transport deadlines | 34 |
 | none (construction time) | 1 |
 | observational lane | 31 |
 | post-commit dispatch | 37 |
 | staged persistence | 33 |
-| transport deadlines | 184 |
+| transport deadlines | 185 |
 
 ### By workstream
 
@@ -468,7 +472,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 45 | 72 |
-| 5 | 132 | 9 | 63 |
+| 5 | 132 | 8 | 62 |
 | 6 | 102 | 51 | 57 |
 | 7 | 314 | 84 | 160 |
 

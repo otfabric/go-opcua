@@ -113,9 +113,8 @@ func TestLinkConfig(t *testing.T) {
 	config := func(auth brokerAuth, opts ...Option) (openConfig, error) {
 		p, err := New(NewConfiguration(nil, authConnection("conn", "")), opts...)
 		require.NoError(t, err)
-		p.lock()
-		defer p.unlock()
-		return p.linkConfig(p.conns[0], auth)
+		c := p.conns[0]
+		return p.linkConfig(c.hookConfig(), c.url, c.iface, auth)
 	}
 	lookup := WithKeyCredentials(func(string) []KeyCredential { return []KeyCredential{cred} })
 	cfg, err := config(brokerAuth{"queue", ""}, hook, lookup)
@@ -544,9 +543,7 @@ func TestKeyCredentialAttempt(t *testing.T) {
 	p, err := New(NewConfiguration(nil, authConnection("res", "")), WithKeyCredentials(func(string) []KeyCredential { return []KeyCredential{cred} }),
 		WithTransportConfig(func(_ *ua.PubSubConnectionDataType, cfg *transport.Config) { cfg.URL = "mqtt://127.0.0.1:1" }))
 	require.NoError(t, err)
-	p.lock()
-	cfg, err := p.transportConfig(p.conns[0], "", "")
-	p.unlock()
+	cfg, err := p.transportConfig(p.conns[0].hookConfig(), "", "")
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()

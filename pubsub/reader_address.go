@@ -221,9 +221,12 @@ func (p *PubSub) runReceiverLoop(ctx context.Context, c *connection, gen uint64,
 // openReceiver opens and subscribes to the address of a receiver. The returned
 // function closes it.
 func (p *PubSub) openReceiver(ctx context.Context, c *connection, gen uint64, rc *addressReceiver) (stop func(), err error) {
-	var cfg openConfig
-	p.withLock(func() { cfg, err = p.transportConfig(c, rc.at.url, rc.at.iface) })
-	cfg.URL, cfg.ListenAddress = rc.at.url, ""
+	var cc *ua.PubSubConnectionDataType
+	var url, iface string
+	p.withLock(func() { cc, url, iface = c.hookConfig(), rc.at.url, rc.at.iface })
+	// A receiver stopped meanwhile fails to open with the ctx it ended.
+	cfg, err := p.transportConfig(cc, url, iface)
+	cfg.URL, cfg.ListenAddress = url, ""
 	var tc transport.Connection
 	if err == nil {
 		tc, err = p.open(ctx, cfg)

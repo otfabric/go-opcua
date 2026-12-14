@@ -1,5 +1,42 @@
 # go-opcua Releases
 
+## v1.77.0
+
+**Date:** 2026-12-14
+**Previous release:** v1.76.1
+
+### Breaking
+
+- pubsub: the `WithTransportConfig` and `WithKeyCredentials` hooks are called
+  without the lock of the runtime, and a `WithTransportConfig` hook gets a copy
+  of the configuration of the connection, so a change of it is no longer
+  kept ([design](docs/design/callback-isolation.md), WS5). A hook may call the
+  methods of the runtime that read its state (not `Close`, which waits for
+  it); hooks of connections that open at the same time may run concurrently.
+
+### Changed
+
+- pubsub: the runtime asks an open transport whether its address is unicast
+  once, after it opened and without its lock, and recovers from a panic of
+  the transport there; it used to ask, unprotected and with the lock held,
+  each time it checked a writer group's Address or the sender of an Action
+  request.
+
+### Tests
+
+- `TestTransportConfigOffLock` (`pubsub`): the hooks call the runtime when a
+  connection, a writer group Address, a reader Address, a queue and the
+  sender of an Action open, and a change of the configuration stays out of
+  the runtime; a configuration that cannot be copied fails to open.
+- `TestTransportUnicast`, `TestUnicastOf` (`pubsub`): the transport is asked
+  without the lock, a panic tells nothing, and the answer is used until the
+  connection stops.
+- `server`: the tests that add the test Namespace wait until the server has
+  announced the changes of its own Nodes before they change its state
+  directly, which `TestTriggering_EventItemInSampling` raced with.
+
+---
+
 ## v1.76.1
 
 **Date:** 2026-12-14

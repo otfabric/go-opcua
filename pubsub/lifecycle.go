@@ -140,6 +140,7 @@ func (p *PubSub) stopConnection(c *connection) {
 	c.cancel()
 	c.cancel = nil
 	c.tc = nil
+	c.tcUnicastKnown = false
 	c.dtc = nil
 	c.topics = nil
 	c.gen++
@@ -159,23 +160,37 @@ func (p *PubSub) stopConnection(c *connection) {
 // the hook sets up.
 var errTransportConfig = errors.New("pubsub: the WithTransportConfig or WithKeyCredentials hook panicked")
 
+// hookConfig is a copy of the configuration of a connection for the hooks of
+// its transport configuration, which run without p.mu; nil if it cannot be
+// copied. p.mu is held. It is copied for every attempt to open: a hook may
+// change its copy.
+func (c *connection) hookConfig() *ua.PubSubConnectionDataType {
+	cc, _ := clone(c.cfg)
+	return cc
+}
+
+// errNoConnectionConfig is the error of a connection whose configuration
+// could not be copied for the hooks of its transport configuration.
+var errNoConnectionConfig = errors.New("pubsub: the configuration of the connection could not be copied for its transport configuration")
+
 // transportConfig builds the transport configuration of a connection, for its
-// address or that of one of its writer groups. p.mu is held.
-func (p *PubSub) transportConfig(c *connection, url, iface string) (openConfig, error) {
-	cfg, err := p.connectionConfig(c, url, iface)
+// address or that of one of its writer groups, from cc, its hookConfig. It
+// calls the hooks of the options, application code: p.mu is not held.
+func (p *PubSub) transportConfig(cc *ua.PubSubConnectionDataType, url, iface string) (openConfig, error) {
+	cfg, err := p.connectionConfig(cc, url, iface)
 	if err != nil {
 		return cfg, err
 	}
-	if auth := brokerAuthOf(c.cfg.TransportSettings); auth.resource != "" && !hasCredentials(&cfg.Config) {
+	if auth := brokerAuthOf(cc.TransportSettings); auth.resource != "" && !hasCredentials(&cfg.Config) {
 		if _, err := p.lookupCredential(auth, &cfg); err != nil {
 			return cfg, err
 		}
 	}
-	return cfg, checkCredentials(c.cfg.TransportSettings, &cfg.Config)
+	return cfg, checkCredentials(cc.TransportSettings, &cfg.Config)
 }
 
 // lookupCredential sets the KeyCredential auth selects in cfg and reports
-// whether there is one. p.mu is held.
+// whether there is one. p.mu is not held.
 func (p *PubSub) lookupCredential(auth brokerAuth, cfg *openConfig) (bool, error) {
 	for _, f := range p.opts.keyCredentials {
 		var creds []KeyCredential
@@ -189,23 +204,27 @@ func (p *PubSub) lookupCredential(auth brokerAuth, cfg *openConfig) (bool, error
 	return false, nil
 }
 
-// connectionConfig is transportConfig without the KeyCredentials. p.mu is held.
-func (p *PubSub) connectionConfig(c *connection, url, iface string) (openConfig, error) {
+// connectionConfig is transportConfig without the KeyCredentials. p.mu is not
+// held.
+func (p *PubSub) connectionConfig(cc *ua.PubSubConnectionDataType, url, iface string) (openConfig, error) {
+	if cc == nil {
+		return openConfig{}, errNoConnectionConfig
+	}
 	// No ClientID: the name of a connection is not unique on a broker
 	// (two applications with a connection "Connection1" would take over
 	// each other's MQTT session again and again). The transport uses the
 	// "client-id" connection property or a random identifier.
 	cfg := openConfig{Config: transport.Config{
-		ProfileURI: c.cfg.TransportProfileURI,
+		ProfileURI: cc.TransportProfileURI,
 		URL:        url,
 		Interface:  iface,
 		Logger:     p.log.Slog(),
 	}}
-	if len(c.cfg.ConnectionProperties) > 0 {
-		cfg.Properties = connectionProperties(c.cfg.ConnectionProperties)
+	if len(cc.ConnectionProperties) > 0 {
+		cfg.Properties = connectionProperties(cc.ConnectionProperties)
 	}
 	for _, f := range p.opts.transportConfig {
-		if p.protect("WithTransportConfig", func() { f(c.cfg, &cfg.Config) }) {
+		if p.protect("WithTransportConfig", func() { f(cc, &cfg.Config) }) {
 			return cfg, errTransportConfig
 		}
 	}
@@ -256,15 +275,19 @@ func (p *PubSub) runConnectionLoop(ctx context.Context, c *connection, gen uint6
 	for configured := false; ; {
 		var err error
 		if !configured {
-			// The hooks of the configuration are application code: a
-			// deferred unlock.
+			var cc *ua.PubSubConnectionDataType
+			var url, iface string
 			p.withLock(func() {
 				if c.idle && c.gen == gen {
 					tc = idleConn{}
 				} else {
-					tcfg, err = p.transportConfig(c, c.url, c.iface)
+					cc, url, iface = c.hookConfig(), c.url, c.iface
 				}
 			})
+			if tc == nil {
+				// The hooks of the configuration are application code.
+				tcfg, err = p.transportConfig(cc, url, iface)
+			}
 			configured = err == nil
 		}
 		if configured && tc == nil {
@@ -296,6 +319,7 @@ func (p *PubSub) runConnectionLoop(ctx context.Context, c *connection, gen uint6
 	dtc, stopDiscovery := p.openDiscovery(ctx, c, gen, tcfg.Config)
 	defer stopDiscovery()
 
+	uni, uniKnown := p.transportUnicast(tc)
 	current := false
 	p.withLock(func() {
 		if c.gen != gen {
@@ -303,6 +327,7 @@ func (p *PubSub) runConnectionLoop(ctx context.Context, c *connection, gen uint6
 		}
 		current = true
 		c.tc = tc
+		c.tcUnicast, c.tcUnicastKnown = uni, uniKnown
 		c.dtc = dtc
 		c.setDomains(tcfg.Interface, tcfg.URL)
 		p.armCyclic(c, time.Now())
@@ -600,15 +625,13 @@ func (p *PubSub) openGroup(ctx context.Context, g *writerGroup, gen uint64) tran
 		}
 	}()
 	for {
-		var cfg openConfig
-		var err error
-		p.withLock(func() {
-			// "The NetworkInterface field in the Address is not required and
-			// should be null or empty and shall be ignored" (Part 14
-			// §7.3.2.3).
-			cfg, err = p.transportConfig(g.conn, g.url, g.conn.iface)
-			cfg.URL = g.url
-		})
+		var cc *ua.PubSubConnectionDataType
+		var url, iface string
+		p.withLock(func() { cc, url, iface = g.conn.hookConfig(), g.url, g.conn.iface })
+		// "The NetworkInterface field in the Address is not required and
+		// should be null or empty and shall be ignored" (Part 14 §7.3.2.3).
+		cfg, err := p.transportConfig(cc, url, iface)
+		cfg.URL = url
 		var tc transport.Connection
 		if err == nil {
 			tc, err = p.open(ctx, cfg)

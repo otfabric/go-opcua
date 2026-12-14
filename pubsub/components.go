@@ -61,6 +61,9 @@ type connection struct {
 	cancel context.CancelFunc
 	tc     transport.Connection
 	kick   chan struct{}
+	// tcUnicast is what tc tells of its address (transportUnicast);
+	// tcUnicastKnown is false when it tells nothing.
+	tcUnicast, tcUnicastKnown bool
 	// exited holds the connection in Error after application code ended
 	// one of its goroutines, until the RetryInterval passed (exit.go).
 	exited bool

@@ -9,11 +9,11 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | | Sites |
 |---|---:|
 | Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 231 |
-| On an essential worker (static or dispatch path) | 281 |
-| Violating R1 | 195 |
-| Violating R2 | 360 |
-| R1? (lock only on a function-value path, or reach possible; review) | 328 |
+| Under an internal lock (static or dispatch path) | 230 |
+| On an essential worker (static or dispatch path) | 280 |
+| Violating R1 | 194 |
+| Violating R2 | 359 |
+| R1? (lock only on a function-value path, or reach possible; review) | 329 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 893 |
@@ -28,7 +28,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 219 | 22 | 92 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ## By remediation
 
@@ -41,12 +41,12 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | move out of lock; observational lane | 5 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
-| move out of lock; transport deadlines | 35 |
+| move out of lock; transport deadlines | 34 |
 | none (construction time) | 1 |
 | observational lane | 31 |
 | post-commit dispatch | 37 |
 | staged persistence | 33 |
-| transport deadlines | 184 |
+| transport deadlines | 185 |
 
 ## By workstream
 
@@ -55,7 +55,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 45 | 72 |
-| 5 | 132 | 9 | 63 |
+| 5 | 132 | 8 | 62 |
 | 6 | 102 | 51 | 57 |
 | 7 | 314 | 84 | 160 |
 
@@ -65,7 +65,7 @@ Static or dispatch paths only.
 
 | Lock | Sites | Categories reached |
 |---|---:|---|
-| `uafx/fxserver.Connections.call` | 55 | authorization, data provider, notification, persistence, transport |
+| `uafx/fxserver.Connections.call` | 54 | authorization, data provider, notification, persistence, transport |
 | `gds.PullClient.mu` | 53 | authorization, data provider, observational, transport |
 | `monitor.Subscription.mu` | 53 | authorization, data provider, observational, transport |
 | `opcua.Client.deliverMu` | 53 | authorization, data provider, observational, transport |
@@ -88,9 +88,9 @@ Static or dispatch paths only.
 | `uafx/fxserver.ConnectionManager.mu` | 14 | data provider, observational, persistence, transport |
 | `pubsub/security.KeyPusher.mu` | 13 | data provider, persistence, transport |
 | `uafx/fxserver.persistence.mu` | 13 | data provider, persistence, transport |
-| `pubsub.PubSub.mu` | 12 | data provider, transport |
 | `pubsub/security.KeyService.mu` | 12 | data provider, notification, persistence, transport |
 | `server.RoleSet.opMu` | 12 | data provider, persistence, transport |
+| `pubsub.PubSub.mu` | 11 | data provider, transport |
 | `server.SubscriptionService.Mu` | 10 | data provider, transport |
 | `server.httpsServer.mu` | 10 | data provider |
 | `server.pubsubState.mu` | 10 | data provider |
@@ -152,7 +152,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `opcua.Session.activateMu` | client.go:2146 locked in (*opcua.Client).sendActivateSession | 44 | 4 5 7 |
 | `monitor.Subscription.mu` | monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems | 43 | 5 7 |
 | `uasc.SecureChannel.openingMu` | uasc/secure_channel.go:1115 locked in (*uasc.SecureChannel).open | 23 | 7 |
-| `uafx/fxserver.Connections.call` | uafx/fxserver/restore.go:858 locked in (*uafx/fxserver.Connections).RetryRestore | 22 | 4 5 6 7 |
+| `uafx/fxserver.Connections.call` | uafx/fxserver/restore.go:858 locked in (*uafx/fxserver.Connections).RetryRestore | 21 | 4 5 6 7 |
 | `server.Server.serviceMu` | server/service_handlers.go:222 locked in (*server.Server).serveLocked | 20 | 4 7 |
 | `server.certAlarms.evalMu` | server/push_alarms.go:212 locked in (*server.certAlarms).evaluate | 18 | 2 4 7 |
 | `uafx/fxserver.ConnectionManager.amu` | uafx/fxserver/cm.go:681 locked in (*uafx/fxserver.ConnectionManager).drain | 17 | 4 7 |
@@ -250,8 +250,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/directory.go:359 locked in (*gds/gdsserver.GDS).unregisterApplication | 1 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/gdsserver.go:725 locked in (*gds/gdsserver.GDS).updateTrustList | 1 | 4 |
 | `opcua.Client.trustMu` | client_trust.go:363 locked in (*opcua.Client).checkSessionPeer | 1 | 7 |
-| `pubsub.PubSub.mu` | pubsub/action.go:863 locked in (*pubsub.PubSub).actionRequests | 1 | 5 |
-| `pubsub.PubSub.mu` | pubsub/components.go:651 locked in (*pubsub.PubSub).AddConnection | 1 | 5 |
+| `pubsub.PubSub.mu` | pubsub/components.go:654 locked in (*pubsub.PubSub).AddConnection | 1 | 5 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:550 locked in (*pubsub/security.KeyPusher).TriggerKeyUpdate | 1 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:660 locked in (*pubsub/security.KeyPusher).schedule | 1 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:699 locked in (*pubsub/security.KeyPusher).retryLater | 1 | 6 |
@@ -759,7 +758,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uafx/fxserver/establish.go:490 | `(*uafx/fxserver.call).rollback` | `pubsub.EventSource.SubscribeEvents result 0` | notification | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | uafx/fxserver/logstore.go:432 | `(*uafx/fxserver.logStore).fail` | `uafx/fxserver.LogOptions.OnStoreError` | observational | R2 |  | UAFX log store writer |
 
-### Workstream 5 (63 sites)
+### Workstream 5 (62 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -770,9 +769,9 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/jsonmsg/encode.go:284 | `(*pubsub/jsonmsg.encoder).metaData` | `pubsub/jsonmsg.EncodeOptions.MetaData`, `pubsub/uadp.EncodeOptions.MetaData` | data provider | R1? R2 |  | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); the transport's receive goroutine |
 | pubsub/jsonmsg/indexes.go:142 | `(*pubsub/jsonmsg.encodings).DataTypeOf` | `ua.DataTypeEncodings.DataTypeOf` | data provider | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` d, `uafx/fxserver.Connections.call` d | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +13 |
 | pubsub/jsonmsg/indexes.go:154 | `(*pubsub/jsonmsg.encodings).EncodingOf` | `ua.DataTypeEncodings.EncodingOf` | data provider | R1 R2 | `gds.PullClient.mu` d, `monitor.Subscription.mu` d, `opcua.Client.deliverMu` d, `opcua.Client.subMux` d, `opcua.Session.activateMu` d, `opcua.dynamicTypes.mu` d*, `pubsub.PubSub.mu` d*, `pubsub/uadp.rawTypes.mu` d | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); SKS key source loop; +7 |
-| pubsub/lifecycle.go:408 | `(*pubsub.topicSubs).close` | `pubsub/transport.Connection.Subscribe result 0` | notification | R2 |  | PubSub broker link loop; PubSub connection loop |
-| pubsub/lifecycle.go:416 | `(*pubsub.topicSubs).sync` | `pubsub/transport.Connection.Subscribe result 0` | notification | R2 |  | PubSub broker link loop; PubSub connection loop |
-| pubsub/lifecycle.go:430 | `(*pubsub.topicSubs).sync` | `pubsub/transport.Connection.Subscribe result 0` | notification | R2 |  | PubSub broker link loop; PubSub connection loop |
+| pubsub/lifecycle.go:433 | `(*pubsub.topicSubs).close` | `pubsub/transport.Connection.Subscribe result 0` | notification | R2 |  | PubSub broker link loop; PubSub connection loop |
+| pubsub/lifecycle.go:441 | `(*pubsub.topicSubs).sync` | `pubsub/transport.Connection.Subscribe result 0` | notification | R2 |  | PubSub broker link loop; PubSub connection loop |
+| pubsub/lifecycle.go:455 | `(*pubsub.topicSubs).sync` | `pubsub/transport.Connection.Subscribe result 0` | notification | R2 |  | PubSub broker link loop; PubSub connection loop |
 | pubsub/nonce.go:210 | `pubsub.nonceSequence` | `pubsub/security.Policy.URI` | data provider | R2 |  | the transport's receive goroutine |
 | pubsub/nonce.go:210 | `pubsub.nonceSequence` | `pubsub/security.Policy.URI` | data provider | R2 |  | the transport's receive goroutine |
 | pubsub/nonce.go:397 | `(*pubsub.nonceTracker).heldLocked` | `pubsub/security.KeySource.KeysForToken` | data provider | R1 R2 | `pubsub.nonceTracker.mu` s | the transport's receive goroutine |
@@ -795,7 +794,6 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/sks/puller.go:175 | `(*pubsub/sks.Puller).Sync$1$1` | `pubsub/sks.PullerOptions.OnError` | observational | R2 |  | SKS key pull loop |
 | pubsub/transport/eth/eth.go:301 | `(*pubsub/transport/eth.Conn).receive` | `(*pubsub/transport/eth.Conn).Subscribe param 3`, `(*pubsub/transport/udp.Conn).Subscribe param 3` | notification | R2 |  | Ethernet transport receive loop |
 | pubsub/transport/udp/udp.go:647 | `(*pubsub/transport/udp.Conn).receive` | `(*pubsub/transport/eth.Conn).Subscribe param 3`, `(*pubsub/transport/udp.Conn).Subscribe param 3` | notification | R2 |  | UDP transport receive loop |
-| pubsub/transport_settings.go:283 | `pubsub.unicast` | `interface{Unicast() bool}.Unicast` | transport | R1 R2 | `pubsub.PubSub.mu` s, `uafx/fxserver.Connections.call` s | PubSub broker link loop; PubSub connection loop; PubSub publish loop (WriterGroup); +5 |
 | pubsub/uadp/chunk.go:185 | `pubsub/uadp.securityOverhead` | `pubsub/security.KeySource.Policy` | data provider | R1? R2 |  | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); the transport's receive goroutine |
 | pubsub/uadp/chunk.go:188 | `pubsub/uadp.securityOverhead` | `pubsub/security.KeySource.Policy` | data provider | R1? R2 |  | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); the transport's receive goroutine |
 | pubsub/uadp/chunk.go:190 | `pubsub/uadp.securityOverhead` | `pubsub/security.Policy.MessageNonceLength` | data provider | R1? R2 |  | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); the transport's receive goroutine |

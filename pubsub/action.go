@@ -1453,10 +1453,9 @@ func namedFields(values []*ua.Variant, md *ua.DataSetMetaDataType) []*message.Fi
 // another datagram address. p.mu is not held.
 func (p *PubSub) actionTransport(ctx context.Context, c *connection, gen uint64, auth brokerAuth, dest string) (transport.Connection, error) {
 	var tc transport.Connection
-	var cfg openConfig
+	var cc *ua.PubSubConnectionDataType
+	var iface string
 	var err error
-	// The hooks of the configuration are application code: a deferred
-	// unlock.
 	p.withLock(func() {
 		tc = c.linkTC(auth)
 		if c.gen != gen || tc == nil {
@@ -1471,11 +1470,15 @@ func (p *PubSub) actionTransport(ctx context.Context, c *connection, gen uint64,
 			tc = x
 			return
 		}
-		tc = nil
-		cfg, err = p.transportConfig(c, dest, c.iface)
+		tc, cc, iface = nil, c.hookConfig(), c.iface
 	})
 	if tc != nil || err != nil {
 		return tc, err
+	}
+	// The hooks of the configuration are application code: without p.mu.
+	cfg, err := p.transportConfig(cc, dest, iface)
+	if err != nil {
+		return nil, err
 	}
 	cfg.URL, cfg.ListenAddress = dest, ""
 	tc, err = p.open(ctx, cfg)

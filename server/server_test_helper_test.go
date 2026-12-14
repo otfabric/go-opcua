@@ -4,6 +4,7 @@ package server
 
 import (
 	"sync"
+	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/server/attrs"
@@ -135,6 +136,9 @@ func addTestNamespace(s *Server) (*NodeNameSpace, *Node) {
 	ns.AddNode(noAccess)
 	obj.AddRef(noAccess, id.HasComponent, true)
 
+	// Tests change the state of the server directly: not while the changes
+	// of its own Nodes the Namespace caused are announced.
+	settleAnnounced(s)
 	return ns, obj
 }
 
@@ -165,4 +169,19 @@ func cloneTestNode(n *Node, ns NameSpace) *Node {
 		inheritRestrictions:  n.inheritRestrictions,
 		sessionRoles:         n.sessionRoles,
 	}
+}
+
+// settleAnnounced waits until the changes of the Nodes of the server are
+// announced (Server.notifyLater), at most 10 seconds.
+func settleAnnounced(s *Server) {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		c := &s.laterChanges
+		c.mu.Lock()
+		running := c.running
+		c.mu.Unlock()
+		if !running {
+			return
+		}
+	}
+	panic("the changes of the server's Nodes are still announced after 10s")
 }

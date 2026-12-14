@@ -278,9 +278,23 @@ func datagramDiscoveryOf(path string, v any) (datagramDiscovery, error) {
 // unicast tells whether a UDP connection has neither a multicast nor a
 // broadcast address. p.mu is held.
 func unicast(c *connection) bool {
-	if u, ok := rawConn(c.tc).(interface{ Unicast() bool }); ok {
+	if c.tcUnicastKnown {
 		// The name of the address is resolved.
-		return u.Unicast()
+		return c.tcUnicast
 	}
 	return !c.shared
+}
+
+// transportUnicast asks an open transport whether its address is unicast
+// (interface{ Unicast() bool }); known is false if it cannot tell. A transport
+// is application code: p.mu is not held.
+func (p *PubSub) transportUnicast(tc transport.Connection) (unicast, known bool) {
+	u, ok := rawConn(tc).(interface{ Unicast() bool })
+	if !ok {
+		return false, false
+	}
+	if p.protect("transport Unicast", func() { unicast = u.Unicast() }) {
+		return false, false
+	}
+	return unicast, true
 }

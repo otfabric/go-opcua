@@ -295,7 +295,11 @@ func WithKeySourceLookup(l KeySourceLookup) Option {
 
 // WithTransportConfig adds a hook that completes the transport configuration
 // of a connection before it is opened: MQTT credentials, a TLS
-// configuration, multicast settings.
+// configuration, multicast settings. f is called without the locks of the
+// runtime, with a copy of the configuration of the connection: a change of
+// conn is not kept. f may call the methods of the runtime that read its
+// state, but not Close, which waits for f; f is called for connections that
+// open at the same time concurrently.
 func WithTransportConfig(f func(conn *ua.PubSubConnectionDataType, cfg *transport.Config)) Option {
 	return func(o *options) {
 		if f != nil {
@@ -311,8 +315,9 @@ func WithTransportConfig(f func(conn *ua.PubSubConnectionDataType, cfg *transpor
 // AuthenticationProfileUri, or any if that is empty: "the transport will choose
 // one", §6.4.2.2.2), which must be one of the transport, [ProfileMQTTUserName]
 // or [ProfileAMQPSASLPlain], and its EndpointUrls. Lookups are asked in the
-// order they were added, each time the connection is opened. They must not
-// block.
+// order they were added, each time the connection is opened, without the
+// locks of the runtime, for connections that open at the same time
+// concurrently. They must not block.
 func WithKeyCredentials(lookup func(resourceURI string) []KeyCredential) Option {
 	return func(o *options) {
 		if lookup != nil {

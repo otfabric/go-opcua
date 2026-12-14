@@ -290,9 +290,7 @@ func TestConnectionCredentials(t *testing.T) {
 				}
 			}))
 			require.NoError(t, err)
-			p.lock()
-			_, err = p.transportConfig(p.conns[0], p.conns[0].url, "")
-			p.unlock()
+			_, err = p.transportConfig(p.conns[0].hookConfig(), p.conns[0].url, "")
 			if tc.refused {
 				require.ErrorIs(t, err, errNoCredentials)
 			} else {
@@ -351,9 +349,7 @@ func TestKeyCredentials(t *testing.T) {
 					return tc.creds
 				}))
 			require.NoError(t, err)
-			p.lock()
-			cfg, err := p.transportConfig(p.conns[0], tc.url, "")
-			p.unlock()
+			cfg, err := p.transportConfig(p.conns[0].hookConfig(), tc.url, "")
 			require.Equal(t, tc.user, cfg.Username)
 			if tc.user == "" {
 				require.ErrorIs(t, err, errNoCredentials)
@@ -371,16 +367,12 @@ func TestKeyCredentials(t *testing.T) {
 		WithTransportConfig(func(_ *ua.PubSubConnectionDataType, cfg *transport.Config) { cfg.Username = "hook" }),
 		WithKeyCredentials(func(string) []KeyCredential { panic("lookup bug") }))
 	require.NoError(t, err)
-	p.lock()
-	cfg, err := p.transportConfig(p.conns[0], "mqtts://broker", "")
-	p.unlock()
+	cfg, err := p.transportConfig(p.conns[0].hookConfig(), "mqtts://broker", "")
 	require.NoError(t, err)
 	require.Equal(t, "hook", cfg.Username)
 	p, err = New(NewConfiguration(nil, authConnection(res, "")), WithKeyCredentials(func(string) []KeyCredential { panic("lookup bug") }))
 	require.NoError(t, err)
-	p.lock()
-	_, err = p.transportConfig(p.conns[0], "mqtts://broker", "")
-	p.unlock()
+	_, err = p.transportConfig(p.conns[0].hookConfig(), "mqtts://broker", "")
 	require.ErrorIs(t, err, errTransportConfig)
 
 	// The secret is not printed.

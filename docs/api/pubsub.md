@@ -1574,7 +1574,7 @@ WithJSONDecompressionLimit sets the largest JSON NetworkMessage a subscriber dec
 func WithKeyCredentials(lookup func(resourceURI string) []KeyCredential) Option
 ```
 
-WithKeyCredentials adds a lookup of the KeyCredentials with a ResourceUri, for a connection whose TransportSettings have one (Part 14 §6.4.2.2.1) and which the WithTransportConfig hooks and its properties give no credentials. The first credential that fits is used: its ResourceUri, its ProfileUri (the AuthenticationProfileUri, or any if that is empty: "the transport will choose one", §6.4.2.2.2), which must be one of the transport, ProfileMQTTUserName or ProfileAMQPSASLPlain, and its EndpointUrls. Lookups are asked in the order they were added, each time the connection is opened. They must not block.
+WithKeyCredentials adds a lookup of the KeyCredentials with a ResourceUri, for a connection whose TransportSettings have one (Part 14 §6.4.2.2.1) and which the WithTransportConfig hooks and its properties give no credentials. The first credential that fits is used: its ResourceUri, its ProfileUri (the AuthenticationProfileUri, or any if that is empty: "the transport will choose one", §6.4.2.2.2), which must be one of the transport, ProfileMQTTUserName or ProfileAMQPSASLPlain, and its EndpointUrls. Lookups are asked in the order they were added, each time the connection is opened, without the locks of the runtime, for connections that open at the same time concurrently. They must not block.
 
 #### func WithKeySource
 
@@ -1646,7 +1646,7 @@ WithTargetWriter sets the writer of TargetVariables (and, if it implements [Mirr
 func WithTransportConfig(f func(conn *ua.PubSubConnectionDataType, cfg *transport.Config)) Option
 ```
 
-WithTransportConfig adds a hook that completes the transport configuration of a connection before it is opened: MQTT credentials, a TLS configuration, multicast settings.
+WithTransportConfig adds a hook that completes the transport configuration of a connection before it is opened: MQTT credentials, a TLS configuration, multicast settings. f is called without the locks of the runtime, with a copy of the configuration of the connection: a change of conn is not kept. f may call the methods of the runtime that read its state, but not Close, which waits for f; f is called for connections that open at the same time concurrently.
 
 ### type PubSub
 
