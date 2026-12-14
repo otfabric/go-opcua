@@ -85,7 +85,9 @@ before it (Part 14 §9.1.2), and a call with a context ends its wait with it
 (only a wait: a free reservation is taken also with a context that ended).
 v1.73.0 reserves the changes of the KeyCredentials (`keyCredentials.change`)
 the same way, so that their save function and the validator of client
-certificates run without a lock of the server.
+certificates run without a lock of the server. v1.74.0 calls the
+ServerMetrics before the lock of the request is taken and after it is
+released.
 The rest of WS4b (application NameSpaces in the modules of the server, the
 server's own serial modules, data providers and Close) and workstreams 5 to 8
 are not implemented yet.
@@ -413,9 +415,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 259 |
+| Under an internal lock (static or dispatch path) | 256 |
 | On an essential worker (static or dispatch path) | 295 |
-| Violating R1 | 223 |
+| Violating R1 | 220 |
 | Violating R2 | 369 |
 | R1? (lock only on a function-value path, or reach possible; review) | 307 |
 | R2? (reach possible; review) | 52 |
@@ -430,7 +432,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 413 | 132 | 176 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 36 | 8 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 24 | 94 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
@@ -442,12 +444,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | isolated execution with deadline | 273 |
 | move out of lock; isolated decision + revalidation | 30 |
 | move out of lock; isolated execution with deadline | 140 |
-| move out of lock; observational lane | 8 |
+| move out of lock; observational lane | 5 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
 | move out of lock; transport deadlines | 37 |
 | none (construction time) | 1 |
-| observational lane | 28 |
+| observational lane | 31 |
 | post-commit dispatch | 37 |
 | staged persistence | 33 |
 | transport deadlines | 182 |
@@ -458,7 +460,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
-| 4 | 313 | 73 | 81 |
+| 4 | 313 | 70 | 81 |
 | 5 | 132 | 9 | 63 |
 | 6 | 102 | 51 | 57 |
 | 7 | 314 | 84 | 160 |

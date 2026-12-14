@@ -1,5 +1,39 @@
 # go-opcua Releases
 
+## v1.74.0
+
+**Date:** 2026-12-14
+**Previous release:** v1.73.0
+
+The ServerMetrics of `WithMetrics` are called without the lock of the requests
+([design](docs/design/callback-isolation.md) §8.4, WS4b).
+
+### Breaking
+
+- server: OnRequest is called before the lock of the requests is taken, and
+  OnResponse and OnError once it is released, still before the response is
+  queued. The methods of the ServerMetrics are therefore called for different
+  requests concurrently; they were called one at a time. An implementation must
+  be safe for concurrent use. What a method that panics or ends the goroutine
+  does to the request is unchanged. A request that fails after it was audited
+  (a panic while its response is prepared) is reported once, with OnError
+  Bad_InternalError; it was reported with OnResponse or OnError and then once
+  more with OnError.
+
+### Tests
+
+- `TestServerMetricsOffLock` (`server`): OnRequest, OnResponse and OnError run
+  without the lock of the requests.
+- `TestServerMetricsExitCombinations` (`server`): a handler that panics or ends
+  the goroutine, OnRequest that ends it, and OnError that ends it as well: the
+  request is answered with Bad_InternalError, audited once as failed and
+  reported once with OnError.
+- `TestChaosDiagnostics` (`chaos/pubsub`): a Reset of a diagnostics object whose
+  component is removed while the call is decided may be refused with
+  `Bad_UserAccessDenied`, as a decision that a change overtook is.
+
+---
+
 ## v1.73.0
 
 **Date:** 2026-12-14

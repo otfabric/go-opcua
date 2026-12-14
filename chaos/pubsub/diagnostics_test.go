@@ -139,9 +139,11 @@ func (c *churn) remoteDiagWorker(rng *rand.Rand, cl *opcua.Client, stop <-chan s
 				if err == nil {
 					switch res.StatusCode {
 					case ua.StatusOK, ua.StatusBadNodeIDUnknown, ua.StatusBadNotFound:
-					case ua.StatusBadMethodInvalid:
+					case ua.StatusBadMethodInvalid, ua.StatusBadUserAccessDenied:
 						// Removed in between: the server found the
-						// object, then its method was unregistered.
+						// object, then its method was unregistered, or
+						// the removal overtook the decision of the call,
+						// which is then refused (server.MethodService).
 						if _, err := c.rt.Diagnostics(x.ID); err == nil {
 							c.sink.Addf("Reset of %v (present): %v", diag, res.StatusCode)
 						}

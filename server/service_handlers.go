@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	mrand "math/rand"
 	"runtime/debug"
@@ -150,15 +151,76 @@ func (s *Server) builtin(typeID uint16, h Handler) {
 // that what an observer or the ServerMetrics do afterwards changes no
 // outcome; else the one the handler gave answerOnExit, audited as the
 // handler's; else a ServiceFault Bad_InternalError, audited as a panic is.
+//
+// The ServerMetrics are called without the lock of the request: OnRequest
+// before it is taken, OnResponse and OnError once it is released, still before
+// serve returns.
 func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32, req ua.Request) (resp ua.Response) {
+	m := s.cfg.metrics
+	if m == nil {
+		return s.serveLocked(ctx, sc, reqID, req, nil)
+	}
+	rm := &requestMetrics{svc: serviceName(req), start: time.Now()}
+	defer func() {
+		reported := false
+		defer func() {
+			if !reported && resp != nil {
+				// The metrics ended the goroutine: the response stands.
+				answerOnExit(ctx, resp)
+			}
+		}()
+		s.reportMetrics(m, rm)
+		reported = true
+	}()
+	counted := false
+	defer func() {
+		if !counted {
+			// OnRequest ended the goroutine: the request fails as when its
+			// handler does.
+			rm.exited = true
+			s.serveLocked(ctx, sc, reqID, req, rm)
+		}
+	}()
+	s.metricsRequest(m, rm.svc)
+	counted = true
+	return s.serveLocked(ctx, sc, reqID, req, rm)
+}
+
+// requestMetrics is what serve tells the ServerMetrics about a request.
+type requestMetrics struct {
+	svc   string
+	start time.Time
+	// done: the request was handled with err.
+	done bool
+	err  error
+	// exited: OnRequest ended the goroutine.
+	exited bool
+}
+
+// report records that the request was handled with err; rm may be nil.
+func (rm *requestMetrics) report(err error) {
+	if rm != nil {
+		rm.done, rm.err = true, err
+	}
+}
+
+// reportMetrics calls OnResponse or OnError for what rm recorded.
+func (s *Server) reportMetrics(m ServerMetrics, rm *requestMetrics) {
+	if rm.done {
+		s.metricsDone(m, rm.svc, rm.start, rm.err)
+	}
+}
+
+// errMetricsExited fails a request whose OnRequest ended the goroutine.
+var errMetricsExited = errors.New("server: OnRequest ended the goroutine")
+
+// serveLocked is serve under the lock of the request; rm, if not nil, records
+// the outcome for the ServerMetrics.
+func (s *Server) serveLocked(ctx context.Context, sc *uasc.SecureChannel, reqID uint32, req ua.Request, rm *requestMetrics) (resp ua.Response) {
 	s.cfg.logger.Debug("handleService", "type", fmt.Sprintf("%T", req))
 
 	ctx, unlock := s.lockService(ctx)
 	defer unlock()
-
-	m := s.cfg.metrics
-	var svc string
-	var start time.Time
 
 	var err error
 	var sess *session
@@ -169,6 +231,9 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 
 	defer func() {
 		r := recover()
+		if r == errMetricsExited {
+			r = nil
+		}
 		if r == nil && returned {
 			return
 		}
@@ -187,7 +252,7 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 				exit = exitAnswer(ctx)
 				if exit != nil {
 					// What the handler did is answered and audited as done.
-					s.requestDone(sc, sess, req, exit, nil, certs, m, svc, start)
+					s.requestDone(sc, sess, req, exit, nil, certs, rm)
 					addDiagnostics(req, exit)
 				}
 			}
@@ -196,9 +261,7 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 			if !audited {
 				s.auditPanicked(sc, sess, req, certs)
 			}
-			if m != nil {
-				s.metricsDone(m, svc, start, ua.StatusBadInternalError)
-			}
+			rm.report(ua.StatusBadInternalError)
 			exit = &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), ua.StatusBadInternalError)}
 		}
 		resp = exit
@@ -208,10 +271,8 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 		}
 	}()
 
-	if m != nil {
-		svc = serviceName(req)
-		start = time.Now()
-		s.metricsRequest(m, svc)
+	if rm != nil && rm.exited {
+		panic(errMetricsExited)
 	}
 
 	typeID := ua.ServiceTypeID(req)
@@ -239,7 +300,7 @@ func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32
 
 	s.diag.afterRequest(sc, typeID, req, sess, resp, err, before)
 	audited = true
-	s.requestDone(sc, sess, req, resp, err, certs, m, svc, start)
+	s.requestDone(sc, sess, req, resp, err, certs, rm)
 
 	if err != nil {
 		resp = faultOf(req, resp, err)
@@ -263,12 +324,11 @@ func exitAnswer(ctx context.Context) ua.Response {
 
 // requestDone audits a request that was handled and then counts it in the
 // ServerMetrics, so that what the metrics do cannot change what is audited.
-func (s *Server) requestDone(sc *uasc.SecureChannel, sess *session, req ua.Request, resp ua.Response, err error, certs *certReport, m ServerMetrics, svc string, start time.Time) {
+// The ServerMetrics are told once the lock of the request is released.
+func (s *Server) requestDone(sc *uasc.SecureChannel, sess *session, req ua.Request, resp ua.Response, err error, certs *certReport, rm *requestMetrics) {
 	s.sessionServiceDone(sc, sess, req, resp, err, certs)
 	s.changeServiceDone(sess, req, resp, err)
-	if m != nil {
-		s.metricsDone(m, svc, start, err)
-	}
+	rm.report(err)
 }
 
 // faultOf returns the ServiceFault that answers a request whose handler

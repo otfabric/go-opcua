@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.74.0
+
+| Change | What to do |
+|---|---|
+| server: the methods of the ServerMetrics of `WithMetrics` are called without the lock of the requests, for different requests concurrently | Make the implementation safe for concurrent use (atomic counters, a mutex of its own) |
+
 ## To v1.73.0
 
 | Change | What to do |
