@@ -26,6 +26,8 @@
   be encoded is skipped and the next one is sent.
 - `TestV5MaximumQoSResend` (`internal/mqtt`) no longer hangs when the client
   resends more often than the test reads, on a slow runner.
+- The servers of the `uafx/fxcm` end-to-end tests listen on a port outside
+  the ephemeral range: one restarted on its port no longer finds it taken.
 
 ---
 

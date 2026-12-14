@@ -90,6 +90,11 @@ func newACWith(t *testing.T, name string, opts fxserver.ConnectionOptions, extra
 // before the fixture adds its namespaces.
 func buildAC(t *testing.T, name string, opts fxserver.ConnectionOptions, extra string, port int, pre func(*server.Server), srvOpts ...server.Option) *ac {
 	t.Helper()
+	if port == 0 {
+		// Outside the ephemeral range: a test that restarts the
+		// server on its port finds it free.
+		port = testport.TCP(t)
+	}
 	uri := "urn:go-opcua:fxcm:" + name
 	admin := &fxtest.ConnectionAdmin{} // EstablishConnections and CloseConnections need ConnectionAdmin
 	srv, err := server.New(append([]server.Option{
