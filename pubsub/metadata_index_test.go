@@ -69,8 +69,7 @@ func TestJSONFieldNamesAreLookedUp(t *testing.T) {
 	}
 	process()
 	require.LessOrEqual(t, compared.Load(), int64(msgFields), "names compared for %d fields against %d", msgFields, mdFields)
-	require.Len(t, rec.dataSets(), 1)
-	ds := rec.dataSets()[0]
+	ds := rec.wait(t, 1)[0]
 	require.Len(t, ds.Fields, mdFields)
 	require.Len(t, ds.Changed, msgFields+1)
 	for k := range msgFields {
@@ -100,7 +99,7 @@ func TestJSONFieldNamesAreLookedUp(t *testing.T) {
 	p.unlock()
 	require.EqualValues(t, 2, compared.Load())
 	require.Len(t, r.names, 3)
-	ds = rec.dataSets()[len(rec.dataSets())-1]
+	ds = rec.wait(t, 3)[2]
 	require.Equal(t, []int{2, 0}, ds.Changed)
 	require.Equal(t, int32(2), ds.Fields[2].Value.Value.Value())
 }
@@ -257,7 +256,7 @@ func TestMetaDataIndexesOfReaders(t *testing.T) {
 			`{"DataSetWriterId":1,"SequenceNumber":%d,"Payload":{"f":{"UaEncoding":1,"UaBody":"AQ=="}}}]}`, i+1)})
 	}
 	runtime.ReadMemStats(&after)
-	require.Len(t, rec.dataSets(), messages)
+	rec.wait(t, messages)
 	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(32<<20)) // an index takes 3 MB
 	require.NoError(t, p.RemoveConnection(cid))
 }

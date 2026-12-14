@@ -29,8 +29,11 @@ import (
 // In-memory transport, scheme "mem".
 
 type memBus struct {
-	mu       sync.Mutex
-	subs     map[string][]*memSub
+	mu   sync.Mutex
+	subs map[string][]*memSub
+	// runtimes are those whose delivery lanes settled waits for, by URL
+	// (watch).
+	runtimes map[string][]*PubSub
 	retained map[string]map[string][]byte
 	sent     map[string][]memSent
 	maxSize  map[string]int
@@ -160,10 +163,53 @@ func (b *memBus) subscribed(url, topic string) bool {
 func (b *memBus) settled(url string) bool {
 	b.mu.Lock()
 	subs := append([]*memSub(nil), b.subs[url]...)
+	rts := append([]*PubSub(nil), b.runtimes[url]...)
 	b.mu.Unlock()
 	for _, s := range subs {
 		if s.handled.Load() != s.queued.Load() {
 			return false
+		}
+	}
+	for _, p := range rts {
+		if !p.lanesIdle() {
+			return false
+		}
+	}
+	return true
+}
+
+// watch makes settled(url) wait for the delivery lanes of p too.
+func (b *memBus) watch(t *testing.T, url string, p *PubSub) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.runtimes == nil {
+		b.runtimes = map[string][]*PubSub{}
+	}
+	b.runtimes[url] = append(b.runtimes[url], p)
+	t.Cleanup(func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		delete(b.runtimes, url)
+	})
+}
+
+// lanesIdle reports whether no delivery lane of p has DataSets that wait or
+// are being delivered.
+func (p *PubSub) lanesIdle() bool {
+	p.lock()
+	defer p.unlock()
+	for _, c := range p.conns {
+		for _, rg := range c.rgs {
+			for _, r := range rg.readers {
+				if l := r.lane; l != nil {
+					l.mu.Lock()
+					busy := l.running || len(l.queue) > 0
+					l.mu.Unlock()
+					if busy {
+						return false
+					}
+				}
+			}
 		}
 	}
 	return true
@@ -612,6 +658,16 @@ func (r *recorder) dataSets() []*ReceivedDataSet {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]*ReceivedDataSet(nil), r.sets...)
+}
+
+// wait waits until n DataSets were delivered (on the lane of their reader)
+// and returns them.
+func (r *recorder) wait(t *testing.T, n int) []*ReceivedDataSet {
+	t.Helper()
+	require.Eventually(t, func() bool { return len(r.dataSets()) >= n }, 10*time.Second, time.Millisecond)
+	ds := r.dataSets()
+	require.Len(t, ds, n)
+	return ds
 }
 
 func (r *recorder) events() []Event {

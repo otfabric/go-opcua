@@ -154,6 +154,10 @@ type Counters struct {
 	Timeouts uint64
 	// TargetWriteErrors counts failed writes to target variables.
 	TargetWriteErrors uint64
+	// DataSetsDropped counts received DataSets not given to the
+	// DataSetHandlers because those of their reader fell too far behind
+	// (WithDataSetHandler).
+	DataSetsDropped uint64
 	// StateChanges counts state transitions.
 	StateChanges uint64
 	// Panics counts panics the runtime recovered from: in an application
@@ -235,6 +239,7 @@ func (c *Counters) add(o *Counters) {
 	c.NetworkMessagesReceived += o.NetworkMessagesReceived
 	c.BytesSent += o.BytesSent
 	c.BytesReceived += o.BytesReceived
+	c.DataSetsDropped += o.DataSetsDropped
 	c.DataSetMessagesSent += o.DataSetMessagesSent
 	c.DataSetMessagesReceived += o.DataSetMessagesReceived
 	c.KeepAlivesSent += o.KeepAlivesSent

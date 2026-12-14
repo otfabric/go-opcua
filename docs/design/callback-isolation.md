@@ -105,7 +105,8 @@ methods. v1.78.1 encodes the JSON Action announcements after `p.mu` is
 released; v1.78.2 asks the KeySources and the SecurityGroup lookup of the
 replay check (`nonceTracker`) without its lock. The inventory still lists paths from the type caches of the codecs
 (`uadp.rawTypes.mu`) to the DataTypeEncodings that only dynamic dispatch
-reaches.
+reaches. v1.79.0 delivers the DataSets to the `DataSetHandler`s on a bounded
+lane per reader (`pubsub/delivery.go`).
 The rest of WS4b (application NameSpaces in the modules of the server, the
 server's own serial modules, data providers and Close), the rest of WS5 and
 workstreams 6b to 8 are not implemented yet.

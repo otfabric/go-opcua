@@ -831,6 +831,7 @@ func newReaders(t *testing.T, mode ua.MessageSecurityMode, ring *security.KeyRin
 		WithDataSetHandler(rec.handler), WithKeySource("sg", ring), WithDiscovery(DiscoveryOptions{Disabled: true}),
 		WithDiagnosticsLevel(ua.DiagnosticsLevelAdvanced))
 	require.Eventually(t, func() bool { return bus.subscribers(url) == 1 }, 5*time.Second, time.Millisecond)
+	bus.watch(t, url, p)
 	return &readers{t: t, url: url, p: p, rec: rec, rg: mustID(t, p, KindReaderGroup, mustID(t, p, KindConnection, Root, "sub"), "rg")}
 }
 

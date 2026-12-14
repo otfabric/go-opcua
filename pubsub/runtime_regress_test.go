@@ -165,7 +165,11 @@ func TestRegressionReaderStreamsBounded(t *testing.T) {
 		require.NoError(t, err)
 		bus.inject(url, "", b)
 	}
-	require.Eventually(t, func() bool { return len(rec.dataSets()) == n }, 5*time.Second, time.Millisecond)
+	// The lane of the reader may drop DataSets the handler does not keep up
+	// with.
+	require.Eventually(t, func() bool {
+		return uint64(len(rec.dataSets()))+counters(t, sub).DataSetsDropped == n
+	}, 5*time.Second, time.Millisecond)
 	sub.lock()
 	streams := len(sub.comps[rid].(*dataSetReader).streams)
 	sub.unlock()

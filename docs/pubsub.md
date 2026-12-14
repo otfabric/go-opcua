@@ -612,7 +612,16 @@ counted in `Counters.Panics`. One that ends its goroutine (`runtime.Goexit`) is
 counted in `Counters.CallbackExits`: the connection or writer group whose
 goroutine it ended goes to Error with `pubsub.ErrCallbackExited` and starts
 again after its RetryInterval, with a new transport; the callbacks queued after
-it still run.
+it still run. A DataSetHandler runs on the delivery lane of its reader: one
+that ends that goroutine skips the other handlers of its DataSet, and the lane
+goes on with the next DataSet; the connection keeps running.
+
+The DataSetHandlers of a reader run on a goroutine of the reader, in the order
+of its DataSets, those of different readers concurrently. At most 256 DataSets,
+an estimated 16 MiB, wait for them; beyond, the oldest are dropped, counted in
+`Counters.DataSetsDropped` and reported once by a warning until the reader
+caught up. Reception (decoding, security, sequence numbers, delta frames,
+target writes) does not wait for them.
 
 ### Security observations
 
@@ -1808,7 +1817,7 @@ ProcessingOffset (§6.3.1.4.7 to §6.3.1.4.9):
   for the first ProcessingOffset from the reception on, in PublishingIntervals
   that begin as those of the publisher. What is received behind the offset is
   processed in the next interval, an offset behind the interval is its end. The
-  handlers then run on a goroutine of the reader.
+  DataSets then go to the delivery lane of the reader.
 - The sequence numbers, the state, the counters and the MessageReceiveTimeout do
   not wait. The override values of a reader that times out are written at once,
   after what it received in time; what waits is discarded with a reader that is

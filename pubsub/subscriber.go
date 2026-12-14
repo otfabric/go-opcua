@@ -1342,12 +1342,9 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 		}
 	}
 
-	if hs := p.opts.dataSetHandlers; len(hs) > 0 {
-		p.process(r, n, func() {
-			for _, h := range hs {
-				h(ds)
-			}
-		})
+	if len(p.opts.dataSetHandlers) > 0 {
+		l := p.laneLocked(r)
+		p.process(r, n, func() { p.deliver(l, ds) })
 	}
 	p.writeTargets(r, ds)
 	if r.mirror != nil {

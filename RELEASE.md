@@ -1,5 +1,43 @@
 # go-opcua Releases
 
+## v1.79.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.78.2
+
+### Breaking
+
+- pubsub: the DataSetHandlers of a DataSetReader run on a delivery lane of
+  their own, a goroutine of the reader, instead of the receiving goroutine of
+  the transport ([design](docs/design/callback-isolation.md) §10, WS5): a slow
+  handler no longer holds up decoding, security, sequence numbers, delta
+  frames, target writes and the other readers of the connection.
+  - The DataSets of a reader are delivered in order; those of different
+    readers concurrently.
+  - At most 256 DataSets, an estimated 16 MiB, wait for the handlers of a
+    reader. Beyond, the oldest ones are dropped, counted in the new
+    `Counters.DataSetsDropped` and reported by a warning, once until the
+    reader caught up.
+  - The DataSets a reader received before it stopped are still delivered.
+    `Close` waits for a handler that runs and drops the DataSets that wait,
+    uncounted.
+  - A handler that panics no longer skips the other handlers of its DataSet;
+    one that ends its goroutine (`runtime.Goexit`) skips them, and the lane
+    goes on with the next DataSet: the connection no longer restarts
+    (`ErrCallbackExited`).
+
+  See [upgrading](docs/upgrading.md#to-v1790).
+
+### Tests
+
+- `TestDeliveryLaneOverflow`, `TestDeliveryLaneBytes`, `TestDeliveryLaneClose`,
+  `TestDeliveryLaneSlowHandler`, `TestValueSize` (`pubsub`).
+- Tests that checked a DataSetHandler right after a message wait for its
+  delivery; `TestCallbackGoexitUDP` ends the receive goroutine with an event
+  handler.
+
+---
+
 ## v1.78.2
 
 **Date:** 2026-12-14

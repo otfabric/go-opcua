@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.79.0
+
+| Change | What to do |
+|---|---|
+| pubsub: the DataSetHandlers run on a goroutine of each DataSetReader instead of the receiving goroutine of the transport: the DataSets of different readers are delivered concurrently, and those of a reader whose handlers fall more than 256 DataSets (an estimated 16 MiB) behind are dropped (`Counters.DataSetsDropped`); `Close` drops those that wait; a handler that ends its goroutine no longer restarts the connection | A handler given to several readers protects its own state for concurrent calls; one that needs every DataSet keeps up, or hands them to a queue of its own; a test that checks what a handler received after a message waits for it |
+
 ## To v1.78.0
 
 | Change | What to do |

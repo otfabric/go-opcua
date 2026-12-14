@@ -56,7 +56,9 @@ func exitEvent(evs []Event, name string) bool {
 
 // A callback of the delivery of a DataSet that panics is counted, one that
 // ends the goroutine of the transport too, and its connection starts again
-// with a new transport: the next message is delivered either way.
+// with a new transport: the next message is delivered either way. A
+// DataSetHandler runs on the lane of its reader: one that ends that goroutine
+// leaves the connection running.
 func TestCallbackFailureDelivery(t *testing.T) {
 	t.Parallel()
 	for _, f := range []failure{failPanic, failGoexit} {
@@ -88,7 +90,9 @@ func TestCallbackFailureDelivery(t *testing.T) {
 				fx.send(msg(message.DataSetMessageKeyFrame, 1, 1, 2, 3))
 				if f == failGoexit {
 					require.Eventually(t, func() bool { return counters(t, fx.p).CallbackExits == 1 }, 5*time.Second, time.Millisecond)
-					require.Eventually(t, func() bool { return exitEvent(fx.rec.events(), "sub") }, 5*time.Second, time.Millisecond)
+					if class != "DataSetHandler" {
+						require.Eventually(t, func() bool { return exitEvent(fx.rec.events(), "sub") }, 5*time.Second, time.Millisecond)
+					}
 					require.Zero(t, counters(t, fx.p).Panics)
 				} else {
 					require.Eventually(t, func() bool { return counters(t, fx.p).Panics == 1 }, 5*time.Second, time.Millisecond)
@@ -110,6 +114,7 @@ func TestCallbackFailureDelivery(t *testing.T) {
 				}, 5*time.Second, 20*time.Millisecond)
 				if f == failGoexit {
 					require.Equal(t, uint64(1), counters(t, fx.p).CallbackExits)
+					require.Equal(t, class != "DataSetHandler", exitEvent(fx.rec.events(), "sub"))
 				}
 			})
 		}
@@ -124,8 +129,8 @@ func (f targetWriterFunc) WriteTargets(_ context.Context, w []TargetWrite) []err
 	return make([]error, len(w))
 }
 
-// The same over UDP: the receive goroutine of the transport ends, the
-// connection opens a new one.
+// The same over UDP: an event handler ends the receive goroutine of the
+// transport, the connection opens a new one.
 func TestCallbackGoexitUDP(t *testing.T) {
 	t.Parallel()
 	port := freeUDPPort(t)
@@ -134,7 +139,11 @@ func TestCallbackGoexitUDP(t *testing.T) {
 	fail := failGoexit.once()
 	rec := &recorder{}
 	p := startReal(t, NewConfiguration(nil, AttachReaderGroups(UDPConnection("sub", url, nil), ReaderGroup("rg", DataSetReader("r", uint16(7), 10, 20, md)))),
-		WithDataSetHandler(func(*ReceivedDataSet) { fail() }), WithDataSetHandler(rec.handler), WithEventHandler(rec.event))
+		WithEventHandler(func(ev Event) {
+			if ev.Component.Kind == KindDataSetReader && ev.Component.State == ua.PubSubStateOperational {
+				fail()
+			}
+		}), WithDataSetHandler(rec.handler), WithEventHandler(rec.event))
 	waitRunning(t, p, "sub")
 	conn, err := net.Dial("udp", fmt.Sprintf("127.0.0.1:%d", port))
 	require.NoError(t, err)

@@ -48,6 +48,8 @@ type PubSub struct {
 	enabled bool
 	running bool
 	closed  bool
+	// closing is set with closed: the delivery lanes stop.
+	closing atomic.Bool
 	root    base
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -254,8 +256,7 @@ func (p *PubSub) protect(what string, f func()) (panicked bool) {
 
 // ErrCallbackExited is the error ([Status.LastError], [Event.Err]) of a
 // connection or a writer group whose goroutine application code ended with
-// runtime.Goexit, which recover does not see: a DataSetHandler, a
-// TargetWriter, an event handler, a DataSource, a KeySource, a transport or
+// runtime.Goexit, which recover does not see: a TargetWriter, an event handler, a DataSource, a KeySource, a transport or
 // a hook of the options. The component is in Error for the RetryInterval
 // ([WithRetryInterval]) and then starts again, with a new transport; what it
 // held (pending Action responses, chunks being reassembled) is dropped.
@@ -423,7 +424,8 @@ func (p *PubSub) waitReady(ctx, run context.Context, ready []<-chan struct{}) er
 //
 // The callbacks of the runtime (DataSetHandler, TargetWriter, event
 // handlers, DataSource) run on its goroutines: calling Close from one of
-// them deadlocks. Start it in a goroutine of its own instead.
+// them deadlocks. Start it in a goroutine of its own instead. The DataSets
+// that wait for the DataSetHandlers are dropped.
 func (p *PubSub) Close() error {
 	// The runtime stops even if application code that stopping calls
 	// (reconcileLocked) ends this goroutine.
@@ -441,6 +443,7 @@ func (p *PubSub) Close() error {
 		}
 		first = true
 		p.closed = true
+		p.closing.Store(true)
 		p.running = false
 		if p.cancel != nil {
 			defer p.cancel()

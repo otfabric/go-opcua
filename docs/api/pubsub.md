@@ -113,7 +113,7 @@ ErrActionTimeout is wrapped by the error of a call that got no Done response wit
 var ErrCallbackExited = errors.New("pubsub: application code ended a goroutine of the runtime (runtime.Goexit)")
 ```
 
-ErrCallbackExited is the error ([Status.LastError](#func-status-lasterror), [Event.Err](#func-event-err)) of a connection or a writer group whose goroutine application code ended with runtime.Goexit, which recover does not see: a DataSetHandler, a TargetWriter, an event handler, a DataSource, a KeySource, a transport or a hook of the options. The component is in Error for the RetryInterval ([WithRetryInterval](#func-withretryinterval)) and then starts again, with a new transport; what it held (pending Action responses, chunks being reassembled) is dropped. Counters.CallbackExits counts these ends.
+ErrCallbackExited is the error ([Status.LastError](#func-status-lasterror), [Event.Err](#func-event-err)) of a connection or a writer group whose goroutine application code ended with runtime.Goexit, which recover does not see: a TargetWriter, an event handler, a DataSource, a KeySource, a transport or a hook of the options. The component is in Error for the RetryInterval ([WithRetryInterval](#func-withretryinterval)) and then starts again, with a new transport; what it held (pending Action responses, chunks being reassembled) is dropped. Counters.CallbackExits counts these ends.
 
 ```go
 var ErrClosed = errors.New("pubsub: runtime closed")
@@ -807,6 +807,10 @@ type Counters struct {
 	Timeouts uint64
 	// TargetWriteErrors counts failed writes to target variables.
 	TargetWriteErrors uint64
+	// DataSetsDropped counts received DataSets not given to the
+	// DataSetHandlers because those of their reader fell too far behind
+	// (WithDataSetHandler).
+	DataSetsDropped uint64
 	// StateChanges counts state transitions.
 	StateChanges uint64
 	// Panics counts panics the runtime recovered from: in an application
@@ -892,7 +896,9 @@ Counters are the diagnostic counters of a component. The counters of a group inc
 type DataSetHandler func(ds *ReceivedDataSet)
 ```
 
-DataSetHandler receives the DataSets of all DataSetReaders. It is called outside the runtime's lock, in the order the messages were received on a connection, and must not block for long. It runs on the receiving goroutine of the transport, or at the ProcessingOffset of its DataSetReader (Part 14 §6.3.1.4.9) on one of its own, which [PubSub.Close](#func-pubsub-close) waits for: a handler must not call Close (it may start it in a goroutine of its own). Nor may it wait for [PubSub.CallAction](#func-pubsub-callaction): the response would arrive on the goroutine the handler blocks.
+DataSetHandler receives the DataSets of all DataSetReaders. It is called outside the runtime's lock, on a goroutine of the DataSetReader (its delivery lane), in the order its DataSets were received (at its ProcessingOffset, Part 14 §6.3.1.4.9, where it has one). The DataSets of different readers are delivered concurrently: a handler of several readers is safe for concurrent use.
+
+A slow handler holds up neither the reception of messages (decoding, security, sequence numbers, delta frames, targets) nor the other readers: the DataSets of a reader that wait for its handlers are bounded (256 DataSets, an estimated 16 MiB). Beyond, the oldest waiting ones are dropped, counted in Counters.DataSetsDropped and reported by a warning in the log. The DataSets a reader received before it stopped are still delivered. [PubSub.Close](#func-pubsub-close) waits for a handler that runs, and drops the DataSets that wait, uncounted: a handler must not call Close (it may start it in a goroutine of its own).
 
 ### type DataSource
 
@@ -1663,6 +1669,8 @@ type PubSub struct {
 	// asked are the answers of the options the call that holds mu asked
 	// before it took mu: application code.
 
+	// closing is set with closed: the delivery lanes stop.
+
 	// requestRecords are the MessageNonces of the ActionRequests that
 	// connections which were removed received.
 
@@ -1801,7 +1809,7 @@ func (p *PubSub) Close() error
 
 Close stops the runtime and waits for its goroutines. It closes all transports. Close is idempotent; the runtime cannot be started again.
 
-The callbacks of the runtime (DataSetHandler, TargetWriter, event handlers, DataSource) run on its goroutines: calling Close from one of them deadlocks. Start it in a goroutine of its own instead.
+The callbacks of the runtime (DataSetHandler, TargetWriter, event handlers, DataSource) run on its goroutines: calling Close from one of them deadlocks. Start it in a goroutine of its own instead. The DataSets that wait for the DataSetHandlers are dropped.
 
 #### func (PubSub) Component
 

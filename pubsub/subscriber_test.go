@@ -39,6 +39,7 @@ func subscriberOnly(t *testing.T, adjust func(r *ua.DataSetReaderDataType), opts
 	p := start(t, NewConfiguration(nil, AttachReaderGroups(memConnection("sub", url, nil), ReaderGroup("rg", r))), opts...)
 	rid := mustID(t, p, KindDataSetReader, mustID(t, p, KindReaderGroup, mustID(t, p, KindConnection, Root, "sub"), "rg"), "r")
 	require.Eventually(t, func() bool { return bus.subscribers(url) == 1 }, 2*time.Second, time.Millisecond)
+	bus.watch(t, url, p)
 	return &subFixture{t: t, p: p, url: url, rid: rid, rec: rec}
 }
 

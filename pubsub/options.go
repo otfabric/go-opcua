@@ -99,13 +99,21 @@ type MirrorWriter interface {
 }
 
 // DataSetHandler receives the DataSets of all DataSetReaders. It is called
-// outside the runtime's lock, in the order the messages were received on a
-// connection, and must not block for long. It runs on the receiving
-// goroutine of the transport, or at the ProcessingOffset of its DataSetReader
-// (Part 14 §6.3.1.4.9) on one of its own, which [PubSub.Close] waits for: a handler
-// must not call Close (it may start it in a goroutine of its own). Nor may
-// it wait for [PubSub.CallAction]: the response would arrive on the
-// goroutine the handler blocks.
+// outside the runtime's lock, on a goroutine of the DataSetReader (its
+// delivery lane), in the order its DataSets were received (at its
+// ProcessingOffset, Part 14 §6.3.1.4.9, where it has one). The DataSets of
+// different readers are delivered concurrently: a handler of several readers
+// is safe for concurrent use.
+//
+// A slow handler holds up neither the reception of messages (decoding,
+// security, sequence numbers, delta frames, targets) nor the other readers:
+// the DataSets of a reader that wait for its handlers are bounded (256
+// DataSets, an estimated 16 MiB). Beyond, the oldest waiting ones are dropped,
+// counted in Counters.DataSetsDropped and reported by a warning in the log.
+// The DataSets a reader received before it stopped are still delivered.
+// [PubSub.Close] waits for a handler that runs, and drops the
+// DataSets that wait, uncounted: a handler must not call Close (it may start
+// it in a goroutine of its own).
 type DataSetHandler func(ds *ReceivedDataSet)
 
 // KeySourceLookup returns the keys of a SecurityGroup, nil if unknown.
