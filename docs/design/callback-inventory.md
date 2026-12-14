@@ -9,11 +9,11 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | | Sites |
 |---|---:|
 | Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 234 |
+| Under an internal lock (static or dispatch path) | 231 |
 | On an essential worker (static or dispatch path) | 281 |
-| Violating R1 | 198 |
-| Violating R2 | 363 |
-| R1? (lock only on a function-value path, or reach possible; review) | 327 |
+| Violating R1 | 195 |
+| Violating R2 | 360 |
+| R1? (lock only on a function-value path, or reach possible; review) | 328 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 893 |
@@ -24,29 +24,29 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 |---|---:|---:|---:|---|
 | authorization | 114 | 12 | 33 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 117 | 170 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 413 | 116 | 169 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 219 | 24 | 94 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| transport | 219 | 22 | 92 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ## By remediation
 
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 91 |
-| isolated execution with deadline | 288 |
+| isolated execution with deadline | 289 |
 | move out of lock; isolated decision + revalidation | 23 |
-| move out of lock; isolated execution with deadline | 125 |
+| move out of lock; isolated execution with deadline | 124 |
 | move out of lock; observational lane | 5 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
-| move out of lock; transport deadlines | 37 |
+| move out of lock; transport deadlines | 35 |
 | none (construction time) | 1 |
 | observational lane | 31 |
 | post-commit dispatch | 37 |
 | staged persistence | 33 |
-| transport deadlines | 182 |
+| transport deadlines | 184 |
 
 ## By workstream
 
@@ -54,7 +54,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 |---|---:|---:|---:|
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
-| 4 | 313 | 48 | 75 |
+| 4 | 313 | 45 | 72 |
 | 5 | 132 | 9 | 63 |
 | 6 | 102 | 51 | 57 |
 | 7 | 314 | 84 | 160 |
@@ -120,7 +120,6 @@ Static or dispatch paths only.
 | `server.pubsubState.background` | 3 | authorization, data provider, persistence |
 | `server.wssJSONConn.wmu` | 3 | authorization, transport |
 | `server.MapNamespace.Mu` | 2 | data provider |
-| `server.httpConns.mu` | 2 | transport |
 | `server.namespaceMeta.mu` | 2 | data provider |
 | `server.namespaceMeta.versionMu` | 2 | data provider |
 | `uacp.ReverseListener.mu` | 2 | transport |
@@ -132,7 +131,6 @@ Static or dispatch paths only.
 | `server.Historian.mu` | 1 | authorization |
 | `server.Node.mu` | 1 | data provider |
 | `server.configFile.mu` | 1 | data provider |
-| `server.handshakeLimiter.mu` | 1 | data provider |
 | `server.wssJSONConn.mu` | 1 | transport |
 | `uacp.Conn.openMu` | 1 | transport |
 | `uafx/fxcm.Manager.mu` | 1 | data provider |
@@ -269,9 +267,6 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.Node.mu` | server/node.go:571 locked in (*server.Node).setAttribute | 1 | 4 |
 | `server.RoleSet.opMu` | server/roleset.go:575 locked in (*server.RoleSet).updateLocked | 1 | 6 |
 | `server.configFile.mu` | server/pubsub_config_file.go:375 locked in (*server.configFile).reservedElsewhere | 1 | 5 |
-| `server.handshakeLimiter.mu` | server/handshake_rate.go:153 locked in (*server.handshakeLimiter).acquire | 1 | 4 |
-| `server.httpConns.mu` | server/connection_limits.go:191 locked in (*server.httpConns).state | 1 | 4 |
-| `server.httpConns.mu` | server/connection_limits.go:277 locked in (*server.httpConns).close | 1 | 4 |
 | `server.pubsubState.mu` | server/pubsub_model.go:1056 locked in (*server.pubsubModel).refusedNode | 1 | 4 |
 | `server.pushManager.mu` | server/push_file.go:191 locked in (*server.pushManager).fileCloseAndUpdate | 1 | 7 |
 | `server.pushManager.mu` | server/push_methods.go:352 locked in (*server.pushManager).updateCertificate | 1 | 7 |
@@ -687,7 +682,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/audit.go:182 | `(*server.Server).decideReceiveEvent` | `server.EventAccessController.CheckReceiveEvents` | authorization | R1? R2 |  | server subscription publish loop |
 | server/audit.go:188 | `(*server.Server).decideReceiveEvent` | `server.EventSourceAccessController.CheckReceiveEventsFrom` | authorization | R1? R2 |  | server subscription publish loop |
 
-### Workstream 4 (75 sites)
+### Workstream 4 (72 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -700,8 +695,6 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/attribute_service.go:965 | `server.writeMaskOf` | `server.NameSpace.Node` | data provider | R1? R2 |  | the MonitoredItemService's single sampling timer (server-wide) |
 | server/attribute_service.go:972 | `server.writeMaskOf` | `server.NameSpace.Attribute` | data provider | R1? R2 |  | the MonitoredItemService's single sampling timer (server-wide) |
 | server/clock.go:54 | `(*server.Server).now` | `server.Clock.Now` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.Condition.mu` s*, `server.Server.serviceMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +2 |
-| server/connection_limits.go:196 | `(*server.httpConns).state` | `net.Conn.RemoteAddr` | transport | R1 R2 | `server.httpConns.mu` s |  |
-| server/connection_limits.go:291 | `(*server.httpConns).closeLocked` | `net.Conn.Close` | transport | R1 R2 | `server.httpConns.mu` s |  |
 | server/diagnostic_info.go:260 | `server.addDiagnostics` | `ua.Response.Header` | data provider | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/diagnostics.go:544 | `server.statusOfResult` | `ua.Response.Header` | data provider | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/diagnostics_access.go:221 | `(*server.Server).checkReadAttributeAfter` | `server.AttributeAccessController.CheckReadAttribute` | authorization | R1? R2 |  | server session reaper; server subscription publish loop; the MonitoredItemService's single sampling timer (server-wide) |
@@ -718,7 +711,6 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/guard.go:105 | `(*server.Server).guardWrite$1` | `server.Guard.CheckWrite` | authorization | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | server/guard.go:113 | `(*server.Server).guardCall$1` | `server.Guard.CheckCall` | authorization | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | server/guard.go:179 | `(*server.Server).guardSessionEnded$1` | `server.SessionEndGuard.SessionEnded` | authorization | R1? R2 |  | server session reaper |
-| server/handshake_rate.go:250 | `(*server.handshakeLimiter).serve` | `server.Clock.AfterFunc result 0` | data provider | R1 R2 | `server.handshakeLimiter.mu` s* |  |
 | server/https.go:818 | `server.requestHandleOf` | `ua.Response.Header` | data provider | R2 |  | server WebSocket JSON receive loop; server channel writer |
 | server/method_access.go:64 | `(*server.Server).askCall` | `server.AccessController.CheckCall` | authorization | R1 R2 | `uafx/fxserver.Connections.call` s |  |
 | server/method_access.go:68 | `(*server.Server).askCall` | `server.MethodAccessController.CheckCallMethod` | authorization | R1 R2 | `uafx/fxserver.Connections.call` s |  |

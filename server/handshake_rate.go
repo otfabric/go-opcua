@@ -170,8 +170,7 @@ func (l *handshakeLimiter) acquire(ctx context.Context, prio bool, addr string, 
 		}
 		l.queues[addr] = append(l.queues[addr], w)
 	}
-	l.serve()
-	l.mu.Unlock()
+	l.serveUnlock()
 
 	expired := make(chan struct{})
 	stop := l.clock.AfterFunc(wait, func() { close(expired) })
@@ -183,12 +182,12 @@ func (l *handshakeLimiter) acquire(ctx context.Context, prio bool, addr string, 
 	case <-ctx.Done():
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if w.granted {
+		l.mu.Unlock()
 		return delayed
 	}
 	l.remove(w, prio)
-	l.serve()
+	l.serveUnlock()
 	return refused
 }
 
@@ -224,9 +223,20 @@ func (l *handshakeLimiter) refill(now time.Time) {
 	}
 }
 
+// serveUnlock is serve, then unlocks l.mu and stops the timer serve replaced:
+// the clock is not called back with the lock.
+func (l *handshakeLimiter) serveUnlock() {
+	old := l.serve()
+	l.mu.Unlock()
+	if old != nil {
+		old()
+	}
+}
+
 // serve hands the tokens there are to the waiters and arms the timer for the
-// next one. l.mu is held.
-func (l *handshakeLimiter) serve() {
+// next one. It returns the stop of the timer it replaced, which the caller
+// calls once it released l.mu. l.mu is held.
+func (l *handshakeLimiter) serve() (old timerStop) {
 	l.refill(l.clock.Now())
 	for len(l.prio) > 0 && l.tokens >= l.need(true) {
 		w := l.prio[0]
@@ -246,22 +256,19 @@ func (l *handshakeLimiter) serve() {
 		}
 		l.grant(w)
 	}
-	if l.stop != nil {
-		l.stop()
-		l.stop = nil
-	}
+	old, l.stop = l.stop, nil
 	if len(l.prio) == 0 && len(l.ring) == 0 {
-		return
+		return old
 	}
 	need := l.need(len(l.prio) > 0)
 	d := time.Duration(math.Ceil((need - l.tokens) / l.rate * float64(time.Second)))
 	l.stop = l.clock.AfterFunc(max(d, time.Microsecond), l.tick)
+	return old
 }
 
 func (l *handshakeLimiter) tick() {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.serve()
+	l.serveUnlock()
 }
 
 func (l *handshakeLimiter) grant(w *hsWaiter) {

@@ -1,5 +1,29 @@
 # go-opcua Releases
 
+## v1.76.1
+
+**Date:** 2026-12-14
+**Previous release:** v1.76.0
+
+### Changed
+
+- server: the HTTPS transport no longer calls `RemoteAddr` or `Close` of a
+  connection, or the clock of the drain of a refused connection, while it
+  holds the lock of its connection limit, and the handshake rate limit stops
+  the timer a new one replaces after it released its lock
+  ([design](docs/design/callback-isolation.md), WS4b). A listener of the
+  application whose connections are slow to close holds up no other
+  connection. An evicted or refused connection no longer counts against the
+  limit from the moment it is chosen, a moment before it is closed.
+
+### Tests
+
+- `TestHTTPConns_OffLock`, `TestHandshakeLimiter_StopOffLock` (`server`): the
+  connections, the clock and the timer are called without the lock when a
+  connection is opened, evicted, refused or closed.
+
+---
+
 ## v1.76.0
 
 **Date:** 2026-12-14

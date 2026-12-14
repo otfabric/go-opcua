@@ -188,12 +188,19 @@ func (h *httpConns) state(c net.Conn, state http.ConnState) {
 			h.limits.hit(hit, transportHTTPS, 1)
 		}
 	}()
+	// The connection is asked and closed without h.mu.
+	var source string
+	if state == http.StateNew {
+		source = auditSource(c.RemoteAddr())
+	}
+	var shut []net.Conn
+	defer func() { closeConns(shut) }()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	hc, known := h.conns[c]
 	switch state {
 	case http.StateNew:
-		now, source := time.Now(), auditSource(c.RemoteAddr())
+		now := time.Now()
 		// As makeRoomLocked of the channels: a source at its share makes
 		// room from its own connections, and at max a connection of another
 		// source goes only once it has been open for channelReclaimAge.
@@ -211,7 +218,7 @@ func (h *httpConns) state(c net.Conn, state http.ConnState) {
 			if victim == nil {
 				victim, hit = c, refused
 			}
-			h.closeLocked(victim)
+			shut = append(shut, h.dropLocked(victim))
 			if victim == c {
 				break
 			}
@@ -222,7 +229,7 @@ func (h *httpConns) state(c net.Conn, state http.ConnState) {
 			break
 		}
 		if hc.refused && state == http.StateIdle {
-			h.closeLocked(c)
+			shut = append(shut, h.dropLocked(c))
 			break
 		}
 		h.conns[c] = httpConn{shaken: true, active: state == http.StateActive, refused: hc.refused, since: time.Now(), source: hc.source, opened: hc.opened}
@@ -259,6 +266,14 @@ func (h *httpConns) recheck() {
 
 // refuse closes c, after its request if it has one.
 func (h *httpConns) refuse(c net.Conn) {
+	var shut []net.Conn
+	drain := false
+	defer func() { // after h.mu
+		closeConns(shut)
+		if drain {
+			h.clock.AfterFunc(refusedDrainTimeout, func() { h.close(c) })
+		}
+	}()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	hc, known := h.conns[c]
@@ -267,28 +282,38 @@ func (h *httpConns) refuse(c net.Conn) {
 	case hc.active:
 		hc.refused = true
 		h.conns[c] = hc
-		h.clock.AfterFunc(refusedDrainTimeout, func() { h.close(c) })
+		drain = true
 	default:
-		h.closeLocked(c)
+		shut = append(shut, h.dropLocked(c))
 	}
 }
 
 func (h *httpConns) close(c net.Conn) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if _, known := h.conns[c]; known {
-		h.closeLocked(c)
+	_, known := h.conns[c]
+	delete(h.conns, c)
+	h.mu.Unlock()
+	if known {
+		closeConns([]net.Conn{c})
 	}
 }
 
-// closeLocked closes c without the closing message of TLS, for which it would
-// have to wait. The caller holds h.mu.
-func (h *httpConns) closeLocked(c net.Conn) {
+// dropLocked forgets c and returns it, for the caller to close once it
+// released h.mu (closeConns). The caller holds h.mu.
+func (h *httpConns) dropLocked(c net.Conn) net.Conn {
 	delete(h.conns, c)
-	if tc, ok := c.(*tls.Conn); ok {
-		c = tc.NetConn()
+	return c
+}
+
+// closeConns closes conns without the closing message of TLS, for which it
+// would have to wait. It is called without h.mu.
+func closeConns(conns []net.Conn) {
+	for _, c := range conns {
+		if tc, ok := c.(*tls.Conn); ok {
+			c = tc.NetConn()
+		}
+		_ = c.Close()
 	}
-	_ = c.Close()
 }
 
 // ofSourceLocked returns how many connections source has. The caller holds

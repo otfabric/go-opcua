@@ -92,7 +92,9 @@ read to its write: the update of `UpdateValue` and the `NameSpace` a write
 calls run without a lock, and a waiting write ends its wait with its context.
 v1.76.0 announces the changes of the Nodes of the server and its modules
 later, on another goroutine (§6.6): the samples of their MonitoredItems run
-without their locks.
+without their locks. v1.76.1 asks and closes the connections of the HTTPS
+transport, and stops the timer of the handshake rate limit, without the lock
+of the limit.
 The rest of WS4b (application NameSpaces in the modules of the server, the
 server's own serial modules, data providers and Close) and workstreams 5 to 8
 are not implemented yet.
@@ -420,11 +422,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 234 |
+| Under an internal lock (static or dispatch path) | 231 |
 | On an essential worker (static or dispatch path) | 281 |
-| Violating R1 | 198 |
-| Violating R2 | 363 |
-| R1? (lock only on a function-value path, or reach possible; review) | 327 |
+| Violating R1 | 195 |
+| Violating R2 | 360 |
+| R1? (lock only on a function-value path, or reach possible; review) | 328 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 893 |
@@ -435,29 +437,29 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 12 | 33 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 117 | 170 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 413 | 116 | 169 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 219 | 24 | 94 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| transport | 219 | 22 | 92 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
 
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 91 |
-| isolated execution with deadline | 288 |
+| isolated execution with deadline | 289 |
 | move out of lock; isolated decision + revalidation | 23 |
-| move out of lock; isolated execution with deadline | 125 |
+| move out of lock; isolated execution with deadline | 124 |
 | move out of lock; observational lane | 5 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
-| move out of lock; transport deadlines | 37 |
+| move out of lock; transport deadlines | 35 |
 | none (construction time) | 1 |
 | observational lane | 31 |
 | post-commit dispatch | 37 |
 | staged persistence | 33 |
-| transport deadlines | 182 |
+| transport deadlines | 184 |
 
 ### By workstream
 
@@ -465,7 +467,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
-| 4 | 313 | 48 | 75 |
+| 4 | 313 | 45 | 72 |
 | 5 | 132 | 9 | 63 |
 | 6 | 102 | 51 | 57 |
 | 7 | 314 | 84 | 160 |
