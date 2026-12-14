@@ -11,11 +11,11 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// TestPubSubTxn: one holder at a time, a wait ends with its context, and the
-// transaction is taken again once it ends.
-func TestPubSubTxn(t *testing.T) {
+// TestReservation: one holder at a time, a wait ends with its context, and the
+// reservation is taken again once it ends.
+func TestReservation(t *testing.T) {
 	t.Parallel()
-	var tx pubsubTxn
+	var tx reservation
 	tx.hold()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -27,15 +27,15 @@ func TestPubSubTxn(t *testing.T) {
 	}()
 	select {
 	case <-got:
-		t.Fatal("the transaction was taken twice")
+		t.Fatal("the reservation was taken twice")
 	case <-time.After(20 * time.Millisecond):
 	}
 	tx.end()
 	<-got
 	tx.end()
-	require.NoError(t, tx.begin(ctx), "a free transaction is taken also with an ended context")
+	require.NoError(t, tx.begin(ctx), "a free reservation is taken also with an ended context")
 	tx.end()
-	require.PanicsWithValue(t, "server: end of a PubSub transaction that is not held", tx.end)
+	require.PanicsWithValue(t, "server: end of a reservation that is not held", tx.end)
 
 	// The waiters take it in the order they came.
 	tx.hold()
@@ -57,7 +57,7 @@ func TestPubSubTxn(t *testing.T) {
 	wg.Wait()
 	require.Equal(t, []int{0, 1, 2}, order)
 
-	// A waiter that gives up is no longer handed the transaction; one that
+	// A waiter that gives up is no longer handed the reservation; one that
 	// is handed it while it gives up hands it on.
 	tx.hold()
 	tx.givingUp = func() {}

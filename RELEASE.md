@@ -1,5 +1,39 @@
 # go-opcua Releases
 
+## v1.73.0
+
+**Date:** 2026-12-14
+**Previous release:** v1.72.0
+
+The changes of the KeyCredentials of `WithManagedKeyCredentials` are serialised by
+a reservation instead of a lock: their save function and the validator of client
+certificates run without a lock of the server, and a Method that waits for
+another change ends its wait with its context
+([design](docs/design/callback-isolation.md) §8.4, WS4b).
+
+### Breaking
+
+- server: CreateCredential, GetEncryptingKey, UpdateCredential and
+  DeleteCredential return `Bad_Timeout` when the context of the call ends while
+  they wait for another of them (only if they had to wait); they waited until it
+  ended. They still run one
+  at a time, in the order they came, and one that gave up changes nothing.
+  `SetKeyCredential` waits as before.
+
+### Changed
+
+- server: the reservation of the PubSub transaction (v1.72.0) is the same type;
+  no API changes.
+
+### Tests
+
+- `TestManagedCredentials_OffLock` (`server`): save runs without the lock of the
+  KeyCredentials; the four Methods end their wait with their context and change
+  nothing; `SetKeyCredential` waits for the reservation.
+- `TestReservation` (`server`): was `TestPubSubTxn`.
+
+---
+
 ## v1.72.0
 
 **Date:** 2026-12-14

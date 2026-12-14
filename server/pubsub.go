@@ -48,7 +48,7 @@ type pubsubState struct {
 	// ChangePubSubConfiguration, so that none of them is lost in between
 	// (Part 14 §9.1.2: the mechanisms coordinate access to the
 	// configuration, delaying rather than failing parallel access).
-	txn pubsubTxn
+	txn reservation
 	// hook follows the changes made in txn (SetPubSubConfigurationHook).
 	hook atomic.Pointer[pubsubHookBox]
 	// owner keeps components out of the store (SetPubSubComponentOwner).

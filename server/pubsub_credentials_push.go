@@ -31,7 +31,9 @@ import (
 // They are for the SecurityAdmin role over an encrypted channel, else
 // Bad_UserAccessDenied and Bad_SecurityModeInsufficient, whatever the
 // AccessController. save is called with all KeyCredentials, their secrets
-// included, before a change takes effect, one call at a time; it keeps them, as
+// included, before a change takes effect, one call at a time, without a lock of
+// the server: a Method that waits for the change before it returns Bad_Timeout
+// once the context of its call ends. save keeps them, as
 // the server has them in memory only, and the application gives them to the
 // option again when it restarts. For an error of save there is no change and the
 // result is its StatusCode, Bad_InternalError without one; the server does not
@@ -204,7 +206,7 @@ func withoutPasswords(args []*ua.Variant) {
 }
 
 // saveCredentials calls save with the KeyCredentials change makes of them.
-// k.change is held.
+// k.change is reserved.
 func (k *keyCredentials) saveCredentials(ctx context.Context, change func([]KeyCredential) []KeyCredential) ua.StatusCode {
 	creds := make([]KeyCredential, len(k.creds))
 	for i, c := range k.creds {
@@ -233,8 +235,10 @@ func (m *pubsubModel) createCredential(ctx context.Context, args []*ua.Variant) 
 	}}}
 	bad := c.invalid()
 	k := m.s.cfg.keyCredentials
-	k.change.Lock()
-	defer k.change.Unlock()
+	if k.change.begin(ctx) != nil {
+		return nil, ua.StatusBadTimeout
+	}
+	defer k.change.end()
 	if bad == nil {
 		bad = k.taken(&c.KeyCredential)
 	}
@@ -314,8 +318,10 @@ func (m *pubsubModel) getEncryptingKey(ctx context.Context, c *credential, args 
 		}
 	}
 	k := m.s.cfg.keyCredentials
-	k.change.Lock()
-	defer k.change.Unlock()
+	if k.change.begin(ctx) != nil {
+		return nil, ua.StatusBadTimeout
+	}
+	defer k.change.end()
 	if !slices.Contains(k.creds, c) {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
@@ -329,7 +335,7 @@ func (m *pubsubModel) getEncryptingKey(ctx context.Context, c *credential, args 
 }
 
 // newKey makes the ephemeral key of a KeyCredential, in place of the one it had,
-// and returns its public key. k.change is held.
+// and returns its public key. k.change is reserved.
 func (c *credential) newKey(policy string) ([]byte, ua.StatusCode) {
 	key, err := uapolicy.NewEphemeralKey(policy)
 	if err != nil {
@@ -343,7 +349,7 @@ func (c *credential) newKey(policy string) ([]byte, ua.StatusCode) {
 // whose format is described in §8.5.6) and the argument that is not valid. Its
 // nonce is made by the sender and "not checked by the receiver" (OPC 10000-4
 // §7.40.2.4, §7.40.2.5). An ephemeral key is spent by the attempt. k.change is
-// held.
+// reserved.
 func (m *pubsubModel) decryptSecret(c *credential, in *uamethod.KeyCredentialConfigurationTypeUpdateCredentialInput) ([]byte, ua.StatusCode, string) {
 	cfg, policy := m.s.cfg, in.SecurityPolicyURI
 	if !slices.Contains(cfg.credentialPolicies(), policy) {
@@ -396,8 +402,10 @@ func (m *pubsubModel) updateCredential(ctx context.Context, c *credential, args 
 		return nil, sc
 	}
 	k := m.s.cfg.keyCredentials
-	k.change.Lock()
-	defer k.change.Unlock()
+	if k.change.begin(ctx) != nil {
+		return nil, ua.StatusBadTimeout
+	}
+	defer k.change.end()
 	i := slices.Index(k.creds, c)
 	if i < 0 {
 		return nil, ua.StatusBadNodeIDUnknown
@@ -439,8 +447,10 @@ func (m *pubsubModel) updateCredential(ctx context.Context, c *credential, args 
 // deleteCredential is DeleteCredential (OPC 10000-12 §8.6.8).
 func (m *pubsubModel) deleteCredential(ctx context.Context, c *credential, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	k := m.s.cfg.keyCredentials
-	k.change.Lock()
-	defer k.change.Unlock()
+	if k.change.begin(ctx) != nil {
+		return nil, ua.StatusBadTimeout
+	}
+	defer k.change.end()
 	i := slices.Index(k.creds, c)
 	if i < 0 {
 		return nil, ua.StatusBadNodeIDUnknown

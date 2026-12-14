@@ -409,7 +409,9 @@ behaviour you may notice, and the deviations of peers are in
   of the server, also while they call the PubSubConfigurationHook, the
   PubSubConfigurationRestorer and the PubSub stores: a slow one holds up the
   other changes of the PubSub configuration, which wait in turn, and a call
-  with a context gives up once that ends.
+  with a context gives up once that ends. The Methods of the KeyCredentials of
+  `WithManagedKeyCredentials` are reserved the same way while they call the
+  save function and the validator of client certificates.
 - CreateSelfSignedCertificate of push management (OPC 10000-12 §7.10.6): a
   `lifetimeInDays` below 2 is Bad_NotSupported ("A Certificate cannot be
   created that matches the parameters provided"). This is a deliberate library

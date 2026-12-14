@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.73.0
+
+| Change | What to do |
+|---|---|
+| server: CreateCredential, GetEncryptingKey, UpdateCredential and DeleteCredential of `WithManagedKeyCredentials` return `Bad_Timeout` when the context of the call ends while another of them runs; the save function and the validator of client certificates run without a lock of the server | A client retries the call; do not call `SetKeyCredential` from the save function: it waits forever, as before |
+
 ## To v1.72.0
 
 | Change | What to do |

@@ -81,7 +81,11 @@ PubSub transaction (`pubsubState.txn`) a reservation of the configuration
 instead of a mutex: the PubSubConfigurationHook, the
 PubSubConfigurationRestorer, the Guards and NameSpaces a change calls run
 without a lock of the server, a change still waits, in turn, for the one
-before it (Part 14 §9.1.2), and a call with a context ends its wait with it.
+before it (Part 14 §9.1.2), and a call with a context ends its wait with it
+(only a wait: a free reservation is taken also with a context that ended).
+v1.73.0 reserves the changes of the KeyCredentials (`keyCredentials.change`)
+the same way, so that their save function and the validator of client
+certificates run without a lock of the server.
 The rest of WS4b (application NameSpaces in the modules of the server, the
 server's own serial modules, data providers and Close) and workstreams 5 to 8
 are not implemented yet.
@@ -409,11 +413,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 263 |
+| Under an internal lock (static or dispatch path) | 259 |
 | On an essential worker (static or dispatch path) | 295 |
-| Violating R1 | 227 |
-| Violating R2 | 372 |
-| R1? (lock only on a function-value path, or reach possible; review) | 303 |
+| Violating R1 | 223 |
+| Violating R2 | 369 |
+| R1? (lock only on a function-value path, or reach possible; review) | 307 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 893 |
@@ -422,9 +426,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Category | Sites | R1 | R2 | Execution model |
 |---|---:|---:|---:|---|
-| authorization | 114 | 21 | 35 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
+| authorization | 114 | 19 | 33 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 134 | 177 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 413 | 132 | 176 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 8 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -434,10 +438,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Remediation | Sites |
 |---|---:|
-| isolated decision + revalidation | 82 |
-| isolated execution with deadline | 271 |
-| move out of lock; isolated decision + revalidation | 32 |
-| move out of lock; isolated execution with deadline | 142 |
+| isolated decision + revalidation | 84 |
+| isolated execution with deadline | 273 |
+| move out of lock; isolated decision + revalidation | 30 |
+| move out of lock; isolated execution with deadline | 140 |
 | move out of lock; observational lane | 8 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
@@ -454,10 +458,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
-| 4 | 313 | 75 | 83 |
+| 4 | 313 | 73 | 81 |
 | 5 | 132 | 9 | 63 |
 | 6 | 102 | 51 | 57 |
-| 7 | 314 | 86 | 161 |
+| 7 | 314 | 84 | 160 |
 
 <!-- END generated -->
 

@@ -32,9 +32,11 @@ type KeyCredential struct {
 type keyCredentials struct {
 	// save is that of WithManagedKeyCredentials, nil for WithKeyCredentials.
 	save func(ctx context.Context, creds []KeyCredential) error
-	// change serialises the changes; it is locked before mu and the lock of
-	// the information model.
-	change sync.Mutex
+	// change serialises the changes, also while they call save and the
+	// validator of client certificates; it is reserved before mu and the lock
+	// of the information model are taken. "k.change is reserved" in comments
+	// means the caller is its holder.
+	change reservation
 	// mu guards creds and what is in its elements.
 	mu    sync.Mutex
 	creds []*credential
@@ -177,8 +179,8 @@ func (s *Server) SetKeyCredential(name, credentialID, secret string) error {
 		return fmt.Errorf("server: KeyCredential %q: no CredentialId: %w", name, ua.StatusBadInvalidArgument)
 	}
 	if k := s.cfg.keyCredentials; k != nil {
-		k.change.Lock()
-		defer k.change.Unlock()
+		k.change.hold()
+		defer k.change.end()
 		k.mu.Lock()
 		defer k.mu.Unlock()
 		for _, c := range k.creds {
