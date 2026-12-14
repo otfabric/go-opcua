@@ -274,7 +274,7 @@ func TestImpersonateNotAnswered(t *testing.T) {
 			want := error(ua.StatusBadTimeout)
 			if tc.cancel {
 				want = context.Canceled
-				_, _, n := seen.last()
+				_, _, n := seen.atLeast(t, 1)
 				go func() {
 					defer cancel()
 					for i := 0; i < 1000; i++ {
@@ -289,7 +289,7 @@ func TestImpersonateNotAnswered(t *testing.T) {
 			proxy.DropAll()
 			proxy.SetBlackhole(tc.dir, false)
 			rec.waitRecovered(t, c)
-			got, _, _ := seen.last()
+			got, _ := seen.until(t, is("UserTokenTypeUserName alice"))
 			require.Equal(t, "UserTokenTypeUserName alice", got)
 			require.Equal(t, tc.recreate, s != c.Session())
 			readState(t, c)
@@ -489,7 +489,7 @@ func TestImpersonateDuringActivation(t *testing.T) {
 	require.NoError(t, c.Impersonate(ctx, opcua.AuthUsername("carol", "secret-carol")))
 	close(r)
 	require.NoError(t, <-done)
-	got, _, _ := seen.last()
+	got, _ := seen.until(t, is("UserTokenTypeUserName carol"))
 	require.Equal(t, "UserTokenTypeUserName carol", got)
 
 	// Both tokens have the same owner, so the server lets the session move to
@@ -532,7 +532,7 @@ func TestImpersonateSessionLeft(t *testing.T) {
 	require.ErrorContains(t, <-done, "left the session")
 	require.Equal(t, opcua.Connected, c.State())
 	require.NoError(t, c.ActivateSession(ctx, s))
-	got, _, _ := seen.last()
+	got, _ := seen.until(t, is("UserTokenTypeUserName alice"))
 	require.Equal(t, "UserTokenTypeUserName alice", got)
 }
 

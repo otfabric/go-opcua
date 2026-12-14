@@ -36,6 +36,9 @@ SecureChannels with the certificate validator of the application, without its lo
   it, and one that panics does not stop the others.
 - `TestServerShutdownWithoutReconnect` (root): waits until the server reported the
   closed session; the SessionObserver is told after it.
+- `TestImpersonateNotAnswered`, `TestImpersonateDuringActivation` and
+  `TestImpersonateSessionLeft` (root): wait for the activation they check
+  instead of reading the last one reported.
 
 ---
 
