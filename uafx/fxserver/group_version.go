@@ -172,8 +172,8 @@ func (c *Connections) hold() (release func(follow bool)) {
 
 // follow writes the records of the components that the runtime has changed.
 func (p *persistence) follow() error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	held := p.lockOwed()
+	defer p.unlockOwed(held)
 	s := p.begin()
 	s.undo = true
 	s.refresh()

@@ -25,14 +25,20 @@ import (
 // NodeIds in the server's namespace indexes.
 //
 // Lock order: Connections.call, then the PubSub transaction of the server,
-// then mu, then Connections.mu and the locks of the controls. Nothing
-// holding mu changes the PubSub configuration: its hook takes mu.
+// then gate, then mu, then Connections.mu and the locks of the controls.
+// Nothing holding gate or mu changes the PubSub configuration: its hook
+// takes them. mu is never held while the store runs (outside): the readers
+// (Persistence, HeldPubSubIDs, reserved, ...) do not wait for it.
 type persistence struct {
 	c       *Connections
 	d       *fxstore.Domain
 	strict  bool
 	timeout time.Duration
 
+	// gate orders the writes of the store (lock, lockOwed): a write reads
+	// the records, writes the store with mu released, then reads them
+	// again, and no other write runs in between.
+	gate  chan struct{}
 	mu    sync.Mutex
 	eps   map[string]*epRecord   // by key ("ep/...")
 	comps map[string]*compRecord // by key ("pc/...")
@@ -52,6 +58,9 @@ type persistence struct {
 	own bool
 	// retrying is the identity of the record RetryRestore restores.
 	retrying *epIdentity
+
+	// batchFault, set by a test, is the error of every batch.
+	batchFault error
 
 	// diverged counts the required writes the store refused for good.
 	diverged int
@@ -85,6 +94,84 @@ const defaultStoreTimeout = 10 * time.Second
 
 func (p *persistence) ctx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), p.timeout)
+}
+
+// lock takes the gate of the writes of the store, then mu. It is false,
+// with nothing taken, when another write held the gate for StoreTimeout:
+// the write is not made.
+func (p *persistence) lock() bool {
+	if !p.takeGate() {
+		return false
+	}
+	p.mu.Lock()
+	return true
+}
+
+// lockOwed takes mu, after the gate if it is free within StoreTimeout;
+// held tells whether it is. Without the gate the caller writes nothing
+// but what the store owes (requireLocked): Domain.Require keeps it until
+// it is written.
+func (p *persistence) lockOwed() (held bool) {
+	held = p.takeGate()
+	p.mu.Lock()
+	return held
+}
+
+// tryLock takes the gate and mu if the gate is free.
+func (p *persistence) tryLock() bool {
+	select {
+	case p.gate <- struct{}{}:
+		p.mu.Lock()
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *persistence) takeGate() bool {
+	select {
+	case p.gate <- struct{}{}:
+		return true
+	default:
+	}
+	t := time.NewTimer(p.timeout)
+	defer t.Stop()
+	select {
+	case p.gate <- struct{}{}:
+		return true
+	case <-t.C:
+		p.c.log.Warn("uafx: a write of the persistent ConnectionEndpoints store waited StoreTimeout for another one")
+		return false
+	}
+}
+
+// unlock releases what lock took.
+func (p *persistence) unlock() {
+	p.mu.Unlock()
+	<-p.gate
+}
+
+// unlockOwed releases what lockOwed took.
+func (p *persistence) unlockOwed(held bool) {
+	p.mu.Unlock()
+	if held {
+		<-p.gate
+	}
+}
+
+// outside runs f, a write of the Domain, with mu released and taken again
+// after it, also when the Store ends the goroutine: the readers do not wait
+// for the store (design §9.4). The gate stays held.
+func (p *persistence) outside(f func()) {
+	p.mu.Unlock()
+	defer p.mu.Lock()
+	f()
+}
+
+// apply is Domain.Apply outside mu.
+func (p *persistence) apply(ctx context.Context, b fxstore.Batch) (o fxstore.Outcome, err error) {
+	p.outside(func() { o, err = p.d.Apply(ctx, b) })
+	return o, err
 }
 
 // namespaces returns the NamespaceArray of the server.
@@ -355,6 +442,9 @@ func (s *staged) refresh() {
 
 // batch encodes what s stages.
 func (s *staged) batch() (fxstore.Batch, error) {
+	if s.p.batchFault != nil {
+		return fxstore.Batch{}, s.p.batchFault
+	}
 	b := fxstore.Batch{Puts: map[string][]byte{}}
 	for k, ok := range s.put {
 		if !ok {
@@ -679,7 +769,10 @@ func (x *call) persist() bool {
 			}
 		}
 	}
-	p.mu.Lock()
+	if !p.lock() {
+		x.failPersist(nil, ua.StatusBadResourceUnavailable)
+		return false
+	}
 	// Released with defer as well: the Store may end the goroutine in
 	// Apply, whose outcome is then unknown, as for an error of it: the call
 	// is rolled back, and the store is made to follow.
@@ -687,7 +780,7 @@ func (x *call) persist() bool {
 	var undo fxstore.Batch
 	unlock := func() {
 		locked = false
-		p.mu.Unlock()
+		p.unlock()
 	}
 	defer func() {
 		if applying {
@@ -696,7 +789,7 @@ func (x *call) persist() bool {
 			cancel()
 		}
 		if locked {
-			p.mu.Unlock()
+			p.unlock()
 		}
 	}()
 	s := p.begin()
@@ -761,7 +854,7 @@ func (x *call) persist() bool {
 	x.c.crashPoint("establish.before-commit")
 	ctx, cancel := p.ctx()
 	applying = true
-	o, err := p.d.Apply(ctx, b)
+	o, err := p.apply(ctx, b)
 	applying = false
 	cancel()
 	switch o {
@@ -816,6 +909,9 @@ func (x *call) failPersist(first *element, sc ua.StatusCode) {
 		if el.ep == nil || !el.ep.persistent {
 			continue
 		}
+		if first == nil {
+			first = el // nil: the first persistent endpoint
+		}
 		r := &el.res.ConnectionEndpointResult
 		switch {
 		case m&uafx.CreateConnectionEndpointCmd != 0:
@@ -840,14 +936,14 @@ func (x *call) uncommit() {
 	if p == nil || x.compensate == nil {
 		return
 	}
-	p.mu.Lock()
+	held := p.lockOwed()
 	ctx, cancel := p.ctx()
 	p.keepVersions(*x.compensate)
 	p.requireLocked(ctx, *x.compensate, "uafx: the records of a rolled back call are owed; the store is fenced until they are written")
 	cancel()
 	p.reload()
 	x.compensate = nil
-	p.mu.Unlock()
+	p.unlockOwed(held)
 	// The records are back with their ModificationTimes, and so are the
 	// endpoints' (Part 81 Table 74: Diagnostics and the store agree).
 	for e, old := range x.untouch {
@@ -870,7 +966,9 @@ func (c *Connections) closePersistent(e *endpoint, remove bool) ua.StatusCode {
 	pending := e.removePending
 	c.mu.Unlock()
 	if !pending {
-		p.mu.Lock()
+		if !p.lock() {
+			return ua.StatusBadResourceUnavailable
+		}
 		s := p.begin()
 		r, comps := p.recordOf(e, false, stateRemovePending)
 		if old := p.eps[r.key]; old != nil {
@@ -879,25 +977,25 @@ func (c *Connections) closePersistent(e *endpoint, remove bool) ua.StatusCode {
 		s.putEndpoint(r, comps)
 		b, err := s.batch()
 		if err != nil {
-			p.mu.Unlock()
+			p.unlock()
 			return ua.StatusBadInternalError
 		}
 		c.crashPoint("close.before-intent")
 		ctx, cancel := p.ctx()
-		o, err := p.d.Apply(ctx, b)
+		o, err := p.apply(ctx, b)
 		cancel()
 		switch o {
 		case fxstore.Committed:
 			p.reload()
 		case fxstore.NotCommitted:
-			p.mu.Unlock()
+			p.unlock()
 			c.log.Warn("uafx: CloseConnections: the removal was not committed", "endpoint", e.id, "error", err)
 			return ua.StatusBadResourceUnavailable
 		default:
 			unknown = true
 			c.log.Warn("uafx: CloseConnections: the outcome of the removal is unknown; it is completed anyway", "endpoint", e.id, "error", err)
 		}
-		p.mu.Unlock()
+		p.unlock()
 		c.mu.Lock()
 		e.removePending = true
 		c.mu.Unlock()
@@ -907,7 +1005,7 @@ func (c *Connections) closePersistent(e *endpoint, remove bool) ua.StatusCode {
 		return sc
 	}
 	c.crashPoint("close.after-runtime")
-	p.mu.Lock()
+	held := p.lockOwed()
 	s := p.begin()
 	key := c.keyOf(e.ac, e)
 	if s.eps[key] == nil {
@@ -924,7 +1022,7 @@ func (c *Connections) closePersistent(e *endpoint, remove bool) ua.StatusCode {
 		cancel()
 	}
 	p.reload()
-	p.mu.Unlock()
+	p.unlockOwed(held)
 	c.mu.Lock()
 	e.persistent, e.removePending = false, false
 	c.mu.Unlock()
@@ -951,7 +1049,9 @@ func (c *Connections) disablePersistent(e *endpoint) ua.StatusCode {
 		// close with Remove, or the next start, completes the removal.
 		return c.closeEndpoint(e, false)
 	}
-	p.mu.Lock()
+	if !p.lock() {
+		return ua.StatusBadResourceUnavailable
+	}
 	s := p.begin()
 	r, comps := p.recordOf(e, false, stateActive)
 	now := time.Now()
@@ -964,20 +1064,20 @@ func (c *Connections) disablePersistent(e *endpoint) ua.StatusCode {
 	s.putEndpoint(r, comps)
 	b, err := s.batch()
 	if err != nil {
-		p.mu.Unlock()
+		p.unlock()
 		return ua.StatusBadInternalError
 	}
 	unknown := false
 	if !b.Empty() {
 		c.crashPoint("disable.before-intent")
 		ctx, cancel := p.ctx()
-		o, err := p.d.Apply(ctx, b)
+		o, err := p.apply(ctx, b)
 		cancel()
 		switch o {
 		case fxstore.Committed:
 			p.reload()
 		case fxstore.NotCommitted:
-			p.mu.Unlock()
+			p.unlock()
 			c.log.Warn("uafx: CloseConnections: the disable was not committed", "endpoint", e.id, "error", err)
 			return ua.StatusBadResourceUnavailable
 		default:
@@ -989,7 +1089,7 @@ func (c *Connections) disablePersistent(e *endpoint) ua.StatusCode {
 			cancel()
 		}
 	}
-	p.mu.Unlock()
+	p.unlock()
 	if r.body.ModificationTime.Equal(now) {
 		c.touch(e, now)
 	}
@@ -1006,13 +1106,18 @@ func (c *Connections) disablePersistent(e *endpoint) ua.StatusCode {
 // settle runs one settling attempt of a fenced domain when it is due, with
 // a bounded backoff (design §3.3). The monitor calls it.
 func (p *persistence) settle(now time.Time) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	// A write in progress settles first; the next tick tries again.
+	if !p.tryLock() {
+		return
+	}
+	defer p.unlock()
 	if !p.d.Status().Fenced || now.Before(p.next) {
 		return
 	}
 	ctx, cancel := p.ctx()
-	ok, err := p.d.Settle(ctx)
+	var ok bool
+	var err error
+	p.outside(func() { ok, err = p.d.Settle(ctx) })
 	cancel()
 	if !ok && permanentStoreError(err) {
 		// A required write that can never commit was dropped: the
@@ -1040,7 +1145,9 @@ func (p *persistence) settle(now time.Time) {
 // the store diverges from the runtime (divergedLocked). The caller holds
 // p.mu.
 func (p *persistence) requireLocked(ctx context.Context, b fxstore.Batch, owed string, attrs ...any) {
-	o, err := p.d.Require(ctx, b)
+	var o fxstore.Outcome
+	var err error
+	p.outside(func() { o, err = p.d.Require(ctx, b) })
 	switch {
 	case o == fxstore.Committed:
 	case permanentStoreError(err):
@@ -1112,15 +1219,15 @@ func (c *Connections) Persistence() PersistenceStatus {
 	if p == nil {
 		return PersistenceStatus{}
 	}
+	var dur fxstore.Durability
+	if d, ok := c.opts.Store.(interface{ Durability() fxstore.Durability }); ok {
+		dur = d.Durability() // the application's code: with no lock held
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	st := PersistenceStatus{Enabled: true, Store: p.d.Status(), Restored: slices.Clone(p.restored),
+	return PersistenceStatus{Enabled: true, Store: p.d.Status(), Restored: slices.Clone(p.restored),
 		Records: len(p.eps), Quarantined: len(p.quar), Diverged: p.diverged,
-		StoredVariables: len(p.vars), StoredNotApplied: len(p.notApplied)}
-	if d, ok := c.opts.Store.(interface{ Durability() fxstore.Durability }); ok {
-		st.Durability = d.Durability()
-	}
-	return st
+		StoredVariables: len(p.vars), StoredNotApplied: len(p.notApplied), Durability: dur}
 }
 
 // touch sets the ModificationTime of e.

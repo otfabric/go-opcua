@@ -21,8 +21,8 @@ func LogEvent(c *ConnectionManager, e fxcm.Event) { c.followEvent(e) }
 // SetPubSubOps replaces the runtime operations that close ConnectionEndpoints;
 // a nil function keeps the current one.
 func SetPubSubOps(c *Connections, disable, removeReader, removeWriter func(pubsub.ComponentID) error) {
-	c.call.Lock()
-	defer c.call.Unlock()
+	c.call <- struct{}{}
+	defer c.unlockCall()
 	if disable != nil {
 		c.ops.disable = disable
 	}
@@ -36,8 +36,8 @@ func SetPubSubOps(c *Connections, disable, removeReader, removeWriter func(pubsu
 
 // RuntimeOps returns the runtime operations that close ConnectionEndpoints.
 func RuntimeOps(c *Connections) (disable, removeReader, removeWriter func(pubsub.ComponentID) error) {
-	c.call.Lock()
-	defer c.call.Unlock()
+	c.call <- struct{}{}
+	defer c.unlockCall()
 	return c.ops.disable, c.ops.removeReader, c.ops.removeWriter
 }
 
@@ -146,8 +146,8 @@ func CMSessionEnded(c *ConnectionManager, s *server.Session) { cmGuard{c}.Sessio
 // PubSubConnections and PublishedDataSets an EstablishConnections call
 // created (prune); a nil function keeps the current one.
 func SetPruneOps(c *Connections, removeGroup, removeConnection, removePDS func(pubsub.ComponentID) error) {
-	c.call.Lock()
-	defer c.call.Unlock()
+	c.call <- struct{}{}
+	defer c.unlockCall()
 	if removeGroup != nil {
 		c.ops.removeGroup = removeGroup
 	}
@@ -326,4 +326,27 @@ func BuildSet(cm *ConnectionManager, name string, c, v *uafx.ConnectionConfigura
 func UndoAt(c *Connections, path string, fn func(*pubsub.PubSub, pubsub.ComponentID) error) error {
 	_, err := c.undoAt(path, fn)
 	return err
+}
+
+// HoldCall takes the lock of the connection Methods until release is called.
+func HoldCall(c *Connections) (release func()) {
+	c.call <- struct{}{}
+	return c.unlockCall
+}
+
+// HoldStoreWrite takes the gate of the writes of the store until release
+// is called.
+func HoldStoreWrite(c *Connections) (release func()) {
+	c.pers.gate <- struct{}{}
+	return func() { <-c.pers.gate }
+}
+
+// LockCall is the wait of a Method for the lock of the connection Methods.
+func LockCall(ctx context.Context, c *Connections) ua.StatusCode { return c.lockCall(ctx) }
+
+// SetBatchFault makes every batch of the records fail with err; nil ends it.
+func SetBatchFault(c *Connections, err error) {
+	c.pers.mu.Lock()
+	c.pers.batchFault = err
+	c.pers.mu.Unlock()
 }

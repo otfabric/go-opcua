@@ -665,8 +665,26 @@ func (g lockGuard) SessionEnded(sess *server.Session) {
 	if sid == nil {
 		return
 	}
-	c.call.Lock()
-	defer c.call.Unlock()
+	if !c.tryCall() {
+		// The end of the session does not wait for the call: its Locks
+		// go once the call returned.
+		go func() {
+			select {
+			case c.call <- struct{}{}:
+				defer c.unlockCall()
+				c.sessionEndedLocked(sid)
+			case <-c.stop:
+			}
+		}()
+		return
+	}
+	defer c.unlockCall()
+	c.sessionEndedLocked(sid)
+}
+
+// sessionEndedLocked releases the Locks of the session sid; the caller
+// holds c.call.
+func (c *Connections) sessionEndedLocked(sid *ua.NodeID) {
 	var changed []*itemLock
 	c.ctl.mu.Lock()
 	for _, l := range c.ctl.locks {
@@ -790,8 +808,11 @@ func (c *Connections) showLock(ls ...*itemLock) {
 // EstablishControlCmd does not time out before the ReassignControlCmd of
 // the same call, however short the MaxInactiveLockTime.
 func (c *Connections) tickLocks() {
-	c.call.Lock()
-	defer c.call.Unlock()
+	// A call in progress: the next tick renews and releases, after it.
+	if !c.tryCall() {
+		return
+	}
+	defer c.unlockCall()
 	now := c.now()
 	var changed []*itemLock
 	c.ctl.mu.Lock()
@@ -818,8 +839,10 @@ func (c *Connections) tickLocks() {
 // (0 is OK), and shows the Lock.
 func (c *Connections) lockHandler(l *itemLock, f func(ctx context.Context, l *itemLock) (int32, ua.StatusCode)) func(ctx context.Context) (int32, ua.StatusCode) {
 	return func(ctx context.Context) (int32, ua.StatusCode) {
-		c.call.Lock()
-		defer c.call.Unlock()
+		if sc := c.lockCall(ctx); sc != ua.StatusOK {
+			return 0, sc
+		}
+		defer c.unlockCall()
 		st, sc := f(ctx, l)
 		if sc == ua.StatusOK {
 			c.showLock(l)
@@ -917,8 +940,10 @@ func (c *Connections) breakLock(ctx context.Context, l *itemLock) (int32, ua.Sta
 // groupHandler serves a Method of the ControlGroup g with f.
 func (c *Connections) groupHandler(g *controlGroup, f func(ctx context.Context, g *controlGroup, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode)) server.MethodHandler {
 	return func(ctx context.Context, _, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
-		c.call.Lock()
-		defer c.call.Unlock()
+		if sc := c.lockCall(ctx); sc != ua.StatusOK {
+			return nil, sc
+		}
+		defer c.unlockCall()
 		return f(ctx, g, args)
 	}
 }

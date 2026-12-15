@@ -12,6 +12,8 @@ in minor releases, and most have no option to restore the behaviour before.
 | Change | What to do |
 |---|---|
 | uafx/fxstore: a `Domain` write that waits for another one whose `Store.Apply` runs ends its wait with its context, and after `DomainOptions.Wait` (default 10 s) with `ErrBusy` (not committed) instead of waiting without bound; a `Require` that ends its wait is owed (`ErrFenced`) | Repeat an `Apply`; run `Settle` after a `Require` that returns `ErrFenced`, as before |
+| uafx/fxserver: a connection Method (EstablishConnections, CloseConnections, the storage, Lock and ControlGroup Methods) waits for another one at most the new `ConnectionOptions.CallWait` (default 10 s): `Bad_ServerTooBusy`, or `Bad_Timeout` when its context ends; `RetryRestore` and `Discard` return `ErrBusy` or the context's error; `Connections.Close` waits `CallWait`, then returns `ErrBusy` | Repeat the call; after a `Close` that returns `ErrBusy`, close the Store only once the call in progress returned |
+| uafx/fxserver: a write of the store waits for another one at most `StoreTimeout`, then is not made (`Bad_ResourceUnavailable`); the readers (`Persistence`, the reservation of PubSub identifiers) no longer wait for the store | Repeat the call |
 
 ## To v1.91.0
 

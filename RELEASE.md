@@ -22,13 +22,37 @@
     is checked against the Limits when it is written.
   - A Store that writes its own domain from its `Apply` gets `ErrBusy`
     after `DomainOptions.Wait`; before, it deadlocked.
+- uafx/fxserver: the connection Methods and the store of the persistent
+  ConnectionEndpoints no longer hold a lock without bound while the store
+  runs.
+  - EstablishConnections, CloseConnections and the storage, Lock and
+    ControlGroup Methods wait for another one in progress at most the new
+    `ConnectionOptions.CallWait` (default 10 s), with `Bad_ServerTooBusy`,
+    or until their context ends, with `Bad_Timeout`. `RetryRestore` and
+    `Discard` return the new `ErrBusy` or the context's error. Before,
+    they waited without bound.
+  - The monitor (CleanupTimeout, Lock renewal, settling) does not wait for
+    a call in progress: it acts on its next round. The end of a session
+    releases its Locks once the call in progress returned, without holding
+    up the server.
+  - `Connections.Close` waits for a call in progress at most `CallWait`,
+    then goes on and returns `ErrBusy`: that call may write the Store
+    until it returns.
+  - The writes of the store are ordered by a gate whose wait is bounded by
+    `StoreTimeout`: a write that waits longer is not made
+    (`Bad_ResourceUnavailable`), and what the store owes (a rollback, a
+    deletion, a PubSub change that stands) is still kept as owed. The lock
+    the readers take (`Persistence`, the PubSub identifier reservation,
+    the reserved NodeIds) is not held while the store runs.
+  - `Persistence` calls `Durability` of the Store with no lock held.
   - `State`, `Status` and `Schema` read the snapshot, as before.
 
   See [upgrading](docs/upgrading.md#to-v1920).
 
 ### Tests
 
-- `TestDomainWriteWithoutLock` (`uafx/fxstore`).
+- `TestDomainWriteWithoutLock` (`uafx/fxstore`); `TestCallWait`,
+  `TestCallWaitMonitor`, `TestStoreWriteWait` (`uafx/fxserver`).
 
 ---
 

@@ -46,8 +46,8 @@ func (p *persistence) PubSubConfigurationChanged(ch *server.PubSubChange) (err e
 		}
 	}()
 	added := addedComponents(ch.Before, ch.After)
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	held := p.lockOwed()
+	defer p.unlockOwed(held)
 	if !ch.Revert {
 		if sc := p.checkAdditionsLocked(added); sc != ua.StatusOK {
 			return sc
@@ -71,7 +71,12 @@ func (p *persistence) PubSubConfigurationChanged(ch *server.PubSubChange) (err e
 	}
 	ctx, cancel := p.ctx()
 	defer cancel()
-	o, err := p.d.Apply(ctx, b)
+	// Without the gate (another write held it for StoreTimeout) the
+	// change is not committed: refused, or owed where it must stand.
+	o, err := fxstore.NotCommitted, error(fxstore.ErrBusy)
+	if held {
+		o, err = p.apply(ctx, b)
+	}
 	switch {
 	case o == fxstore.Committed:
 		p.reload()

@@ -46,8 +46,10 @@ func (c *Connections) closeCall(ctx context.Context, ac *automationComponent, ar
 		return nil, sc
 	}
 	nodes, remove := in.ConnectionEndpoints, in.Remove
-	c.call.Lock()
-	defer c.call.Unlock()
+	if sc := c.lockCall(ctx); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer c.unlockCall()
 	if c.closed.Load() {
 		// Connections.Close ran: nothing is closed. Table 23 of Part 81
 		// lists Uncertain only, for errors of single Connections; this

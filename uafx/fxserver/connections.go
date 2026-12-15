@@ -130,6 +130,14 @@ type ConnectionOptions struct {
 	// ChangePubSubConfiguration) and the connection Methods for up to
 	// StoreTimeout each.
 	StoreTimeout time.Duration
+	// CallWait bounds how long EstablishConnections, CloseConnections, the
+	// storage Methods, RetryRestore, Discard and Close wait for another of
+	// them in progress; 0 is 10 s. Then the Methods return
+	// Bad_ServerTooBusy, RetryRestore and Discard ErrBusy, and Close goes
+	// on without it (and returns ErrBusy). The context of a Method ends its
+	// wait earlier (Bad_Timeout). The monitor and the end of a session do
+	// not wait: they act once the call in progress returned.
+	CallWait time.Duration
 	// StrictNotPersisted enforces the persisted check of
 	// SetCommunicationConfigurationCmd for non-persistent endpoints (Part 81
 	// §6.2.4.3.9.2): their DataSetReader or DataSetWriter needs
@@ -200,8 +208,10 @@ type Connections struct {
 	log  *callback.Logger
 
 	// call serializes EstablishConnections and CloseConnections, which Part
-	// 81 makes atomic (§6.2.4.3.9.1, §6.2.4.3.10.1, §6.2.5.2).
-	call sync.Mutex
+	// 81 makes atomic (§6.2.4.3.9.1, §6.2.4.3.10.1, §6.2.5.2): a gate
+	// whose wait is bounded (lockCall), since a call holds it while the
+	// store runs.
+	call chan struct{}
 	// closed: Close ran; the Methods that write the store are refused.
 	// Set with call held.
 	closed atomic.Bool
@@ -304,8 +314,11 @@ func EnableConnections(srv *server.Server, ns Namespaces, opts ConnectionOptions
 	if opts.Interval <= 0 {
 		opts.Interval = 100 * time.Millisecond
 	}
+	if opts.CallWait <= 0 {
+		opts.CallWait = defaultCallWait
+	}
 	c := &Connections{srv: srv, ns: ns, opts: opts, log: callback.NewLogger(opts.Logger), endpoints: map[string]*endpoint{},
-		stop: make(chan struct{}), done: make(chan struct{})}
+		stop: make(chan struct{}), done: make(chan struct{}), call: make(chan struct{}, 1)}
 	if c.log == nil {
 		c.log = callback.DefaultLogger()
 	}
@@ -528,17 +541,25 @@ const fxRootID = 71
 // RetryRestore and Discard return an error: nothing writes the Store
 // afterwards. It writes the records of the logs that are not in their Store
 // (LogOptions.Store) yet, if the Store takes them; a record added afterwards
-// is in memory only. A call that runs when Close starts finishes first. The
-// application owns the Store and closes it after Close returns.
+// is in memory only. A call that runs when Close starts finishes first, if
+// it does within CallWait; otherwise Close goes on and returns ErrBusy: the
+// call may still write the Store until it returns. The application owns
+// the Store and closes it after Close returns.
 func (c *Connections) Close() error {
+	var err error
 	c.once.Do(func() {
 		close(c.stop)
 		<-c.done
 		// After the calls that run: the monitor is gone, so taking call
 		// cannot wait on it.
-		c.call.Lock()
+		held := c.waitCall(context.Background()) == nil
 		c.closed.Store(true)
-		c.call.Unlock()
+		if held {
+			c.unlockCall()
+		} else {
+			err = fmt.Errorf("%w: Close did not wait for it", ErrBusy)
+			c.log.Warn("uafx: Close: a call of the connection Methods is still in progress", "wait", c.opts.CallWait)
+		}
 		if c.pers != nil {
 			c.srv.SetPubSubConfigurationHook(nil)
 		}
@@ -548,8 +569,62 @@ func (c *Connections) Close() error {
 		c.logs.close()
 	})
 	<-c.done
-	return nil
+	return err
 }
+
+// defaultCallWait is the ConnectionOptions.CallWait of 0.
+const defaultCallWait = 10 * time.Second
+
+// ErrBusy is the error of RetryRestore, Discard and Close when another
+// call of the connection Methods did not end within
+// ConnectionOptions.CallWait.
+var ErrBusy = errors.New("fxserver: another call of the connection Methods is in progress")
+
+// waitCall takes call: it waits until ctx ends, with its error, and at most
+// CallWait, with ErrBusy.
+func (c *Connections) waitCall(ctx context.Context) error {
+	select {
+	case c.call <- struct{}{}:
+		return nil
+	default:
+	}
+	t := time.NewTimer(c.opts.CallWait)
+	defer t.Stop()
+	select {
+	case c.call <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return ErrBusy
+	}
+}
+
+// lockCall is waitCall for a Method: Bad_Timeout when its context ended,
+// Bad_ServerTooBusy after CallWait.
+func (c *Connections) lockCall(ctx context.Context) ua.StatusCode {
+	switch err := c.waitCall(ctx); {
+	case err == nil:
+		return ua.StatusOK
+	case errors.Is(err, ErrBusy):
+		return ua.StatusBadServerTooBusy
+	default:
+		return ua.StatusBadTimeout
+	}
+}
+
+// tryCall takes call if it is free.
+func (c *Connections) tryCall() bool {
+	select {
+	case c.call <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+// unlockCall releases call.
+func (c *Connections) unlockCall() { <-c.call }
 
 // Endpoints returns the NodeIds of the ConnectionEndpoints the connections
 // manage.

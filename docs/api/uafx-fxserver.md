@@ -49,6 +49,12 @@ The Severities of the LogRecords the library makes, in the ranges of OPC 10000-2
 ## Variables
 
 ```go
+var ErrBusy = errors.New("fxserver: another call of the connection Methods is in progress")
+```
+
+ErrBusy is the error of RetryRestore, Discard and Close when another call of the connection Methods did not end within ConnectionOptions.CallWait.
+
+```go
 var ErrConnectionManager = errors.New("fxserver: ConnectionManager")
 ```
 
@@ -388,6 +394,14 @@ type ConnectionOptions struct {
 	// ChangePubSubConfiguration) and the connection Methods for up to
 	// StoreTimeout each.
 	StoreTimeout time.Duration
+	// CallWait bounds how long EstablishConnections, CloseConnections, the
+	// storage Methods, RetryRestore, Discard and Close wait for another of
+	// them in progress; 0 is 10 s. Then the Methods return
+	// Bad_ServerTooBusy, RetryRestore and Discard ErrBusy, and Close goes
+	// on without it (and returns ErrBusy). The context of a Method ends its
+	// wait earlier (Bad_Timeout). The monitor and the end of a session do
+	// not wait: they act once the call in progress returned.
+	CallWait time.Duration
 	// StrictNotPersisted enforces the persisted check of
 	// SetCommunicationConfigurationCmd for non-persistent endpoints (Part 81
 	// §6.2.4.3.9.2): their DataSetReader or DataSetWriter needs
@@ -444,7 +458,9 @@ ConnectionOptions configure [EnableConnections](#func-enableconnections).
 type Connections struct {
 
 	// call serializes EstablishConnections and CloseConnections, which Part
-	// 81 makes atomic (§6.2.4.3.9.1, §6.2.4.3.10.1, §6.2.5.2).
+	// 81 makes atomic (§6.2.4.3.9.1, §6.2.4.3.10.1, §6.2.5.2): a gate
+	// whose wait is bounded (lockCall), since a call holds it while the
+	// store runs.
 
 	// closed: Close ran; the Methods that write the store are refused.
 	// Set with call held.
@@ -513,7 +529,7 @@ Call it before the server starts; Close stops the Status updates.
 func (c *Connections) Close() error
 ```
 
-Close stops the Status updates, the CleanupTimeout of the endpoints and the settling of the store, and removes the PubSub configuration hook. The Methods stay registered, but once Close returns EstablishConnections and CloseConnections fail with Bad\_InvalidState (Part 81 Table 9: the AutomationComponent cannot process them in its current state), and RetryRestore and Discard return an error: nothing writes the Store afterwards. It writes the records of the logs that are not in their Store (LogOptions.Store) yet, if the Store takes them; a record added afterwards is in memory only. A call that runs when Close starts finishes first. The application owns the Store and closes it after Close returns.
+Close stops the Status updates, the CleanupTimeout of the endpoints and the settling of the store, and removes the PubSub configuration hook. The Methods stay registered, but once Close returns EstablishConnections and CloseConnections fail with Bad\_InvalidState (Part 81 Table 9: the AutomationComponent cannot process them in its current state), and RetryRestore and Discard return an error: nothing writes the Store afterwards. It writes the records of the logs that are not in their Store (LogOptions.Store) yet, if the Store takes them; a record added afterwards is in memory only. A call that runs when Close starts finishes first, if it does within CallWait; otherwise Close goes on and returns ErrBusy: the call may still write the Store until it returns. The application owns the Store and closes it after Close returns.
 
 #### func (Connections) Discard
 

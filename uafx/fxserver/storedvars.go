@@ -192,8 +192,10 @@ func (c *Connections) storedHandler(fe *ua.NodeID, name string) server.MethodHan
 		}
 		// Ordered with the connection Methods, which write the store too,
 		// and with Close: nothing writes the store after it.
-		c.call.Lock()
-		defer c.call.Unlock()
+		if sc := c.lockCall(ctx); sc != ua.StatusOK {
+			return nil, sc
+		}
+		defer c.unlockCall()
 		if c.closed.Load() {
 			return nil, ua.StatusBadInvalidState
 		}
@@ -278,9 +280,11 @@ func (c *Connections) storeLocked(ctx context.Context, fe *ua.NodeID, nodes []*u
 		stored = append(stored, i)
 	}
 	if len(puts) > 0 {
-		p.mu.Lock()
-		sc := p.writeStoredLocked(fxstore.Batch{Puts: puts}, "SetStoredVariables")
-		p.mu.Unlock()
+		sc := ua.StatusBadResourceUnavailable
+		if p.lock() {
+			sc = p.writeStoredLocked(fxstore.Batch{Puts: puts}, "SetStoredVariables")
+			p.unlock()
+		}
 		switch sc {
 		case ua.StatusOK:
 		case ua.StatusBadResourceUnavailable:
@@ -316,8 +320,10 @@ func (c *Connections) clearLocked(ctx context.Context, fe *ua.NodeID, nodes []*u
 			mayWrite[i] = c.srv.CheckWriteValue(ctx, n)
 		}
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	if !p.lock() {
+		return nil, ua.StatusBadResourceUnavailable
+	}
+	defer p.unlock()
 	var dels []string
 	for i, n := range nodes {
 		switch {
@@ -355,7 +361,7 @@ func (c *Connections) clearLocked(ctx context.Context, fe *ua.NodeID, nodes []*u
 // did not commit, Bad_InternalError when its outcome is unknown (decision
 // C3-D13). Then nothing changed: a write with an unknown outcome is undone
 // once it is settled (the undo is owed, design §3.3). The caller holds
-// p.mu.
+// p.lock.
 func (p *persistence) writeStoredLocked(b fxstore.Batch, op string) ua.StatusCode {
 	st := p.d.State()
 	changed := append(sortedKeys(b.Puts), b.Deletes...)
@@ -370,7 +376,7 @@ func (p *persistence) writeStoredLocked(b fxstore.Batch, op string) ua.StatusCod
 	undo := p.undo(b)
 	p.c.crashPoint("stored.before-commit")
 	ctx, cancel := p.ctx()
-	o, err := p.d.Apply(ctx, b)
+	o, err := p.apply(ctx, b)
 	cancel()
 	switch o {
 	case fxstore.Committed:

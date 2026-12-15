@@ -293,8 +293,11 @@ func (c *Connections) expireDue() {
 	if hook != nil {
 		hook()
 	}
-	c.call.Lock()
-	defer c.call.Unlock()
+	// A call in progress: the next tick decides, after it.
+	if !c.tryCall() {
+		return
+	}
+	defer c.unlockCall()
 	// due reads the endpoints again: one a call removed is not there.
 	for _, e := range c.due(time.Now()) {
 		if c.derive(e) == uafx.ConnectionEndpointOperational {

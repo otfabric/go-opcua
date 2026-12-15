@@ -169,7 +169,7 @@ func (c *Connections) openPersistence() error {
 	if err := c.srv.BuildPubSubModel(); err != nil {
 		return fmt.Errorf("%w: %w", ErrConnections, err)
 	}
-	p := &persistence{c: c, d: d, strict: c.opts.StrictNotPersisted, timeout: timeout,
+	p := &persistence{c: c, d: d, strict: c.opts.StrictNotPersisted, timeout: timeout, gate: make(chan struct{}, 1),
 		quar: map[string]*quarantined{}, nodes: map[string]bool{}}
 	if b := rekeyed(d.State()); !b.Empty() {
 		if o, err := d.Apply(ctx, b); o != fxstore.Committed {
@@ -374,7 +374,7 @@ func validHash(h string) bool {
 func (c *Connections) restoreAll() {
 	p := c.pers
 	p.restoreVersions()
-	p.mu.Lock()
+	held := p.lockOwed()
 	// Removals first: a RemovePending record is never restored.
 	s := p.begin()
 	for _, k := range sortedKeys(p.eps) {
@@ -384,7 +384,11 @@ func (c *Connections) restoreAll() {
 	}
 	if b, err := s.batch(); err == nil && !b.Empty() {
 		ctx, cancel := p.ctx()
-		if o, err := p.d.Apply(ctx, b); o == fxstore.Committed {
+		o, err := fxstore.NotCommitted, error(fxstore.ErrBusy)
+		if held {
+			o, err = p.apply(ctx, b)
+		}
+		if o == fxstore.Committed {
 			p.reload()
 		} else {
 			c.log.Warn("uafx: the completion of the removal of persistent ConnectionEndpoints is not committed; the next start completes it", "error", err)
@@ -398,7 +402,7 @@ func (c *Connections) restoreAll() {
 		}
 	}
 	comps := p.comps
-	p.mu.Unlock()
+	p.unlockOwed(held)
 	for _, r := range todo {
 		e, retry, err := c.restoreOne(r, comps)
 		if err != nil {
@@ -432,16 +436,16 @@ func sortedKeys[V any](m map[string]V) []string {
 // the record stays where it is and is quarantined in memory).
 func (c *Connections) quarantine(r *epRecord, reason string, retryable bool) {
 	p := c.pers
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	held := p.lockOwed()
+	defer p.unlockOwed(held)
 	v := p.d.State()[r.key]
 	q := &quarantined{key: r.key, value: v, id: r.id, reason: reason, retryable: retryable,
 		nodes: qualifiedNodes(r.id), fe: qualified(r.id.FunctionalEntity, r.id.Namespaces)}
 	qk := "q/" + strings.TrimPrefix(r.key, "ep/")
 	enc, err := ua.Encode(&qRecord{Key: r.key, Reason: reason, Retryable: retryable, Value: v})
-	if err == nil {
+	if err == nil && held {
 		ctx, cancel := p.ctx()
-		o, _ := p.d.Apply(ctx, fxstore.Batch{Puts: map[string][]byte{qk: appendPart(nil, enc)}, Deletes: []string{r.key}})
+		o, _ := p.apply(ctx, fxstore.Batch{Puts: map[string][]byte{qk: appendPart(nil, enc)}, Deletes: []string{r.key}})
 		cancel()
 		if o == fxstore.Committed {
 			q.key = qk
@@ -855,8 +859,10 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 	if p == nil {
 		return fmt.Errorf("%w: no store", ErrQuarantine)
 	}
-	c.call.Lock()
-	defer c.call.Unlock()
+	if err := c.waitCall(ctx); err != nil {
+		return fmt.Errorf("%w: %w", ErrQuarantine, err)
+	}
+	defer c.unlockCall()
 	if c.closed.Load() {
 		return fmt.Errorf("%w: the connections are closed", ErrQuarantine)
 	}
@@ -911,14 +917,17 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 		p.mu.Unlock()
 		return fmt.Errorf("%w: %w", ErrQuarantine, err)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	held := p.lockOwed()
+	defer p.unlockOwed(held)
 	b := fxstore.Batch{Puts: map[string][]byte{key: q.value}}
 	if id != key {
 		b.Deletes = []string{id}
 	}
 	actx, cancel := context.WithTimeout(ctx, p.timeout)
-	o, err := p.d.Apply(actx, b)
+	o, err := fxstore.NotCommitted, error(fxstore.ErrBusy)
+	if held {
+		o, err = p.apply(actx, b)
+	}
 	cancel()
 	if o != fxstore.Committed {
 		p.quar[id] = q
@@ -992,13 +1001,17 @@ func (c *Connections) Discard(ctx context.Context, id string) error {
 		return fmt.Errorf("%w: no store", ErrQuarantine)
 	}
 	// call orders Discard with Close: nothing writes the store after it.
-	c.call.Lock()
-	defer c.call.Unlock()
+	if err := c.waitCall(ctx); err != nil {
+		return fmt.Errorf("%w: %w", ErrQuarantine, err)
+	}
+	defer c.unlockCall()
 	if c.closed.Load() {
 		return fmt.Errorf("%w: the connections are closed", ErrQuarantine)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	if !p.lock() {
+		return fmt.Errorf("%w: %w", ErrQuarantine, fxstore.ErrBusy)
+	}
+	defer p.unlock()
 	q := p.quar[id]
 	if q == nil && p.notApplied[id].ID == "" {
 		return fmt.Errorf("%w: no quarantined record %q", ErrQuarantine, id)
@@ -1020,7 +1033,7 @@ func (c *Connections) Discard(ctx context.Context, id string) error {
 	b.Deletes = append(b.Deletes, id)
 	actx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
-	if o, err := p.d.Apply(actx, b); o != fxstore.Committed {
+	if o, err := p.apply(actx, b); o != fxstore.Committed {
 		return fmt.Errorf("%w: the deletion was not committed: %w", ErrQuarantine, err)
 	}
 	delete(p.quar, id)

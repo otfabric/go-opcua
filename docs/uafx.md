@@ -894,7 +894,15 @@ not follow the runtime until a later write or a restart replaces them.
 The application owns the Store and closes it after `Connections.Close`
 returns. Store calls use their own context bounded by `StoreTimeout`, not
 the Method's; a slow store holds up PubSub configuration changes and the
-connection Methods for up to `StoreTimeout` each. After `Close` the
+connection Methods for up to `StoreTimeout` each. No lock that a reader
+(`Persistence`, the PubSub identifier reservation) takes is held while the
+store runs. A write that waits `StoreTimeout` for another one is not made
+(`Bad_ResourceUnavailable`; what the store owes is still kept). A
+connection Method waits for another one in progress at most `CallWait`
+(10 s) or until its context ends (`Bad_ServerTooBusy`, `Bad_Timeout`;
+`RetryRestore` and `Discard` return `ErrBusy` or the context's error); the
+monitor and the end of a session do not wait for it, and `Close` waits
+`CallWait`, then goes on and returns `ErrBusy`. After `Close` the
 Methods stay registered, but EstablishConnections and CloseConnections are
 `Bad_InvalidState` and `RetryRestore` and `Discard` fail: nothing writes
 the store, and a PubSub change made after Close is not recorded. `FileStore` reports

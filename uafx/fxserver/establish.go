@@ -71,8 +71,10 @@ func (c *Connections) establish(ctx context.Context, ac *automationComponent, ar
 	if sc := c.checkArguments(ctx, req); sc != ua.StatusOK {
 		return nil, sc
 	}
-	c.call.Lock()
-	defer c.call.Unlock()
+	if sc := c.lockCall(ctx); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer c.unlockCall()
 	if c.closed.Load() {
 		// Connections.Close ran: the AutomationComponent cannot process
 		// the call in its current state (Part 81 Table 9).
