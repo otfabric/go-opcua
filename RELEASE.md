@@ -1,5 +1,45 @@
 # go-opcua Releases
 
+## v1.90.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.89.0
+
+### Breaking
+
+- server: the waits for the PubSub transaction are bounded, the third part
+  of WS6b ([design](docs/design/callback-isolation.md) §9.4).
+  - A change or check of the PubSub configuration that finds another one in
+    progress, writing the `PubSubConfigurationStore` or in its hook, waits
+    at most `WithStoreWait` (default 10 s), then fails with
+    `server.ErrStoreBusy` and changes nothing: `ChangePubSubConfiguration`,
+    `ChangePubSubConfigurationThen` (its `then` is not called),
+    `UndoPubSubConfiguration`, `UpdatePubSubConfiguration`,
+    `PersistPubSubConfiguration`, `HoldPubSubConfiguration`,
+    `CheckPubSubConfigurationChange` and `PubSubConfigurationUpdate.Revert`.
+    Over the wire the configuration Methods of Part 14 §9.1.3, ReserveIds
+    and CloseAndUpdate of the PubSubConfiguration file, and the changes of
+    the SecurityGroups and push targets, fail with Bad_ServerTooBusy; an
+    ended context still gives Bad_Timeout. Before, they waited without
+    bound.
+  - The transaction stays held across the store, as the fence of the
+    configuration: the server undoes a change the store refuses, which a
+    change made in between would prevent. The design records why.
+  - The note of a change made by the Methods of the Security Key Service,
+    and the release of `HoldPubSubConfiguration`, are made in the
+    background when the transaction is busy for longer than
+    `WithStoreWait`.
+  - `Close` no longer waits without bound for a write of the store in the
+    background (the settle loop): it waits at most `WithStoreWait`.
+
+  See [upgrading](docs/upgrading.md#to-v1900).
+
+### Tests
+
+- `TestPubSubStoreBusy`, `TestPubSubCloseStoreBusy` (`server`).
+
+---
+
 ## v1.89.0
 
 **Date:** 2026-12-15

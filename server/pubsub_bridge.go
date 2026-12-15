@@ -109,7 +109,9 @@ func (u *PubSubConfigurationUpdate) RevertMoves() ([]PubSubComponentMove, error)
 		return nil, nil
 	}
 	f := u.f
-	f.m.s.ps.txn.hold()
+	if err := f.m.s.beginPubSub(context.Background()); err != nil {
+		return nil, err
+	}
 	defer f.m.s.ps.txn.end()
 	defer f.m.s.beginPubSubChange()()
 	if u.before == nil {
@@ -206,7 +208,9 @@ func (s *Server) changePubSub(fn func(rt *pubsub.PubSub) error, then func(rt *pu
 	if rt == nil {
 		return ua.StatusBadNotSupported
 	}
-	s.ps.txn.hold()
+	if err := s.beginPubSub(context.Background()); err != nil {
+		return err // then is not called: nothing was changed
+	}
 	defer s.ps.txn.end()
 	err := s.changeLocked(rt, fn, undo)
 	if then != nil {
@@ -612,8 +616,8 @@ func (s *Server) UpdatePubSubConfiguration(ctx context.Context, cfg *ua.PubSubCo
 	if len(refs) == 0 {
 		return nil, ua.StatusBadNothingToDo
 	}
-	if f.m.s.ps.txn.begin(ctx) != nil {
-		return nil, ua.StatusBadTimeout
+	if sc := f.m.s.beginPubSubCall(ctx); sc != ua.StatusOK {
+		return nil, sc
 	}
 	defer f.m.s.ps.txn.end()
 	return f.applyLocked(ctx, cfg, requireCompleteUpdate, refs, false)

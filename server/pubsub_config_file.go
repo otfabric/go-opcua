@@ -304,8 +304,8 @@ func (f *configFile) reserve(ctx context.Context, profile string, ng, nw uint16)
 	if sess == nil {
 		return nil, ua.StatusBadSessionIDInvalid
 	}
-	if f.m.s.ps.txn.begin(ctx) != nil {
-		return nil, ua.StatusBadTimeout
+	if sc := f.m.s.beginPubSubCall(ctx); sc != ua.StatusOK {
+		return nil, sc
 	}
 	defer f.m.s.ps.txn.end()
 	cfg := f.m.rt.Configuration()
@@ -456,8 +456,8 @@ func (f *configFile) releaseUsedLocked(conns []*ua.PubSubConnectionDataType) {
 
 func (f *configFile) closeAndUpdate(ctx context.Context, _ *ua.NodeID, args []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 	defer f.m.s.ps.sks.Load().limitLog()() // after the locks
-	if f.m.s.ps.txn.begin(ctx) != nil {
-		return nil, ua.StatusBadTimeout
+	if sc := f.m.s.beginPubSubCall(ctx); sc != ua.StatusOK {
+		return nil, sc
 	}
 	defer f.m.s.ps.txn.end()
 

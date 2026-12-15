@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.90.0
+
+| Change | What to do |
+|---|---|
+| server: a change or check of the PubSub configuration waits for another that holds the PubSub transaction (its store write, its hook) at most `WithStoreWait` (default 10 s), then fails with `server.ErrStoreBusy` (Bad_ServerTooBusy over the wire, where an ended context still gives Bad_Timeout) instead of waiting without bound | Repeat the change, or raise `WithStoreWait` for a store that writes for longer |
+| server: `Close` waits for a write of the PubSub store in the background at most `WithStoreWait` | None |
+
 ## To v1.89.0
 
 | Change | What to do |

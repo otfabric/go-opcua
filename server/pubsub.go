@@ -93,10 +93,12 @@ type pubsubState struct {
 	// runtime starts.
 	reserved map[[2]string]storedVersion
 	settling atomic.Pointer[timerStop]
-	// closed: nothing is written in the background any more, which holds
-	// background.
+	// closed: nothing is written in the background any more. background,
+	// a gate of capacity 1, is held by a write in the background
+	// (backgroundWrite), which checks closed in it; closePubSub waits for it
+	// at most WithStoreWait: the store is called with no lock.
 	closed     atomic.Bool
-	background sync.Mutex
+	background chan struct{}
 
 	evMu   sync.Mutex
 	evSubs map[*pubsubEventSub]struct{}
@@ -224,6 +226,7 @@ func (s *Server) PubSub() *pubsub.PubSub {
 		if k := s.cfg.keyCredentials; k != nil {
 			opts = append(opts, pubsub.WithKeyCredentials(s.KeyCredentials))
 		}
+		s.ps.background = make(chan struct{}, 1)
 		s.ps.rt, s.ps.err = pubsub.New(s.cfg.pubsub.cfg, append(append(opts, s.cfg.pubsub.opts...),
 			pubsub.WithDefaultSecurityKeyServices(s.checkedKeyServices))...)
 	})
@@ -273,13 +276,57 @@ func (s *Server) startPubSub(ctx context.Context) error {
 	return rt.Start(ctx)
 }
 
+// backgroundWrite holds background for a write in the background and returns
+// its release. Only closePubSub waits for it, and holds it only briefly.
+func (ps *pubsubState) backgroundWrite() func() {
+	ps.background <- struct{}{}
+	return func() { <-ps.background }
+}
+
+// beginPubSub begins the PubSub transaction: it waits for the change in
+// progress until ctx ends, with its error, and at most WithStoreWait, with
+// ErrStoreBusy. The change holds the transaction across the
+// PubSubConfigurationStore, and a timeout does not end it (§9.2 of the
+// design of callback isolation).
+func (s *Server) beginPubSub(ctx context.Context) error {
+	wctx, cancel := context.WithTimeout(ctx, s.cfg.storeWait)
+	defer cancel()
+	if s.ps.txn.begin(wctx) == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return ErrStoreBusy
+}
+
+// beginPubSubCall is beginPubSub for a Method or a file of the PubSub
+// information model: Bad_Timeout when ctx ended, Bad_ServerTooBusy after
+// WithStoreWait.
+func (s *Server) beginPubSubCall(ctx context.Context) ua.StatusCode {
+	switch err := s.beginPubSub(ctx); {
+	case err == nil:
+		return ua.StatusOK
+	case errors.Is(err, ErrStoreBusy):
+		return ua.StatusBadServerTooBusy
+	}
+	return ua.StatusBadTimeout
+}
+
 func (s *Server) closePubSub() {
 	if s.cfg.pubsub == nil || s.ps.rt == nil {
 		return
 	}
-	s.ps.background.Lock() // what is in progress ends before
 	s.ps.closed.Store(true)
-	s.ps.background.Unlock()
+	// What is in progress ends before, or within WithStoreWait.
+	t := time.NewTimer(s.cfg.storeWait)
+	select {
+	case s.ps.background <- struct{}{}:
+		<-s.ps.background
+	case <-t.C:
+		s.cfg.logger.Warn("pubsub: a write of the configuration store did not end before the close")
+	}
+	t.Stop()
 	if stop := s.ps.settling.Load(); stop != nil {
 		(*stop)()
 	}

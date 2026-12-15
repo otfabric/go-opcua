@@ -586,7 +586,9 @@ func (h *SecurityKeyService) checkVersion() ua.StatusCode {
 	if s.PubSub() == nil {
 		return ua.StatusOK
 	}
-	s.ps.txn.hold()
+	if sc := s.beginPubSubCall(context.Background()); sc != ua.StatusOK {
+		return sc
+	}
 	defer s.ps.txn.end()
 	return statusOf(s.checkPubSubVersion(lastPubSubVersion))
 }

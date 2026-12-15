@@ -1676,6 +1676,31 @@ of the session of the transaction being written leaves it to its write.
 Reads (`trust.Load`, the trust list file) go on. The store's failures are
 recorded under `diagMu` only (`storeFailed`).
 
+v1.90.0 (WS6b, PubSub configuration) bounds the waits for the PubSub
+transaction (`beginPubSub`, `server/pubsub.go`): a change or check waits at
+most `WithStoreWait`, then fails with `ErrStoreBusy` (Bad_ServerTooBusy over
+the wire), and its context still ends the wait earlier. The transaction
+stays held across `StorePubSubConfiguration`, as the fence of the
+configuration domain (§9.2: one write per domain, serialization instead of
+a group commit, a timeout never releases the fence). This departs from the
+row above, which releases the transaction across the store: the server
+applies a change to the runtime before it stores it and undoes it when the
+store fails (`PubSubConfigurationStore`), which a change built on top of it
+in between would make impossible, and the store's `ErrPubSubOutcomeUnknown`
+contract needs the configuration it wrote to stay the latest until it is
+settled. Serialization therefore stands in for the generation check, as for
+the RoleSet (v1.88.0) and the KeyService (v1.85.0); the settle loop stays the
+reconcile step of a write with an unknown outcome. The writes in the
+background (`settlePubSubLater`, `notePubSubSoon`) held `pubsubState.background`,
+a mutex, across the store, and `Close` waited for it without bound: it is a
+gate now (`backgroundWrite`) that `closePubSub` waits for at most
+`WithStoreWait`. The background goroutines still wait for the transaction
+without bound, as no caller waits on them; so do `SetPubSubConfigurationHook`
+and `SetPubSubComponentOwner`, set up before the server serves, which return
+no error. A note of the Security Key Service's Methods and the release of a
+hold that find the transaction busy for longer than `WithStoreWait` are made
+in the background.
+
 Decision Q10: UAFX is in scope in full. No confirmed violation is deferred
 while the release claims policy 1.8.
 

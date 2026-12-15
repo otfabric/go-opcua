@@ -165,7 +165,7 @@ func (s *Server) PersistPubSubConfiguration(ctx context.Context) error {
 	if s.cfg.pubsubStore == nil {
 		return nil
 	}
-	if err := s.ps.txn.begin(ctx); err != nil {
+	if err := s.beginPubSub(ctx); err != nil {
 		return err
 	}
 	defer s.ps.txn.end()
@@ -184,7 +184,9 @@ func (s *Server) PersistPubSubConfiguration(ctx context.Context) error {
 
 // restorePubSub is restorePubSubLocked in the PubSub transaction.
 func (s *Server) restorePubSub() error {
-	s.ps.txn.hold()
+	if err := s.beginPubSub(context.Background()); err != nil {
+		return err
+	}
 	defer s.ps.txn.end()
 	return s.restorePubSubLocked()
 }

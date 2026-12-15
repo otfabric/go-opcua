@@ -78,7 +78,9 @@ func (s *Server) CheckPubSubConfigurationChange() error {
 	if s.PubSub() == nil {
 		return ua.StatusBadNotSupported
 	}
-	s.ps.txn.hold()
+	if err := s.beginPubSub(context.Background()); err != nil {
+		return err
+	}
 	defer s.ps.txn.end()
 	return s.checkPubSubVersion(lastPubSubVersion - pubsubVersionReserve)
 }
@@ -140,8 +142,18 @@ func (s *Server) writePubSubLocked(ctx context.Context) error {
 // of the PubSub transaction, with the Methods of the Security Key Service or by the
 // application. If that cannot be stored it is tried again later, and the version
 // is not shown before.
+// A change in progress is waited for at most WithStoreWait: then the note is
+// made in the background (notePubSubSoon).
 func (s *Server) notePubSub(ctx context.Context) {
-	s.notePubSubThen(ctx, nil)
+	if s.PubSub() == nil {
+		return
+	}
+	if s.beginPubSub(ctx) != nil {
+		s.notePubSubSoon()
+		return
+	}
+	defer s.ps.txn.end()
+	s.noteLocked(ctx, nil)
 }
 
 // notePubSubThen is notePubSub that calls locked, if not nil, once it holds the
@@ -154,15 +166,19 @@ func (s *Server) notePubSubThen(ctx context.Context, locked func()) {
 		}
 		return
 	}
+	s.ps.txn.hold() // in the background: no caller waits
+	defer s.ps.txn.end()
+	s.noteLocked(ctx, locked)
+}
+
+// noteLocked is notePubSubThen in the PubSub transaction.
+func (s *Server) noteLocked(ctx context.Context, locked func()) {
 	ps := &s.ps
-	ps.txn.hold()
-	defer ps.txn.end()
-	ps.background.Lock()
-	defer ps.background.Unlock()
+	defer ps.backgroundWrite()()
 	if locked != nil {
 		locked()
 	}
-	if ps.closed.Load() || !ps.started || ps.broken || s.pubsubDigest(rt.Configuration(), nil) == ps.shown {
+	if ps.closed.Load() || !ps.started || ps.broken || s.pubsubDigest(s.PubSub().Configuration(), nil) == ps.shown {
 		return
 	}
 	defer s.beginPubSubChange()()
