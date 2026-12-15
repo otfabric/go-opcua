@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.83.0
+
+| Change | What to do |
+|---|---|
+| pubsub/security: a KeyService of `OpenKeyService` stores a reservation of SecurityTokenIds (`StoredGroup.LastTokenID`, 64 after the last key, `WithReservedTokenIDs`) and starts after it, and as many again, at a restart; a key change on time after it writes first and fails when the store refuses; a stored group whose ids would pass a full cycle fails the open (Bad_InvalidState) | Nothing, unless a `SecurityGroupStore` of the application interprets `LastTokenID`: it is the reserved id now. Expect SecurityTokenIds to skip about 128 at each restart |
+
 ## To v1.82.0
 
 | Change | What to do |

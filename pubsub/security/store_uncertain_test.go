@@ -95,7 +95,7 @@ func requireSettled(t *testing.T, ks *KeyService, st *memStore) {
 	t.Helper()
 	require.False(t, ks.isBehind())
 	ks.mu.Lock()
-	want := storedGroups(ks.groups)
+	want := ks.storedGroups(ks.groups)
 	ks.mu.Unlock()
 	got, _, _ := st.stored()
 	require.Equal(t, want, got)

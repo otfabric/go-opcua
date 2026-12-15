@@ -154,37 +154,38 @@ func TestOpenKeyService(t *testing.T) {
 	require.Equal(t, uint32(1), before.FirstTokenID)
 	require.Len(t, before.Keys, 3)
 
-	// Restarted at once: beyond the future keys 2 and 3.
+	// Restarted at once: beyond the reservation (the last key 3 and 64), 64
+	// more and 1.
 	ks = open()
 	require.Equal(t, []SecurityGroupConfig{storeGroup("a", 2), storeGroup("b", 0)}, ks.SecurityGroups())
 	k := keys(ks, "a")
-	require.Equal(t, uint32(4), k.FirstTokenID)
+	require.Equal(t, uint32(3+64+64+1), k.FirstTokenID)
 	require.Len(t, k.Keys, 3)
 	for _, old := range before.Keys {
 		for _, n := range k.Keys {
 			require.NotEqual(t, old, n)
 		}
 	}
-	require.Equal(t, uint32(2), keys(ks, "b").FirstTokenID)
+	require.Equal(t, uint32(1+64+64+1), keys(ks, "b").FirstTokenID)
 
-	// 2 key changes happen before and 1 after the KeyService ends: tokens 6
-	// to 9 may be known, whether they were read or not.
+	// 3 KeyLifetimes elapse: after the reservation of the keys 132 to 134,
+	// 64 more and 3.
 	clk.Advance(30*time.Minute + time.Second)
 	ks = open()
 	k = keys(ks, "a")
-	require.Equal(t, uint32(10), k.FirstTokenID)
+	require.Equal(t, uint32(134+64+64+3), k.FirstTokenID)
 	require.Equal(t, 10*time.Minute, k.TimeToNextKey)
-	// A clock that was set back.
+	// A clock that was set back repeats no SecurityTokenId.
 	clk.Advance(-time.Hour)
 	ks = open()
-	require.Equal(t, uint32(13), keys(ks, "a").FirstTokenID)
+	require.Equal(t, uint32(267+64+64+1), keys(ks, "a").FirstTokenID)
 
 	// Invalidated and rotated keys count.
-	require.NoError(t, ks.InvalidateKeys("a")) // 16 to 18
+	require.NoError(t, ks.InvalidateKeys("a")) // 399 to 401
 	require.NoError(t, ks.ForceKeyRotation("a"))
-	require.Equal(t, uint32(17), keys(ks, "a").FirstTokenID)
+	require.Equal(t, uint32(400), keys(ks, "a").FirstTokenID)
 	ks = open()
-	require.Equal(t, uint32(20), keys(ks, "a").FirstTokenID)
+	require.Equal(t, uint32(402+64+64+1), keys(ks, "a").FirstTokenID)
 
 	// Refused by the store: nothing changes.
 	groups, _, _ := st.stored()
@@ -205,7 +206,7 @@ func TestOpenKeyService(t *testing.T) {
 	}
 	require.Zero(t, events)
 	require.Equal(t, want, ks.SecurityGroups())
-	require.Equal(t, uint32(20), keys(ks, "a").FirstTokenID)
+	require.Equal(t, uint32(402+64+64+1), keys(ks, "a").FirstTokenID)
 	_, err = OpenKeyService(ctx, st)
 	require.ErrorIs(t, err, errStore)
 
@@ -225,6 +226,18 @@ func TestOpenKeyService(t *testing.T) {
 	}
 	_, err = OpenKeyService(ctx, &readOnlyStore{memStore{groups: groups}})
 	require.ErrorIs(t, err, errStore)
+
+	// A SecurityGroup whose SecurityTokenIds would pass a full cycle is not
+	// restored.
+	fast := groups[0]
+	fast.Config.KeyLifetime = time.Millisecond
+	fast.Since = clk.Now()
+	clk.Advance(time.Duration(1<<32-1-64) * time.Millisecond)
+	_, err = OpenKeyService(ctx, &memStore{groups: []StoredGroup{fast}}, WithClock(clk.Now))
+	require.ErrorIs(t, err, ua.StatusBadInvalidState)
+	clk.Advance(-time.Millisecond)
+	_, err = OpenKeyService(ctx, &memStore{groups: []StoredGroup{fast}}, WithClock(clk.Now))
+	require.NoError(t, err, "one KeyLifetime less")
 }
 
 // readOnlyStore is a store that cannot be written.

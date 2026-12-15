@@ -32,10 +32,18 @@ func NextTokenID(id uint32) uint32 {
 	return id
 }
 
+// tokenIDs is the number of valid token ids, 1 .. 0xFFFFFFFF.
+const tokenIDs = 1<<32 - 1
+
 // advanceTokenID returns the token id n positions after id (id != 0).
 func advanceTokenID(id uint32, n uint64) uint32 {
-	const ids = 1<<32 - 1 // valid ids 1 .. 0xFFFFFFFF
-	return uint32((uint64(id-1)+n%ids)%ids) + 1
+	return uint32((uint64(id-1)+n%tokenIDs)%tokenIDs) + 1
+}
+
+// tokenDistance returns how many positions to is after from (both != 0),
+// within one cycle of the token ids.
+func tokenDistance(from, to uint32) uint64 {
+	return (uint64(to) + tokenIDs - uint64(from)) % tokenIDs
 }
 
 // Option configures a KeyRing or a KeyService. Options that do not apply
@@ -52,17 +60,32 @@ type options struct {
 	maxFolders  int // SecurityGroupFolders
 	maxTargets  int
 	maxTFolders int // push target folders
+	reserve     int // WithReservedTokenIDs
 }
 
 func buildOptions(opts []Option) options {
 	o := options{now: time.Now, maxPastKeys: DefaultMaxPastKeys, maxGroups: DefaultMaxSecurityGroups, maxKeyBytes: DefaultMaxKeyBytes,
-		maxFolders: DefaultMaxSecurityGroupFolders, maxTargets: DefaultMaxPushTargets, maxTFolders: DefaultMaxPushTargetFolders}
+		maxFolders: DefaultMaxSecurityGroupFolders, maxTargets: DefaultMaxPushTargets, maxTFolders: DefaultMaxPushTargetFolders,
+		reserve: DefaultReservedTokenIDs}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&o)
 		}
 	}
 	return o
+}
+
+// DefaultReservedTokenIDs is the number of SecurityTokenIds a KeyService of
+// OpenKeyService reserves in its store after the last one it has, without
+// WithReservedTokenIDs.
+const DefaultReservedTokenIDs = 64
+
+// WithReservedTokenIDs sets how many SecurityTokenIds after the last key of
+// a SecurityGroup a KeyService of OpenKeyService reserves in its store: the
+// key changes on time within them need no write, and a restart starts after
+// them (Part 14 §8.3.2). Values below 1 select DefaultReservedTokenIDs.
+func WithReservedTokenIDs(n int) Option {
+	return func(o *options) { o.reserve = n }
 }
 
 // WithClock sets the clock of the key rotation (tests use a fake clock).

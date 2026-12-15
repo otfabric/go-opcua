@@ -72,6 +72,12 @@ const DefaultPushTimeout = 30 * time.Second
 DefaultPushTimeout bounds one connection to a push target and one SetSecurityKeys call on it by default.
 
 ```go
+const DefaultReservedTokenIDs = 64
+```
+
+DefaultReservedTokenIDs is the number of SecurityTokenIds a KeyService of OpenKeyService reserves in its store after the last one it has, without WithReservedTokenIDs.
+
+```go
 const MaxSecurityGroupIDLength = 512
 ```
 
@@ -666,6 +672,7 @@ type KeyService struct {
 	// WithMaxSecurityGroups, WithMaxKeyBytes
 
 	// refusals at limits, see LimitRefusals
+	// WithReservedTokenIDs
 
 	// nil: the groups are in memory
 	// a write of the store did not return nil: it may not hold the groups
@@ -695,9 +702,9 @@ OpenKeyService returns a KeyService with the SecurityGroups of st, which keeps t
 
 A change whose write st refuses, or does not return from (a panic or runtime.Goexit), is not made in the KeyService, but st may hold it. Until the KeyService has written all its SecurityGroups again, the next change writes them with it and is not made when st refuses that; a push target is connected to a SecurityGroup (KeyPusher.ConnectSecurityGroup, UpdateConfiguration) only after they are written; SettleUpdate writes them on its own. A restart from either state st may hold is consistent, and a restored SecurityGroup has SecurityTokenIds after those of every key the KeyService handed out.
 
-The store has no keys. A restored SecurityGroup gets new keys, with SecurityTokenIds after those it had, as after InvalidateKeys (Part 14 §8.4.2: "The new current SecurityTokenId shall be incremented beyond the SecurityTokenId of the last invalidated future key"): Publishers and Subscribers change to them at their next fetch, and get them at once from a KeyPusher. The SecurityTokenIds of the time the KeyService was not running are found with the clock; one that was set back over the restart may repeat some.
+The store has no keys. A restored SecurityGroup gets new keys, with SecurityTokenIds after those it had, as after InvalidateKeys (Part 14 §8.4.2: "The new current SecurityTokenId shall be incremented beyond the SecurityTokenId of the last invalidated future key"): Publishers and Subscribers change to them at their next fetch, and get them at once from a KeyPusher. A restored SecurityGroup starts after its reservation and the reserved number again (WithReservedTokenIDs), and after the KeyLifetimes elapsed since: a clock that was set back over the restart repeats no SecurityTokenId, and one set forward skips some, as the time the KeyService was not running does. No key is handed out before the new reservation is written.
 
-It fails when st cannot be loaded or written, or holds a SecurityGroup AddSecurityGroup refuses.
+It fails when st cannot be loaded or written, holds a SecurityGroup AddSecurityGroup refuses, or one whose SecurityTokenIds would pass a full cycle (more than 2³²−2 KeyLifetimes since it was written: an unsafe state, Bad\_InvalidState).
 
 #### func (KeyService) AddSecurityGroup
 
@@ -1019,6 +1026,14 @@ func WithRandom(r io.Reader) Option
 
 WithRandom sets the source of key material of a KeyService (default crypto/rand).
 
+#### func WithReservedTokenIDs
+
+```go
+func WithReservedTokenIDs(n int) Option
+```
+
+WithReservedTokenIDs sets how many SecurityTokenIds after the last key of a SecurityGroup a KeyService of OpenKeyService reserves in its store: the key changes on time within them need no write, and a restart starts after them (Part 14 §8.3.2). Values below 1 select DefaultReservedTokenIDs.
+
 ### type Policy
 
 ```go
@@ -1270,9 +1285,12 @@ SecurityKeys is the result of GetSecurityKeys and the input of SetSecurityKeys (
 ```go
 type StoredGroup struct {
 	Config SecurityGroupConfig
-	// LastTokenID is the SecurityTokenId of the last key the group had at
-	// Since. It "is incremented by 1 each time the KeyLifetime elapses even
-	// if no keys are requested" (Part 14 §8.3.2).
+	// LastTokenID is the last SecurityTokenId reserved for the group at
+	// Since: the KeyService hands out no key after it before it wrote a
+	// later one (WithReservedTokenIDs after its last key). The
+	// SecurityTokenId "is incremented by 1 each time the KeyLifetime
+	// elapses even if no keys are requested" (Part 14 §8.3.2). A store of
+	// v1.80.0 and before holds the last SecurityTokenId the group had.
 	LastTokenID uint32
 	Since       time.Time
 	// Instance tells the SecurityGroup from others with its id, before and

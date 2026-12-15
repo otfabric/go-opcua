@@ -22,9 +22,12 @@ import (
 // after those the group had.
 type StoredGroup struct {
 	Config SecurityGroupConfig
-	// LastTokenID is the SecurityTokenId of the last key the group had at
-	// Since. It "is incremented by 1 each time the KeyLifetime elapses even
-	// if no keys are requested" (Part 14 §8.3.2).
+	// LastTokenID is the last SecurityTokenId reserved for the group at
+	// Since: the KeyService hands out no key after it before it wrote a
+	// later one (WithReservedTokenIDs after its last key). The
+	// SecurityTokenId "is incremented by 1 each time the KeyLifetime
+	// elapses even if no keys are requested" (Part 14 §8.3.2). A store of
+	// v1.80.0 and before holds the last SecurityTokenId the group had.
 	LastTokenID uint32
 	Since       time.Time
 	// Instance tells the SecurityGroup from others with its id, before and
@@ -101,12 +104,17 @@ func storeFailure(err error) error {
 // §8.4.2: "The new current SecurityTokenId shall be incremented beyond the
 // SecurityTokenId of the last invalidated future key"): Publishers and
 // Subscribers change to them at their next fetch, and get them at once from
-// a KeyPusher. The SecurityTokenIds of the time the KeyService was not
-// running are found with the clock; one that was set back over the restart
-// may repeat some.
+// a KeyPusher. A restored SecurityGroup starts after its reservation and the
+// reserved number again (WithReservedTokenIDs), and after the KeyLifetimes
+// elapsed since: a clock that was set back over the restart repeats no
+// SecurityTokenId, and one set forward skips some, as the time the
+// KeyService was not running does. No key is handed out before the new
+// reservation is written.
 //
-// It fails when st cannot be loaded or written, or holds a SecurityGroup
-// AddSecurityGroup refuses.
+// It fails when st cannot be loaded or written, holds a SecurityGroup
+// AddSecurityGroup refuses, or one whose SecurityTokenIds would pass a full
+// cycle (more than 2³²−2 KeyLifetimes since it was written: an unsafe
+// state, Bad_InvalidState).
 func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) (*KeyService, error) {
 	if st == nil {
 		return nil, errors.New("pubsub/security: OpenKeyService needs a store")
@@ -118,11 +126,19 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 	ks := NewKeyService(opts...)
 	now := ks.now()
 	for _, s := range groups {
-		first := s.LastTokenID
+		var elapsed uint64
 		if life := s.Config.KeyLifetime; life > 0 && now.After(s.Since) {
-			first = advanceTokenID(first, uint64(now.Sub(s.Since)/life))
+			elapsed = uint64(now.Sub(s.Since) / life)
 		}
-		g, err := ks.newGroup(s.Config, NextTokenID(first), now)
+		// After the reservation, a reservation more (a store of v1.80.0 and
+		// before holds the last SecurityTokenId, after which rotation on
+		// time handed out ids without a write), and the KeyLifetimes since.
+		skip := ks.reserve + max(elapsed, 1)
+		if skip >= tokenIDs {
+			return nil, fmt.Errorf("pubsub/security: the stored SecurityGroup %q: its SecurityTokenIds would pass a full cycle: %w",
+				s.Config.SecurityGroupID, ua.StatusBadInvalidState)
+		}
+		g, err := ks.newGroup(s.Config, advanceTokenID(s.LastTokenID, skip), now)
 		if err == nil && ks.groups[g.cfg.SecurityGroupID] != nil {
 			err = fmt.Errorf("stored twice: %w", ua.StatusBadNodeIDExists)
 		}
@@ -133,21 +149,36 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 		ks.groups[g.cfg.SecurityGroupID] = g
 	}
 	ks.store = st
-	if len(groups) > 0 { // the SecurityTokenIds of the new keys
-		if err := st.StoreSecurityGroups(ctx, storedGroups(ks.groups)); err != nil {
+	if len(groups) > 0 { // the reservations of the new keys
+		if err := st.StoreSecurityGroups(ctx, ks.storedGroups(ks.groups)); err != nil {
 			return nil, storeFailure(err)
 		}
+		ks.reservedLocked(ks.groups)
 	}
 	return ks, nil
 }
 
-// storedGroups returns groups as the store keeps them, sorted by id.
-func storedGroups(groups map[string]*sksGroup) []StoredGroup {
+// reservation is the reservation a write of g holds: the reserved number of
+// SecurityTokenIds after its last key.
+func (ks *KeyService) reservation(g *sksGroup) uint32 {
+	return advanceTokenID(g.last(), ks.reserve)
+}
+
+// reservedLocked records that the store holds the reservations of groups.
+func (ks *KeyService) reservedLocked(groups map[string]*sksGroup) {
+	for _, g := range groups {
+		g.reserved = ks.reservation(g)
+	}
+}
+
+// storedGroups returns groups as the store keeps them, sorted by id, with
+// their reservations.
+func (ks *KeyService) storedGroups(groups map[string]*sksGroup) []StoredGroup {
 	out := make([]StoredGroup, 0, len(groups))
 	for _, g := range groups {
 		out = append(out, StoredGroup{
 			Config:      cloneConfig(g.cfg),
-			LastTokenID: g.entries[len(g.entries)-1].id,
+			LastTokenID: ks.reservation(g),
 			Since:       g.curStart,
 			Instance:    g.instance,
 		})
@@ -229,10 +260,11 @@ func (ks *KeyService) putLocked(id string, g *sksGroup) error {
 // later release, replaces this with a write outside the lock.
 func (ks *KeyService) storeLocked(groups map[string]*sksGroup) error {
 	ks.behind = true
-	if err := ks.store.StoreSecurityGroups(context.Background(), storedGroups(groups)); err != nil {
+	if err := ks.store.StoreSecurityGroups(context.Background(), ks.storedGroups(groups)); err != nil {
 		return storeFailure(err)
 	}
 	ks.behind = false
+	ks.reservedLocked(groups)
 	return nil
 }
 

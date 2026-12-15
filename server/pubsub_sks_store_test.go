@@ -72,7 +72,8 @@ func TestSKS_Store(t *testing.T) {
 	require.Equal(t, []string{"g"}, s.p.PushTargets()[0].SecurityGroups)
 	after, err := s.ks.GetSecurityKeys("g", 0, 10)
 	require.NoError(t, err)
-	require.Equal(t, before.FirstTokenID+3, after.FirstTokenID)
+	// After the reservation, as many again and 1 (a restart at once).
+	require.Equal(t, before.FirstTokenID+3+2*pubsubsec.DefaultReservedTokenIDs, after.FirstTokenID)
 	require.Equal(t, ua.StatusOK, call(t, alice, groupsID, removeFolderID, plant).StatusCode)
 	require.Equal(t, ua.StatusOK, call(t, alice, folder, removeTargetID, target).StatusCode)
 	s = start()

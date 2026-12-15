@@ -450,7 +450,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|
 | Application execution points | 893 |
 | Under an internal lock (static or dispatch path) | 226 |
-| On an essential worker (static or dispatch path) | 280 |
+| On an essential worker (static or dispatch path) | 281 |
 | Violating R1 | 191 |
 | Violating R2 | 359 |
 | R1? (lock only on a function-value path, or reach possible; review) | 331 |
@@ -1482,6 +1482,16 @@ locks with §9.2 and closes the gaps below.
 The maintainer approved durable reservation windows **in principle**.
 The guarantees of this section must be established, with tests, before
 WS6a is implemented.
+
+v1.83.0 establishes the reservation window, the serving rule and the
+restart, migration and wraparound guarantees (`pubsub/security/store.go`,
+`keyservice.go` `advanceLocked`). The marker is settled as none: the
+persisted `LastTokenID` is the reservation, and every open advances by W on
+top of the elapsed lifetimes, which covers a v1.53.0 store (its
+`LastTokenID` is the last id) and costs W ids per restart. The record
+format stays, so an older binary reads the store and starts above the
+reservation. The tombstones, the staged writes of §9.2 and the withdrawal of
+keys follow.
 
 **Token id progression (OPC 10000-14 §8.3.2).** The SecurityTokenId
 starts at 1 and increments by 1 each time the KeyLifetime elapses, even

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -157,6 +158,7 @@ type KeyService struct {
 	limit      usage // WithMaxSecurityGroups, WithMaxKeyBytes
 	limits     Limits
 	refused    atomic.Uint64 // refusals at limits, see LimitRefusals
+	reserve    uint64        // WithReservedTokenIDs
 
 	mu        sync.Mutex
 	store     SecurityGroupStore // nil: the groups are in memory
@@ -177,7 +179,14 @@ type sksGroup struct {
 	instance string    // StoredGroup.Instance
 	cfgBytes uint64    // configBytes of cfg
 	added    *bool     // tells the group from one added later with its id
+	// reserved is the last SecurityTokenId the store holds as reserved
+	// (StoredGroup.LastTokenID): no key after it is handed out before a
+	// write reserves it. 0 without a store.
+	reserved uint32
 }
+
+// last is the SecurityTokenId of the last key of g.
+func (g *sksGroup) last() uint32 { return g.entries[len(g.entries)-1].id }
 
 type sksKey struct {
 	id  uint32
@@ -192,6 +201,7 @@ func NewKeyService(opts ...Option) *KeyService {
 		now:        o.now,
 		rand:       orRand(o.rand),
 		authorizer: o.authorizer,
+		reserve:    uint64(orDefault(o.reserve, DefaultReservedTokenIDs)),
 		limit:      usage{groups: uint64(o.maxGroups), bytes: uint64(o.maxKeyBytes)},
 		limits: Limits{SecurityGroups: o.maxGroups, KeyBytes: o.maxKeyBytes, SecurityGroupFolders: o.maxFolders,
 			PushTargets: o.maxTargets, PushTargetFolders: o.maxTFolders},
@@ -697,8 +707,29 @@ func (ks *KeyService) KeySource(securityGroupID string) (KeySource, error) {
 // advanceLocked rotates the keys of a group for every KeyLifetime elapsed
 // since the current key became current: the next key becomes current, a
 // new key is generated at the end and the past keys are cut to
-// MaxPastKeyCount.
+// MaxPastKeyCount. A group of the KeyService with a store hands out no key
+// after its reservation: the store holds a new one first, or the keys do not
+// change and the error is returned (fail closed).
 func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time) error {
+	n := *g
+	if err := ks.rotateLocked(&n, now); err != nil {
+		return err
+	}
+	if ks.store != nil && ks.groups[g.cfg.SecurityGroupID] == g &&
+		tokenDistance(g.last(), n.last()) > tokenDistance(g.last(), g.reserved) {
+		groups := maps.Clone(ks.groups)
+		groups[g.cfg.SecurityGroupID] = &n
+		if err := ks.storeLocked(groups); err != nil {
+			return err
+		}
+	}
+	// The fields rotation changes: cfg is read without the lock.
+	g.entries, g.cur, g.curStart, g.reserved = n.entries, n.cur, n.curStart, n.reserved
+	return nil
+}
+
+// rotateLocked is advanceLocked without the reservation.
+func (ks *KeyService) rotateLocked(g *sksGroup, now time.Time) error {
 	life := g.cfg.KeyLifetime
 	elapsed := now.Sub(g.curStart)
 	if elapsed < life {
