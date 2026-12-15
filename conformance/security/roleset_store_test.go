@@ -66,6 +66,7 @@ func newStoredRoleSetServer(t *testing.T, st server.RoleSetStore, pad ...string)
 		}),
 		server.WithRoleManagement(server.RoleManagement{}),
 		server.WithRoleSetStore(st),
+		server.WithStoreWait(server.DefaultStoreWait),
 		server.WithAccessController(server.NewRBACAccessController(nil)),
 		server.WithClientCertificateValidator(func([]byte) error { return nil }),
 	)...)
