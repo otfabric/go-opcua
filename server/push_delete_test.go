@@ -229,3 +229,19 @@ func TestPushResetDeletesCertificates(t *testing.T) {
 	require.Nil(t, s.HTTPSCertificate())
 	require.Equal(t, []string{httpsGroup.String() + " " + httpsType.String()}, st.deletions())
 }
+
+// TestPushDeleteCertificateStoreFailure: under ApplyImmediately a deletion
+// whose store write fails does not stay pending in the transaction.
+func TestPushDeleteCertificateStoreFailure(t *testing.T) {
+	p := pushPKI(t)
+	p256 := p.ECC.Server[testpki.CurveP256]
+	st := &batchStore{}
+	s := newPushServer(t, PushManagement{Store: st, ApplyImmediately: true},
+		ApplicationIdentity(p256.Cert, p256.Key),
+		EnableSecurity(ua.SecurityPolicyURIBasic256Sha256, ua.MessageSecurityModeSignAndEncrypt))
+	ctx, _ := adminCtx(s)
+	st.setFail(errors.New("disk full"))
+	_, sc := pushCall(t, s, ctx, scObj, mDelete, defaultGroup, p256Type)
+	require.NotEqual(t, ua.StatusOK, sc)
+	require.Nil(t, s.push.tx)
+}

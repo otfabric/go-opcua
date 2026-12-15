@@ -26,7 +26,7 @@
 
 ### Tests
 
-- `TestPushStoreWithoutLock` (`server`).
+- `TestPushStoreWithoutLock`, `TestPushDeleteCertificateStoreFailure` (`server`).
 
 ---
 

@@ -179,7 +179,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.Server.histSetMu` | server/historian.go:200 locked in (*server.Server).SetHistorian | 5 | 4 |
 | `server.pubsubState.mu` | server/pubsub_model.go:159 locked in (*server.Server).buildPubSubModel | 5 | 4 5 |
 | `server.pushManager.mu` | server/push_file.go:279 locked in (*server.pushManager).addCertificate | 5 | 7 |
-| `server.pushManager.mu` | server/push_methods.go:976 locked in (*server.pushManager).resetDefaults | 5 | 7 |
+| `server.pushManager.mu` | server/push_methods.go:970 locked in (*server.pushManager).resetDefaults | 5 | 7 |
 | `uafx/fxserver.Connections.mu` | uafx/fxserver/txn.go:132 locked in (*uafx/fxserver.Connections).followMoved | 5 | 4 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:397 locked in (*gds/gdsserver.GDS).finishRequest | 4 | 6 |
 | `monitor.Subscription.mu` | monitor/subscription.go:374 locked in (*monitor.Subscription).AddMonitorItems | 4 | 4 5 7 |

@@ -823,15 +823,9 @@ func (m *pushManager) deleteCertificate(ctx context.Context, c *MethodCaller, ar
 		return nil, ua.StatusBadInvalidState
 	}
 	if _, sc := m.addCertLocked(ctx, c.SessionID, g, &pendingCert{key: key, old: cur.cert}); sc != ua.StatusOK {
-		// Not while a change is written: the transaction is that change's.
-		if m.cfg.ApplyImmediately && !m.writing && m.tx != nil && m.tx.session.Equal(c.SessionID) {
-			// The deletion that could not be applied does not stay pending.
-			delete(m.tx.certs, key)
-			if len(m.tx.certs) == 0 && len(m.tx.trust) == 0 {
-				m.tx = nil
-				m.endDiagnostics(sc)
-			}
-		}
+		// With ApplyImmediately nothing stays pending: applyLocked ends the
+		// transaction of a deletion it could not apply, and a transaction
+		// being written is that change's, which the refusal leaves alone.
 		return nil, sc
 	}
 	return nil, ua.StatusOK
