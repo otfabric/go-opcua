@@ -92,6 +92,12 @@ const DefaultServerStateInterval = 5 * time.Second
 DefaultServerStateInterval is the interval of [MonitorServerState](#func-monitorserverstate)(0, h).
 
 ```go
+const DefaultUntrustedCertificateWait = 30 * time.Second
+```
+
+DefaultUntrustedCertificateWait is how long the client waits for a decision of the UntrustedCertificateHandler by default.
+
+```go
 const DefaultWatchInterval = time.Second
 ```
 
@@ -429,6 +435,9 @@ type Client struct {
 	// trustMu keeps SetTrustList from replacing the trust list between the
 	// check of a server certificate and the recording of its result, and the
 	// channel of opc.https it is for becoming that of the client.
+
+	// decide runs the decisions of the UntrustedCertificateHandler, see
+	// askUntrusted; created on first use.
 
 	// sechanErr receives the errors of the current secure channel. Every
 	// secure channel gets its own channel (see Dial) so that an error of a
@@ -3003,7 +3012,7 @@ OnUntrustedCertificate makes h decide about the server certificates the trust li
 
 The client logs an accepted certificate at Warn, and its [PeerCertificate](#type-peercertificate) is not Verified. A refusal wraps the error of h and Bad\_CertificateUntrusted. h must be safe for concurrent use and must not call the Client. While it decides about a renewal the connection goes on with the SecurityToken in use, which has a quarter of its lifetime left.
 
-A handler that panics refuses the certificate; the panic is recovered and logged, and the error wraps errors.ErrCallbackPanicked. A handler that ends its goroutine (runtime.Goexit) refuses it too: the connection being opened or validated again is closed, and so is the client when it happens in [Client.Connect](#func-client-connect) or on the connection monitor.
+h runs on a goroutine of the client, without a lock of the client held, and is waited for at most [UntrustedCertificateWait](#func-untrustedcertificatewait) (default DefaultUntrustedCertificateWait): a handler that has not decided then refuses the certificate (Bad\_Timeout); it keeps running and its answer is discarded. At most 4 run at a time; another certificate is refused meanwhile (Bad\_ResourceUnavailable). A handler that panics refuses the certificate; the panic is recovered and logged, and the error wraps errors.ErrCallbackPanicked. A handler that ends its goroutine (runtime.Goexit) refuses it too, with errors.ErrCallbackExited.
 
 #### func PrivateKey
 
@@ -3291,6 +3300,14 @@ func TrustedCertificates(certs ...*x509.Certificate) Option
 TrustedCertificates adds the CA or self-signed certificates a server certificate is validated against: the application trust list (Part 4 §6.1.3). Nothing else is trusted, the system CA pool included, so a client using message security needs this option, [TrustList](#func-trustlist) or [InsecureSkipVerify](#func-insecureskipverify). No revocation list is checked, see [TrustList](#func-trustlist).
 
 Use this to trust self-signed server certificates or private CAs without disabling all validation via InsecureSkipVerify. Parse certificates with Brainpool or Ed448 keys, which crypto/x509 rejects, with uapolicy.ParseCertificate.
+
+#### func UntrustedCertificateWait
+
+```go
+func UntrustedCertificateWait(d time.Duration) Option
+```
+
+UntrustedCertificateWait sets how long the client waits for a decision of the handler of [OnUntrustedCertificate](#func-onuntrustedcertificate) before it refuses the certificate. It must be positive.
 
 #### func VerifyServerHostName
 

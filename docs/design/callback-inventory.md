@@ -9,10 +9,10 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | | Sites |
 |---|---:|
 | Application execution points | 898 |
-| Under an internal lock (static or dispatch path) | 167 |
-| On an essential worker (static or dispatch path) | 277 |
-| Violating R1 | 135 |
-| Violating R2 | 321 |
+| Under an internal lock (static or dispatch path) | 166 |
+| On an essential worker (static or dispatch path) | 276 |
+| Violating R1 | 134 |
+| Violating R2 | 320 |
 | R1? (lock only on a function-value path, or reach possible; review) | 386 |
 | R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
@@ -22,7 +22,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | Category | Sites | R1 | R2 | Execution model |
 |---|---:|---:|---:|---|
-| authorization | 114 | 2 | 26 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
+| authorization | 114 | 1 | 25 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 417 | 102 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
@@ -34,9 +34,9 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | Remediation | Sites |
 |---|---:|
-| isolated decision + revalidation | 102 |
+| isolated decision + revalidation | 103 |
 | isolated execution with deadline | 307 |
-| move out of lock; isolated decision + revalidation | 12 |
+| move out of lock; isolated decision + revalidation | 11 |
 | move out of lock; isolated execution with deadline | 110 |
 | move out of lock; observational lane | 6 |
 | move out of lock; staged persistence | 4 |
@@ -56,7 +56,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | 4 | 313 | 21 | 56 |
 | 5 | 134 | 7 | 64 |
 | 6 | 105 | 25 | 36 |
-| 7 | 314 | 76 | 157 |
+| 7 | 314 | 75 | 156 |
 
 ## Locks held at application execution points
 
@@ -77,7 +77,7 @@ Static or dispatch paths only.
 | `server.Condition.mu` | 18 | authorization, data provider |
 | `internal/appcert.mu` | 15 | data provider, transport |
 | `server.pushManager.mu` | 15 | data provider |
-| `opcua.Client.trustMu` | 14 | authorization, data provider |
+| `opcua.Client.trustMu` | 13 | data provider |
 | `uafx/fxserver.ConnectionManager.mu` | 12 | data provider, observational, transport |
 | `server.SubscriptionService.Mu` | 10 | data provider, transport |
 | `server.httpsServer.mu` | 10 | data provider |
@@ -144,7 +144,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.groupState.evalMu` | server/alarms_groups.go:256 locked in (*server.AlarmGroup).AddMember | 15 | 2 4 7 |
 | `uasc.SecureChannel.sendGate` | uasc/secure_channel.go:1735 locked in (*uasc.SecureChannel).SendRequestWithTimeout | 14 | 7 |
 | `internal/appcert.mu` | internal/appcert/appcert.go:76 locked in internal/appcert.Load | 11 | 7 |
-| `opcua.Client.trustMu` | client_trust.go:593 locked in (*opcua.Client).checkCandidate | 10 | 7 |
+| `opcua.Client.trustMu` | client_trust.go:655 locked in (*opcua.Client).checkCandidate | 10 | 7 |
 | `uasc.SecureChannel.sendGate` | uasc/secure_channel.go:1580 locked in (*uasc.SecureChannel).renew | 9 | 7 |
 | `server.httpsServer.mu` | server/https.go:583 locked in (*server.httpsServer).start | 7 | 7 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:912 locked in (*gds/gdsserver.GDS).Requests | 6 | 7 |
@@ -200,7 +200,6 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:657 locked in (*gds/gdsserver.GDS).revokeCertificate | 1 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:736 locked in (*gds/gdsserver.GDS).getCertificates | 1 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/directory.go:310 locked in (*gds/gdsserver.GDS).updateApplication | 1 | 7 |
-| `opcua.Client.trustMu` | client_trust.go:363 locked in (*opcua.Client).checkSessionPeer | 1 | 7 |
 | `pubsub.PubSub.mu` | pubsub/group_version.go:429 locked in (*pubsub.Change).End | 1 | 5 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:579 locked in (*pubsub/security.KeyPusher).TriggerKeyUpdate | 1 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:643 locked in (*pubsub/security.KeyPusher).groupAdded | 1 | 6 |
@@ -810,7 +809,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uafx/fxstore/domain.go:606 | `(*uafx/fxstore.Domain).confirmLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s | UAFX connection monitor; UAFX log store writer |
 | uafx/fxstore/file.go:249 | `(*uafx/fxstore.FileStore).read` | `io.ReadCloser.Read` | transport | R1 R2 | `uafx/fxstore.FileStore.mu` s |  |
 
-### Workstream 7 (157 sites)
+### Workstream 7 (156 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -828,8 +827,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | client_diagnostics.go:71 | `(*opcua.Client).prepareDiagnostics` | `ua.Request.SetHeader` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_trace.go:36 | `opcua.applySpanContext` | `ua.Request.Header` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_trace.go:61 | `opcua.applySpanContext` | `ua.Request.SetHeader` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
-| client_trust.go:710 | `(*opcua.Client).askUntrusted` | `opcua.OnUntrustedCertificate param 0` | authorization | R1 R2 | `opcua.Client.trustMu` s | client connection monitor (reconnect, recovery); client peer watch |
-| config.go:208 | `opcua.ApplyConfig` | `(*opcua.Client).Impersonate param 1`, `opcua.ApplyConfig param 0`, `opcua.DiscoverServers param 2`, +10 | notification | R2 |  | client connection monitor (reconnect, recovery) |
+| config.go:211 | `opcua.ApplyConfig` | `(*opcua.Client).Impersonate param 1`, `opcua.ApplyConfig param 0`, `opcua.DiscoverServers param 2`, +10 | notification | R2 |  | client connection monitor (reconnect, recovery) |
 | internal/amqp/client.go:640 | `(*internal/amqp.Client).dial` | `net.Conn.Write` | transport | R2 |  | AMQP connection loop |
 | internal/amqp/client.go:641 | `(*internal/amqp.Client).dial` | `net.Conn.Close` | transport | R2 |  | AMQP connection loop |
 | internal/amqp/client.go:652 | `internal/amqp.writeFrame` | `net.Conn.Write` | transport | R2 |  | AMQP connection loop |

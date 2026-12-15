@@ -21,6 +21,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/secobs"
 	"github.com/otfabric/go-opcua/internal/stats"
 	"github.com/otfabric/go-opcua/ua"
@@ -133,6 +134,11 @@ type Client struct {
 	// check of a server certificate and the recording of its result, and the
 	// channel of opc.https it is for becoming that of the client.
 	trustMu sync.RWMutex
+
+	// decide runs the decisions of the UntrustedCertificateHandler, see
+	// askUntrusted; created on first use.
+	decide     atomic.Pointer[callback.Executor]
+	decideOnce sync.Once
 
 	// sechanErr receives the errors of the current secure channel. Every
 	// secure channel gets its own channel (see Dial) so that an error of a
@@ -1167,16 +1173,17 @@ func (c *Client) installOpenedChannel(sc *uasc.SecureChannel, conn *uacp.Conn, e
 // client that reconnects still has its session. SetTrustList either changes the
 // list before the check or finds sc to be the channel of the client.
 func (c *Client) installChannel(sc *uasc.SecureChannel, errCh chan error) error {
-	c.trustMu.RLock()
-	defer c.trustMu.RUnlock()
-	if err := c.checkPeerLocked(sc, errCh); err != nil {
+	var verified bool
+	return c.withTrustList(func() (err error) {
+		verified, err = c.checkPeer()
 		return err
-	}
-	c.connMu.Lock()
-	c.sechanErr = errCh
-	c.connMu.Unlock()
-	c.setSecureChannel(sc)
-	return nil
+	}, func() {
+		c.recordPeer(sc, errCh, verified)
+		c.connMu.Lock()
+		c.sechanErr = errCh
+		c.connMu.Unlock()
+		c.setSecureChannel(sc)
+	})
 }
 
 // dialHTTPS sets up the channel to an opc.https endpoint (Part 6 §7.4).
@@ -1261,19 +1268,24 @@ func (c *Client) useDirectChannel(sc *uasc.SecureChannel, errCh chan error) erro
 // channel of the client. SetTrustList either changes the list before the
 // checks or finds sc to be the channel of the client.
 func (c *Client) installDirectChannel(sc *uasc.SecureChannel, errCh chan error) error {
-	c.trustMu.RLock()
-	defer c.trustMu.RUnlock()
-	if err := c.checkPeerLocked(sc, errCh); err != nil {
-		return err
-	}
-	c.checkSessionLocked(sc, errCh)
-	c.connMu.Lock()
-	c.conn = nil
-	c.activeEndpoint = c.endpointURL
-	c.sechanErr = errCh
-	c.connMu.Unlock()
-	c.setSecureChannel(sc)
-	return nil
+	var verified bool
+	var session sessionCheck
+	return c.withTrustList(func() (err error) {
+		if verified, err = c.checkPeer(); err != nil {
+			return err
+		}
+		session = c.checkSession()
+		return nil
+	}, func() {
+		c.recordPeer(sc, errCh, verified)
+		c.applySessionCheck(session, sc, errCh)
+		c.connMu.Lock()
+		c.conn = nil
+		c.activeEndpoint = c.endpointURL
+		c.sechanErr = errCh
+		c.connMu.Unlock()
+		c.setSecureChannel(sc)
+	})
 }
 
 // useRefetchedEndpoints makes eps, the endpoints the client fetched again
@@ -1420,6 +1432,10 @@ func (c *Client) Close(ctx context.Context) error {
 	// The handlers have seen Closed when Close returns, unless ctx ended
 	// first; a send to the ConnStateChan that nobody receives ends then.
 	c.drainObserver(ctx)
+	if e := c.decide.Load(); e != nil {
+		// Waits for a handler still deciding at most its shutdown bound.
+		_ = e.Close(ctx)
+	}
 	if c.observerStop != nil {
 		c.stopObserver.Do(func() { close(c.observerStop) })
 	}

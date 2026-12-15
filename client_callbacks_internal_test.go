@@ -5,6 +5,7 @@ package opcua
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"log/slog"
 	"runtime"
 	"sync"
@@ -204,4 +205,30 @@ func TestShouldRetryPanicRecovered(t *testing.T) {
 	require.False(t, retry)
 	require.Zero(t, delay)
 	require.Contains(t, logs.String(), "callback=RetryPolicy.ShouldRetry")
+}
+
+// At most maxUntrustedDecisions decisions run at a time: another
+// certificate is refused at once.
+func TestUntrustedDecisionsBounded(t *testing.T) {
+	c, _ := callbackClient(t)
+	release := make(chan struct{})
+	entered := make(chan struct{}, maxUntrustedDecisions)
+	c.cfg.certValidator.onUntrusted = func([]*x509.Certificate) error {
+		entered <- struct{}{}
+		<-release
+		return nil
+	}
+	errs := make(chan error, maxUntrustedDecisions)
+	for range maxUntrustedDecisions {
+		go func() { errs <- c.askUntrusted(nil) }()
+	}
+	for range maxUntrustedDecisions {
+		<-entered
+	}
+	require.ErrorIs(t, c.askUntrusted(nil), ua.StatusBadResourceUnavailable)
+	close(release)
+	for range maxUntrustedDecisions {
+		require.NoError(t, <-errs)
+	}
+	require.NoError(t, c.decide.Load().Close(context.Background()))
 }

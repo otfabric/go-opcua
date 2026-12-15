@@ -14,6 +14,8 @@ in minor releases, and most have no option to restore the behaviour before.
 | client: `LoadDataTypes`, `DecodeExtensionObjects` and an ActivateSession (change of identity, token renewal) wait for another one in progress only until their context ends, with the error of the context | Give the call a context with the time it may wait; repeat it |
 | client: a decoding without resolution (the publish loop during a recovery) keeps the values of DataTypes not resolved yet undecoded (`Bad_DataTypeIdUnknown`) instead of failing with `Bad_ResourceUnavailable` | Decode them later with `DecodeExtensionObjects`, as before |
 | client: `Subscription.Cancel` during a recreation of the subscription returns at once; the recreation deletes the subscription it made and fails | Nothing |
+| client: the state, recovery and server-state handlers and the ConnStateChan run on a goroutine of their own that the client does not wait for (Connect and Close wait at most 10 s); a full queue keeps the latest state and drops other events | Do not rely on a handler having run before the client goes on; a handler that must stop the client calls `Close` |
+| client: the `OnUntrustedCertificate` handler is waited for at most `UntrustedCertificateWait` (default 30 s), then the certificate is refused with `Bad_Timeout` | A handler that asks a person sets `UntrustedCertificateWait` to the time it needs |
 
 ## To v1.92.0
 

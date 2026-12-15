@@ -449,10 +449,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 898 |
-| Under an internal lock (static or dispatch path) | 167 |
-| On an essential worker (static or dispatch path) | 277 |
-| Violating R1 | 135 |
-| Violating R2 | 321 |
+| Under an internal lock (static or dispatch path) | 166 |
+| On an essential worker (static or dispatch path) | 276 |
+| Violating R1 | 134 |
+| Violating R2 | 320 |
 | R1? (lock only on a function-value path, or reach possible; review) | 386 |
 | R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
@@ -462,7 +462,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Category | Sites | R1 | R2 | Execution model |
 |---|---:|---:|---:|---|
-| authorization | 114 | 2 | 26 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
+| authorization | 114 | 1 | 25 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 417 | 102 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
@@ -474,9 +474,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Remediation | Sites |
 |---|---:|
-| isolated decision + revalidation | 102 |
+| isolated decision + revalidation | 103 |
 | isolated execution with deadline | 307 |
-| move out of lock; isolated decision + revalidation | 12 |
+| move out of lock; isolated decision + revalidation | 11 |
 | move out of lock; isolated execution with deadline | 110 |
 | move out of lock; observational lane | 6 |
 | move out of lock; staged persistence | 4 |
@@ -496,7 +496,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 4 | 313 | 21 | 56 |
 | 5 | 134 | 7 | 64 |
 | 6 | 105 | 25 | 36 |
-| 7 | 314 | 76 | 157 |
+| 7 | 314 | 75 | 156 |
 
 <!-- END generated -->
 
@@ -1939,6 +1939,18 @@ subscription on the server instead of blocking the client.
   `dynamicTypes.mu` across Browse and Read). The resolution that
   `notifySubscription` starts while `deliverMu` is held moves to the
   per-subscription delivery of §11.1.
+
+  v1.93.0 also moves the handlers. The state handler, the ConnStateChan,
+  the recovery handler and the handler of `MonitorServerState` run on an
+  observer: one goroutine, in order, a queue of 64 where the latest state
+  wins and other events are dropped and counted; `Connect` and `Close`
+  wait for it at most their context and 10 s. `RetryPolicy.ShouldRetry`
+  is contained (a panic retries nothing). The UntrustedCertificateHandler
+  runs outside `trustMu` (the check runs without it, and its result is
+  recorded under it only if the trust list is unchanged, else the check
+  runs again, at most 3 times) and on an executor of the Authorization
+  category, waited for at most `UntrustedCertificateWait` (default 30 s,
+  this library's choice: the design gives no value for it), 4 at a time.
 
 ## 12. Compatibility, gates and migration
 

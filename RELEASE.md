@@ -34,6 +34,33 @@
   - The recovery's Republish requests no longer hold up the publish loop;
     a message the publish loop delivered meanwhile (filling a gap) is not
     delivered again.
+- client: the handlers of the application run off the client's own
+  goroutines and locks, the second part of WS7 (§11.2).
+  - `WithConnStateHandler`, `WithConnStateChan`,
+    `WithSubscriptionRecoveryHandler` and the handler of
+    `MonitorServerState` run in order on a goroutine of the client that
+    nothing waits for; before, the connection monitor ran them and waited.
+    The queue holds 64 events: when it is full a state change replaces the
+    one queued last (the latest state wins) and other events are dropped,
+    counted in the expvars `StateChangesCoalesced` and
+    `ObserverEventsDropped`. `Connect` and `Close` wait until the handlers
+    saw the state they leave the client in, as long as their context
+    allows and at most 10 s. A handler that ends its goroutine
+    (`runtime.Goexit`) no longer ends the connection: the next event runs
+    on a new goroutine. A client that reads the server state Shutdown
+    disconnects without waiting for the handler.
+  - The `OnUntrustedCertificate` handler runs on a goroutine of the
+    client, without `trustMu` held, and is waited for at most the new
+    `UntrustedCertificateWait` (default `DefaultUntrustedCertificateWait`,
+    30 s), then refuses the certificate with `Bad_Timeout`; at most 4 run
+    at a time (another certificate is refused with
+    `Bad_ResourceUnavailable`). A handler that ends its goroutine refuses
+    the certificate with `errors.ErrCallbackExited` instead of ending the
+    caller's goroutine. `SetTrustList` no longer waits for a handler: a
+    check made with the list it replaced runs again, at most 3 times
+    (then the certificate is refused).
+  - A `RetryPolicy` whose `ShouldRetry` panics retries nothing; the panic
+    is logged.
 - monitor: `Subscription` no longer holds its lock across
   CreateMonitoredItems, ModifyMonitoredItems, DeleteMonitoredItems and
   SetMonitoringMode: its other methods answer while one is under way.

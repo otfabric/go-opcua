@@ -67,10 +67,11 @@ func untrustedServerList(t *testing.T) (string, *ua.TrustListDataType, func(h op
 	}
 }
 
-// An UntrustedCertificateHandler that panics refuses the certificate. One
-// that ends the goroutine of Connect (runtime.Goexit) leaves nothing open:
-// the client is closed, the secure channel too, and its renewal does not
-// run.
+// An UntrustedCertificateHandler that panics refuses the certificate. It
+// runs on a goroutine of the client: one that ends its goroutine
+// (runtime.Goexit) refuses the certificate too, Connect returns, and nothing
+// is left open: the client is closed, the secure channel too, and its
+// renewal does not run.
 func TestUntrustedHandlerFailsAtConnect(t *testing.T) {
 	url, opts := untrustedServer(t)
 	t.Run("panic", func(t *testing.T) {
@@ -87,7 +88,9 @@ func TestUntrustedHandlerFailsAtConnect(t *testing.T) {
 		c, err := opcua.NewClient(url, opts(func([]*x509.Certificate) error { runtime.Goexit(); return nil },
 			opcua.WithConnStateHandler(func(s opcua.ConnState) { states = append(states, s) }))...)
 		require.NoError(t, err)
-		require.False(t, runToEnd(func() { _ = c.Connect(context.Background()) }))
+		err = c.Connect(context.Background())
+		require.ErrorIs(t, err, errors.ErrCallbackExited)
+		require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
 		require.Equal(t, opcua.Closed, c.State())
 		require.Equal(t, []opcua.ConnState{opcua.Connecting, opcua.Closed}, states)
 		require.Nil(t, c.SecureChannel())
@@ -96,10 +99,10 @@ func TestUntrustedHandlerFailsAtConnect(t *testing.T) {
 	})
 }
 
-// A handler that ends the goroutine of a scheduled renewal refuses the
+// A handler that ends its goroutine at a scheduled renewal refuses the
 // renewal: the channel closes and the client reconnects, asking the handler
-// again. One that ends the goroutine of the connection monitor when it
-// reconnects ends the connection: the client is Closed and has no channel.
+// again. One that always does refuses every reconnect: the client stays
+// without a connection, and the connection monitor goes on.
 func TestUntrustedHandlerExitsAtRenewal(t *testing.T) {
 	url, opts := untrustedServer(t)
 	for _, tt := range []struct {
@@ -125,16 +128,15 @@ func TestUntrustedHandlerExitsAtRenewal(t *testing.T) {
 					recoveryTimeout, 20*time.Millisecond, "reconnected after the renewal was refused")
 				return
 			}
-			waitState(t, c, opcua.Closed)
-			require.Nil(t, c.SecureChannel())
+			require.Eventually(t, func() bool { return exits.Load() >= 2 }, recoveryTimeout, 20*time.Millisecond, "the renewal and a reconnect")
 			require.Error(t, readCurrentTime(c))
-			require.GreaterOrEqual(t, exits.Load(), int32(2), "the renewal and the reconnect")
+			require.NotEqual(t, opcua.Closed, c.State(), "the monitor goes on")
 		})
 	}
 }
 
-// A handler that ends the goroutine of SetTrustList refuses the certificate
-// of the connection, which is closed.
+// A handler that ends its goroutine in SetTrustList refuses the certificate
+// of the connection, which is closed; SetTrustList returns.
 func TestUntrustedHandlerExitsInSetTrustList(t *testing.T) {
 	url, none, opts := untrustedServerList(t)
 	var exit atomic.Bool
@@ -147,7 +149,7 @@ func TestUntrustedHandlerExitsInSetTrustList(t *testing.T) {
 	sc := c.SecureChannel()
 	require.NotNil(t, sc)
 	exit.Store(true)
-	require.False(t, runToEnd(func() { _ = c.SetTrustList(none) }))
+	require.True(t, runToEnd(func() { _ = c.SetTrustList(none) }))
 	select {
 	case <-sc.Disconnected():
 	case <-time.After(recoveryTimeout):
@@ -156,7 +158,7 @@ func TestUntrustedHandlerExitsInSetTrustList(t *testing.T) {
 	waitState(t, c, opcua.Closed) // without AutoReconnect
 }
 
-// Over opc.https a handler that ends the goroutine of Connect leaves nothing
+// Over opc.https a handler that ends its goroutine in Connect leaves nothing
 // open, and one that ends the goroutine of the periodic check of the server
 // certificate refuses it: the client reconnects.
 func TestUntrustedHandlerExitsHTTPS(t *testing.T) {
@@ -170,7 +172,7 @@ func TestUntrustedHandlerExitsHTTPS(t *testing.T) {
 	t.Run("Connect", func(t *testing.T) {
 		c, err := opcua.NewClient(url, opts(func([]*x509.Certificate) error { runtime.Goexit(); return nil })...)
 		require.NoError(t, err)
-		require.False(t, runToEnd(func() { _ = c.Connect(context.Background()) }))
+		require.ErrorIs(t, c.Connect(context.Background()), errors.ErrCallbackExited)
 		require.Equal(t, opcua.Closed, c.State())
 		require.Nil(t, c.SecureChannel())
 	})
@@ -247,4 +249,69 @@ func TestClientMetricsFail(t *testing.T) {
 	require.NoError(t, readCurrentTime(c))
 	_, err := c.WriteValue(context.Background(), ua.NewNumericNodeID(0, 2258), &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(1))})
 	require.NoError(t, err, "a Bad result, not an error")
+}
+
+// The UntrustedCertificateHandler runs without a lock of the client:
+// SetTrustList does not wait for it, and the check made with the replaced
+// list runs again. A list replaced at every check fails the connection.
+func TestUntrustedHandlerWithoutTrustLock(t *testing.T) {
+	url, none, opts := untrustedServerList(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var asked atomic.Int32
+	c, err := opcua.NewClient(url, opts(func([]*x509.Certificate) error {
+		if asked.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		return nil
+	})...)
+	require.NoError(t, err)
+	defer func() { _ = c.Close(context.Background()) }()
+	connected := make(chan error, 1)
+	go func() { connected <- c.Connect(context.Background()) }()
+	<-entered
+	set := make(chan error, 1)
+	go func() { set <- c.SetTrustList(none) }()
+	select {
+	case err := <-set:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		close(release)
+		t.Fatal("SetTrustList waited for the UntrustedCertificateHandler")
+	}
+	close(release)
+	require.NoError(t, <-connected)
+	// The channel twice (the first check was made with the replaced list),
+	// the certificate of the session once.
+	require.Equal(t, int32(3), asked.Load(), "asked again with the new list")
+
+	var c2 *opcua.Client
+	var asked2 atomic.Int32
+	c2, err = opcua.NewClient(url, opts(func([]*x509.Certificate) error {
+		asked2.Add(1)
+		return c2.SetTrustList(none)
+	})...)
+	require.NoError(t, err)
+	err = c2.Connect(context.Background())
+	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	require.ErrorContains(t, err, "the trust list changed")
+	require.Equal(t, int32(3), asked2.Load())
+}
+
+// A handler that does not decide within UntrustedCertificateWait refuses the
+// certificate; a wait that is not positive is an error.
+func TestUntrustedHandlerWait(t *testing.T) {
+	url, opts := untrustedServer(t)
+	release := make(chan struct{})
+	defer close(release)
+	c, err := opcua.NewClient(url, opts(func([]*x509.Certificate) error {
+		<-release
+		return nil
+	}, opcua.UntrustedCertificateWait(50*time.Millisecond))...)
+	require.NoError(t, err)
+	err = c.Connect(context.Background())
+	require.ErrorIs(t, err, ua.StatusBadTimeout)
+	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	_, err = opcua.NewClient(url, opcua.UntrustedCertificateWait(0))
+	require.Error(t, err)
 }

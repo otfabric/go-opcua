@@ -34,6 +34,9 @@ import (
 
 // serverCertValidator holds options for server certificate validation.
 type serverCertValidator struct {
+	// untrustedWait bounds a decision of onUntrusted, 0 for
+	// DefaultUntrustedCertificateWait.
+	untrustedWait        time.Duration
 	insecureSkipVerify   bool
 	trustedCerts         *x509.CertPool
 	trustedCertsList     []*x509.Certificate
