@@ -1525,11 +1525,13 @@ not interleave with them.
 
 v1.86.0 withdraws keys (`sksGroup.withdrawn`): `InvalidateKeys` and
 `RemoveSecurityGroup` set it on the live group before the write, so it is set
-whatever the outcome. Only a written `InvalidateKeys` (a new group without
-it) or removal ends it. `ForceKeyRotation` and modifications copy the group
-and keep it. `UpdateConfiguration` does not withdraw: its changes are not
-the invalidation of §8.4.2, and a target refusal would otherwise withdraw
-keys for an unrelated reason. Reads never write: a key change on time beyond the
+whatever the outcome; `UpdateConfiguration` sets it on the live groups it
+removes, replaces or rekeys, just before its write (after planning, so a
+refused plan withdraws nothing). Only a written change that installs a new
+group (new keys) or removes it ends it. Modifications that keep the keys
+copy the group and keep the flag; `ForceKeyRotation` refuses it, since
+rotating to future keys that may have been invalidated would serve them.
+Keys handed out earlier (KeyRings, runtimes) are outside its reach. Reads never write: a key change on time beyond the
 reservation starts a background write (`writeReservations`, which reserves
 for the rotations due by then) and fails closed meanwhile. Half of the window
 triggers it early, so a healthy store is never reached. The push-target

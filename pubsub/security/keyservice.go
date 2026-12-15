@@ -696,9 +696,13 @@ func (ks *KeyService) InvalidateKeys(securityGroupID string) error {
 // becomes a past key and a new future key is generated, as at a key change
 // on time; the KeyLifetime of the new current key starts now. A KeyPusher
 // pushes the keys to the push targets of the group. An unknown group is
-// Bad_NotFound.
+// Bad_NotFound; one whose keys are withdrawn is ErrKeysWithdrawn (its future
+// keys may be invalid: InvalidateKeys gives it new ones).
 func (ks *KeyService) ForceKeyRotation(securityGroupID string) error {
 	return ks.rekey(securityGroupID, false, func(g *sksGroup) error {
+		if g.withdrawn {
+			return fmt.Errorf("SecurityGroup %q: %w", securityGroupID, ErrKeysWithdrawn)
+		}
 		last := g.entries[len(g.entries)-1].id
 		keys, err := ks.generate(g.policy, NextTokenID(last), g.toGenerate(1))
 		if err != nil {

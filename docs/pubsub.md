@@ -1399,12 +1399,15 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   SecurityTokenIds would pass a full cycle since the last write (the
   reservation, the KeyLifetimes since and its keys) is not restored:
   `OpenKeyService` fails with Bad_InvalidState.
-- `InvalidateKeys` and `RemoveSecurityGroup` withdraw the keys of the
-  SecurityGroup before the store is written: none is handed out while it
-  runs, nor after a write that failed or whose outcome is not known
+- `InvalidateKeys`, `RemoveSecurityGroup`, and an `UpdateConfiguration`
+  that removes, replaces or invalidates the keys of a SecurityGroup, withdraw
+  its keys before the store is written: none is handed out while it runs,
+  nor after a write that failed or whose outcome is not known
   (`security.ErrKeysWithdrawn`, which wraps `ErrNoKeys`), until a repeated
-  `InvalidateKeys` or removal is written. `ForceKeyRotation` keeps the future
-  keys valid (§8.4.3) and withdraws nothing. A restart gives new keys.
+  change is written. `ForceKeyRotation` keeps the future keys valid
+  (§8.4.3), withdraws nothing and is refused on withdrawn keys. A change
+  refused before its write withdraws nothing; keys handed out before are not
+  called back. A restart gives new keys.
 - A removed SecurityGroup leaves a tombstone, its reservation, for the time
   its keys may still be held: (MaxPastKeyCount + MaxFutureKeyCount + 1)
   KeyLifetimes, at most a century. A SecurityGroup created with its id

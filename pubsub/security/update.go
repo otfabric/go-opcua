@@ -456,6 +456,14 @@ func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange,
 		}
 		return ks.storeLocked(groups, removed)
 	}
+	// The keys of the SecurityGroups the change removes, replaces or
+	// invalidates are withdrawn before the write, whatever its outcome
+	// (Part 14 §8.3.2, §6.2.12.2).
+	for id, g := range ch.groups {
+		if old := old[id]; old != nil && (g == nil || ch.replaced[id] || ch.rekeyed[id]) {
+			old.withdrawn = true
+		}
+	}
 	oldRemoved, removed := ks.removed, ks.removedAfter(groups)
 	// The lock of p is released while the SecurityGroups are written only
 	// when the change has no push targets: those are made as planned.

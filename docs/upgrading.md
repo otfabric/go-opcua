@@ -11,7 +11,7 @@ in minor releases, and most have no option to restore the behaviour before.
 
 | Change | What to do |
 |---|---|
-| pubsub/security: `InvalidateKeys` and `RemoveSecurityGroup` withdraw the keys before the store is written; while it runs and after it failed, `GetSecurityKeys` and a `KeySource` of the group fail with `ErrKeysWithdrawn` (wraps `ErrNoKeys`, Bad_InvalidState) instead of handing out the old keys | Repeat a failed `InvalidateKeys` or removal; the group has keys again once one is written |
+| pubsub/security: `InvalidateKeys`, `RemoveSecurityGroup` and the removals, replacements and key-invalidating modifications of `UpdateConfiguration` withdraw the keys before the store is written; while it runs and after it failed, `GetSecurityKeys` and a `KeySource` of the group fail with `ErrKeysWithdrawn` (wraps `ErrNoKeys`, Bad_InvalidState) instead of handing out the old keys | Repeat a failed `InvalidateKeys`, removal or update; the group has keys again once one is written. `ForceKeyRotation` of such a group fails with `ErrKeysWithdrawn`: call `InvalidateKeys` |
 
 ## To v1.85.0
 

@@ -151,7 +151,7 @@ func TestKeyService_StoreUncertain(t *testing.T) {
 						failed(t, kind.name, func() error { return change(ks) })
 						require.Equal(t, groups, ks.SecurityGroups())
 						now, err := ks.CurrentTokenID("a")
-						if name == "remove" || name == "invalidate" {
+						if name == "remove" || name == "invalidate" || name == "update" {
 							// Withdrawn before the write, whatever its outcome.
 							require.ErrorIs(t, err, ErrKeysWithdrawn)
 						} else {

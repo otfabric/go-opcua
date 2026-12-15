@@ -201,6 +201,9 @@ func TestOpenKeyService(t *testing.T) {
 		"rotate":     func() error { return ks.ForceKeyRotation("a") },
 	} {
 		err := change()
+		if name == "rotate" && errors.Is(err, ErrKeysWithdrawn) {
+			continue // after the refused removal or invalidation
+		}
 		require.ErrorIs(t, err, errStore, name)
 		require.Equal(t, ua.StatusBadInternalError, StatusCode(err), name)
 	}

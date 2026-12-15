@@ -54,10 +54,12 @@ func TestSKS_Store(t *testing.T) {
 		require.Equal(t, ua.StatusBadInternalError, call(t, alice, obj, method, args...).StatusCode, method.String())
 	}
 	refused(plant, folderAddID, "h", 60_000.0, pubsubsec.PolicyURIAes128CTR, uint32(2), uint32(1))
+	refused(g, rotateID) // before the keys are withdrawn
 	refused(plant, folderRemoveID, g)
 	refused(groupsID, removeFolderID, plant)
 	refused(g, invalidateID)
-	refused(g, rotateID)
+	// ForceKeyRotation of withdrawn keys is Bad_InvalidState.
+	require.Equal(t, ua.StatusBadInvalidState, call(t, alice, g, rotateID).StatusCode)
 	refused(folder, addTargetID, targetArgs("urn:u")...)
 	refused(folder, removeTargetID, target)
 	refused(ns0(25440), addPushFolderID, "e")

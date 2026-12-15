@@ -795,7 +795,7 @@ CurrentTokenID returns the token id of the current key of a group.
 func (ks *KeyService) ForceKeyRotation(securityGroupID string) error
 ```
 
-ForceKeyRotation makes the next key of a SecurityGroup its current key before the KeyLifetime of the current one ends (Part 14 §8.4.3): "The future keys of this SecurityGroup remain valid". The key that was current becomes a past key and a new future key is generated, as at a key change on time; the KeyLifetime of the new current key starts now. A KeyPusher pushes the keys to the push targets of the group. An unknown group is Bad\_NotFound.
+ForceKeyRotation makes the next key of a SecurityGroup its current key before the KeyLifetime of the current one ends (Part 14 §8.4.3): "The future keys of this SecurityGroup remain valid". The key that was current becomes a past key and a new future key is generated, as at a key change on time; the KeyLifetime of the new current key starts now. A KeyPusher pushes the keys to the push targets of the group. An unknown group is Bad\_NotFound; one whose keys are withdrawn is ErrKeysWithdrawn (its future keys may be invalid: InvalidateKeys gives it new ones).
 
 #### func (KeyService) GetSecurityKeys
 

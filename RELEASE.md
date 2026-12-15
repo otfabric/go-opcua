@@ -17,21 +17,30 @@
     the new `ErrKeysWithdrawn` (wraps `ErrNoKeys`, Bad_InvalidState). Before,
     a refused `InvalidateKeys` left the old keys current, and a refused
     removal left them served.
-  - A repeated `InvalidateKeys` (new keys) or removal that is written ends
-    it. `ForceKeyRotation` does not withdraw ("The future keys of this
-    SecurityGroup remain valid", Part 14 §8.4.3) and keeps withdrawn keys
-    withdrawn. A restart gives the group new keys either way.
-  - `UpdateConfiguration` does not withdraw: its removals and key changes
-    are made when its writes return nil, as before.
+  - `UpdateConfiguration` withdraws the keys of the SecurityGroups it
+    removes, removes and adds again, or whose keys a modification
+    invalidates (a new SecurityPolicyUri or key length), the same way.
+  - A repeated `InvalidateKeys` (new keys), removal or update that is
+    written ends it. `ForceKeyRotation` does not withdraw ("The future keys
+    of this SecurityGroup remain valid", Part 14 §8.4.3); on a group whose
+    keys are withdrawn it fails with `ErrKeysWithdrawn`. A modification that
+    keeps the keys keeps them withdrawn. A restart gives the group new keys
+    either way.
+  - A change refused before its write (a failed reservation write, the
+    random source, a limit) withdraws nothing. Keys handed out before, held
+    by a `KeyRing` or a PubSub runtime, cannot be called back: the
+    withdrawal is of the keys the KeyService hands out.
 
   See [upgrading](docs/upgrading.md#to-v1860).
 
 ### Tests
 
-- `TestKeyService_Withdraw` (`pubsub/security`).
+- `TestKeyService_Withdraw`, `TestUpdateConfiguration_Withdraws`
+  (`pubsub/security`).
 - `TestKeyService_StoreFails`, `TestKeyService_StoreUncertain`,
   `TestOpenKeyService` and the server's `TestSKS_Store` expect the keys
-  withdrawn after a removal or invalidation that was not written.
+  withdrawn after a removal, invalidation or update that was not written,
+  and `ForceKeyRotation` of them refused (Bad_InvalidState).
 
 ---
 
