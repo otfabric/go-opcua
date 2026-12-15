@@ -36,8 +36,8 @@ import (
 // counted ([Subscription.DeliveryStats]). The errors that Publish responses
 // report for the subscription wait one at a time with DeliveryBlock: an error
 // that arrives while one waits replaces it, and is counted as dropped. The
-// goroutine ends with [Subscription.Cancel] and [Client.Close]. Do not close notifyCh while the
-// subscription is in use. The client never closes it. If the application
+// goroutine ends with [Subscription.Cancel] and [Client.Close]. Do not close
+// notifyCh while the subscription is in use. The client never closes it. If the application
 // closes it anyway, the send that fails does not panic: the client logs an
 // error, discards that notification and the later ones (counted in
 // [Subscription.DeliveryStats]) and cancels the subscription as

@@ -248,6 +248,7 @@ func TestRepublishWithoutDeliverMu(t *testing.T) {
 	var c *Client
 	sub := &Subscription{SubscriptionID: 1, nextSeq: 1, Notifs: make(chan *PublishNotificationData, 8)}
 	sub.delivery = newDeliveryQueue(sub, DeliveryBlock, 0, 22)
+	sub.appliedID, sub.appliedEnabled = sub.id(), true
 	free := make(chan bool, 1)
 	c = handlerClient(t, map[uint16]server.Handler{
 		id.RepublishRequestEncodingDefaultBinary: func(_ context.Context, _ *uasc.SecureChannel, r ua.Request, _ uint32) (ua.Response, error) {

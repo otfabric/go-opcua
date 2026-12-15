@@ -24,6 +24,8 @@ func deliverySub(c *Client, id uint32, policy DeliveryPolicy, size int, ch chan 
 		params:         &SubscriptionParameters{},
 		c:              c,
 		cancelled:      make(chan struct{}),
+		appliedID:      id,
+		appliedEnabled: true,
 	}
 	sub.delivery = newDeliveryQueue(sub, policy, size, 22)
 	c.startDelivery(sub.delivery)
@@ -402,7 +404,7 @@ func TestDeliveryQueueNotifySubscription(t *testing.T) {
 func TestDeliveryAllocs(t *testing.T) {
 	c := newNotifyTestClient(t)
 	items := []*PublishNotificationData{note(1)}
-	block := &Subscription{c: c}
+	block := &Subscription{c: c, appliedEnabled: true}
 	block.delivery = newDeliveryQueue(block, DeliveryBlock, 0, 22)
 	block.notify(items)
 	_, _, _ = block.delivery.pop()
@@ -411,7 +413,7 @@ func TestDeliveryAllocs(t *testing.T) {
 		_, _, _ = block.delivery.pop()
 	}))
 
-	queued := &Subscription{c: c}
+	queued := &Subscription{c: c, appliedEnabled: true}
 	queued.delivery = newDeliveryQueue(queued, DeliveryDropOldest, 4, 22)
 	for range 4 {
 		queued.notify(items)

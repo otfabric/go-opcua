@@ -160,6 +160,7 @@ func TestCancel_AfterRecreateForgetsCurrentID(t *testing.T) {
 	go func() {
 		blocked := &Subscription{Notifs: make(chan *PublishNotificationData), cancelled: sub.cancelled}
 		blocked.delivery = newDeliveryQueue(blocked, DeliveryBlock, 0, 22)
+		blocked.appliedID, blocked.appliedEnabled = blocked.id(), true
 		blocked.notify([]*PublishNotificationData{{}})
 		close(done)
 	}()

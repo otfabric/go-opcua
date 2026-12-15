@@ -34,6 +34,8 @@ func newNotifyTestSub(id uint32) (*Subscription, <-chan *PublishNotificationData
 		items:                     make(map[uint32]*monitoredItem),
 		params:                    &SubscriptionParameters{},
 		cancelled:                 make(chan struct{}),
+		appliedID:                 id,
+		appliedEnabled:            true,
 	}
 	sub.delivery = newDeliveryQueue(sub, DeliveryBlock, 0, 22)
 	return sub, ch
@@ -46,6 +48,7 @@ func withQueue(sub *Subscription) *Subscription {
 		sub.Notifs = make(chan *PublishNotificationData, 8)
 	}
 	sub.delivery = newDeliveryQueue(sub, DeliveryBlock, 0, 22)
+	sub.appliedID, sub.appliedEnabled = sub.id(), true
 	return sub
 }
 
@@ -79,6 +82,7 @@ func startNotifyTestSub(t *testing.T, c *Client, sub *Subscription) *Subscriptio
 	}
 	if sub.delivery == nil {
 		sub.delivery = newDeliveryQueue(sub, DeliveryBlock, 0, 22)
+		sub.appliedID, sub.appliedEnabled = sub.id(), true
 	}
 	c.startDelivery(sub.delivery)
 	cleanup.Register(t, func() { closeClient(c) })

@@ -2302,7 +2302,8 @@ type DeliveryStats struct {
 	QueueSize int
 
 	// Queued is the number of notifications in the queue now, not counting
-	// one that is being handed to the channel.
+	// one that is being handed to the channel. With DeliveryBlock it counts
+	// notifications too, not the NotificationMessages of QueueSize.
 	Queued int
 
 	// Delivered is the number of notifications the channel has taken.
@@ -3794,6 +3795,11 @@ type Subscription struct {
 	// applied, and the server subscription it was applied to;
 	// modeRunning is set while applyPublishingMode has a goroutine that
 	// applies the mode wanted. Guarded by paramsMu.
+
+	// modeGate serialises the SetPublishingMode requests of the
+	// subscription, those of the application and of the reconciler, so
+	// that the mode recorded is the one the server applied last. It is
+	// taken with the context of the request, never across anything else.
 
 	// triggers holds the triggering links SetTriggering created on the
 	// server, by the ids the caller knows the items by: triggering item ->

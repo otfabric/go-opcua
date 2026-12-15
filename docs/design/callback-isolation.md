@@ -1950,7 +1950,16 @@ subscription on the server instead of blocking the client.
   in bytes by the maximum message size of the secure channel), with the
   bound of outstanding Publish requests (`MaxPublishRequests`), so the
   headroom is not recomputed; the error of a subscription waits in its
-  place and is delivered before the queued messages.
+  own place, outside the queue and its headroom, and is delivered before
+  the queued messages; a keep-alive takes no place. The queue holds up to
+  its size of messages of the largest size the server sends (bounded by
+  `MaxNotificationsPerPublish`, unbounded at 0). A SetPublishingMode that
+  fails is sent again with a back-off (100 ms to 10 s) until the mode is
+  applied, the subscription cancelled or the client closed; the requests
+  of the application and of the client for one subscription go one at a
+  time, so the mode recorded is the one the server applied last. The
+  events of a queue are reported under its lock, in the order of its
+  changes.
 
   v1.93.0 also moves the handlers. The state handler, the ConnStateChan,
   the recovery handler and the handler of `MonitorServerState` run on an

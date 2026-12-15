@@ -129,7 +129,8 @@ type DeliveryStats struct {
 	QueueSize int
 
 	// Queued is the number of notifications in the queue now, not counting
-	// one that is being handed to the channel.
+	// one that is being handed to the channel. With DeliveryBlock it counts
+	// notifications too, not the NotificationMessages of QueueSize.
 	Queued int
 
 	// Delivered is the number of notifications the channel has taken.
@@ -250,6 +251,9 @@ func newDeliveryQueue(sub *Subscription, policy DeliveryPolicy, size, headroom i
 // push queues the notifications of one NotificationMessage. It never
 // blocks and never waits for the channel.
 func (q *deliveryQueue) push(items []*PublishNotificationData) {
+	if len(items) == 0 {
+		return // a keep-alive: nothing to deliver
+	}
 	if q.policy == DeliveryBlock {
 		q.pushBlock(items)
 		return
@@ -277,30 +281,25 @@ func (q *deliveryQueue) pushBlock(items []*PublishNotificationData) {
 		q.buf, q.head, q.n, q.items, q.errSlot = nil, 0, 0, 0, nil
 		q.stopped, q.failed = true, true
 		q.suspended.Store(false)
-		q.mu.Unlock()
 		q.discarded.Add(uint64(n))
+		// Reported under mu: the events of the queue keep their order.
+		q.sub.reportDelivery(DeliveryFailed, 0)
+		q.mu.Unlock()
 		q.sub.deliveryFailed()
 		return
 	}
 	q.put(entry{many: items})
 	q.items += len(items)
-	suspend := !q.suspended.Load() && q.size-q.n < q.headroom
-	if suspend {
+	// Suspended while the free room still holds the headroom: every
+	// message that can still arrive fits.
+	if !q.suspended.Load() && q.size-q.n <= q.headroom {
 		q.suspended.Store(true)
 		q.suspensions.Add(1)
+		q.sub.reportDelivery(DeliverySuspended, q.items)
 	}
-	retry := !suspend && q.suspended.Load()
-	queued := q.items
 	q.mu.Unlock()
 	q.signal()
-	switch {
-	case suspend:
-		q.sub.reportDelivery(DeliverySuspended, queued)
-		q.sub.applyPublishingMode()
-	case retry:
-		// A suspension that failed is tried again.
-		q.sub.applyPublishingMode()
-	}
+	q.sub.applyPublishingMode()
 }
 
 // pushDrop queues d with a policy that drops. It never blocks.
@@ -399,6 +398,7 @@ func (q *deliveryQueue) pop() (e entry, ok, resume bool) {
 	q.items -= e.len()
 	if q.suspended.Load() && q.n <= q.lowWater {
 		q.suspended.Store(false)
+		q.sub.reportDelivery(DeliveryActive, q.items)
 		resume = true
 	}
 	return e, true, resume
@@ -427,7 +427,6 @@ func (q *deliveryQueue) run(ctx context.Context) {
 	for {
 		e, ok, resume := q.pop()
 		if resume {
-			q.sub.reportDelivery(DeliveryActive, q.queued())
 			q.sub.applyPublishingMode()
 		}
 		if !ok {
@@ -489,13 +488,6 @@ func (q *deliveryQueue) send(ctx context.Context, d *PublishNotificationData) (s
 	}
 }
 
-// queued returns the number of notifications in the queue.
-func (q *deliveryQueue) queued() int {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.items
-}
-
 // state returns the DeliveryState of the queue.
 func (q *deliveryQueue) state() DeliveryState {
 	q.mu.Lock()
@@ -544,7 +536,8 @@ func (s *Subscription) DeliveryState() DeliveryState {
 }
 
 // reportDelivery tells the DeliveryHandler that the delivery of the
-// subscription is now in state st.
+// subscription is now in state st. The queue calls it under its lock, so
+// that the events keep the order of the changes; it never blocks.
 func (s *Subscription) reportDelivery(st DeliveryState, queued int) {
 	s.c.obs.push(observerEvent{delivery: &DeliveryEvent{
 		SubscriptionID: s.id(),
@@ -555,14 +548,13 @@ func (s *Subscription) reportDelivery(st DeliveryState, queued int) {
 }
 
 // deliveryFailed stops the subscription whose DeliveryBlock queue filled:
-// the notifications were discarded and counted by the queue; the failure is
-// logged and reported, and the subscription is cancelled on a goroutine of
-// its own, which deletes it on the server.
+// the notifications were discarded and counted, and the failure reported,
+// by the queue; the failure is logged, and the subscription is cancelled on
+// a goroutine of its own, which deletes it on the server.
 func (s *Subscription) deliveryFailed() {
 	s.cancelOnce.Do(func() { close(s.cancelled) })
 	s.c.cfg.logger.Error("the delivery queue of a subscription filled although its publishing was suspended; the subscription is cancelled",
 		"sub_id", s.id(), "queue_size", s.delivery.size)
-	s.reportDelivery(DeliveryFailed, 0)
 	go s.cancelStopped("the delivery failed")
 }
 

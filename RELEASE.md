@@ -72,11 +72,14 @@
     up no longer holds up the other subscriptions of the client. Its queue
     holds `DeliveryQueueSize` NotificationMessages (0: four times the
     headroom, 2 × `MaxPublishRequests` + 2; a size not larger than the
-    headroom is refused by `Subscribe`). When fewer places than the
+    headroom is refused by `Subscribe`). When no more places than the
     headroom are free, the client suspends the publishing of the
     subscription on the server with SetPublishingMode, and enables it again
     when the queue has drained to half of the room above the headroom,
-    unless the application disabled it. If the queue fills nevertheless,
+    unless the application disabled it; a SetPublishingMode that fails is
+    sent again with a back-off until it applies, and a keep-alive takes no
+    place in the queue. Its memory is the size times the largest message
+    (`MaxNotificationsPerPublish`). If the queue fills nevertheless,
     the delivery fails: what it holds is discarded and counted, and the
     subscription is deleted on the server. New: `DeliveryState`,
     `Subscription.DeliveryState`, `DeliveryStats.Suspensions` and

@@ -75,6 +75,11 @@ type Subscription struct {
 	appliedID          uint32
 	appliedEnabled     bool
 	modeRunning        bool
+	// modeGate serialises the SetPublishingMode requests of the
+	// subscription, those of the application and of the reconciler, so
+	// that the mode recorded is the one the server applied last. It is
+	// taken with the context of the request, never across anything else.
+	modeGate ctxGate
 
 	// triggers holds the triggering links SetTriggering created on the
 	// server, by the ids the caller knows the items by: triggering item ->
@@ -708,6 +713,10 @@ func (s *Subscription) rememberTriggering(trigger uint32, add, remove []uint32, 
 func (s *Subscription) SetPublishingMode(ctx context.Context, publishingEnabled bool) (*ua.SetPublishingModeResponse, error) {
 	stats.Subscription().Add("SetPublishingMode", 1)
 
+	if err := s.modeGate.acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer s.modeGate.release()
 	req := &ua.SetPublishingModeRequest{
 		PublishingEnabled: publishingEnabled,
 		SubscriptionIDs:   []uint32{s.id()},
@@ -750,7 +759,7 @@ func (s *Subscription) publishingWantedLocked() bool {
 func (s *Subscription) applyPublishingMode() {
 	s.paramsMu.Lock()
 	defer s.paramsMu.Unlock()
-	if s.modeRunning || s.modeAppliedLocked() {
+	if s.modeRunning || s.modeAppliedLocked() || s.stopped() {
 		return
 	}
 	s.modeRunning = true
@@ -763,41 +772,83 @@ func (s *Subscription) modeAppliedLocked() bool {
 	return s.appliedID == s.id() && s.appliedEnabled == s.publishingWantedLocked()
 }
 
-// reconcilePublishingMode sends SetPublishingMode until the server
-// subscription has the mode wanted. A result for a server subscription that
-// was recreated meanwhile is discarded, and the mode applied to the new
-// one. A request that fails is logged; the next notification queued while
-// the delivery is suspended tries again.
-func (s *Subscription) reconcilePublishingMode() {
-	for {
-		s.paramsMu.Lock()
-		if s.modeAppliedLocked() {
-			s.modeRunning = false
-			s.paramsMu.Unlock()
-			return
-		}
-		want, id := s.publishingWantedLocked(), s.id()
-		s.paramsMu.Unlock()
-		err := s.sendPublishingMode(id, want)
-		s.paramsMu.Lock()
-		if err != nil {
-			s.modeRunning = false
-			s.paramsMu.Unlock()
-			s.c.cfg.logger.Warn("setting the publishing mode of a subscription failed", "sub_id", id, "enabled", want, "error", err)
-			return
-		}
-		if id == s.id() {
-			s.appliedID, s.appliedEnabled = id, want
-		}
-		s.paramsMu.Unlock()
+// stopped reports whether the subscription was cancelled, by the
+// application or because its delivery ended: its mode no longer matters.
+func (s *Subscription) stopped() bool {
+	select {
+	case <-s.cancelled:
+		return true
+	default:
+		return false
 	}
 }
 
-// sendPublishingMode sets the publishing mode of the server subscription id
-// within the RequestTimeout, not after the client is closed.
-func (s *Subscription) sendPublishingMode(id uint32, enabled bool) error {
-	ctx, cancel := context.WithTimeout(s.c.mctx, s.c.cfg.sechan.RequestTimeout)
-	defer cancel()
+// The back-off of reconcilePublishingMode after a request failed.
+const (
+	modeRetryMin = 100 * time.Millisecond
+	modeRetryMax = 10 * time.Second
+)
+
+// reconcilePublishingMode sends SetPublishingMode until the server
+// subscription has the mode wanted, one request at a time with those of the
+// application (modeGate). A result for a server subscription that was
+// recreated meanwhile is discarded, and the mode applied to the new one. A
+// request that fails is logged and tried again after a back-off, until the
+// mode is applied, the subscription is cancelled or the client closed.
+func (s *Subscription) reconcilePublishingMode() {
+	wait := modeRetryMin
+	for {
+		ctx, cancel := context.WithTimeout(s.c.mctx, s.c.cfg.sechan.RequestTimeout)
+		err := s.modeGate.acquire(ctx)
+		var want bool
+		var id uint32
+		if err == nil {
+			s.paramsMu.Lock()
+			if s.modeAppliedLocked() || s.stopped() {
+				s.modeRunning = false
+				s.paramsMu.Unlock()
+				s.modeGate.release()
+				cancel()
+				return
+			}
+			want, id = s.publishingWantedLocked(), s.id()
+			s.paramsMu.Unlock()
+			err = s.sendPublishingMode(ctx, id, want)
+			if err == nil {
+				s.paramsMu.Lock()
+				if id == s.id() {
+					s.appliedID, s.appliedEnabled = id, want
+				}
+				s.paramsMu.Unlock()
+			}
+			s.modeGate.release()
+		}
+		cancel()
+		if err == nil {
+			wait = modeRetryMin
+			continue
+		}
+		s.c.cfg.logger.Warn("setting the publishing mode of a subscription failed, trying again", "sub_id", id, "enabled", want, "error", err, "retry_in", wait)
+		t := time.NewTimer(wait)
+		select {
+		case <-t.C:
+		case <-s.c.mctx.Done():
+		case <-s.cancelled:
+		}
+		t.Stop()
+		if s.c.mctx.Err() != nil || s.stopped() {
+			s.paramsMu.Lock()
+			s.modeRunning = false
+			s.paramsMu.Unlock()
+			return
+		}
+		wait = min(2*wait, modeRetryMax)
+	}
+}
+
+// sendPublishingMode sets the publishing mode of the server subscription
+// id.
+func (s *Subscription) sendPublishingMode(ctx context.Context, id uint32, enabled bool) error {
 	stats.Subscription().Add("SetPublishingMode", 1)
 	res, err := send[ua.SetPublishingModeResponse](ctx, s.c, &ua.SetPublishingModeRequest{PublishingEnabled: enabled, SubscriptionIDs: []uint32{id}})
 	switch {

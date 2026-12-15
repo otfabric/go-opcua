@@ -2949,22 +2949,55 @@ func (c *Client) SetPublishingMode(ctx context.Context, publishingEnabled bool, 
 		SubscriptionIDs:   subscriptionIDs,
 	}
 
+	// The requests of the client for each of its subscriptions go one at a
+	// time (Subscription.modeGate), taken in the order of the ids.
+	subs := c.subscriptionsOf(subscriptionIDs)
+	for i, sub := range subs {
+		if err := sub.modeGate.acquire(ctx); err != nil {
+			for _, held := range subs[:i] {
+				held.modeGate.release()
+			}
+			return nil, err
+		}
+	}
+	defer func() {
+		for _, sub := range subs {
+			sub.modeGate.release()
+		}
+	}()
 	res, err := send[ua.SetPublishingModeResponse](ctx, c, req)
 	if err != nil {
 		return nil, err
 	}
 	// A subscription of this client that the server switched keeps the
 	// mode when it is recreated after a reconnect.
-	c.subMux.RLock()
 	for i, id := range subscriptionIDs {
 		if i < len(res.Results) && res.Results[i] == ua.StatusOK {
-			if sub, ok := c.subs[id]; ok {
-				sub.setPublishingEnabled(id, publishingEnabled)
+			for _, sub := range subs {
+				if sub.id() == id {
+					sub.setPublishingEnabled(id, publishingEnabled)
+				}
 			}
 		}
 	}
-	c.subMux.RUnlock()
 	return res, nil
+}
+
+// subscriptionsOf returns the subscriptions of the client among ids, each
+// once, in the order of their ids.
+func (c *Client) subscriptionsOf(ids []uint32) []*Subscription {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	c.subMux.RLock()
+	defer c.subMux.RUnlock()
+	var subs []*Subscription
+	for _, id := range ids {
+		if sub, ok := c.subs[id]; ok {
+			subs = append(subs, sub)
+		}
+	}
+	return subs
 }
 
 // AddNodes adds one or more nodes to the server address space.

@@ -4,6 +4,7 @@ package opcua
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ type modeCall struct {
 // modeServer is a client of a server that records the SetPublishingMode
 // requests and answers them with result, plus a subscription of the client
 // with a DeliveryBlock queue of 6 NotificationMessages and a headroom of 2
-// (suspended at 5 queued, resumed at 2), whose goroutine does not run.
+// (suspended at 4 queued, resumed at 2), whose goroutine does not run.
 type modeServer struct {
 	c      *Client
 	sub    *Subscription
@@ -90,6 +91,37 @@ func (m *modeServer) waitCalls(t *testing.T, want ...modeCall) {
 	m.mu.Unlock()
 }
 
+// setResult sets the result the server answers with.
+func (m *modeServer) setResult(r ua.StatusCode) {
+	m.mu.Lock()
+	m.result = r
+	m.mu.Unlock()
+}
+
+// waitApplied waits until the reconciler is done, and returns the requests
+// the server received.
+func (m *modeServer) waitApplied(t *testing.T) []modeCall {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		m.sub.paramsMu.Lock()
+		defer m.sub.paramsMu.Unlock()
+		return !m.sub.modeRunning
+	}, 10*time.Second, time.Millisecond)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.calls)
+}
+
+// failedCalls waits until the server refused at least n requests.
+func (m *modeServer) failedCalls(t *testing.T, n int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return len(m.calls) >= n
+	}, 10*time.Second, time.Millisecond)
+}
+
 // states returns the states the DeliveryHandler was told.
 func (m *modeServer) states() []DeliveryState {
 	m.c.drainObserver(context.Background())
@@ -108,14 +140,21 @@ func (m *modeServer) states() []DeliveryState {
 func TestDeliverySuspendResume(t *testing.T) {
 	t.Parallel()
 	m := newModeServer(t)
-	m.push(4)
+	m.push(3)
 	require.Equal(t, DeliveryActive, m.sub.DeliveryState())
 	m.push(1)
 	require.Equal(t, DeliverySuspended, m.sub.DeliveryState())
 	m.waitCalls(t, modeCall{5, false})
-	m.push(1) // already suspended
+	m.push(2) // already suspended
 	st := m.sub.DeliveryStats()
 	require.Equal(t, DeliveryStats{Policy: DeliveryBlock, QueueSize: 6, Queued: 6, Suspensions: 1}, st)
+
+	// Keep-alives take no place.
+	for range 10 {
+		m.sub.notify(nil)
+	}
+	require.Equal(t, 6, m.sub.DeliveryStats().Queued)
+	require.Equal(t, DeliverySuspended, m.sub.DeliveryState())
 
 	for range 3 {
 		_, _, resume := m.sub.delivery.pop()
@@ -126,7 +165,7 @@ func TestDeliverySuspendResume(t *testing.T) {
 	m.sub.applyPublishingMode()
 	m.waitCalls(t, modeCall{5, false}, modeCall{5, true})
 	require.Equal(t, DeliveryActive, m.sub.DeliveryState())
-	require.Equal(t, []DeliveryState{DeliverySuspended}, m.states(), "the goroutine reports the resumption")
+	require.Equal(t, []DeliveryState{DeliverySuspended, DeliveryActive}, m.states())
 }
 
 // The application's SetPublishingMode is kept: a subscription it disabled is
@@ -151,29 +190,55 @@ func TestDeliverySuspendKeepsApplicationMode(t *testing.T) {
 }
 
 // A mode applied to a server subscription that was recreated meanwhile is
-// applied to the new one; a request that fails is tried again with the
-// next notification.
+// applied to the new one; a request that fails is tried again until it is
+// applied.
 func TestDeliverySuspendGenerations(t *testing.T) {
 	t.Parallel()
 	m := newModeServer(t)
 	m.mu.Lock()
 	m.during = func() { m.sub.setID(9) }
 	m.mu.Unlock()
-	m.push(5)
+	m.push(4)
 	m.waitCalls(t, modeCall{5, false}, modeCall{9, false})
 
 	m.sub.setID(10)
-	m.mu.Lock()
-	m.result = ua.StatusBadInternalError
-	m.mu.Unlock()
+	m.setResult(ua.StatusBadInternalError)
 	m.push(1)
-	m.waitCalls(t, modeCall{5, false}, modeCall{9, false}, modeCall{10, false})
-	m.mu.Lock()
-	m.result = ua.StatusOK
-	m.mu.Unlock()
-	m.sub.delivery.pop()
-	m.push(1)
-	m.waitCalls(t, modeCall{5, false}, modeCall{9, false}, modeCall{10, false}, modeCall{10, false})
+	m.failedCalls(t, 4)
+	m.setResult(ua.StatusOK)
+	calls := m.waitApplied(t)
+	for _, c := range calls[2:] {
+		require.Equal(t, modeCall{10, false}, c)
+	}
+	m.sub.paramsMu.Lock()
+	require.True(t, m.sub.modeAppliedLocked())
+	m.sub.paramsMu.Unlock()
+}
+
+// A resumption that fails is tried again; a cancelled subscription is not.
+func TestDeliveryResumeRetried(t *testing.T) {
+	t.Parallel()
+	m := newModeServer(t)
+	m.push(4)
+	m.waitCalls(t, modeCall{5, false})
+	m.setResult(ua.StatusBadTimeout)
+	for range 2 {
+		_, _, _ = m.sub.delivery.pop()
+	}
+	m.sub.applyPublishingMode()
+	m.failedCalls(t, 3)
+	m.setResult(ua.StatusOK)
+	calls := m.waitApplied(t)
+	require.Equal(t, modeCall{5, true}, calls[len(calls)-1])
+
+	m.push(2)
+	m.setResult(ua.StatusBadTimeout)
+	m.push(1) // suspended again: refused
+	m.failedCalls(t, len(calls)+1)
+	close(m.sub.cancelled)
+	after := m.waitApplied(t)
+	m.sub.applyPublishingMode()
+	require.Equal(t, after, m.waitApplied(t), "nothing is sent for a cancelled subscription")
 }
 
 // A queue that fills although the publishing is suspended fails: what it
@@ -208,9 +273,10 @@ func TestSendPublishingModeResults(t *testing.T) {
 		},
 	})
 	sub := &Subscription{c: c}
-	require.ErrorIs(t, sub.sendPublishingMode(1, false), ua.StatusBadUnexpectedError)
+	ctx := context.Background()
+	require.ErrorIs(t, sub.sendPublishingMode(ctx, 1, false), ua.StatusBadUnexpectedError)
 	offline := &Subscription{c: newNotifyTestClient(t)}
-	require.Error(t, offline.sendPublishingMode(1, false), "not connected")
+	require.Error(t, offline.sendPublishingMode(ctx, 1, false), "not connected")
 }
 
 // The goroutine of the queue enables the publishing again, and reports it,
@@ -218,14 +284,28 @@ func TestSendPublishingModeResults(t *testing.T) {
 func TestDeliveryResumesOnItsGoroutine(t *testing.T) {
 	t.Parallel()
 	m := newModeServer(t)
+	m.push(5)
+	m.waitCalls(t, modeCall{5, false})
 	m.c.startDelivery(m.sub.delivery)
-	// Whether or not the goroutine took the first one already, 5 are
-	// queued at least once.
-	m.push(6)
-	for range 6 {
+	for range 5 {
 		<-m.ch
 	}
 	m.waitCalls(t, modeCall{5, false}, modeCall{5, true})
 	require.Equal(t, []DeliveryState{DeliverySuspended, DeliveryActive}, m.states())
-	require.Equal(t, uint64(6), m.sub.DeliveryStats().Delivered)
+	require.Equal(t, uint64(5), m.sub.DeliveryStats().Delivered)
+}
+
+// The reconciler that waits to send a failed request again ends when the
+// client closes.
+func TestDeliveryReconcileEndsOnClose(t *testing.T) {
+	t.Parallel()
+	m := newModeServer(t)
+	m.setResult(ua.StatusBadTimeout)
+	m.push(4)
+	m.failedCalls(t, 1)
+	m.c.mcancel()
+	m.waitApplied(t)
+	m.sub.paramsMu.Lock()
+	defer m.sub.paramsMu.Unlock()
+	require.False(t, m.sub.modeAppliedLocked())
 }
