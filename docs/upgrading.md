@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.89.0
+
+| Change | What to do |
+|---|---|
+| server: while the Push Management Store writes a change, the other changes of Push Management fail with Bad_ServerTooBusy (`SetGroupTrustList` returns it) instead of waiting for the write; a Store that calls the server's push Methods no longer deadlocks | Repeat the change |
+
 ## To v1.88.0
 
 | Change | What to do |

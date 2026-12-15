@@ -1,5 +1,35 @@
 # go-opcua Releases
 
+## v1.89.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.88.0
+
+### Breaking
+
+- server: Push Management calls its `Store` (`PushManagement.Store`) with
+  the lock of the push state released, the second part of WS6b
+  ([design](docs/design/callback-isolation.md) §9.4).
+  - While a change is written, the trust lists and certificates are read
+    as they were, and every other change of Push Management is refused with
+    Bad_ServerTooBusy and changes nothing: the Methods of Part 12 §7.10
+    (ApplyChanges, CancelChanges, UpdateCertificate,
+    CreateSelfSignedCertificate, DeleteCertificate, ResetToServerDefaults,
+    CreateSigningRequest with a new key), AddCertificate, RemoveCertificate,
+    Open for writing and CloseAndUpdate of a TrustList, and
+    `Server.SetGroupTrustList`. Before, they waited for the write without
+    bound, and a Store that called them deadlocked.
+  - The end of the session whose transaction is being written leaves the
+    transaction to its write.
+
+  See [upgrading](docs/upgrading.md#to-v1890).
+
+### Tests
+
+- `TestPushStoreWithoutLock` (`server`).
+
+---
+
 ## v1.88.0
 
 **Date:** 2026-12-15

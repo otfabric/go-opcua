@@ -449,11 +449,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 897 |
-| Under an internal lock (static or dispatch path) | 220 |
+| Under an internal lock (static or dispatch path) | 214 |
 | On an essential worker (static or dispatch path) | 283 |
-| Violating R1 | 187 |
-| Violating R2 | 357 |
-| R1? (lock only on a function-value path, or reach possible; review) | 338 |
+| Violating R1 | 181 |
+| Violating R2 | 351 |
+| R1? (lock only on a function-value path, or reach possible; review) | 344 |
 | R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 897 |
@@ -467,7 +467,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | data provider | 417 | 116 | 172 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 6 | 19 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 6 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
-| persistence | 64 | 26 | 27 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
+| persistence | 64 | 20 | 21 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
@@ -480,12 +480,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | move out of lock; isolated execution with deadline | 124 |
 | move out of lock; observational lane | 6 |
 | move out of lock; post-commit dispatch | 6 |
-| move out of lock; staged persistence | 26 |
+| move out of lock; staged persistence | 20 |
 | move out of lock; transport deadlines | 31 |
 | none (construction time) | 1 |
 | observational lane | 30 |
 | post-commit dispatch | 40 |
-| staged persistence | 38 |
+| staged persistence | 44 |
 | transport deadlines | 188 |
 
 ### By workstream
@@ -496,7 +496,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 45 | 72 |
 | 5 | 134 | 7 | 64 |
-| 6 | 104 | 45 | 53 |
+| 6 | 104 | 39 | 47 |
 | 7 | 314 | 84 | 160 |
 
 <!-- END generated -->
@@ -1664,6 +1664,17 @@ not return keeps it (no timeout releases the fence). As in the KeyService
 (v1.85.0) serialization stands in for the generation check at finalize:
 every change prepares from the committed roles after the previous write
 returned.
+
+v1.89.0 (WS6b, push certificates) calls the Push Management Store with
+`pushManager.mu` released (`storeLocked`, `server/push.go`): the domain is
+the one transaction of Push Management (Part 12 §7.10.2 allows one at a
+time), and `writing` fences it. A change waits for nothing: every path
+that would change the push state while a change is written is refused with
+Bad_ServerTooBusy (`busyLocked`: `txLocked`, `ownTxLocked`, `changeLocked`,
+`setTrust`, `resetDefaults`, CreateSigningRequest, Open for writing); the end
+of the session of the transaction being written leaves it to its write.
+Reads (`trust.Load`, the trust list file) go on. The store's failures are
+recorded under `diagMu` only (`storeFailed`).
 
 Decision Q10: UAFX is in scope in full. No confirmed violation is deferred
 while the release claims policy 1.8.

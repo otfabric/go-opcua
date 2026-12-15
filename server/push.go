@@ -464,6 +464,11 @@ type pushManager struct {
 	mu    sync.Mutex
 	after []func()
 	tx    *pushTx
+	// writing: a change is being written to the Store, which is called
+	// without mu (storeLocked). The changes are refused meanwhile with
+	// Bad_ServerTooBusy (busyLocked); the trust lists and certificates are
+	// read as they were.
+	writing bool
 	// masksRead, a test seam, is called by OpenWithMasks after it read the
 	// trust list, without mu.
 	masksRead func()
@@ -740,6 +745,9 @@ func (m *pushManager) method(name string, f func(ctx context.Context, caller *Me
 // needed. A transaction of another session that is still open makes it
 // fail with Bad_TransactionPending; one of a closed session is dropped.
 func (m *pushManager) txLocked(session *ua.NodeID) (*pushTx, ua.StatusCode) {
+	if sc := m.busyLocked(); sc != ua.StatusOK {
+		return nil, sc
+	}
 	if m.tx != nil && !m.tx.session.Equal(session) {
 		if m.s != nil && m.s.sb.hasID(m.tx.session) {
 			return nil, ua.StatusBadTransactionPending
@@ -765,7 +773,8 @@ func (m *pushManager) sessionEnded(session *ua.NodeID) {
 	}
 	m.mu.Lock()
 	defer m.unlock()
-	if m.tx != nil && m.tx.session.Equal(session) {
+	// A transaction being written ends with its write.
+	if m.tx != nil && m.tx.session.Equal(session) && !m.writing {
 		m.tx = nil
 		m.endDiagnostics(ua.StatusBadSessionClosed)
 	}
@@ -826,19 +835,43 @@ func (m *pushManager) addCertLocked(ctx context.Context, session *ua.NodeID, g *
 // the trust lists. A Store that panics fails the store as an error of it
 // does, with Bad_InternalError.
 func (m *pushManager) storeLocked(ctx context.Context, trust map[groupKind]*trustList, certs []*pendingCert, reset bool, now time.Time) (sc ua.StatusCode) {
-	st := m.cfg.Store
-	if st == nil {
+	if m.cfg.Store == nil {
 		return ua.StatusOK
 	}
+	// The Store is application code: it is called without mu, also when it
+	// panics or ends the goroutine (runtime.Goexit), and no other change
+	// is made meanwhile (writing). The changes follow a store that returned.
+	m.writing = true
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.writing = false
+	}()
+	return m.store(ctx, trust, certs, reset, now)
+}
+
+// busyLocked refuses a change while another is written to the Store
+// (writing): Bad_ServerTooBusy, the change may be repeated.
+func (m *pushManager) busyLocked() ua.StatusCode {
+	if m.writing {
+		return ua.StatusBadServerTooBusy
+	}
+	return ua.StatusOK
+}
+
+// store is storeLocked without mu. trust and certs are those of the change,
+// which no other changes meanwhile.
+func (m *pushManager) store(ctx context.Context, trust map[groupKind]*trustList, certs []*pendingCert, reset bool, now time.Time) (sc ua.StatusCode) {
+	st := m.cfg.Store
 	defer func() {
 		if r := recover(); r != nil {
 			logPanic(m.logger(), "storing certificates and trust lists", r)
-			m.storeFailedLocked(trust, certs)
+			m.storeFailed(trust, certs)
 			sc = ua.StatusBadInternalError
 		}
 	}()
 	if bs, ok := st.(CertificateBatchStore); ok {
-		return m.storeBatchLocked(ctx, bs, trust, certs, reset, now)
+		return m.storeBatch(ctx, bs, trust, certs, reset, now)
 	}
 	gs, all := st.(CertificateGroupStore)
 	ds, deletes := st.(CertificateDeleteStore)
@@ -1029,6 +1062,9 @@ func (m *pushManager) setTrust(ctx context.Context, g *certGroup, d *ua.TrustLis
 	}
 	m.mu.Lock()
 	defer m.unlock()
+	if sc := m.busyLocked(); sc != ua.StatusOK {
+		return sc
+	}
 	if m.otherTxLocked(nil) {
 		return ua.StatusBadTransactionPending
 	}

@@ -2590,6 +2590,7 @@ srv, err := server.New(
 
 | Behaviour | Detail |
 |-----------|--------|
+| Busy | The Store is called without the lock of the push state: the trust lists and certificates are read as they were meanwhile. Every other change (the Methods of Part 12 §7.10, the trust list Methods, `SetGroupTrustList`, the end of the session of the transaction) is refused with Bad_ServerTooBusy and changes nothing until the write returns |
 | One write per ApplyChanges | `StoreChanges` (`server.CertificateBatchStore`) gets every trust list and certificate of the transaction and writes them in one `fxstore.Domain.Apply`; ResetToServerDefaults is one write that deletes every record, so the next start has the configuration |
 | Restore | `New` calls `LoadCertificates` (`server.CertificateLoadStore`): a stored trust list replaces that of `PushManagement`, a stored certificate the configured one of its type (or is added), a deleted one is removed. The configuration stays what ResetToServerDefaults returns to. A record of a group or type the server no longer has is ignored with a warning; one that is not valid fails `New` |
 | Failed write | ApplyChanges is `Bad_InternalError`, nothing is applied, the transaction is discarded (Part 12 §7.10.2) and every trust list and group of it has an error in the TransactionDiagnostics |

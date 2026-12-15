@@ -118,22 +118,22 @@ func (m *pushManager) changesOf(trust map[groupKind]*trustList, certs []*pending
 	return c
 }
 
-// storeBatchLocked persists the changes with a CertificateBatchStore. A
+// storeBatch persists the changes with a CertificateBatchStore. A
 // failure is recorded against every trust list and group of the changes:
 // none of them is stored.
-func (m *pushManager) storeBatchLocked(ctx context.Context, bs CertificateBatchStore, trust map[groupKind]*trustList, certs []*pendingCert, reset bool, now time.Time) ua.StatusCode {
+func (m *pushManager) storeBatch(ctx context.Context, bs CertificateBatchStore, trust map[groupKind]*trustList, certs []*pendingCert, reset bool, now time.Time) ua.StatusCode {
 	err := bs.StoreChanges(ctx, m.changesOf(trust, certs, reset, now))
 	if err == nil {
 		return ua.StatusOK
 	}
 	m.logger().Warn("push management: storing the changes failed", "error", err)
-	m.storeFailedLocked(trust, certs)
+	m.storeFailed(trust, certs)
 	return ua.StatusBadInternalError
 }
 
-// storeFailedLocked records the failure of the store of the trust lists and
-// certificates.
-func (m *pushManager) storeFailedLocked(trust map[groupKind]*trustList, certs []*pendingCert) {
+// storeFailed records the failure of the store of the trust lists and
+// certificates (diagMu).
+func (m *pushManager) storeFailed(trust map[groupKind]*trustList, certs []*pendingCert) {
 	for _, g := range m.groups {
 		if trust[g.kind] != nil {
 			m.recordError(g.trustListID(), ua.StatusBadInternalError, "storing the trust list failed")
