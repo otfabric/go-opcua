@@ -163,6 +163,8 @@ type Config struct {
 	// option, and serverStateFunc its handler.
 	serverStateInterval time.Duration
 	serverStateFunc     func(ServerStateEvent)
+	// deliveryFunc is the handler of WithDeliveryHandler.
+	deliveryFunc func(DeliveryEvent)
 
 	// returnTimeLimit is the limit of WaitForEstimatedReturnTime, 0 without
 	// the option.
@@ -1193,6 +1195,20 @@ func WithConnStateChan(ch chan<- ConnState) Option {
 func WithSubscriptionRecoveryHandler(h func(SubscriptionRecoveryEvent)) Option {
 	return func(cfg *Config) error {
 		cfg.recoveryFunc = h
+		return nil
+	}
+}
+
+// WithDeliveryHandler sets a handler that is told when the delivery of a
+// subscription with [DeliveryBlock] is suspended, active again or failed
+// (see [DeliveryState]): the channel of the subscription, which does not
+// keep up, cannot carry it. The handler runs on the goroutine that runs the
+// handlers of the application, as for [WithConnStateHandler]; nothing waits
+// for it, and an event that does not fit in its queue is dropped and
+// counted. A panic of the handler is recovered and logged.
+func WithDeliveryHandler(h func(DeliveryEvent)) Option {
+	return func(cfg *Config) error {
+		cfg.deliveryFunc = h
 		return nil
 	}
 }

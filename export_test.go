@@ -297,7 +297,9 @@ func (s *Subscription) TestingPublishingEnabled() bool {
 
 // TestingSetPublishingEnabled records the publishing mode as
 // SetPublishingMode does.
-func (s *Subscription) TestingSetPublishingEnabled(enabled bool) { s.setPublishingEnabled(enabled) }
+func (s *Subscription) TestingSetPublishingEnabled(enabled bool) {
+	s.setPublishingEnabled(s.id(), enabled)
+}
 
 // TestingOccupyID makes the client know a subscription by id, until free is
 // called.

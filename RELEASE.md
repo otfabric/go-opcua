@@ -63,6 +63,30 @@
     handler again, at most 3 times (then the certificate is refused).
   - A `RetryPolicy` whose `ShouldRetry` panics retries nothing; the panic
     is logged.
+- client: the delivery of the notifications of a subscription is its own
+  (design §11.1), the third part of WS7.
+  - Every subscription has a delivery queue and a goroutine that decodes
+    the notifications (the types of new structures are resolved there, no
+    longer while the Publish responses are processed) and hands them to its
+    channel. With the default `DeliveryBlock` a consumer that does not keep
+    up no longer holds up the other subscriptions of the client. Its queue
+    holds `DeliveryQueueSize` NotificationMessages (0: four times the
+    headroom, 2 × `MaxPublishRequests` + 2; a size not larger than the
+    headroom is refused by `Subscribe`). When fewer places than the
+    headroom are free, the client suspends the publishing of the
+    subscription on the server with SetPublishingMode, and enables it again
+    when the queue has drained to half of the room above the headroom,
+    unless the application disabled it. If the queue fills nevertheless,
+    the delivery fails: what it holds is discarded and counted, and the
+    subscription is deleted on the server. New: `DeliveryState`,
+    `Subscription.DeliveryState`, `DeliveryStats.Suspensions` and
+    `Failures`, `DeliveryEvent` and `WithDeliveryHandler`.
+  - With `DeliveryBlock` the errors of a subscription wait in one place of
+    their own (a later one replaces it, counted in `Dropped`), with no
+    goroutine per error.
+  - A suspended subscription is recreated with its publishing disabled; a
+    mode applied to a server subscription that was recreated meanwhile is
+    applied to the new one.
 - monitor: `Subscription` no longer holds its lock across
   CreateMonitoredItems, ModifyMonitoredItems, DeleteMonitoredItems and
   SetMonitoringMode: its other methods answer while one is under way.

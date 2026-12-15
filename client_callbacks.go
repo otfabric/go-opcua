@@ -46,6 +46,12 @@ func (c *Client) callRecoveryFunc(ev SubscriptionRecoveryEvent) {
 	c.recoveryFunc(ev)
 }
 
+// callDeliveryFunc calls the DeliveryHandler.
+func (c *Client) callDeliveryFunc(ev DeliveryEvent) {
+	defer c.recoverCallback("DeliveryHandler")
+	c.cfg.deliveryFunc(ev)
+}
+
 // callShouldRetry calls RetryPolicy.ShouldRetry. A policy that panics
 // retries nothing: the request fails with its error.
 func (c *Client) callShouldRetry(p RetryPolicy, attempt int, err error) (retry bool, delay time.Duration) {

@@ -448,15 +448,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 898 |
-| Under an internal lock (static or dispatch path) | 166 |
+| Application execution points | 899 |
+| Under an internal lock (static or dispatch path) | 144 |
 | On an essential worker (static or dispatch path) | 276 |
-| Violating R1 | 134 |
+| Violating R1 | 112 |
 | Violating R2 | 320 |
-| R1? (lock only on a function-value path, or reach possible; review) | 386 |
+| R1? (lock only on a function-value path, or reach possible; review) | 408 |
 | R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
-| Category hand classified (kinds.go) | 898 |
+| Category hand classified (kinds.go) | 899 |
 
 ### By category
 
@@ -464,28 +464,30 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 1 | 25 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 417 | 102 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 417 | 87 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 36 | 6 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 36 | 2 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| transport | 219 | 18 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| unclassified | 1 | 0 | 0 |  |
 
 ### By remediation
 
 | Remediation | Sites |
 |---|---:|
+|  | 1 |
 | isolated decision + revalidation | 103 |
-| isolated execution with deadline | 307 |
+| isolated execution with deadline | 322 |
 | move out of lock; isolated decision + revalidation | 11 |
-| move out of lock; isolated execution with deadline | 110 |
-| move out of lock; observational lane | 6 |
+| move out of lock; isolated execution with deadline | 95 |
+| move out of lock; observational lane | 2 |
 | move out of lock; staged persistence | 4 |
-| move out of lock; transport deadlines | 31 |
+| move out of lock; transport deadlines | 28 |
 | none (construction time) | 1 |
-| observational lane | 30 |
+| observational lane | 34 |
 | post-commit dispatch | 46 |
 | staged persistence | 61 |
-| transport deadlines | 188 |
+| transport deadlines | 191 |
 
 ### By workstream
 
@@ -494,9 +496,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 21 | 56 |
-| 5 | 134 | 7 | 64 |
+| 5 | 134 | 6 | 64 |
 | 6 | 105 | 25 | 36 |
-| 7 | 314 | 75 | 156 |
+| 7 | 315 | 54 | 156 |
 
 <!-- END generated -->
 
@@ -1939,6 +1941,16 @@ subscription on the server instead of blocking the client.
   `dynamicTypes.mu` across Browse and Read). The resolution that
   `notifySubscription` starts while `deliverMu` is held moves to the
   per-subscription delivery of §11.1.
+
+  v1.93.0 implements §11.1 too: every subscription has a delivery queue
+  and goroutine, which decodes and resolves the types, off `deliverMu`;
+  `DeliveryBlock` suspends and resumes the publishing as above, and fails
+  when its queue fills. Deviations: the headroom and the queue bound are
+  counted in NotificationMessages, not in bytes too (a message is bounded
+  in bytes by the maximum message size of the secure channel), with the
+  bound of outstanding Publish requests (`MaxPublishRequests`), so the
+  headroom is not recomputed; the error of a subscription waits in its
+  place and is delivered before the queued messages.
 
   v1.93.0 also moves the handlers. The state handler, the ConnStateChan,
   the recovery handler and the handler of `MonitorServerState` run on an

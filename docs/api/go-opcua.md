@@ -1637,7 +1637,7 @@ Subscribe creates a new OPC-UA subscription with the given parameters.
 
 The subscription receives data change and event notifications from the server. Notifications are delivered to notifyCh, each NotificationData of a NotificationMessage in the order received, and so are errors of the subscription.
 
-By default (DeliveryBlock) the client waits until notifyCh takes each notification, and until then processes no other Publish response, of this subscription or another one of the client: a consumer that does not keep up holds up every subscription of the client, and the server keeps the NotificationMessages it is not asked for. No notification is dropped. The wait ends when the subscription is cancelled or the client is closed. The errors that Publish responses report for the subscription do not hold up the client: they are handed to notifyCh one at a time, and an error that arrives while one waits for notifyCh replaces the one waiting after it, which is counted as dropped ([Subscription.DeliveryStats](#func-subscription-deliverystats)). Give notifyCh a buffer and read it promptly, or choose a delivery queue with [SubscriptionParameters](#type-subscriptionparameters).Delivery and DeliveryQueueSize: one goroutine of the subscription then hands the notifications to notifyCh, the client never waits for it, and what does not fit in the queue is dropped by the chosen policy and counted ([Subscription.DeliveryStats](#func-subscription-deliverystats)). The goroutine ends with [Subscription.Cancel](#func-subscription-cancel) and [Client.Close](#func-client-close). Do not close notifyCh while the subscription is in use. The client never closes it. If the application closes it anyway, the send that fails does not panic: the client logs an error, discards that notification and the later ones (counted in [Subscription.DeliveryStats](#func-subscription-deliverystats)) and cancels the subscription as [Subscription.Cancel](#func-subscription-cancel) does, deleting it on the server. A later Cancel by the application then returns the error the server answers for a subscription it does not know. The other subscriptions are not affected.
+The client queues the notifications of the subscription for one goroutine of the subscription, which decodes them and hands them to notifyCh; the client never waits for notifyCh, and a consumer that does not keep up holds up only its own subscription. By default (DeliveryBlock) nothing is dropped: when its queue runs short of room, the client suspends the publishing of the subscription on the server, and enables it again when the queue has drained; a queue that fills nevertheless fails the delivery, and the subscription is deleted. With [SubscriptionParameters](#type-subscriptionparameters).Delivery and DeliveryQueueSize a queue drops what does not fit by the chosen policy, counted ([Subscription.DeliveryStats](#func-subscription-deliverystats)). The errors that Publish responses report for the subscription wait one at a time with DeliveryBlock: an error that arrives while one waits replaces it, and is counted as dropped. The goroutine ends with [Subscription.Cancel](#func-subscription-cancel) and [Client.Close](#func-client-close). Do not close notifyCh while the subscription is in use. The client never closes it. If the application closes it anyway, the send that fails does not panic: the client logs an error, discards that notification and the later ones (counted in [Subscription.DeliveryStats](#func-subscription-deliverystats)) and cancels the subscription as [Subscription.Cancel](#func-subscription-cancel) does, deleting it on the server. A later Cancel by the application then returns the error the server answers for a subscription it does not know. The other subscriptions are not affected.
 
 Parameters that have not been set use their defaults:
 
@@ -2138,6 +2138,8 @@ type Config struct {
 	// serverStateInterval is the MonitorServerState interval, 0 without the
 	// option, and serverStateFunc its handler.
 
+	// deliveryFunc is the handler of WithDeliveryHandler.
+
 	// returnTimeLimit is the limit of WaitForEstimatedReturnTime, 0 without
 	// the option.
 
@@ -2190,6 +2192,21 @@ const (
 )
 ```
 
+### type DeliveryEvent
+
+```go
+type DeliveryEvent struct {
+	SubscriptionID uint32
+	State          DeliveryState
+	// Queued is the number of notifications queued when the state changed.
+	Queued int
+	// Discarded is DeliveryStats.Discarded when the state changed.
+	Discarded uint64
+}
+```
+
+DeliveryEvent reports a change of the [DeliveryState](#type-deliverystate) of a subscription, see [WithDeliveryHandler](#func-withdeliveryhandler).
+
 ### type DeliveryPolicy
 
 ```go
@@ -2198,23 +2215,36 @@ type DeliveryPolicy uint8
 
 DeliveryPolicy is how the client hands the notifications of a Subscription to the channel the application gave [Client.Subscribe](#func-client-subscribe). It is chosen with [SubscriptionParameters](#type-subscriptionparameters).Delivery when the subscription is created and does not change after that.
 
-Whatever the policy, the client processes the Publish responses as it receives them: it acknowledges each NotificationMessage with the next Publish request, tracks the sequence numbers and fills a gap with Republish (OPC 10000-4 §5.14.5, §5.14.6). A notification that a delivery queue drops is lost in the client only: the server is not told, nothing is republished for it, and it is not reported as a lost NotificationMessage.
+Whatever the policy, the client processes the Publish responses as it receives them: it acknowledges each NotificationMessage with the next Publish request, tracks the sequence numbers and fills a gap with Republish (OPC 10000-4 §5.14.5, §5.14.6). It queues the notifications of each subscription for one goroutine of the subscription, which decodes them and hands them to the channel in the order they were received: a consumer that does not keep up holds up only its own subscription. A notification that a delivery queue drops is lost in the client only: the server is not told, nothing is republished for it, and it is not reported as a lost NotificationMessage.
 
 ```go
 const (
-	// DeliveryBlock, the default, hands each notification to the channel on
-	// the goroutine that processes the Publish response, and waits until the
-	// channel takes it, until the subscription is cancelled or the client is
-	// closed. While it waits, no Publish response of the client is
-	// processed, for any of its subscriptions: a consumer that does not keep
-	// up holds up every subscription of the client. Nothing is dropped.
+	// DeliveryBlock, the default, never drops a notification in the client.
+	// Its queue holds DeliveryQueueSize NotificationMessages (by default
+	// four times the headroom below), and keeps a headroom for those that
+	// can still arrive once the server is asked to stop: two per Publish
+	// request the client may keep outstanding ([MaxPublishRequests]), one
+	// for a Republish and one more. When the free room falls below the
+	// headroom, the client suspends the publishing of the subscription on
+	// the server (SetPublishingMode, OPC 10000-4 §5.14.4); when the queue
+	// has drained to half of the room above the headroom, it enables it
+	// again, unless the application disabled it with SetPublishingMode.
+	// While publishing is suspended the monitored items of the server keep
+	// sampling into their queues, which may overflow there, under the rules
+	// of the specification (not always signalled: a queue of size one
+	// replaces its value). The delivery is lossless in the client, not end
+	// to end.
+	//
+	// If the queue fills nevertheless (the server did not stop in time, or
+	// refused), the delivery of the subscription fails: what is queued and
+	// what arrives later is discarded and counted, the failure is reported
+	// ([Subscription.DeliveryState], [DeliveryStats].Failures,
+	// [WithDeliveryHandler]), and the subscription is deleted on the server.
+	// The application creates it again.
 	DeliveryBlock DeliveryPolicy = iota
 
-	// DeliveryDropNewest queues up to DeliveryQueueSize notifications for one
-	// goroutine of the subscription, which hands them to the channel in the
-	// order they were received. A notification that does not fit is dropped
-	// and counted. The Publish responses of the client are never held up by
-	// the channel.
+	// DeliveryDropNewest queues up to DeliveryQueueSize notifications. A
+	// notification that does not fit is dropped and counted.
 	DeliveryDropNewest
 
 	// DeliveryDropOldest is DeliveryDropNewest, except that a notification
@@ -2232,11 +2262,42 @@ func (p DeliveryPolicy) String() string
 
 String returns the name of the policy.
 
+### type DeliveryState
+
+```go
+type DeliveryState uint8
+```
+
+DeliveryState is the state of the delivery of a subscription with DeliveryBlock, see [Subscription.DeliveryState](#func-subscription-deliverystate).
+
+```go
+const (
+	// DeliveryActive: notifications are queued and delivered.
+	DeliveryActive DeliveryState = iota
+	// DeliverySuspended: the queue is short of its headroom, and the client
+	// suspends the publishing of the subscription on the server.
+	DeliverySuspended
+	// DeliveryFailed: the queue filled; the subscription is deleted and
+	// delivers nothing more. This state is final.
+	DeliveryFailed
+)
+```
+
+#### func (DeliveryState) String
+
+```go
+func (s DeliveryState) String() string
+```
+
+String returns the name of the state.
+
 ### type DeliveryStats
 
 ```go
 type DeliveryStats struct {
-	// Policy and QueueSize are the delivery the subscription was created with.
+	// Policy and QueueSize are the delivery the subscription was created with;
+	// with DeliveryBlock QueueSize counts NotificationMessages, otherwise
+	// notifications.
 	Policy    DeliveryPolicy
 	QueueSize int
 
@@ -2248,18 +2309,27 @@ type DeliveryStats struct {
 	Delivered uint64
 
 	// Dropped is the number of notifications the overflow policy dropped
-	// because the queue was full.
+	// because the queue was full. With DeliveryBlock it counts the error
+	// notifications that a later error replaced before the channel took
+	// them: one error at a time waits in a place of its own.
 	Dropped uint64
 
 	// Discarded is the number of notifications that were not delivered
-	// because the subscription was cancelled, the client was closed or the
-	// channel was closed (a send on it panicked) before the channel took
-	// them.
+	// because the subscription was cancelled, the client was closed, the
+	// channel was closed (a send on it panicked) or the delivery failed
+	// before the channel took them.
 	Discarded uint64
+
+	// Suspensions is the number of times the client suspended the
+	// publishing of the subscription (DeliveryBlock).
+	Suspensions uint64
+
+	// Failures is 1 once the delivery failed (DeliveryBlock), else 0.
+	Failures uint64
 }
 ```
 
-DeliveryStats describes the delivery of the notifications of a Subscription to its channel, see [Subscription.DeliveryStats](#func-subscription-deliverystats). The counters are those of the delivery queue. With DeliveryBlock there is none: they are 0, except Discarded, which counts the notifications that were not delivered because the application closed the channel, and Dropped, which counts the error notifications that a later error replaced before the channel took them: one error at a time waits for the channel.
+DeliveryStats describes the delivery of the notifications of a Subscription to its channel, see [Subscription.DeliveryStats](#func-subscription-deliverystats). The counters only grow; Queued is the current value.
 
 ### type DiscoveryResult
 
@@ -3363,6 +3433,14 @@ When the files exist, NewClient reads them: a PEM or DER certificate and a key t
 
 A client configured with a certificate or key ([Certificate](#func-certificate), [CertificateFile](#func-certificatefile), [PrivateKey](#func-privatekey), [PrivateKeySigner](#func-privatekeysigner), [PrivateKeyFile](#func-privatekeyfile)) uses that one, whatever the order of the options: the default is neither read nor created. A server trusts a self-signed certificate only when it is added to the server's trust list (docs/security.md).
 
+#### func WithDeliveryHandler
+
+```go
+func WithDeliveryHandler(h func(DeliveryEvent)) Option
+```
+
+WithDeliveryHandler sets a handler that is told when the delivery of a subscription with DeliveryBlock is suspended, active again or failed (see [DeliveryState](#type-deliverystate)): the channel of the subscription, which does not keep up, cannot carry it. The handler runs on the goroutine that runs the handlers of the application, as for [WithConnStateHandler](#func-withconnstatehandler); nothing waits for it, and an event that does not fit in its queue is dropped and counted. A panic of the handler is recovered and logged.
+
 #### func WithLogger
 
 ```go
@@ -3708,9 +3786,14 @@ type Subscription struct {
 	// recreated after a reconnect while other goroutines use it. Code in
 	// this package reads it through id().
 
-	// publishingDisabled is the publishing mode SetPublishingMode last set
-	// on the server: a recreated subscription is created with it (Part 4
-	// §5.14.2.2, publishingEnabled). Guarded by paramsMu.
+	// publishingDisabled is the publishing mode SetPublishingMode of the
+	// application last set on the server. The mode the subscription should
+	// have also depends on a suspension of its delivery (publishingWanted);
+	// a recreated subscription is created with it (Part 4 §5.14.2.2,
+	// publishingEnabled). appliedID and appliedEnabled are the mode last
+	// applied, and the server subscription it was applied to;
+	// modeRunning is set while applyPublishingMode has a goroutine that
+	// applies the mode wanted. Guarded by paramsMu.
 
 	// triggers holds the triggering links SetTriggering created on the
 	// server, by the ids the caller knows the items by: triggering item ->
@@ -3731,9 +3814,6 @@ type Subscription struct {
 	// recreated is when the subscription, which had ended on the server, was
 	// recreated last. Guarded by the subMux of the client.
 
-	// notRecreated is set while the consumer is told that a recreation
-	// failed, see notifyNotRecreated.
-
 	// lastActivity is when the server last sent a message for the
 	// subscription (unix nanoseconds), or when the client last had reason
 	// to start counting anew. See Client.markSilentSubscriptions.
@@ -3748,21 +3828,12 @@ type Subscription struct {
 	// usually stops reading, and the client's single publish loop must not
 	// block on it forever.
 
-	// delivery is the queue of a subscription created with a delivery
-	// policy that drops; nil with DeliveryBlock. Set before the
-	// subscription is registered, and not changed after that.
+	// delivery is the queue of the notifications of the subscription for
+	// Notifs. Set before the subscription is registered, and not changed
+	// after that.
 
 	// notifsClosed is set when a send on Notifs panicked because the
 	// application closed the channel, see notifsClosedStop.
-
-	// discarded counts, with DeliveryBlock, the notifications that were not
-	// delivered because the application closed Notifs.
-
-	// errMu guards errSending and errPending: with DeliveryBlock, the errors
-	// of the subscription are handed to Notifs one at a time by one goroutine
-	// (notifyError), and an error that arrives meanwhile waits in
-	// errPending, in place of the one waiting there, which is counted in
-	// errDropped.
 
 }
 ```
@@ -3803,13 +3874,21 @@ func (s *Subscription) ConditionRefresh2(ctx context.Context, monitoredItemID ui
 
 ConditionRefresh2 calls ConditionRefresh2 for an event item of the subscription, given by the id Monitor returned.
 
+#### func (Subscription) DeliveryState
+
+```go
+func (s *Subscription) DeliveryState() DeliveryState
+```
+
+DeliveryState returns the state of the delivery of the subscription. It is always DeliveryActive with a policy that drops.
+
 #### func (Subscription) DeliveryStats
 
 ```go
 func (s *Subscription) DeliveryStats() DeliveryStats
 ```
 
-DeliveryStats returns how the notifications of the subscription have been delivered to its channel so far: the delivery it was created with and, for a delivery queue, its counters. See [DeliveryPolicy](#type-deliverypolicy).
+DeliveryStats returns how the notifications of the subscription have been delivered to its channel so far: the delivery it was created with and the counters of its queue. See [DeliveryPolicy](#type-deliverypolicy).
 
 #### func (Subscription) GetMonitoredItems
 
@@ -3945,7 +4024,7 @@ DataChangeFilter sets the data-change filter of the items added by subsequent Mo
 func (b *SubscriptionBuilder) DeliveryQueue(size int, policy DeliveryPolicy) *SubscriptionBuilder
 ```
 
-DeliveryQueue gives the subscription a delivery queue of size notifications with the overflow policy, DeliveryDropNewest or DeliveryDropOldest: the client hands the notifications to the channel on a goroutine of the subscription and never waits for it. See [SubscriptionParameters](#type-subscriptionparameters).Delivery. Without it the client waits for the channel (DeliveryBlock).
+DeliveryQueue gives the subscription a delivery queue of size notifications with the overflow policy, DeliveryDropNewest or DeliveryDropOldest: the client hands the notifications to the channel on a goroutine of the subscription and drops what does not fit. See [SubscriptionParameters](#type-subscriptionparameters).Delivery. Without it nothing is dropped (DeliveryBlock).
 
 #### func (SubscriptionBuilder) Interval
 
@@ -4057,8 +4136,10 @@ type SubscriptionParameters struct {
 	// subscription, see [DeliveryPolicy]. With DeliveryDropNewest or
 	// DeliveryDropOldest, DeliveryQueueSize is the number of notifications
 	// the queue of the subscription holds, and must be positive; with
-	// DeliveryBlock it must be 0. [Client.Subscribe] returns an error for
-	// any other combination: no size means an unbounded queue.
+	// DeliveryBlock it is the number of NotificationMessages, 0 for the
+	// default, and otherwise larger than the headroom (see DeliveryBlock).
+	// [Client.Subscribe] returns an error for any other combination: there
+	// is no unbounded queue.
 	//
 	// Both are read by Subscribe only: the delivery of a subscription is
 	// not changed by [Subscription.ModifySubscription] or a recreation.

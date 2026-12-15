@@ -25,7 +25,7 @@ func deliverySub(c *Client, id uint32, policy DeliveryPolicy, size int, ch chan 
 		c:              c,
 		cancelled:      make(chan struct{}),
 	}
-	sub.delivery = newDeliveryQueue(sub, policy, size)
+	sub.delivery = newDeliveryQueue(sub, policy, size, 22)
 	c.startDelivery(sub.delivery)
 	return sub
 }
@@ -58,8 +58,9 @@ func TestCheckDelivery(t *testing.T) {
 		err    string
 	}{
 		{DeliveryBlock, 0, ""},
-		{DeliveryBlock, 5, "DeliveryQueueSize 5 needs DeliveryDropNewest or DeliveryDropOldest"},
-		{DeliveryBlock, -1, "DeliveryQueueSize -1 needs"},
+		{DeliveryBlock, 23, ""},
+		{DeliveryBlock, 22, "DeliveryQueueSize 22 of DeliveryBlock must be larger than its headroom of 22"},
+		{DeliveryBlock, -1, "DeliveryQueueSize -1 of DeliveryBlock"},
 		{DeliveryDropNewest, 1, ""},
 		{DeliveryDropOldest, 1 << 20, ""},
 		{DeliveryDropNewest, 0, "DeliveryDropNewest needs a positive DeliveryQueueSize, not 0"},
@@ -68,7 +69,7 @@ func TestCheckDelivery(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%v/%d", tc.policy, tc.size), func(t *testing.T) {
 			p := &SubscriptionParameters{Delivery: tc.policy, DeliveryQueueSize: tc.size}
-			err := p.checkDelivery()
+			err := p.checkDelivery(22)
 			if tc.err == "" {
 				require.NoError(t, err)
 				return
@@ -108,10 +109,10 @@ func TestDeliveryQueueOverflow(t *testing.T) {
 				sub := deliverySub(c, 7, tc.policy, 3, ch)
 				require.Equal(t, DeliveryStats{Policy: tc.policy, QueueSize: 3}, sub.DeliveryStats())
 
-				sub.notify(context.Background(), note(1))
+				sub.notify([]*PublishNotificationData{note(1)})
 				synctest.Wait() // the goroutine holds 1 and waits for the channel
 				for n := uint32(2); n <= 6; n++ {
-					sub.notify(context.Background(), note(n))
+					sub.notify([]*PublishNotificationData{note(n)})
 				}
 				require.Equal(t, DeliveryStats{Policy: tc.policy, QueueSize: 3, Queued: 3, Dropped: 2}, sub.DeliveryStats())
 
@@ -120,7 +121,7 @@ func TestDeliveryQueueOverflow(t *testing.T) {
 				require.Equal(t, DeliveryStats{Policy: tc.policy, QueueSize: 3, Delivered: 4, Dropped: 2}, sub.DeliveryStats())
 
 				// Room again: nothing more is dropped.
-				sub.notify(context.Background(), note(7))
+				sub.notify([]*PublishNotificationData{note(7)})
 				require.Equal(t, []uint32{7}, markers(t, ch, 1))
 				synctest.Wait()
 				require.Equal(t, uint64(2), sub.DeliveryStats().Dropped)
@@ -136,32 +137,32 @@ func TestDeliveryQueueRing(t *testing.T) {
 	t.Parallel()
 	c := newNotifyTestClient(t)
 	sub := &Subscription{c: c}
-	q := newDeliveryQueue(sub, DeliveryDropOldest, 40)
+	q := newDeliveryQueue(sub, DeliveryDropOldest, 40, 22)
 	var want []uint32
 	for n := range uint32(20) {
-		q.push(note(n))
+		q.pushDrop(note(n))
 		want = append(want, n)
 	}
 	require.Len(t, q.buf, 32)
 	for range 10 {
-		d, ok := q.pop()
+		e, ok, _ := q.pop()
 		require.True(t, ok)
-		require.Equal(t, want[0], d.SubscriptionID)
+		require.Equal(t, want[0], e.one.SubscriptionID)
 		want = want[1:]
 	}
 	for n := uint32(20); n < 70; n++ {
-		q.push(note(n))
+		q.pushDrop(note(n))
 		want = append(want, n)
 	}
 	require.Len(t, q.buf, 40)
 	want = want[len(want)-40:]
 	require.Equal(t, uint64(20), q.dropped.Load())
 	for _, n := range want {
-		d, ok := q.pop()
+		e, ok, _ := q.pop()
 		require.True(t, ok)
-		require.Equal(t, n, d.SubscriptionID)
+		require.Equal(t, n, e.one.SubscriptionID)
 	}
-	_, ok := q.pop()
+	_, ok, _ := q.pop()
 	require.False(t, ok)
 }
 
@@ -174,7 +175,7 @@ func TestDeliveryQueueCancel(t *testing.T) {
 		ch := make(chan *PublishNotificationData)
 		sub := deliverySub(c, 7, DeliveryDropNewest, 4, ch)
 		for n := range uint32(3) {
-			sub.notify(context.Background(), note(n))
+			sub.notify([]*PublishNotificationData{note(n)})
 		}
 		synctest.Wait()
 		require.Error(t, sub.Cancel(context.Background())) // not connected
@@ -183,7 +184,7 @@ func TestDeliveryQueueCancel(t *testing.T) {
 		default:
 			t.Fatal("the goroutine of the queue did not end with Cancel")
 		}
-		sub.notify(context.Background(), note(9))
+		sub.notify([]*PublishNotificationData{note(9)})
 		require.Equal(t, DeliveryStats{Policy: DeliveryDropNewest, QueueSize: 4, Discarded: 4}, sub.DeliveryStats())
 		require.Empty(t, c.deliveries)
 		require.Empty(t, ch)
@@ -198,9 +199,9 @@ func TestDeliveryQueueClientClose(t *testing.T) {
 		c := newNotifyTestClient(t)
 		a := deliverySub(c, 1, DeliveryDropNewest, 4, make(chan *PublishNotificationData))
 		b := deliverySub(c, 2, DeliveryDropOldest, 4, make(chan *PublishNotificationData, 1))
-		a.notify(context.Background(), note(1))
-		a.notify(context.Background(), note(2))
-		b.notify(context.Background(), note(1))
+		a.notify([]*PublishNotificationData{note(1)})
+		a.notify([]*PublishNotificationData{note(2)})
+		b.notify([]*PublishNotificationData{note(1)})
 		synctest.Wait()
 		require.NoError(t, c.Close(context.Background()))
 		for _, s := range []*Subscription{a, b} {
@@ -214,7 +215,7 @@ func TestDeliveryQueueClientClose(t *testing.T) {
 		require.Equal(t, DeliveryStats{Policy: DeliveryDropOldest, QueueSize: 4, Delivered: 1}, b.DeliveryStats())
 
 		late := deliverySub(c, 3, DeliveryDropNewest, 4, make(chan *PublishNotificationData, 1))
-		late.notify(context.Background(), note(1))
+		late.notify([]*PublishNotificationData{note(1)})
 		<-late.delivery.done
 		require.Equal(t, uint64(1), late.DeliveryStats().Discarded)
 	})
@@ -235,16 +236,16 @@ func TestDeliveryQueueClosedChannel(t *testing.T) {
 				other := make(chan *PublishNotificationData, 1)
 				ok := deliverySub(c, 2, policy, 4, other)
 				c.subs[1], c.subs[2] = sub, ok
-				sub.notify(context.Background(), note(1))
+				sub.notify([]*PublishNotificationData{note(1)})
 				synctest.Wait()
 				<-sub.delivery.done
-				sub.notify(context.Background(), note(2))
+				sub.notify([]*PublishNotificationData{note(2)})
 				require.Equal(t, uint64(2), sub.DeliveryStats().Discarded)
 				require.Zero(t, sub.DeliveryStats().Delivered)
 				requireNotifsClosedReported(t, logs.String(), 1, policy)
 				require.NotContains(t, c.subs, uint32(1))
 
-				ok.notify(context.Background(), note(3))
+				ok.notify([]*PublishNotificationData{note(3)})
 				require.Equal(t, []uint32{3}, markers(t, other, 1))
 				require.Contains(t, c.subs, uint32(2))
 				closeClient(c)
@@ -262,35 +263,35 @@ func requireNotifsClosedReported(t *testing.T, logs string, id uint32, policy De
 	require.Contains(t, logs, "level=ERROR")
 	require.Contains(t, logs, fmt.Sprintf("sub_id=%d policy=%v", id, policy))
 	require.Contains(t, logs, "send on closed channel")
-	require.Contains(t, logs, "deleting the subscription whose notification channel was closed failed")
+	require.Contains(t, logs, "deleting a subscription that delivers nothing any more failed")
 }
 
-// With DeliveryBlock, a send on a channel the application closed, by the
-// goroutine of the Publish responses or by one that reports an error, does
-// not panic either. Senders that wait on the channel when it is closed are
-// released. The subscription is cancelled once, the others are not affected.
+// With DeliveryBlock, a send on a channel the application closed does not
+// panic either: the error being handed over, the one that waits and the
+// notifications that come later are discarded and counted. The subscription
+// is cancelled once, the others are not affected.
 func TestNotifyBlockClosedChannel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, logs := callbackClient(t)
 		ch := make(chan *PublishNotificationData)
-		sub := &Subscription{SubscriptionID: 1, Notifs: ch, items: make(map[uint32]*monitoredItem), params: &SubscriptionParameters{}, c: c, cancelled: make(chan struct{})}
+		sub := deliverySub(c, 1, DeliveryBlock, 0, ch)
 		other := make(chan *PublishNotificationData, 8)
-		ok := &Subscription{SubscriptionID: 2, Notifs: other, items: make(map[uint32]*monitoredItem), params: &SubscriptionParameters{}, c: c, cancelled: make(chan struct{})}
+		ok := deliverySub(c, 2, DeliveryBlock, 0, other)
 		c.subs[1], c.subs[2] = sub, ok
 
 		ctx := context.Background()
 		c.notifySubscriptionOfError(ctx, 1, ua.StatusBadInternalError)
+		synctest.Wait() // handed over
 		c.notifySubscriptionOfError(ctx, 1, ua.StatusBadInternalError)
-		synctest.Wait() // both wait for the channel
 		close(ch)
 		synctest.Wait()
-		require.Equal(t, DeliveryStats{Policy: DeliveryBlock, Discarded: 2}, sub.DeliveryStats())
+		require.Equal(t, DeliveryStats{Policy: DeliveryBlock, QueueSize: 88, Discarded: 2}, sub.DeliveryStats())
 
 		msg := &ua.NotificationMessage{NotificationData: []*ua.ExtensionObject{
 			ua.NewExtensionObject(&ua.DataChangeNotification{}),
 			ua.NewExtensionObject(&ua.StatusChangeNotification{Status: ua.StatusGood}),
 		}}
-		c.notifySubscription(ctx, sub, msg)
+		c.notifySubscription(sub, msg)
 		synctest.Wait()
 		require.Equal(t, uint64(4), sub.DeliveryStats().Discarded)
 		requireNotifsClosedReported(t, logs.String(), 1, DeliveryBlock)
@@ -301,35 +302,13 @@ func TestNotifyBlockClosedChannel(t *testing.T) {
 			t.Fatal("the subscription is not cancelled")
 		}
 
-		c.notifySubscription(ctx, ok, msg)
+		c.notifySubscription(ok, msg)
+		synctest.Wait()
 		require.Len(t, other, 2)
-		require.Equal(t, DeliveryStats{Policy: DeliveryBlock}, ok.DeliveryStats())
+		require.Equal(t, DeliveryStats{Policy: DeliveryBlock, QueueSize: 88, Delivered: 2}, ok.DeliveryStats())
 		require.Contains(t, c.subs, uint32(2))
 		closeClient(c)
 	})
-}
-
-// A notification that waits for the channel when another one finds it
-// closed is counted too; one released by Cancel is not.
-func TestNotifyBlockCancelledAfterClose(t *testing.T) {
-	for _, closed := range []bool{false, true} {
-		t.Run(fmt.Sprint(closed), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				sub := &Subscription{Notifs: make(chan *PublishNotificationData), cancelled: make(chan struct{})}
-				go sub.notify(context.Background(), note(1))
-				synctest.Wait()
-				// What notifsClosedStop does for another sender.
-				sub.notifsClosed.Store(closed)
-				close(sub.cancelled)
-				synctest.Wait()
-				want := uint64(0)
-				if closed {
-					want = 1
-				}
-				require.Equal(t, want, sub.DeliveryStats().Discarded)
-			})
-		})
-	}
 }
 
 // Only the panic of a send on a closed channel is recovered; any other is
@@ -337,17 +316,10 @@ func TestNotifyBlockCancelledAfterClose(t *testing.T) {
 func TestNotifsSendOtherPanic(t *testing.T) {
 	t.Parallel()
 	sub := &Subscription{cancelled: make(chan struct{})}
-	require.PanicsWithValue(t, "boom", func() {
-		defer sub.recoverNotifsSend()
-		panic("boom")
-	})
+	require.PanicsWithValue(t, "boom", func() { sub.notifsSendPanicked("boom") })
 	err := fmt.Errorf("send on closed channel")
-	require.PanicsWithValue(t, err, func() {
-		defer sub.recoverNotifsSend()
-		panic(err)
-	})
+	require.PanicsWithValue(t, err, func() { sub.notifsSendPanicked(err) })
 	require.False(t, sub.notifsClosed.Load())
-	require.Zero(t, sub.DeliveryStats().Discarded)
 	select {
 	case <-sub.cancelled:
 		t.Fatal("cancelled")
@@ -383,7 +355,7 @@ func TestDeliveryQueueDropLogged(t *testing.T) {
 		c, logs := callbackClient(t)
 		sub := deliverySub(c, 5, DeliveryDropNewest, 1, make(chan *PublishNotificationData))
 		for n := range uint32(5) {
-			sub.notify(context.Background(), note(n))
+			sub.notify([]*PublishNotificationData{note(n)})
 			synctest.Wait()
 		}
 		require.Equal(t, uint64(3), sub.DeliveryStats().Dropped)
@@ -405,7 +377,7 @@ func TestDeliveryQueueNotifySubscription(t *testing.T) {
 		ch := make(chan *PublishNotificationData, 8)
 		sub := deliverySub(c, 4, DeliveryDropNewest, 8, ch)
 		c.subs[4] = sub
-		c.notifySubscription(context.Background(), sub, &ua.NotificationMessage{
+		c.notifySubscription(sub, &ua.NotificationMessage{
 			NotificationData: []*ua.ExtensionObject{
 				ua.NewExtensionObject(&ua.DataChangeNotification{}),
 				nil,
@@ -426,38 +398,44 @@ func TestDeliveryQueueNotifySubscription(t *testing.T) {
 	})
 }
 
-// The default delivery allocates nothing; neither does a queue that has
-// grown.
+// The delivery queues allocate nothing once they have grown.
 func TestDeliveryAllocs(t *testing.T) {
 	c := newNotifyTestClient(t)
-	ch := make(chan *PublishNotificationData, 1)
-	block := &Subscription{Notifs: ch, cancelled: make(chan struct{})}
-	d := note(1)
-	ctx := context.Background()
+	items := []*PublishNotificationData{note(1)}
+	block := &Subscription{c: c}
+	block.delivery = newDeliveryQueue(block, DeliveryBlock, 0, 22)
+	block.notify(items)
+	_, _, _ = block.delivery.pop()
 	require.Zero(t, testing.AllocsPerRun(100, func() {
-		block.notify(ctx, d)
-		<-ch
+		block.notify(items)
+		_, _, _ = block.delivery.pop()
 	}))
 
 	queued := &Subscription{c: c}
-	queued.delivery = newDeliveryQueue(queued, DeliveryDropOldest, 4)
+	queued.delivery = newDeliveryQueue(queued, DeliveryDropOldest, 4, 22)
 	for range 4 {
-		queued.notify(ctx, d)
+		queued.notify(items)
 	}
 	require.Zero(t, testing.AllocsPerRun(100, func() {
-		queued.notify(ctx, d) // full: drops the oldest
-		_, _ = queued.delivery.pop()
-		queued.notify(ctx, d)
+		queued.notify(items) // full: drops the oldest
+		_, _, _ = queued.delivery.pop()
+		queued.notify(items)
 	}))
 }
 
-// A subscription without a queue has no counters.
+// A DeliveryBlock queue counts NotificationMessages, four times its
+// headroom by default.
 func TestDeliveryStatsBlock(t *testing.T) {
 	t.Parallel()
 	sub, _ := newNotifyTestSub(1)
-	require.Equal(t, DeliveryStats{Policy: DeliveryBlock}, sub.DeliveryStats())
+	require.Equal(t, DeliveryStats{Policy: DeliveryBlock, QueueSize: 88}, sub.DeliveryStats())
+	require.Equal(t, DeliveryActive, sub.DeliveryState())
 	require.Equal(t, "DeliveryBlock", DeliveryBlock.String())
 	require.Equal(t, "DeliveryDropOldest", DeliveryDropOldest.String())
+	require.Equal(t, "DeliveryPolicy(9)", DeliveryPolicy(9).String())
+	for st, name := range map[DeliveryState]string{DeliveryActive: "DeliveryActive", DeliverySuspended: "DeliverySuspended", DeliveryFailed: "DeliveryFailed", 9: "DeliveryState(9)"} {
+		require.Equal(t, name, st.String())
+	}
 }
 
 // Waiting for the goroutine of a queue ends with ctx; the queue stays known
@@ -465,7 +443,7 @@ func TestDeliveryStatsBlock(t *testing.T) {
 func TestEndDeliveryContext(t *testing.T) {
 	t.Parallel()
 	c := newNotifyTestClient(t)
-	q := newDeliveryQueue(&Subscription{c: c}, DeliveryDropNewest, 1)
+	q := newDeliveryQueue(&Subscription{c: c}, DeliveryDropNewest, 1, 22)
 	c.deliveries = map[*deliveryQueue]struct{}{q: {}}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

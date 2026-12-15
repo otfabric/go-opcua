@@ -103,7 +103,7 @@ func TestRepublishEnds(t *testing.T) {
 			}}, nil
 		},
 	}, SkipNamespaceUpdate())
-	res, err := c.sendRepublishRequestsUpTo(context.Background(), 20, &Subscription{SubscriptionID: 1, nextSeq: 1, c: c}, nil)
+	res, err := c.sendRepublishRequestsUpTo(context.Background(), 20, withQueue(&Subscription{SubscriptionID: 1, nextSeq: 1, c: c}), nil)
 	require.NoError(t, err)
 	require.Equal(t, 20, res.republishedCount)
 	require.True(t, res.gapDetected)
@@ -246,7 +246,8 @@ func TestRepublishWithoutDeliverMu(t *testing.T) {
 	t.Parallel()
 	header := newFakeTypes().header
 	var c *Client
-	sub := &Subscription{SubscriptionID: 1, nextSeq: 1}
+	sub := &Subscription{SubscriptionID: 1, nextSeq: 1, Notifs: make(chan *PublishNotificationData, 8)}
+	sub.delivery = newDeliveryQueue(sub, DeliveryBlock, 0, 22)
 	free := make(chan bool, 1)
 	c = handlerClient(t, map[uint16]server.Handler{
 		id.RepublishRequestEncodingDefaultBinary: func(_ context.Context, _ *uasc.SecureChannel, r ua.Request, _ uint32) (ua.Response, error) {

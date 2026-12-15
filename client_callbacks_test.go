@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"io"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -197,11 +198,19 @@ func TestUntrustedHandlerExitsHTTPS(t *testing.T) {
 func TestConnStateHandlerExitsOnMonitor(t *testing.T) {
 	_, url := newScriptedServer(t, nil)
 	var armed atomic.Bool
-	states := make(chan opcua.ConnState, 16)
+	var mu sync.Mutex
+	var seen []opcua.ConnState
+	exited := -1 // the index of the state whose handler ended its goroutine
 	c := newCovClient(t, url, opcua.AutoReconnect(true), opcua.ReconnectInterval(20*time.Millisecond),
 		opcua.WithConnStateHandler(func(s opcua.ConnState) {
-			states <- s
-			if armed.Load() && s == opcua.Disconnected {
+			mu.Lock()
+			seen = append(seen, s)
+			exit := armed.Load() && s == opcua.Disconnected && exited < 0
+			if exit {
+				exited = len(seen) - 1
+			}
+			mu.Unlock()
+			if exit {
 				runtime.Goexit()
 			}
 		}))
@@ -212,13 +221,12 @@ func TestConnStateHandlerExitsOnMonitor(t *testing.T) {
 		recoveryTimeout, 20*time.Millisecond, "reconnected")
 	armed.Store(false)
 	require.NoError(t, c.Close(context.Background()))
-	var seen []opcua.ConnState
-	for len(states) > 0 {
-		seen = append(seen, <-states)
-	}
-	require.Equal(t, []opcua.ConnState{opcua.Connecting, opcua.Connected, opcua.Disconnected}, seen[:3])
-	require.Contains(t, seen[3:], opcua.Connected, "the states after the Goexit")
-	require.Equal(t, opcua.Closed, seen[len(seen)-1])
+	mu.Lock()
+	defer mu.Unlock()
+	require.GreaterOrEqual(t, exited, 2, "%v", seen)
+	require.Contains(t, seen[:exited], opcua.Connected, "%v", seen)
+	require.Contains(t, seen[exited+1:], opcua.Connected, "the states after the Goexit: %v", seen)
+	require.Equal(t, opcua.Closed, seen[len(seen)-1], "%v", seen)
 }
 
 // failMetrics panics in every method, and ends the goroutine (runtime.Goexit)

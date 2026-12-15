@@ -79,6 +79,7 @@ func TestPublishLoop_HeldDuringRecovery(t *testing.T) {
 		},
 	}
 	c.deliverPublishResponse(ctx, res)
+	flushDelivery(sub)
 	select {
 	case n := <-ch:
 		t.Fatalf("a response that arrived during the recovery was delivered: %+v", n)
@@ -91,6 +92,7 @@ func TestPublishLoop_HeldDuringRecovery(t *testing.T) {
 	require.False(t, held)
 
 	c.deliverPublishResponse(ctx, res)
+	flushDelivery(sub)
 	select {
 	case n := <-ch:
 		require.NoError(t, n.Error)
@@ -138,8 +140,7 @@ func TestCancel_AfterRecreateForgetsCurrentID(t *testing.T) {
 	c := newNotifyTestClient(t)
 
 	sub, _ := newNotifyTestSub(7)
-	sub.c = c
-	sub.cancelled = make(chan struct{})
+	startNotifyTestSub(t, c, sub)
 	c.subMux.Lock()
 	c.subs[7] = sub
 	c.subMux.Unlock()
@@ -158,7 +159,8 @@ func TestCancel_AfterRecreateForgetsCurrentID(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		blocked := &Subscription{Notifs: make(chan *PublishNotificationData), cancelled: sub.cancelled}
-		blocked.notify(context.Background(), &PublishNotificationData{})
+		blocked.delivery = newDeliveryQueue(blocked, DeliveryBlock, 0, 22)
+		blocked.notify([]*PublishNotificationData{{}})
 		close(done)
 	}()
 	select {
@@ -234,10 +236,12 @@ func TestDeliverPublishResponse_StatusChangeSchedulesRecreation(t *testing.T) {
 			},
 		}
 	}
+	var flushed *Subscription
 	setup := func(t *testing.T, opts ...Option) (*Client, <-chan *PublishNotificationData) {
 		c, err := NewClient("opc.tcp://example.com:4840", append([]Option{InsecureNoSecurity()}, opts...)...)
 		require.NoError(t, err)
 		ended, ch := newNotifyTestSub(7)
+		flushed = ended
 		sibling, _ := newNotifyTestSub(8)
 		c.subMux.Lock()
 		c.subs[7], c.subs[8] = ended, sibling
@@ -249,6 +253,7 @@ func TestDeliverPublishResponse_StatusChangeSchedulesRecreation(t *testing.T) {
 	t.Run("auto reconnect", func(t *testing.T) {
 		c, ch := setup(t)
 		c.deliverPublishResponse(context.Background(), statusChange(7))
+		flushDelivery(flushed)
 
 		// the consumer still sees the notification
 		select {
@@ -272,6 +277,7 @@ func TestDeliverPublishResponse_StatusChangeSchedulesRecreation(t *testing.T) {
 	t.Run("without auto reconnect nothing is recreated", func(t *testing.T) {
 		c, ch := setup(t, AutoReconnect(false))
 		c.deliverPublishResponse(context.Background(), statusChange(7))
+		flushDelivery(flushed)
 		require.Len(t, ch, 1)
 		_, broken := c.partitionSubscriptions()
 		assert.Empty(t, broken)
@@ -355,8 +361,9 @@ func TestPublish_SubscriptionTransferred(t *testing.T) {
 	}
 
 	t.Run("taken by another session", func(t *testing.T) {
-		c, _, ch := setup(t)
+		c, sub, ch := setup(t)
 		require.Zero(t, c.deliverPublishResponseOf(context.Background(), transferred(7, 5), in, nil))
+		flushDelivery(sub)
 		require.Len(t, ch, 1, "the consumer sees the notification")
 		n := <-ch
 		sc, ok := n.Value.(*ua.StatusChangeNotification)

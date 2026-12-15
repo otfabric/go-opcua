@@ -151,7 +151,9 @@ func TestDelivery_SlowConsumerQueued(t *testing.T) {
 			// Counted once the channel has taken it.
 			require.Eventually(t, func() bool { return slow.DeliveryStats().Delivered == uint64(len(got)) }, recoveryTimeout, time.Millisecond)
 			require.Zero(t, queued.DeliveryStats().Dropped)
-			require.Equal(t, opcua.DeliveryStats{Policy: opcua.DeliveryBlock}, fast.DeliveryStats())
+			fst := fast.DeliveryStats()
+			require.Equal(t, opcua.DeliveryBlock, fst.Policy)
+			require.Zero(t, fst.Dropped+fst.Discarded+fst.Suspensions+fst.Failures)
 
 			require.NoError(t, slow.Cancel(ctx))
 			requireEnded(t, slow)
@@ -161,12 +163,11 @@ func TestDelivery_SlowConsumerQueued(t *testing.T) {
 	}
 }
 
-// TestDelivery_BlockHoldsUpClient pins the default: the client waits for the
-// channel of a subscription, and meanwhile delivers nothing to the others.
-// Nothing is dropped.
+// TestDelivery_BlockDoesNotHoldUpClient pins the default: a subscription
+// whose channel is not read does not hold up the others. Nothing is dropped.
 //
 // Not parallel: the Publish hook is global while it is installed.
-func TestDelivery_BlockHoldsUpClient(t *testing.T) {
+func TestDelivery_BlockDoesNotHoldUpClient(t *testing.T) {
 	o := newOrderTest(t)
 	ctx := context.Background()
 	slowCh := make(chan *opcua.PublishNotificationData)
@@ -176,10 +177,11 @@ func TestDelivery_BlockHoldsUpClient(t *testing.T) {
 
 	o.respond(slow.SubscriptionID, dataMsg(1), 1)
 	o.respond(fast.SubscriptionID, dataMsg(1), 1)
-	requireNoMore(t, fastCh)
-	requireValues(t, slowCh, 1)
 	requireValues(t, fastCh, 1)
-	require.Equal(t, opcua.DeliveryStats{Policy: opcua.DeliveryBlock}, slow.DeliveryStats())
+	requireValues(t, slowCh, 1)
+	st := slow.DeliveryStats()
+	require.Equal(t, opcua.DeliveryBlock, st.Policy)
+	require.Zero(t, st.Dropped+st.Discarded)
 }
 
 // TestDelivery_RepublishQueued: a gap is filled with Republish and the
@@ -474,8 +476,10 @@ func TestDelivery_ClosedChannel(t *testing.T) {
 
 			set(500)
 			waitValue(500)
-			require.Equal(t, opcua.DeliveryStats{Policy: opcua.DeliveryBlock}, fast.DeliveryStats())
-			require.Zero(t, logs.count("deleting the subscription whose notification channel was closed failed"))
+			fst := fast.DeliveryStats()
+			require.Equal(t, opcua.DeliveryBlock, fst.Policy)
+			require.Zero(t, fst.Dropped+fst.Discarded)
+			require.Zero(t, logs.count("deleting a subscription that delivers nothing any more failed"))
 		})
 	}
 }

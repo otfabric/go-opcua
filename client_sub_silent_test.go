@@ -157,6 +157,7 @@ func TestDeliverPublishResponse_DropsARepeatedMessage(t *testing.T) {
 		}
 	}
 	received := func() int {
+		flushDelivery(sub)
 		n := 0
 		for {
 			select {

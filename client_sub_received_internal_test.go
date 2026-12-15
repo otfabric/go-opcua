@@ -206,6 +206,7 @@ func TestPublish_NoSubscriptionAfterTransferred(t *testing.T) {
 				return nil, ua.StatusBadNoSubscription
 			})
 			require.ErrorIs(t, c.publish(context.Background()), ua.StatusBadNoSubscription)
+			flushDelivery(sub)
 			require.Len(t, ch, 1, "the consumer sees the notification")
 			_, broken := c.partitionSubscriptions()
 			require.Equal(t, tt.subs, broken)

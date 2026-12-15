@@ -216,7 +216,7 @@ func (c *Client) deliverInOrder(ctx context.Context, sub *Subscription, p *recei
 		c.forgetSubscriptionNeedsSubMuxLock(ctx, res.SubscriptionID)
 		c.subMux.Unlock()
 		c.cfg.logger.Debug("publish: subscription transferred to another session, forgetting it", "sub_id", res.SubscriptionID)
-		c.notifySubscription(ctx, sub, res.NotificationMessage)
+		c.notifySubscription(sub, res.NotificationMessage)
 		return
 	}
 
@@ -253,7 +253,7 @@ func (c *Client) deliverInOrder(ctx context.Context, sub *Subscription, p *recei
 	}
 	c.subMux.Unlock()
 
-	c.notifySubscription(ctx, sub, res.NotificationMessage)
+	c.notifySubscription(sub, res.NotificationMessage)
 	c.cfg.logger.Debug("publish: notification received", "seq_num", res.NotificationMessage.SequenceNumber)
 
 	if ended {

@@ -110,9 +110,9 @@ func (b *SubscriptionBuilder) DataChangeFilter(trigger ua.DataChangeTrigger, dea
 // DeliveryQueue gives the subscription a delivery queue of size
 // notifications with the overflow policy, DeliveryDropNewest or
 // DeliveryDropOldest: the client hands the notifications to the channel on a
-// goroutine of the subscription and never waits for it. See
-// [SubscriptionParameters].Delivery. Without it the client waits for the
-// channel (DeliveryBlock).
+// goroutine of the subscription and drops what does not fit. See
+// [SubscriptionParameters].Delivery. Without it nothing is dropped
+// (DeliveryBlock).
 func (b *SubscriptionBuilder) DeliveryQueue(size int, policy DeliveryPolicy) *SubscriptionBuilder {
 	b.params.Delivery = policy
 	b.params.DeliveryQueueSize = size

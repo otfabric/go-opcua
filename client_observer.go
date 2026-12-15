@@ -20,11 +20,12 @@ const maxObserverEvents = 64
 
 // observerEvent is one call of a handler of the application: a state
 // change (the ConnStateHandler and the ConnStateChan), a
-// SubscriptionRecoveryEvent or a ServerStateEvent.
+// SubscriptionRecoveryEvent, a ServerStateEvent or a DeliveryEvent.
 type observerEvent struct {
 	state    *ConnState
 	recovery *SubscriptionRecoveryEvent
 	server   *ServerStateEvent
+	delivery *DeliveryEvent
 }
 
 // observer runs the handlers of the application that tell it what the
@@ -66,6 +67,8 @@ func (o *observer) wanted(ev observerEvent) bool {
 		return c.stateFunc != nil || c.stateCh != nil
 	case ev.recovery != nil:
 		return c.recoveryFunc != nil
+	case ev.delivery != nil:
+		return c.cfg.deliveryFunc != nil
 	default:
 		return c.cfg.serverStateFunc != nil
 	}
@@ -168,6 +171,8 @@ func (o *observer) deliver(ev observerEvent) {
 		}
 	case ev.recovery != nil:
 		c.callRecoveryFunc(*ev.recovery)
+	case ev.delivery != nil:
+		c.callDeliveryFunc(*ev.delivery)
 	default:
 		c.callServerStateFunc(*ev.server)
 	}

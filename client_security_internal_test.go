@@ -33,7 +33,7 @@ func observedClient(t *testing.T, opts ...Option) (*Client, func() []ClientSecur
 func TestClientSecurityRecoveryGap(t *testing.T) {
 	t.Parallel()
 	c, events := observedClient(t)
-	sub := &Subscription{SubscriptionID: 99, nextSeq: 5}
+	sub := withQueue(&Subscription{SubscriptionID: 99, nextSeq: 5})
 	rr, _ := c.sendRepublishRequests(context.Background(), sub, []uint32{3, 8, 7})
 	require.True(t, rr.gapDetected)
 	got := events()

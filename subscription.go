@@ -63,10 +63,18 @@ type Subscription struct {
 	// this package reads it through id().
 	idMu sync.RWMutex
 
-	// publishingDisabled is the publishing mode SetPublishingMode last set
-	// on the server: a recreated subscription is created with it (Part 4
-	// §5.14.2.2, publishingEnabled). Guarded by paramsMu.
+	// publishingDisabled is the publishing mode SetPublishingMode of the
+	// application last set on the server. The mode the subscription should
+	// have also depends on a suspension of its delivery (publishingWanted);
+	// a recreated subscription is created with it (Part 4 §5.14.2.2,
+	// publishingEnabled). appliedID and appliedEnabled are the mode last
+	// applied, and the server subscription it was applied to;
+	// modeRunning is set while applyPublishingMode has a goroutine that
+	// applies the mode wanted. Guarded by paramsMu.
 	publishingDisabled bool
+	appliedID          uint32
+	appliedEnabled     bool
+	modeRunning        bool
 
 	// triggers holds the triggering links SetTriggering created on the
 	// server, by the ids the caller knows the items by: triggering item ->
@@ -91,10 +99,6 @@ type Subscription struct {
 	// recreated last. Guarded by the subMux of the client.
 	recreated time.Time
 
-	// notRecreated is set while the consumer is told that a recreation
-	// failed, see notifyNotRecreated.
-	notRecreated atomic.Bool
-
 	// lastActivity is when the server last sent a message for the
 	// subscription (unix nanoseconds), or when the client last had reason
 	// to start counting anew. See Client.markSilentSubscriptions.
@@ -113,27 +117,14 @@ type Subscription struct {
 	cancelled  chan struct{}
 	cancelOnce sync.Once
 
-	// delivery is the queue of a subscription created with a delivery
-	// policy that drops; nil with DeliveryBlock. Set before the
-	// subscription is registered, and not changed after that.
+	// delivery is the queue of the notifications of the subscription for
+	// Notifs. Set before the subscription is registered, and not changed
+	// after that.
 	delivery *deliveryQueue
 
 	// notifsClosed is set when a send on Notifs panicked because the
 	// application closed the channel, see notifsClosedStop.
 	notifsClosed atomic.Bool
-	// discarded counts, with DeliveryBlock, the notifications that were not
-	// delivered because the application closed Notifs.
-	discarded atomic.Uint64
-
-	// errMu guards errSending and errPending: with DeliveryBlock, the errors
-	// of the subscription are handed to Notifs one at a time by one goroutine
-	// (notifyError), and an error that arrives meanwhile waits in
-	// errPending, in place of the one waiting there, which is counted in
-	// errDropped.
-	errMu      sync.Mutex
-	errSending bool
-	errPending *PublishNotificationData
-	errDropped atomic.Uint64
 }
 
 // SubscriptionParameters configures a subscription's behavior.
@@ -156,8 +147,10 @@ type SubscriptionParameters struct {
 	// subscription, see [DeliveryPolicy]. With DeliveryDropNewest or
 	// DeliveryDropOldest, DeliveryQueueSize is the number of notifications
 	// the queue of the subscription holds, and must be positive; with
-	// DeliveryBlock it must be 0. [Client.Subscribe] returns an error for
-	// any other combination: no size means an unbounded queue.
+	// DeliveryBlock it is the number of NotificationMessages, 0 for the
+	// default, and otherwise larger than the headroom (see DeliveryBlock).
+	// [Client.Subscribe] returns an error for any other combination: there
+	// is no unbounded queue.
 	//
 	// Both are read by Subscribe only: the delivery of a subscription is
 	// not changed by [Subscription.ModifySubscription] or a recreation.
@@ -725,17 +718,97 @@ func (s *Subscription) SetPublishingMode(ctx context.Context, publishingEnabled 
 		return nil, err
 	}
 	if len(res.Results) > 0 && res.Results[0] == ua.StatusOK {
-		s.setPublishingEnabled(publishingEnabled)
+		s.setPublishingEnabled(req.SubscriptionIDs[0], publishingEnabled)
 	}
 	return res, nil
 }
 
 // setPublishingEnabled records the publishing mode the server confirmed for
-// the subscription; a recreation creates the subscription with it.
-func (s *Subscription) setPublishingEnabled(enabled bool) {
+// the subscription id: the application wants it, and a recreation creates
+// the subscription with it. While the delivery of the subscription is
+// suspended, the mode is set back to disabled.
+func (s *Subscription) setPublishingEnabled(id uint32, enabled bool) {
 	s.paramsMu.Lock()
 	s.publishingDisabled = !enabled
+	if id == s.id() {
+		s.appliedID, s.appliedEnabled = id, enabled
+	}
 	s.paramsMu.Unlock()
+	s.applyPublishingMode()
+}
+
+// publishingWantedLocked returns the publishing mode the subscription should
+// have on the server: the one of the application, disabled while its
+// delivery is suspended. paramsMu is held.
+func (s *Subscription) publishingWantedLocked() bool {
+	return !s.publishingDisabled && !s.delivery.suspended.Load()
+}
+
+// applyPublishingMode makes the server subscription have the publishing
+// mode wanted, on a goroutine of its own, unless it has it or one is under
+// way. It never blocks.
+func (s *Subscription) applyPublishingMode() {
+	s.paramsMu.Lock()
+	defer s.paramsMu.Unlock()
+	if s.modeRunning || s.modeAppliedLocked() {
+		return
+	}
+	s.modeRunning = true
+	go s.reconcilePublishingMode()
+}
+
+// modeAppliedLocked reports whether the mode wanted was applied to the
+// server subscription the client knows now. paramsMu is held.
+func (s *Subscription) modeAppliedLocked() bool {
+	return s.appliedID == s.id() && s.appliedEnabled == s.publishingWantedLocked()
+}
+
+// reconcilePublishingMode sends SetPublishingMode until the server
+// subscription has the mode wanted. A result for a server subscription that
+// was recreated meanwhile is discarded, and the mode applied to the new
+// one. A request that fails is logged; the next notification queued while
+// the delivery is suspended tries again.
+func (s *Subscription) reconcilePublishingMode() {
+	for {
+		s.paramsMu.Lock()
+		if s.modeAppliedLocked() {
+			s.modeRunning = false
+			s.paramsMu.Unlock()
+			return
+		}
+		want, id := s.publishingWantedLocked(), s.id()
+		s.paramsMu.Unlock()
+		err := s.sendPublishingMode(id, want)
+		s.paramsMu.Lock()
+		if err != nil {
+			s.modeRunning = false
+			s.paramsMu.Unlock()
+			s.c.cfg.logger.Warn("setting the publishing mode of a subscription failed", "sub_id", id, "enabled", want, "error", err)
+			return
+		}
+		if id == s.id() {
+			s.appliedID, s.appliedEnabled = id, want
+		}
+		s.paramsMu.Unlock()
+	}
+}
+
+// sendPublishingMode sets the publishing mode of the server subscription id
+// within the RequestTimeout, not after the client is closed.
+func (s *Subscription) sendPublishingMode(id uint32, enabled bool) error {
+	ctx, cancel := context.WithTimeout(s.c.mctx, s.c.cfg.sechan.RequestTimeout)
+	defer cancel()
+	stats.Subscription().Add("SetPublishingMode", 1)
+	res, err := send[ua.SetPublishingModeResponse](ctx, s.c, &ua.SetPublishingModeRequest{PublishingEnabled: enabled, SubscriptionIDs: []uint32{id}})
+	switch {
+	case err != nil:
+		return err
+	case len(res.Results) != 1:
+		return fmt.Errorf("opcua: SetPublishingMode returned %d results for 1 subscription: %w", len(res.Results), ua.StatusBadUnexpectedError)
+	case res.Results[0] != ua.StatusOK:
+		return res.Results[0]
+	}
+	return nil
 }
 
 func (s *Subscription) publishTimeout() time.Duration {
@@ -751,88 +824,19 @@ func (s *Subscription) publishTimeout() time.Duration {
 	return timeout
 }
 
-// notify hands data to the consumer: to the delivery queue if the
-// subscription has one, which never blocks, and else to Notifs, waiting
-// until the channel takes it, the subscription is cancelled or ctx is done.
-// A channel the application closed stops the subscription, see
-// recoverNotifsSend.
-func (s *Subscription) notify(ctx context.Context, data *PublishNotificationData) {
-	if s.delivery != nil {
-		s.delivery.push(data)
-		return
-	}
-	if s.notifsClosed.Load() {
-		s.discarded.Add(1)
-		return
-	}
-	defer s.recoverNotifsSend()
-	select {
-	case <-ctx.Done():
-		return
-	case <-s.cancelled:
-		// nobody is expected to read Notifs any more
-		if s.notifsClosed.Load() {
-			s.discarded.Add(1)
-		}
-		return
-	case s.Notifs <- data:
-	}
+// notify queues the notifications of one NotificationMessage for the
+// consumer. It never blocks.
+func (s *Subscription) notify(items []*PublishNotificationData) {
+	s.delivery.push(items)
 }
 
-// notifyError hands the error notification data to the consumer without
-// blocking the caller. With a delivery queue it is queued like any
-// notification. With DeliveryBlock one goroutine at a time hands the errors of
-// the subscription to Notifs: an error that arrives while one is being handed
-// over takes the place of the one waiting after it, which is dropped and
-// counted (DeliveryStats.Dropped). However often errors arrive, the
-// subscription keeps at most one goroutine and one error waiting.
-func (s *Subscription) notifyError(ctx context.Context, data *PublishNotificationData) {
-	if s.delivery != nil {
-		s.delivery.push(data)
-		return
-	}
-	s.errMu.Lock()
-	if s.errSending {
-		if s.errPending != nil {
-			s.errDropped.Add(1)
-		}
-		s.errPending = data
-		s.errMu.Unlock()
-		return
-	}
-	s.errSending = true
-	s.errMu.Unlock()
-	go s.sendErrors(ctx, data)
-}
-
-// sendErrors hands data, then the errors that wait in errPending, to Notifs.
-func (s *Subscription) sendErrors(ctx context.Context, data *PublishNotificationData) {
-	// notify runs no application code; a send on a closed channel is
-	// recovered there, and any other panic ends the process.
-	for {
-		s.notify(ctx, data)
-		s.errMu.Lock()
-		data, s.errPending = s.errPending, nil
-		if data == nil {
-			s.errSending = false
-			s.errMu.Unlock()
-			return
-		}
-		s.errMu.Unlock()
-	}
-}
-
-// notifyNotRecreated tells the consumer that the subscription was not recreated
-// for err, if it does not have an earlier such error to read yet. The server
-// may know the subscription by another id by then.
-func (s *Subscription) notifyNotRecreated(ctx context.Context, err error) {
-	if !s.notRecreated.CompareAndSwap(false, true) {
-		return
-	}
-	go func() {
-		defer s.notRecreated.Store(false)
-		s.notify(ctx, &PublishNotificationData{Error: err})
-	}()
+// notifyError queues the error notification data for the consumer. It
+// never blocks: with DeliveryBlock one error at a time waits, in place of
+// one that still waits, which is dropped and counted
+// (DeliveryStats.Dropped); with a policy that drops it is queued like any
+// notification.
+func (s *Subscription) notifyError(data *PublishNotificationData) {
+	s.delivery.pushError(data)
 }
 
 // Stats returns a diagnostic struct with metadata about the current subscription.
@@ -913,11 +917,12 @@ func (s *Subscription) recreateDelete(ctx context.Context) error { //nolint:unpa
 func (s *Subscription) recreateCreate(ctx context.Context) error {
 	s.paramsMu.Lock()
 	params := s.params
-	publishingEnabled := !s.publishingDisabled
+	publishingEnabled := s.publishingWantedLocked()
 	s.paramsMu.Unlock()
 
 	// The subscription comes back in the publishing mode the caller left
-	// it in (SetPublishingMode), not enabled.
+	// it in (SetPublishingMode), not enabled, and disabled while its
+	// delivery is suspended.
 	req := &ua.CreateSubscriptionRequest{
 		RequestedPublishingInterval: float64(params.Interval / time.Millisecond),
 		RequestedLifetimeCount:      params.LifetimeCount,
@@ -940,6 +945,7 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 
 	s.setID(res.SubscriptionID)
 	s.paramsMu.Lock()
+	s.appliedID, s.appliedEnabled = res.SubscriptionID, publishingEnabled
 	s.RevisedPublishingInterval = time.Duration(res.RevisedPublishingInterval) * time.Millisecond
 	s.RevisedLifetimeCount = res.RevisedLifetimeCount
 	s.RevisedMaxKeepAliveCount = res.RevisedMaxKeepAliveCount
@@ -973,16 +979,9 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 	}
 	s.c.cfg.logger.Debug("recreateCreate: subscription registered", "sub_id", s.id())
 
-	// SetPublishingMode may have changed the mode while the request was
-	// under way: the recreated subscription gets the mode last set.
-	s.paramsMu.Lock()
-	now := !s.publishingDisabled
-	s.paramsMu.Unlock()
-	if now != publishingEnabled {
-		if _, err := s.c.SetPublishingMode(ctx, now, s.id()); err != nil {
-			s.c.cfg.logger.Warn("recreateCreate: setting the publishing mode failed", "sub_id", s.id(), "error", err)
-		}
-	}
+	// SetPublishingMode or the delivery may have changed the mode wanted
+	// while the request was under way: the recreated subscription gets it.
+	s.applyPublishingMode()
 
 	s.itemsMu.Lock()
 	previous := s.items

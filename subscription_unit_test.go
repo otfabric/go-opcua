@@ -84,24 +84,6 @@ func TestSetMonitoringMode_UnknownItemID(t *testing.T) {
 	assert.Contains(t, err.Error(), "unknown monitored item")
 }
 
-func TestSubscription_notify(t *testing.T) {
-	t.Parallel()
-	// Unbuffered: with a cancelled ctx, only <-ctx.Done is ready (send would block),
-	// so notify must return without hanging. A buffered channel would race both cases.
-	ch := make(chan *PublishNotificationData)
-	sub := &Subscription{Notifs: ch}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	sub.notify(ctx, &PublishNotificationData{Error: assert.AnError})
-
-	ch = make(chan *PublishNotificationData, 1)
-	sub.Notifs = ch
-	want := &PublishNotificationData{SubscriptionID: 7}
-	sub.notify(context.Background(), want)
-	got := <-ch
-	assert.Equal(t, want, got)
-}
-
 func TestSubscription_publishTimeout(t *testing.T) {
 	t.Parallel()
 	c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity())

@@ -224,7 +224,7 @@ func (c *Client) deliverRepublished(ctx context.Context, g *subscriptionGap, msg
 	g.sub.nextSeq = msg.SequenceNumber + 1
 	c.addAcksNeedsSubMuxLock(&ua.SubscriptionAcknowledgement{SubscriptionID: g.id, SequenceNumber: msg.SequenceNumber})
 	c.subMux.Unlock()
-	c.notifySubscription(ctx, g.sub, msg)
+	c.notifySubscription(g.sub, msg)
 	c.cfg.logger.Debug("publish: republished missing notification message", "sub_id", g.id, "seq_num", msg.SequenceNumber)
 }
 
@@ -246,6 +246,6 @@ func (c *Client) subscriptionGone(ctx context.Context, g *subscriptionGap, err e
 		c.cfg.logger.Debug("publish: subscription gone on the server, scheduling its recreation", "sub_id", g.id)
 		c.requestSubscriptionRecovery()
 	default:
-		g.sub.notify(ctx, &PublishNotificationData{SubscriptionID: g.id, Error: err})
+		g.sub.notify([]*PublishNotificationData{{SubscriptionID: g.id, Error: err}})
 	}
 }

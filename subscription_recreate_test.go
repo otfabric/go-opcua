@@ -34,5 +34,6 @@ func TestSubscription_recreateCreate_ErrorWithoutSession(t *testing.T) {
 		params:         &SubscriptionParameters{Interval: 100 * time.Millisecond},
 		items:          map[uint32]*monitoredItem{},
 	}
+	sub.delivery = newDeliveryQueue(sub, DeliveryBlock, 0, 22)
 	require.Error(t, sub.recreateCreate(context.Background()))
 }

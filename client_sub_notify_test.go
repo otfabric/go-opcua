@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/ua"
@@ -32,8 +33,56 @@ func newNotifyTestSub(id uint32) (*Subscription, <-chan *PublishNotificationData
 		Notifs:                    ch,
 		items:                     make(map[uint32]*monitoredItem),
 		params:                    &SubscriptionParameters{},
+		cancelled:                 make(chan struct{}),
 	}
+	sub.delivery = newDeliveryQueue(sub, DeliveryBlock, 0, 22)
 	return sub, ch
+}
+
+// withQueue gives sub a DeliveryBlock queue, as Subscribe does, and a
+// buffered channel if it has none.
+func withQueue(sub *Subscription) *Subscription {
+	if sub.Notifs == nil {
+		sub.Notifs = make(chan *PublishNotificationData, 8)
+	}
+	sub.delivery = newDeliveryQueue(sub, DeliveryBlock, 0, 22)
+	return sub
+}
+
+// flushDelivery hands what the delivery queues of subs hold to their
+// channels, on the goroutine of the test, without decoding: the
+// subscriptions of newNotifyTestSub have no goroutine of their own.
+func flushDelivery(subs ...*Subscription) {
+	for _, s := range subs {
+		for {
+			e, ok, _ := s.delivery.pop()
+			if !ok {
+				break
+			}
+			if e.one != nil {
+				s.delivery.send(context.Background(), e.one)
+			}
+			for _, d := range e.many {
+				s.delivery.send(context.Background(), d)
+			}
+		}
+	}
+}
+
+// startNotifyTestSub makes sub a subscription of c and starts its delivery
+// queue, until the test ends.
+func startNotifyTestSub(t *testing.T, c *Client, sub *Subscription) *Subscription {
+	t.Helper()
+	sub.c = c
+	if sub.cancelled == nil {
+		sub.cancelled = make(chan struct{})
+	}
+	if sub.delivery == nil {
+		sub.delivery = newDeliveryQueue(sub, DeliveryBlock, 0, 22)
+	}
+	c.startDelivery(sub.delivery)
+	cleanup.Register(t, func() { closeClient(c) })
+	return sub
 }
 
 func TestRegisterSubscriptionNeedsSubMuxLock(t *testing.T) {
@@ -95,18 +144,19 @@ func TestNotifySubscription_NilAndInvalid(t *testing.T) {
 	t.Parallel()
 	c := newNotifyTestClient(t)
 	sub, ch := newNotifyTestSub(11)
+	startNotifyTestSub(t, c, sub)
 
-	c.notifySubscription(context.Background(), sub, nil)
+	c.notifySubscription(sub, nil)
 	msg := <-ch
 	require.ErrorIs(t, msg.Error, errors.ErrEmptyResponse)
 
-	c.notifySubscription(context.Background(), sub, &ua.NotificationMessage{
+	c.notifySubscription(sub, &ua.NotificationMessage{
 		NotificationData: []*ua.ExtensionObject{nil},
 	})
 	msg = <-ch
 	require.ErrorIs(t, msg.Error, errors.ErrEmptyResponse)
 
-	c.notifySubscription(context.Background(), sub, &ua.NotificationMessage{
+	c.notifySubscription(sub, &ua.NotificationMessage{
 		NotificationData: []*ua.ExtensionObject{
 			{Value: "not-a-notification"},
 		},
@@ -119,9 +169,10 @@ func TestNotifySubscription_DataChange(t *testing.T) {
 	t.Parallel()
 	c := newNotifyTestClient(t)
 	sub, ch := newNotifyTestSub(12)
+	startNotifyTestSub(t, c, sub)
 	dcn := &ua.DataChangeNotification{}
 
-	c.notifySubscription(context.Background(), sub, &ua.NotificationMessage{
+	c.notifySubscription(sub, &ua.NotificationMessage{
 		NotificationData: []*ua.ExtensionObject{{Value: dcn}},
 	})
 	msg := <-ch
@@ -130,32 +181,11 @@ func TestNotifySubscription_DataChange(t *testing.T) {
 	assert.Equal(t, uint32(12), msg.SubscriptionID)
 }
 
-// The consumer of a subscription that is not recreated, attempt after attempt,
-// has one error to read, not one for each.
-func TestNotifyNotRecreated(t *testing.T) {
-	t.Parallel()
-	sub, _ := newNotifyTestSub(4)
-	ch := make(chan *PublishNotificationData)
-	sub.Notifs = ch
-	for range 3 {
-		sub.notifyNotRecreated(context.Background(), assert.AnError)
-	}
-	require.ErrorIs(t, (<-ch).Error, assert.AnError)
-	require.Eventually(t, func() bool { return !sub.notRecreated.Load() }, 10*time.Second, time.Millisecond)
-	sub.notifyNotRecreated(context.Background(), assert.AnError)
-	require.ErrorIs(t, (<-ch).Error, assert.AnError)
-	require.Eventually(t, func() bool { return !sub.notRecreated.Load() }, 10*time.Second, time.Millisecond)
-	select {
-	case <-ch:
-		t.Fatal("one error for each attempt")
-	default:
-	}
-}
-
 func TestNotifySubscriptionOfError_KnownAndUnknown(t *testing.T) {
 	t.Parallel()
 	c := newNotifyTestClient(t)
 	sub, ch := newNotifyTestSub(3)
+	startNotifyTestSub(t, c, sub)
 	c.subMux.Lock()
 	c.subs[3] = sub
 	c.subMux.Unlock()
@@ -175,6 +205,8 @@ func TestNotifyAllSubscriptionsOfError(t *testing.T) {
 	c := newNotifyTestClient(t)
 	a, ach := newNotifyTestSub(1)
 	b, bch := newNotifyTestSub(2)
+	startNotifyTestSub(t, c, a)
+	startNotifyTestSub(t, c, b)
 	c.subMux.Lock()
 	c.subs[1] = a
 	c.subs[2] = b

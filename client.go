@@ -2959,7 +2959,7 @@ func (c *Client) SetPublishingMode(ctx context.Context, publishingEnabled bool, 
 	for i, id := range subscriptionIDs {
 		if i < len(res.Results) && res.Results[i] == ua.StatusOK {
 			if sub, ok := c.subs[id]; ok {
-				sub.setPublishingEnabled(publishingEnabled)
+				sub.setPublishingEnabled(id, publishingEnabled)
 			}
 		}
 	}

@@ -142,6 +142,7 @@ func TestPublish_ErrorSwitch(t *testing.T) {
 			return &ua.PublishResponse{SubscriptionID: 42}, assert.AnError
 		})
 		require.ErrorIs(t, c.publish(context.Background()), assert.AnError)
+		flushDelivery(sub)
 		select {
 		case msg := <-ch:
 			require.ErrorIs(t, msg.Error, assert.AnError)
@@ -168,6 +169,7 @@ func TestPublish_ErrorSwitch(t *testing.T) {
 			return &ua.PublishResponse{SubscriptionID: 0}, assert.AnError
 		})
 		require.ErrorIs(t, c.publish(context.Background()), assert.AnError)
+		flushDelivery(a, b)
 		for _, ch := range []<-chan *PublishNotificationData{ach, bch} {
 			select {
 			case msg := <-ch:
@@ -219,6 +221,7 @@ func TestPublish_ErrorSwitch(t *testing.T) {
 			}, nil
 		})
 		require.NoError(t, c.publish(context.Background()))
+		flushDelivery(sub)
 		select {
 		case msg := <-ch:
 			require.NoError(t, msg.Error)
@@ -236,7 +239,7 @@ func TestPublish_UnexpectedErrorIsNotified(t *testing.T) {
 	c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity())
 	require.NoError(t, err)
 	notifs := make(chan *PublishNotificationData, 1)
-	sub := &Subscription{Notifs: notifs, cancelled: make(chan struct{})}
+	sub := startNotifyTestSub(t, c, &Subscription{Notifs: notifs})
 	c.subs[1] = sub
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

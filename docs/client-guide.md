@@ -1182,14 +1182,17 @@ The same EOF wrapping applies: if the server closes the connection during `Subsc
 ### Delivery to the channel
 
 The client receives the Publish responses of all subscriptions on its own
-goroutines, and hands each notification, and each error of a subscription, to
-the channel of the subscription in the order received.
+goroutines and queues the notifications of each subscription for one
+goroutine of the subscription, which decodes them and hands each
+notification, and each error of the subscription, to its channel in the
+order received. A consumer that does not keep up holds up only its own
+subscription.
 `SubscriptionParameters.Delivery` (or `SubscriptionBuilder.DeliveryQueue`)
 chooses how; it is fixed when the subscription is created.
 
 | Delivery | The client | A consumer that does not keep up | Lost |
 |---|---|---|---|
-| `DeliveryBlock` (default) | waits until the channel takes the notification, the subscription is cancelled or the client is closed | holds up every subscription of the client: no Publish response is processed while the client waits, and the server keeps the NotificationMessages it is not asked for, until its own queues overflow | nothing in the client |
+| `DeliveryBlock` (default) | puts the NotificationMessage in a queue of `DeliveryQueueSize` messages (by default four times its headroom: 2 × `MaxPublishRequests` + 2) and goes on | holds up nothing else; when fewer places than the headroom are free, the client suspends the publishing of the subscription on the server (SetPublishingMode) and enables it again when the queue has drained to half the room above the headroom; the monitored items of the server keep sampling into their own queues meanwhile | nothing in the client; if the queue fills nevertheless, the delivery fails: what it holds is discarded and counted, and the subscription is deleted |
 | `DeliveryDropNewest`, `DeliveryQueueSize: n` | puts it in a queue of `n` notifications and goes on; one goroutine of the subscription hands them to the channel, oldest first | holds up nothing else; once `n` wait, each new notification is dropped | the newest, counted |
 | `DeliveryDropOldest`, `DeliveryQueueSize: n` | as `DeliveryDropNewest` | as `DeliveryDropNewest`, but the oldest waiting notification makes room for the new one | the oldest, counted |
 
@@ -1204,8 +1207,18 @@ st := sub.DeliveryStats() // Queued, Delivered, Dropped, Discarded
 ```
 
 - A queue needs a positive size: `Subscribe` refuses `DeliveryQueueSize <= 0`
-  with a policy that drops, and a size with `DeliveryBlock`, before it sends
-  anything. There is no unbounded queue.
+  with a policy that drops, and with `DeliveryBlock` a size that is not larger
+  than its headroom, before it sends anything. There is no unbounded queue.
+- `DeliveryBlock` is lossless in the client, not end to end: while the
+  publishing is suspended, the queues of the monitored items on the server
+  may overflow, under the rules of the specification (a queue of size one
+  replaces its value without saying so). `Subscription.DeliveryState` says
+  whether the delivery is active, suspended or failed;
+  `DeliveryStats().Suspensions` and `Failures` count them, and
+  `WithDeliveryHandler` is told each change. A suspended subscription is
+  recreated or transferred with its publishing disabled, and a
+  `SetPublishingMode` of the application is kept: the client does not enable
+  a subscription the application disabled.
 - What the client does with the protocol does not depend on the delivery: it
   acknowledges every NotificationMessage it receives with the next Publish
   request, keeps track of the sequence numbers, fills a gap with Republish and
@@ -1218,25 +1231,25 @@ st := sub.DeliveryStats() // Queued, Delivered, Dropped, Discarded
   `DeliveryStats` has the counters: `Dropped` by the policy, `Discarded` when
   the subscription was cancelled, the client closed or the channel closed
   before the channel took them, `Delivered` and `Queued`.
-- Without a queue (`DeliveryBlock`) the errors that Publish responses report
-  for a subscription are handed to the channel one at a time, without holding
-  up the client: an error that arrives while one waits replaces the one
-  waiting after it, and `DeliveryStats().Dropped` counts those replaced.
+- With `DeliveryBlock` the errors that Publish responses report for a
+  subscription wait in a place of their own, one at a time: an error that
+  arrives while one waits replaces it, and `DeliveryStats().Dropped` counts
+  those replaced.
 - The goroutine of the queue runs from `Subscribe` until `Subscription.Cancel`
   or `Client.Close`, which wait for it; the context given to `Subscribe` does
-  not end it. Without a queue there is none.
-- The queue holds up to `DeliveryQueueSize` notifications besides the one being
-  handed over and those in the buffer of the channel. Its memory grows with
-  what waits, up to the size.
+  not end it.
+- The queue holds up to `DeliveryQueueSize` entries (NotificationMessages with
+  `DeliveryBlock`, notifications otherwise) besides the one being handed over
+  and those in the buffer of the channel. Its memory grows with what waits,
+  up to the size.
 - Do not close the channel while the subscription is in use: the application
   owns it, and the client never closes it. If the application closes it
   anyway, the send that finds it closed panics, with any delivery. The client
-  recovers that panic, and no other, where it sends (on the goroutine that
-  processes the Publish responses with `DeliveryBlock`, on the goroutine of the
-  queue otherwise) and stops that subscription:
+  recovers that panic, and no other, where it sends (on the goroutine of the
+  queue) and stops that subscription:
   - it logs an error, once, with the `sub_id` and the policy;
   - it discards the notification and those that follow, and counts them in
-    `DeliveryStats().Discarded`, with `DeliveryBlock` too;
+    `DeliveryStats().Discarded`;
   - it cancels the subscription as `Subscription.Cancel` does, on a goroutine
     of its own: the client forgets it, deletes it on the server
     (DeleteSubscriptions, OPC 10000-4 §5.14.8) and does not recreate it after
