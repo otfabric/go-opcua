@@ -222,7 +222,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.Condition.mu` | server/alarms_timing.go:219 locked in (*server.Condition).reAlarm | 2 | 2 |
 | `server.MapNamespace.Mu` | server/namespace_map.go:412 locked in (*server.MapNamespace).write | 2 | 4 |
 | `server.Subscription.evMu` | server/event_queue.go:256 locked in (*server.Subscription).loseEvent | 2 | 4 |
-| `server.namespaceMeta.mu` | server/roleset.go:1176 locked in (*server.Server).deleteRolePermissions | 2 | 4 |
+| `server.namespaceMeta.mu` | server/roleset.go:1179 locked in (*server.Server).deleteRolePermissions | 2 | 4 |
 | `server.namespaceMeta.versionMu` | server/model_change.go:331 locked in (*server.Server).bumpNodeVersion$1 | 2 | 4 |
 | `server.serverDiagnostics.mu` | server/diagnostics_nodes.go:144 locked in (*server.serverDiagnostics).addSession | 2 | 4 |
 | `server/pubsubstore.Store.mu` | server/pubsubstore/pubsubstore.go:179 locked in (*server/pubsubstore.Store).Settle | 2 | 6 |

@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"sync"
@@ -525,10 +526,12 @@ func (rs *RoleSet) propertyWriter(r *managedRole, name string) ValueWriter {
 	}
 }
 
-// roleStatus returns the StatusCode of an error of the RoleSet, StatusOK
-// for nil.
+// roleStatus returns the StatusCode of an error of the RoleSet, the first in
+// its chain (ErrStoreBusy: Bad_ServerTooBusy; a store that refused a write:
+// Bad_InternalError), StatusOK for nil.
 func roleStatus(err error) ua.StatusCode {
-	if sc, ok := err.(ua.StatusCode); ok || err == nil {
+	var sc ua.StatusCode
+	if err == nil || errors.As(err, &sc) {
 		return sc
 	}
 	return ua.StatusBadInternalError

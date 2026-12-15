@@ -199,7 +199,7 @@ ErrPubSubVersionExhausted reports a change of the PubSub configuration that has 
 var ErrStoreBusy = fmt.Errorf("server: a write of a store is in progress: %w", ua.StatusBadServerTooBusy)
 ```
 
-ErrStoreBusy refuses a change of the RoleSet while another change has been writing the store of WithRoleSetStore for longer than WithStoreWait. Nothing is changed; it wraps Bad\_ServerTooBusy: the change may be repeated. A store that does not return keeps the changes fenced: no timeout releases them.
+ErrStoreBusy refuses a change of the RoleSet while another change has been writing the store of WithRoleSetStore for longer than WithStoreWait, and a change the store makes itself (after WithStoreWait: the write it is called from waits for it). Nothing is changed; it wraps Bad\_ServerTooBusy, the status of the Method or Write: the change may be repeated. A store that does not return keeps the changes fenced: no timeout releases them.
 
 ## Functions
 
@@ -5233,7 +5233,7 @@ WithSlogLogger sets the logger from an slog.Logger. Pass nil to restore the sile
 func WithStoreWait(d time.Duration) Option
 ```
 
-WithStoreWait sets how long a change of the RoleSet waits for another change that writes the store of WithRoleSetStore before it fails with ErrStoreBusy (DefaultStoreWait; d \<= 0 keeps it).
+WithStoreWait sets how long a change of the RoleSet waits for another change that writes the store of WithRoleSetStore before it fails with ErrStoreBusy (DefaultStoreWait; d \<= 0 keeps it). A store that changes the RoleSet waits this long for that error, and its write with it.
 
 #### func WithStrictClientCertificateUsage
 

@@ -4,6 +4,8 @@ package server
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -86,11 +88,22 @@ func TestRoleSetRestoreBusy(t *testing.T) {
 	s = newRoleSetTestServer(t, RoleManagement{}, WithRoleSetStore(st), WithStoreWait(time.Minute))
 	rs = s.RoleSet()
 	rs.gate <- struct{}{}
-	go func() {
-		time.Sleep(10 * time.Millisecond)
-		rs.release()
-	}()
-	require.NoError(t, rs.restore())
+	done := make(chan error, 1)
+	go func() { done <- rs.restore() }()
+	// Released once the restore waits for it: its timer runs.
+	require.Never(t, func() bool { return len(done) > 0 }, 50*time.Millisecond, time.Millisecond)
+	rs.release()
+	require.NoError(t, <-done)
+}
+
+// TestRoleStatus: a busy change is Bad_ServerTooBusy for the Methods and
+// Writes, a write the store refused Bad_InternalError.
+func TestRoleStatus(t *testing.T) {
+	require.Equal(t, ua.StatusOK, roleStatus(nil))
+	require.Equal(t, ua.StatusBadServerTooBusy, roleStatus(ErrStoreBusy))
+	require.Equal(t, ua.StatusBadInternalError, roleStatus(fmt.Errorf("%w: store: %w", ua.StatusBadInternalError, ua.StatusBadNotFound)))
+	require.Equal(t, ua.StatusBadInternalError, roleStatus(errors.New("other")))
+	require.Equal(t, ua.StatusBadNodeIDUnknown, roleStatus(ua.StatusBadNodeIDUnknown))
 }
 
 func TestWithStoreWait(t *testing.T) {

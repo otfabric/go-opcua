@@ -16,6 +16,12 @@
     nothing. Before, it waited without bound. A `RoleSetStore` that changes
     the RoleSet gets `ErrStoreBusy` instead of a deadlock; so does the
     restore at `Start` when an application change holds the gate that long.
+    The Methods of OPC 10000-18 and the Writes of ApplicationsExclude and
+    EndpointsExclude return Bad_ServerTooBusy then; a status code in the
+    chain of an error of the RoleSet is now found through wrapping
+    (`errors.As`) where the first was taken only when the error was one.
+  - A store that changes the RoleSet waits `WithStoreWait` for that error,
+    and so does its write.
   - The roles are read meanwhile, as before. A store that does not return
     keeps the changes fenced: no timeout releases them.
 
@@ -24,7 +30,10 @@
 ### Tests
 
 - `TestRoleSetStoreWithoutLock`, `TestRoleSetRestoreBusy`,
-  `TestWithStoreWait` (`server`).
+  `TestWithStoreWait`, `TestRoleStatus` (`server`).
+
+---
+
 ## v1.87.0
 
 **Date:** 2026-12-15

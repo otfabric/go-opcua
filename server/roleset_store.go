@@ -72,8 +72,10 @@ func WithRoleSetStore(st RoleSetStore) Option {
 }
 
 // ErrStoreBusy refuses a change of the RoleSet while another change has
-// been writing the store of WithRoleSetStore for longer than WithStoreWait.
-// Nothing is changed; it wraps Bad_ServerTooBusy: the change may be repeated.
+// been writing the store of WithRoleSetStore for longer than WithStoreWait,
+// and a change the store makes itself (after WithStoreWait: the write it is
+// called from waits for it). Nothing is changed; it wraps Bad_ServerTooBusy,
+// the status of the Method or Write: the change may be repeated.
 // A store that does not return keeps the changes fenced: no timeout releases
 // them.
 var ErrStoreBusy = fmt.Errorf("server: a write of a store is in progress: %w", ua.StatusBadServerTooBusy)
@@ -83,7 +85,8 @@ const DefaultStoreWait = 10 * time.Second
 
 // WithStoreWait sets how long a change of the RoleSet waits for another
 // change that writes the store of WithRoleSetStore before it fails with
-// ErrStoreBusy (DefaultStoreWait; d <= 0 keeps it).
+// ErrStoreBusy (DefaultStoreWait; d <= 0 keeps it). A store that changes the
+// RoleSet waits this long for that error, and its write with it.
 func WithStoreWait(d time.Duration) Option {
 	return func(c *serverConfig) error {
 		if d > 0 {
