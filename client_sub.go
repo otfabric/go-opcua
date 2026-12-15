@@ -1318,7 +1318,7 @@ func (c *Client) recoverBrokenSubscriptions(ctx context.Context) {
 		c.subMux.Lock()
 		sub.recreated = time.Now()
 		c.subMux.Unlock()
-		c.notifyRecoveryFromMonitor(recreatedEvent(id,
+		c.notifyRecovery(recreatedEvent(id,
 			"subscription ended on the server (lifetime expired or deleted); recreated as new, previous notification history lost", missing))
 	}
 }

@@ -205,11 +205,10 @@ func TestCloneBrowseRequest(t *testing.T) {
 func TestClient_SetState(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name      string
-		state     ConnState
-		withChan  bool
-		withFunc  bool
-		ctxCancel bool
+		name     string
+		state    ConnState
+		withChan bool
+		withFunc bool
 	}{
 		{
 			name:     "set state without channel",
@@ -224,19 +223,14 @@ func TestClient_SetState(t *testing.T) {
 			withFunc: true,
 		},
 		{
-			name:      "set state with cancelled context",
-			state:     Disconnected,
-			withChan:  true,
-			withFunc:  true,
-			ctxCancel: true,
+			name:     "set state with channel only",
+			state:    Disconnected,
+			withChan: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-
 			var opts []Option
 			var stateCh chan ConnState
 			if tt.withChan {
@@ -253,17 +247,14 @@ func TestClient_SetState(t *testing.T) {
 			c, err := NewClient("opc.tcp://example.com:4840", append([]Option{InsecureNoSecurity()}, opts...)...)
 			require.NoError(t, err)
 
-			if tt.ctxCancel {
-				cancel()
-			}
-
-			c.setState(ctx, tt.state)
+			c.setState(tt.state)
+			c.obs.drain(context.Background()) // the handlers run on the observer
 
 			// Verify state was set correctly
 			require.Equal(t, tt.state, c.State())
 
 			// Verify channel received state if channel exists
-			if tt.withChan && !tt.ctxCancel {
+			if tt.withChan {
 				select {
 				case state := <-stateCh:
 					require.Equal(t, tt.state, state)

@@ -520,9 +520,9 @@ type Client struct {
 	// Connect can be called concurrently.
 
 	// monitorDone is closed when the connection monitor has stopped;
-	// monitorStarted tells whether it was ever started. inMonitorHandler is
-	// set while the monitor runs a user supplied handler and closeDone once
-	// Close has finished. See Close.
+	// monitorStarted tells whether it was ever started, closeDone that Close
+	// has finished. See Close. The monitor runs no handler of the
+	// application: they run on the observer.
 
 	// timeout for sending PublishRequests
 	// time.Duration
@@ -533,6 +533,11 @@ type Client struct {
 	// stateCh is an optional channel for connection state changes. May be nil.
 
 	// stateFunc is an optional func for connection state changes. May be nil.
+
+	// obs runs stateFunc, stateCh, recoveryFunc and the handler of
+	// MonitorServerState on a goroutine of its own; observerStop, closed by
+	// Close once it delivered Closed, ends a send to stateCh that nobody
+	// receives.
 
 	// recoveryFunc is an optional func called after each subscription recovery
 	// attempt during automatic reconnect. May be nil.
@@ -2976,9 +2981,9 @@ func MonitorServerState(interval time.Duration, h func(ServerStateEvent)) Option
 
 MonitorServerState has a connected client read the ServerStatus (i=2256) and the EstimatedReturnTime (i=12885) every interval, from Connect to Close, and act on its State. An interval of 0 is DefaultServerStateInterval, a negative one is an error. Without the option the client does not act on the state of the server.
 
-The handler h, which may be nil, is called when the state differs from the one read before, at first from Running. The connection monitor runs it, and waits for it: it may call [Client.Close](#func-client-close).
+The handler h, which may be nil, is called when the state differs from the one read before, at first from Running. It runs on the goroutine that runs the handlers of the application, as for [WithConnStateHandler](#func-withconnstatehandler); the connection monitor does not wait for it. It may call [Client.Close](#func-client-close).
 
-A client that reads the state Shutdown disconnects once the handler returns: "This ServerState is intended as an indication to Clients connected to the Server to orderly disconnect from the Server before the Server completes the shut down" (OPC 10000-5 §12.6). It goes to Disconnected, closes its session and its secure channel and, without [AutoReconnect](#func-autoreconnect), goes to Closed. With AutoReconnect it reconnects after SecondsTillShutdown (five minutes at most, the [ReconnectInterval](#func-reconnectinterval) at least), then less and less often, up to every 30 s ("slow retry logic", OPC 10000-5 §6.3.1), with a new session to which it has its subscriptions transferred or in which it creates them again. A server that still is in Shutdown then is left again.
+A client that reads the state Shutdown disconnects: "This ServerState is intended as an indication to Clients connected to the Server to orderly disconnect from the Server before the Server completes the shut down" (OPC 10000-5 §12.6). It goes to Disconnected, closes its session and its secure channel and, without [AutoReconnect](#func-autoreconnect), goes to Closed. With AutoReconnect it reconnects after SecondsTillShutdown (five minutes at most, the [ReconnectInterval](#func-reconnectinterval) at least), then less and less often, up to every 30 s ("slow retry logic", OPC 10000-5 §6.3.1), with a new session to which it has its subscriptions transferred or in which it creates them again. A server that still is in Shutdown then is left again.
 
 In any other state, Failed included, the client stays connected: the handler tells the application. A read that gets no response within the [RequestTimeout](#func-requesttimeout), or Bad\_SessionClosed, is handled as a lost connection, as that of [SessionKeepAlive](#func-sessionkeepalive).
 
@@ -3315,7 +3320,7 @@ Without an EstimatedReturnTime, a null one or one in the past, the client reconn
 func WithConnStateChan(ch chan<- ConnState) Option
 ```
 
-WithConnStateChan sets a channel for receiving client connection state changes. The caller must provide a buffered channel and consume it promptly to prevent blocking. Sends are context-aware: if the context is cancelled, the state change is dropped rather than blocking.
+WithConnStateChan sets a channel for receiving client connection state changes. The states are sent from the goroutine that runs the handlers of the application (see [WithConnStateHandler](#func-withconnstatehandler)): a channel that is not received from holds up those handlers, not the client. A send that is still waiting when Close returns ends then.
 
 #### func WithConnStateHandler
 
@@ -3325,7 +3330,7 @@ func WithConnStateHandler(h func(ConnState)) Option
 
 WithConnStateHandler sets a callback for receiving client connection state changes.
 
-The handler is called on the goroutine that changes the state: the caller of Connect or Close, or the connection monitor. A panic of the handler is recovered and logged and changes nothing. A handler that ends the goroutine of the connection monitor (runtime.Goexit) ends the monitoring of the connection: the client closes its session and its secure channel, no longer reconnects, and reports Closed.
+The handler runs on a goroutine of the client that runs the handlers of the application (this one, the ConnStateChan, the SubscriptionRecoveryHandler and the handler of MonitorServerState) in order; nothing the client does waits for it (design callback-isolation §11.2). It holds 64 events: when it is full, a state change replaces the one queued last (the latest state wins) and other events are dropped, counted in the expvars StateChangesCoalesced and ObserverEventsDropped. Connect and Close wait until the handler saw the state they leave the client in, as long as their context allows and at most 10 s. A panic of the handler is recovered and logged and changes nothing; a handler that ends its goroutine (runtime.Goexit) is logged, and the next event runs on a new goroutine.
 
 #### func WithDefaultCertificate
 
@@ -3386,7 +3391,7 @@ func WithSubscriptionRecoveryHandler(h func(SubscriptionRecoveryEvent)) Option
 
 WithSubscriptionRecoveryHandler sets a callback that is invoked once per subscription after each automatic reconnect recovery attempt.
 
-The handler is called synchronously from the reconnect goroutine and must not block. A panic of the handler is recovered and logged; a handler that ends the goroutine (runtime.Goexit) ends the connection, as for [WithConnStateHandler](#func-withconnstatehandler). It receives a [SubscriptionRecoveryEvent](#type-subscriptionrecoveryevent) describing the outcome for each subscription: whether it was transferred, republished, recreated, partially recovered, or lost due to an unrecoverable gap.
+The handler runs on the goroutine that runs the handlers of the application, as for [WithConnStateHandler](#func-withconnstatehandler); the recovery does not wait for it. A panic of the handler is recovered and logged; a handler that ends its goroutine (runtime.Goexit) stops nothing. It receives a [SubscriptionRecoveryEvent](#type-subscriptionrecoveryevent) describing the outcome for each subscription: whether it was transferred, republished, recreated, partially recovered, or lost due to an unrecoverable gap.
 
 This mirrors the [WithConnStateHandler](#func-withconnstatehandler) pattern and is the recommended way to implement observability for subscription recovery without polling.
 

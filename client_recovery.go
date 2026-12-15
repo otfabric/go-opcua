@@ -175,7 +175,7 @@ func (c *Client) republishSubscriptions(ctx context.Context, r *recovery, ids []
 		}
 	}
 	for _, id := range recovered {
-		c.notifyRecoveryFromMonitor(r.event(id))
+		c.notifyRecovery(r.event(id))
 		r.forget(id)
 	}
 	return refused, true

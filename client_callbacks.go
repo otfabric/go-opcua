@@ -46,6 +46,24 @@ func (c *Client) callRecoveryFunc(ev SubscriptionRecoveryEvent) {
 	c.recoveryFunc(ev)
 }
 
+// callShouldRetry calls RetryPolicy.ShouldRetry. A policy that panics
+// retries nothing: the request fails with its error.
+func (c *Client) callShouldRetry(p RetryPolicy, attempt int, err error) (retry bool, delay time.Duration) {
+	defer func() {
+		if r := recover(); r != nil {
+			c.logCallbackPanic("RetryPolicy.ShouldRetry", r)
+			retry, delay = false, 0
+		}
+	}()
+	return p.ShouldRetry(attempt, err)
+}
+
+// callServerStateFunc calls the handler of MonitorServerState.
+func (c *Client) callServerStateFunc(ev ServerStateEvent) {
+	defer c.recoverCallback("ServerStateHandler")
+	c.cfg.serverStateFunc(ev)
+}
+
 // metricRequest calls ClientMetrics.OnRequest.
 func (c *Client) metricRequest(m ClientMetrics, svc string) {
 	defer c.recoverCallback("ClientMetrics.OnRequest")

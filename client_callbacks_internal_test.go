@@ -63,9 +63,10 @@ func TestCallbackPanicsRecovered(t *testing.T) {
 	c, logs := callbackClient(t,
 		WithConnStateHandler(func(ConnState) { panic("state") }),
 		WithSubscriptionRecoveryHandler(func(SubscriptionRecoveryEvent) { panic("recovery") }))
-	c.setState(context.Background(), Connecting)
+	c.setState(Connecting)
 	require.Equal(t, Connecting, c.State())
 	c.notifyRecovery(SubscriptionRecoveryEvent{})
+	c.obs.drain(context.Background())
 	m := panicMetrics{}
 	c.metricRequest(m, "Read")
 	c.metricResponse(m, "Read", time.Second)
@@ -190,4 +191,17 @@ func TestMonitorSubscriptions_RequestExits(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("the publish loop did not stop")
 	}
+}
+
+type panicPolicy struct{}
+
+func (panicPolicy) ShouldRetry(int, error) (bool, time.Duration) { panic("ShouldRetry") }
+
+// A RetryPolicy that panics retries nothing; the panic is logged.
+func TestShouldRetryPanicRecovered(t *testing.T) {
+	c, logs := callbackClient(t)
+	retry, delay := c.callShouldRetry(panicPolicy{}, 0, errors.ErrNotConnected)
+	require.False(t, retry)
+	require.Zero(t, delay)
+	require.Contains(t, logs.String(), "callback=RetryPolicy.ShouldRetry")
 }

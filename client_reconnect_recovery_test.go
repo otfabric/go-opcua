@@ -50,6 +50,7 @@ func TestNotifyRecovery_DeliversEvent(t *testing.T) {
 		Detail:                   "transferred successfully",
 	}
 	c.notifyRecovery(want)
+	c.obs.drain(context.Background()) // the handler runs on the observer
 
 	require.Len(t, received, 1, "handler must be called exactly once")
 	assert.Equal(t, want, received[0])
@@ -100,6 +101,7 @@ func TestNotifyRecovery_AllOutcomes(t *testing.T) {
 			Detail:         string(o),
 		})
 	}
+	c.obs.drain(context.Background())
 
 	require.Len(t, received, len(outcomes))
 	for i, ev := range received {
@@ -191,52 +193,44 @@ func TestSendRepublishRequests_EmptyAvailable(t *testing.T) {
 	assert.False(t, rr.gapDetected, "gapDetected must be false when availableSeq is empty")
 }
 
-// TestNotifyRecovery_BlockingHandlerDelaysCaller documents that recovery
-// handlers run synchronously on the reconnect goroutine: a slow handler
-// delays subsequent notifyRecovery calls.
-func TestNotifyRecovery_BlockingHandlerDelaysCaller(t *testing.T) {
+// TestNotifyRecovery_BlockingHandlerDoesNotDelayCaller: the recovery
+// handler runs on the observer, so a slow handler does not hold up the
+// recovery; the events reach it in order.
+func TestNotifyRecovery_BlockingHandlerDoesNotDelayCaller(t *testing.T) {
 	t.Parallel()
-	started := make(chan struct{})
-	release := make(chan struct{})
-	var secondDone atomic.Bool
-
+	started, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	var got []uint32
 	c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity(),
 		WithSubscriptionRecoveryHandler(func(ev SubscriptionRecoveryEvent) {
 			if ev.SubscriptionID == 1 {
 				close(started)
 				<-release
-				return
 			}
-			secondDone.Store(true)
+			mu.Lock()
+			got = append(got, ev.SubscriptionID)
+			mu.Unlock()
 		}),
 	)
 	require.NoError(t, err)
 
-	var wg sync.WaitGroup
-	wg.Add(2)
+	c.notifyRecovery(SubscriptionRecoveryEvent{SubscriptionID: 1, Outcome: SubscriptionRecoveryTransferred})
+	<-started
+	done := make(chan struct{})
 	go func() {
-		defer wg.Done()
-		c.notifyRecovery(SubscriptionRecoveryEvent{
-			SubscriptionID: 1,
-			Outcome:        SubscriptionRecoveryTransferred,
-			Detail:         "first",
-		})
+		c.notifyRecovery(SubscriptionRecoveryEvent{SubscriptionID: 2, Outcome: SubscriptionRecoveryRecreated})
+		close(done)
 	}()
-	go func() {
-		defer wg.Done()
-		<-started
-		// Give the second notify a chance to race ahead if handlers were async.
-		time.Sleep(50 * time.Millisecond)
-		require.False(t, secondDone.Load(), "second handler must wait for first to finish")
-		close(release)
-		c.notifyRecovery(SubscriptionRecoveryEvent{
-			SubscriptionID: 2,
-			Outcome:        SubscriptionRecoveryRecreated,
-			Detail:         "second",
-		})
-	}()
-	wg.Wait()
-	require.True(t, secondDone.Load())
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("notifyRecovery waited for the handler")
+	}
+	close(release)
+	c.obs.drain(context.Background())
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []uint32{1, 2}, got)
 }
 
 // TestNotifyRecovery_ConcurrentCalls_NoPanic races many notifyRecovery calls.
@@ -264,5 +258,6 @@ func TestNotifyRecovery_ConcurrentCalls_NoPanic(t *testing.T) {
 		}(uint32(i + 1))
 	}
 	wg.Wait()
+	c.obs.drain(context.Background())
 	require.Equal(t, int64(goroutines), n.Load())
 }

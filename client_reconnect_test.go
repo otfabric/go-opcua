@@ -100,11 +100,11 @@ func TestClient_StateTransitions_Full(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	ctx := context.Background()
 	for _, s := range transitions {
-		c.setState(ctx, s)
+		c.setState(s)
 		assert.Equal(t, s, c.State())
 	}
+	c.obs.drain(context.Background()) // the handlers run on the observer
 
 	// Verify all transitions were delivered to the channel.
 	close(stateCh)

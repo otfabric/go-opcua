@@ -450,10 +450,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|
 | Application execution points | 898 |
 | Under an internal lock (static or dispatch path) | 167 |
-| On an essential worker (static or dispatch path) | 280 |
+| On an essential worker (static or dispatch path) | 277 |
 | Violating R1 | 135 |
-| Violating R2 | 324 |
-| R1? (lock only on a function-value path, or reach possible; review) | 387 |
+| Violating R2 | 321 |
+| R1? (lock only on a function-value path, or reach possible; review) | 386 |
 | R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 898 |
@@ -465,7 +465,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | authorization | 114 | 2 | 26 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 417 | 102 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
-| notification | 46 | 0 | 17 | post-commit delivery outside every lock, ordered by commit sequence |
+| notification | 46 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 6 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
@@ -496,7 +496,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 4 | 313 | 21 | 56 |
 | 5 | 134 | 7 | 64 |
 | 6 | 105 | 25 | 36 |
-| 7 | 314 | 76 | 160 |
+| 7 | 314 | 76 | 157 |
 
 <!-- END generated -->
 

@@ -250,9 +250,9 @@ func TestPublish_UnexpectedErrorIsNotified(t *testing.T) {
 		fmt.Errorf("%w: HTTP status 403", ua.StatusBadCommunicationError),
 	} {
 		// during a recovery, which resumes the loop, the error is no news
-		c.setState(ctx, Reconnecting)
+		c.setState(Reconnecting)
 		require.ErrorIs(t, c.publish(ctx), fail)
-		c.setState(ctx, Connected)
+		c.setState(Connected)
 		require.Empty(t, notifs)
 
 		require.ErrorIs(t, c.publish(ctx), fail)

@@ -189,9 +189,9 @@ func TestUntrustedHandlerExitsHTTPS(t *testing.T) {
 	})
 }
 
-// A ConnStateHandler that ends the goroutine of the connection monitor ends
-// the connection: the session and the secure channel are closed before the
-// client reports Closed, and requests fail.
+// A ConnStateHandler runs on a goroutine of its own, not on the connection
+// monitor: one that ends its goroutine (runtime.Goexit) stops nothing, the
+// client reconnects and the handler gets the states that follow.
 func TestConnStateHandlerExitsOnMonitor(t *testing.T) {
 	_, url := newScriptedServer(t, nil)
 	var armed atomic.Bool
@@ -206,15 +206,17 @@ func TestConnStateHandlerExitsOnMonitor(t *testing.T) {
 	require.NoError(t, c.Connect(context.Background()))
 	armed.Store(true)
 	c.TestingInjectChannelError(io.EOF)
-	waitState(t, c, opcua.Closed)
-	require.Nil(t, c.SecureChannel())
-	require.Nil(t, c.Session())
-	require.Error(t, readCurrentTime(c))
+	require.Eventually(t, func() bool { return c.State() == opcua.Connected && readCurrentTime(c) == nil },
+		recoveryTimeout, 20*time.Millisecond, "reconnected")
+	armed.Store(false)
+	require.NoError(t, c.Close(context.Background()))
 	var seen []opcua.ConnState
 	for len(states) > 0 {
 		seen = append(seen, <-states)
 	}
-	require.Equal(t, []opcua.ConnState{opcua.Connecting, opcua.Connected, opcua.Disconnected, opcua.Closed}, seen)
+	require.Equal(t, []opcua.ConnState{opcua.Connecting, opcua.Connected, opcua.Disconnected}, seen[:3])
+	require.Contains(t, seen[3:], opcua.Connected, "the states after the Goexit")
+	require.Equal(t, opcua.Closed, seen[len(seen)-1])
 }
 
 // failMetrics panics in every method, and ends the goroutine (runtime.Goexit)

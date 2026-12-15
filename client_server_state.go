@@ -58,11 +58,11 @@ type ServerStateEvent struct {
 // option the client does not act on the state of the server.
 //
 // The handler h, which may be nil, is called when the state differs from the
-// one read before, at first from Running. The connection monitor runs it,
-// and waits for it: it may call [Client.Close].
+// one read before, at first from Running. It runs on the goroutine that runs
+// the handlers of the application, as for [WithConnStateHandler]; the
+// connection monitor does not wait for it. It may call [Client.Close].
 //
-// A client that reads the state Shutdown disconnects once the handler
-// returns: "This ServerState is intended as an indication to Clients
+// A client that reads the state Shutdown disconnects: "This ServerState is intended as an indication to Clients
 // connected to the Server to orderly disconnect from the Server before the
 // Server completes the shut down" (OPC 10000-5 §12.6). It goes to
 // Disconnected, closes its session and its secure channel and, without
@@ -251,15 +251,10 @@ func (c *Client) serverStateChanged(ctx context.Context, r serverStateRead) {
 	}
 }
 
-// notifyServerState runs the handler of MonitorServerState, see
-// setStateFromMonitor.
+// notifyServerState queues the event for the handler of MonitorServerState.
+// It does not wait for it.
 func (c *Client) notifyServerState(ev ServerStateEvent) {
-	if c.cfg.serverStateFunc == nil {
-		return
-	}
-	c.inMonitorHandler.Store(true)
-	defer c.inMonitorHandler.Store(false)
-	c.cfg.serverStateFunc(ev)
+	c.obs.push(observerEvent{server: &ev})
 }
 
 // leaveServer closes the session of the client and waits for the answer.

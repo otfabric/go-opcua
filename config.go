@@ -1139,12 +1139,18 @@ func SendBufferSize(n uint32) Option {
 
 // WithConnStateHandler sets a callback for receiving client connection state changes.
 //
-// The handler is called on the goroutine that changes the state: the caller
-// of Connect or Close, or the connection monitor. A panic of the handler is
-// recovered and logged and changes nothing. A handler that ends the goroutine
-// of the connection monitor (runtime.Goexit) ends the monitoring of the
-// connection: the client closes its session and its secure channel, no longer
-// reconnects, and reports Closed.
+// The handler runs on a goroutine of the client that runs the handlers of
+// the application (this one, the ConnStateChan, the
+// SubscriptionRecoveryHandler and the handler of MonitorServerState) in
+// order; nothing the client does waits for it (design callback-isolation
+// §11.2). It holds 64 events: when it is full, a state change replaces the
+// one queued last (the latest state wins) and other events are dropped,
+// counted in the expvars StateChangesCoalesced and ObserverEventsDropped.
+// Connect and Close wait until the handler saw the state they leave the
+// client in, as long as their context allows and at most 10 s. A panic of
+// the handler is recovered and logged and changes nothing; a handler that
+// ends its goroutine (runtime.Goexit) is logged, and the next event runs on
+// a new goroutine.
 func WithConnStateHandler(h func(ConnState)) Option {
 	return func(cfg *Config) error {
 		cfg.stateFunc = h
@@ -1153,9 +1159,10 @@ func WithConnStateHandler(h func(ConnState)) Option {
 }
 
 // WithConnStateChan sets a channel for receiving client connection state changes.
-// The caller must provide a buffered channel and consume it promptly to prevent
-// blocking. Sends are context-aware: if the context is cancelled, the state
-// change is dropped rather than blocking.
+// The states are sent from the goroutine that runs the handlers of the
+// application (see [WithConnStateHandler]): a channel that is not received
+// from holds up those handlers, not the client. A send that is still
+// waiting when Close returns ends then.
 func WithConnStateChan(ch chan<- ConnState) Option {
 	return func(cfg *Config) error {
 		cfg.stateCh = ch
@@ -1166,10 +1173,10 @@ func WithConnStateChan(ch chan<- ConnState) Option {
 // WithSubscriptionRecoveryHandler sets a callback that is invoked once per
 // subscription after each automatic reconnect recovery attempt.
 //
-// The handler is called synchronously from the reconnect goroutine and must
-// not block. A panic of the handler is recovered and logged; a handler that
-// ends the goroutine (runtime.Goexit) ends the connection, as for
-// [WithConnStateHandler]. It receives a [SubscriptionRecoveryEvent] describing the outcome
+// The handler runs on the goroutine that runs the handlers of the
+// application, as for [WithConnStateHandler]; the recovery does not wait
+// for it. A panic of the handler is recovered and logged; a handler that
+// ends its goroutine (runtime.Goexit) stops nothing. It receives a [SubscriptionRecoveryEvent] describing the outcome
 // for each subscription: whether it was transferred, republished, recreated,
 // partially recovered, or lost due to an unrecoverable gap.
 //

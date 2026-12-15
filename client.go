@@ -259,13 +259,12 @@ type Client struct {
 	mcancel func()
 
 	// monitorDone is closed when the connection monitor has stopped;
-	// monitorStarted tells whether it was ever started. inMonitorHandler is
-	// set while the monitor runs a user supplied handler and closeDone once
-	// Close has finished. See Close.
-	monitorDone      chan struct{}
-	monitorStarted   atomic.Bool
-	inMonitorHandler atomic.Bool
-	closeDone        atomic.Bool
+	// monitorStarted tells whether it was ever started, closeDone that Close
+	// has finished. See Close. The monitor runs no handler of the
+	// application: they run on the observer.
+	monitorDone    chan struct{}
+	monitorStarted atomic.Bool
+	closeDone      atomic.Bool
 
 	// timeout for sending PublishRequests
 	atomicPublishTimeout atomic.Value // time.Duration
@@ -278,6 +277,14 @@ type Client struct {
 
 	// stateFunc is an optional func for connection state changes. May be nil.
 	stateFunc func(ConnState)
+
+	// obs runs stateFunc, stateCh, recoveryFunc and the handler of
+	// MonitorServerState on a goroutine of its own; observerStop, closed by
+	// Close once it delivered Closed, ends a send to stateCh that nobody
+	// receives.
+	obs          *observer
+	observerStop chan struct{}
+	stopObserver sync.Once
 
 	// recoveryFunc is an optional func called after each subscription recovery
 	// attempt during automatic reconnect. May be nil.
@@ -379,7 +386,9 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 		stateCh:      cfg.stateCh,
 		stateFunc:    cfg.stateFunc,
 		recoveryFunc: cfg.recoveryFunc,
+		observerStop: make(chan struct{}),
 	}
+	c.obs = newObserver(&c)
 	// The certificate of the server is validated again whenever the
 	// SecurityToken is renewed (OPC 10000-4 §6.1.7).
 	cfg.sechan.RenewalCertificateValidator = c.recheckPeer
@@ -442,6 +451,9 @@ func (c *Client) Connect(ctx context.Context) error {
 	returned := false
 	defer c.connectExited(&returned)
 	err := c.connect(ctx)
+	// The state handler has seen the state Connect leaves the client in
+	// when it returns, unless ctx ended first.
+	c.drainObserver(ctx)
 	returned = true
 	return err
 }
@@ -463,11 +475,11 @@ func (c *Client) connect(ctx context.Context) error {
 		return errors.ErrAlreadyConnected
 	}
 
-	c.setState(ctx, Connecting)
+	c.setState(Connecting)
 	if err := c.Dial(ctx); err != nil {
 		stats.RecordError(err)
 		// nothing was established: do not leave the state at Connecting
-		c.setState(ctx, Closed)
+		c.setState(Closed)
 
 		return err
 	}
@@ -497,7 +509,7 @@ func (c *Client) connect(ctx context.Context) error {
 
 		return err
 	}
-	c.setState(ctx, Connected)
+	c.setState(Connected)
 
 	c.monitorOnce.Do(func() {
 		c.monitorStarted.Store(true)
@@ -535,7 +547,7 @@ func (c *Client) monitor(ctx context.Context) {
 	// Runs last: Close waits for it.
 	defer close(c.monitorDone)
 	defer c.mcancel()
-	defer c.setStateFromMonitor(ctx, Closed)
+	defer c.setState(Closed)
 	// Before Closed is reported: a monitor that did not return closes the
 	// connection.
 	returned := false
@@ -637,7 +649,7 @@ func (c *Client) monitorConnection(ctx context.Context) {
 			}
 
 			// tell the handler the connection is disconnected
-			c.setStateFromMonitor(ctx, Disconnected)
+			c.setState(Disconnected)
 			c.cfg.logger.Debug("monitor: disconnected")
 
 			if !c.cfg.sechan.AutoReconnect {
@@ -737,7 +749,7 @@ func (c *Client) monitorConnection(ctx context.Context) {
 							c.connMu.Unlock()
 						}
 
-						c.setStateFromMonitor(ctx, Reconnecting)
+						c.setState(Reconnecting)
 
 						// Not while the server shuts down, nor before it is
 						// expected back.
@@ -770,7 +782,7 @@ func (c *Client) monitorConnection(ctx context.Context) {
 					case restoreSession:
 						c.cfg.logger.Debug("monitor: action: restoreSession")
 
-						c.setStateFromMonitor(ctx, Reconnecting)
+						c.setState(Reconnecting)
 
 						s := c.Session()
 						if s == nil {
@@ -844,7 +856,7 @@ func (c *Client) monitorConnection(ctx context.Context) {
 					case recreateSession:
 						c.cfg.logger.Debug("monitor: action: recreateSession")
 
-						c.setStateFromMonitor(ctx, Reconnecting)
+						c.setState(Reconnecting)
 
 						// The client gives up on its session. Close it if the
 						// server still has it, or it occupies a place there
@@ -1011,7 +1023,7 @@ func (c *Client) monitorConnection(ctx context.Context) {
 								// next recovery tries again; its consumer knows.
 								continue
 							}
-							c.notifyRecoveryFromMonitor(recreatedEvent(subID, rec.recreatedDetail(subID), missing))
+							c.notifyRecovery(recreatedEvent(subID, rec.recreatedDetail(subID), missing))
 							activeSubs++
 						}
 
@@ -1033,7 +1045,7 @@ func (c *Client) monitorConnection(ctx context.Context) {
 						}
 
 						c.pause, c.returnAt = reconnectPause{}, time.Time{}
-						c.setStateFromMonitor(ctx, Connected)
+						c.setState(Connected)
 						action = none
 
 					case abortReconnect:
@@ -1404,39 +1416,28 @@ func (c *Client) Close(ctx context.Context) error {
 		defer c.cfg.logger.Settle()
 	}
 	defer c.secq.Close()
-	c.setState(ctx, Closed)
+	c.setState(Closed)
+	// The handlers have seen Closed when Close returns, unless ctx ended
+	// first; a send to the ConnStateChan that nobody receives ends then.
+	c.drainObserver(ctx)
+	if c.observerStop != nil {
+		c.stopObserver.Do(func() { close(c.observerStop) })
+	}
 
 	return nil
 }
 
 // waitForMonitor waits until the connection monitor has stopped, or ctx is
-// done. It returns immediately if the monitor was never started, and when it
-// is called from a handler (state or recovery handler) that the monitor
-// itself is running: waiting there would wait for itself.
+// done. It returns immediately if the monitor was never started. A handler
+// of the application may call it: the monitor never waits for one.
 func (c *Client) waitForMonitor(ctx context.Context) {
-	if !c.monitorStarted.Load() || c.inMonitorHandler.Load() {
+	if !c.monitorStarted.Load() {
 		return
 	}
 	select {
 	case <-c.monitorDone:
 	case <-ctx.Done():
 	}
-}
-
-// setStateFromMonitor is setState for the connection monitor. It marks the
-// time the state handler runs so that a handler may call Close.
-func (c *Client) setStateFromMonitor(ctx context.Context, s ConnState) {
-	c.inMonitorHandler.Store(true)
-	defer c.inMonitorHandler.Store(false)
-	c.setState(ctx, s)
-}
-
-// notifyRecoveryFromMonitor is notifyRecovery for the connection monitor,
-// see setStateFromMonitor.
-func (c *Client) notifyRecoveryFromMonitor(ev SubscriptionRecoveryEvent) {
-	c.inMonitorHandler.Store(true)
-	defer c.inMonitorHandler.Store(false)
-	c.notifyRecovery(ev)
 }
 
 // discardSession closes a session that was created on the server but could
@@ -1487,28 +1488,20 @@ func (c *Client) State() ConnState {
 	return c.atomicState.Load().(ConnState)
 }
 
-func (c *Client) setState(ctx context.Context, s ConnState) {
+// setState sets the state and queues it for the ConnStateHandler and the
+// ConnStateChan. It does not wait for them.
+func (c *Client) setState(s ConnState) {
 	c.atomicState.Store(s)
-	if c.stateCh != nil {
-		select {
-		case <-ctx.Done():
-		case c.stateCh <- s:
-		}
-	}
-	if c.stateFunc != nil {
-		c.callStateFunc(s)
-	}
+	c.obs.push(observerEvent{state: &s})
 	n := new(expvar.Int)
 	n.Set(int64(s))
 	stats.Client().Set("State", n)
 }
 
-// notifyRecovery delivers a SubscriptionRecoveryEvent to the registered
-// handler, if any. It is called synchronously from the reconnect goroutine.
+// notifyRecovery queues a SubscriptionRecoveryEvent for the registered
+// handler, if any. It does not wait for it.
 func (c *Client) notifyRecovery(ev SubscriptionRecoveryEvent) {
-	if c.recoveryFunc != nil {
-		c.callRecoveryFunc(ev)
-	}
+	c.obs.push(observerEvent{recovery: &ev})
 }
 
 // Namespaces returns the currently cached list of namespaces.
@@ -2441,7 +2434,7 @@ func (c *Client) sendRetry(ctx context.Context, req ua.Request, h func(ua.Respon
 		if wasCancelled(ctx, err) {
 			return err
 		}
-		retry, delay := p.ShouldRetry(attempt, err)
+		retry, delay := c.callShouldRetry(p, attempt, err)
 		if !retry {
 			return err
 		}

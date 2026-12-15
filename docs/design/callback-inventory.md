@@ -10,10 +10,10 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 |---|---:|
 | Application execution points | 898 |
 | Under an internal lock (static or dispatch path) | 167 |
-| On an essential worker (static or dispatch path) | 280 |
+| On an essential worker (static or dispatch path) | 277 |
 | Violating R1 | 135 |
-| Violating R2 | 324 |
-| R1? (lock only on a function-value path, or reach possible; review) | 387 |
+| Violating R2 | 321 |
+| R1? (lock only on a function-value path, or reach possible; review) | 386 |
 | R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 898 |
@@ -25,7 +25,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | authorization | 114 | 2 | 26 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 417 | 102 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
-| notification | 46 | 0 | 17 | post-commit delivery outside every lock, ordered by commit sequence |
+| notification | 46 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 6 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
@@ -56,7 +56,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | 4 | 313 | 21 | 56 |
 | 5 | 134 | 7 | 64 |
 | 6 | 105 | 25 | 36 |
-| 7 | 314 | 76 | 160 |
+| 7 | 314 | 76 | 157 |
 
 ## Locks held at application execution points
 
@@ -810,25 +810,22 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uafx/fxstore/domain.go:606 | `(*uafx/fxstore.Domain).confirmLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s | UAFX connection monitor; UAFX log store writer |
 | uafx/fxstore/file.go:249 | `(*uafx/fxstore.FileStore).read` | `io.ReadCloser.Read` | transport | R1 R2 | `uafx/fxstore.FileStore.mu` s |  |
 
-### Workstream 7 (160 sites)
+### Workstream 7 (157 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
-| client.go:2444 | `(*opcua.Client).sendRetry` | `opcua.RetryPolicy.ShouldRetry` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_alarms105.go:266 | `opcua.applyAuditEntryID` | `ua.Request.Header` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_alarms105.go:268 | `opcua.applyAuditEntryID` | `ua.Request.SetHeader` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_alarms105.go:274 | `opcua.applyAuditEntryID` | `ua.Request.SetHeader` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
-| client_callbacks.go:40 | `(*opcua.Client).callStateFunc` | `opcua.WithConnStateHandler param 0` | notification | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery) |
-| client_callbacks.go:46 | `(*opcua.Client).callRecoveryFunc` | `opcua.WithSubscriptionRecoveryHandler param 0` | notification | R2 |  | client connection monitor (reconnect, recovery) |
-| client_callbacks.go:52 | `(*opcua.Client).metricRequest` | `opcua.ClientMetrics.OnRequest` | observational | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
-| client_callbacks.go:58 | `(*opcua.Client).metricResponse` | `opcua.ClientMetrics.OnResponse` | observational | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
-| client_callbacks.go:64 | `(*opcua.Client).metricError` | `opcua.ClientMetrics.OnError` | observational | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
-| client_callbacks.go:70 | `(*opcua.Client).metricTimeout` | `opcua.ClientMetrics.OnTimeout` | observational | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
+| client_callbacks.go:58 | `(*opcua.Client).callShouldRetry` | `opcua.RetryPolicy.ShouldRetry` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
+| client_callbacks.go:70 | `(*opcua.Client).metricRequest` | `opcua.ClientMetrics.OnRequest` | observational | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
+| client_callbacks.go:76 | `(*opcua.Client).metricResponse` | `opcua.ClientMetrics.OnResponse` | observational | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
+| client_callbacks.go:82 | `(*opcua.Client).metricError` | `opcua.ClientMetrics.OnError` | observational | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
+| client_callbacks.go:88 | `(*opcua.Client).metricTimeout` | `opcua.ClientMetrics.OnTimeout` | observational | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_diagnostics.go:58 | `(*opcua.Client).wantsDiagnostics` | `ua.Request.Header` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_diagnostics.go:66 | `(*opcua.Client).prepareDiagnostics` | `ua.Request.Header` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_diagnostics.go:67 | `(*opcua.Client).prepareDiagnostics` | `ua.Request.SetHeader` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_diagnostics.go:71 | `(*opcua.Client).prepareDiagnostics` | `ua.Request.SetHeader` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
-| client_server_state.go:262 | `(*opcua.Client).notifyServerState` | `opcua.MonitorServerState param 1` | notification | R2 |  | client connection monitor (reconnect, recovery) |
 | client_trace.go:36 | `opcua.applySpanContext` | `ua.Request.Header` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_trace.go:61 | `opcua.applySpanContext` | `ua.Request.SetHeader` | data provider | R1 R2 | `opcua.Client.deliverMu` s* | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +2 |
 | client_trust.go:710 | `(*opcua.Client).askUntrusted` | `opcua.OnUntrustedCertificate param 0` | authorization | R1 R2 | `opcua.Client.trustMu` s | client connection monitor (reconnect, recovery); client peer watch |
