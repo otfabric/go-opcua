@@ -38,6 +38,9 @@
 
 - `TestKeyService_Reservation`, `TestKeyService_ReservationFailures`,
   `TestReservedTokenIDsOption`, `TestTokenDistance` (`pubsub/security`).
+- `TestPubSubDataFlowAndEvents` (`server`) waits for the DataSet of its
+  DataSetHandler, which runs on a lane of its own and may get it after the
+  TargetWriter wrote it.
 - `TestOpenKeyService` and `TestSKS_Store` (`server`) expect the
   SecurityTokenIds after the reservation; `TestOpenKeyService` refuses a
   group whose ids would pass a full cycle.

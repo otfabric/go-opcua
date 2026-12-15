@@ -345,16 +345,20 @@ func TestPubSubDataFlowAndEvents(t *testing.T) {
 		dv := tgt.Value()
 		return dv != nil && fmt.Sprint(dv.Value.Value()) == "[0 0 2 3]"
 	}, 5*time.Second, 5*time.Millisecond)
-	mu.Lock()
+	// The DataSetHandler runs on a lane of its own (v1.79.0): it may get
+	// the DataSet after the TargetWriter wrote it.
 	var first *pubsub.ReceivedDataSet
-	for _, d := range got {
-		if d.ReaderName == "r" {
-			first = d
-			break
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, d := range got {
+			if d.ReaderName == "r" {
+				first = d
+				return true
+			}
 		}
-	}
-	mu.Unlock()
-	require.NotNil(t, first)
+		return false
+	}, 5*time.Second, 5*time.Millisecond)
 	require.Equal(t, int32(-1), first.Field("bad").Value.Value())
 
 	for _, sev := range []uint16{50, 500} {
