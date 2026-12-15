@@ -1657,11 +1657,16 @@ type Session struct {
 	// (ClientSecurityKeys.Session).
 	obsID uint64
 
-	// activateMu serializes the ActivateSession calls of the session: the
+	// activation serializes the ActivateSession calls of the session: the
 	// reconnect logic and the application can activate it at the same time,
 	// and each activation uses the nonce and the ephemeral key the previous
-	// one brought.
-	activateMu sync.Mutex
+	// one brought. It is held across the request, and waited for only as
+	// long as the context of the activation allows.
+	activation ctxGate
+
+	// keyMu guards serverEphemeralKey and ephemeralKeyPolicy, which are
+	// read outside an activation (lacksEphemeralKey).
+	keyMu sync.Mutex
 
 	// resp is the response to the CreateSession request which contains all
 	// necessary parameters to activate the session.
@@ -2022,10 +2027,20 @@ func serverEphemeralKey(sc *uasc.SecureChannel, policyURI string, hdr *ua.Respon
 	return key.PublicKey, nil
 }
 
+// setServerEphemeralKey keeps key, the server's ephemeral key for the
+// security policy policyURI, for the next activation.
+func (s *Session) setServerEphemeralKey(key []byte, policyURI string) {
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	s.serverEphemeralKey, s.ephemeralKeyPolicy = key, policyURI
+}
+
 // takeServerEphemeralKey returns the server's ephemeral key for the security
 // policy policyURI, nil without one, and forgets it: a key protects a single
 // secret.
 func (s *Session) takeServerEphemeralKey(policyURI string) []byte {
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
 	if s.ephemeralKeyPolicy != policyURI {
 		return nil
 	}
@@ -2147,8 +2162,10 @@ func (c *Client) doActivateSession(ctx context.Context, s *Session, act activati
 // sendActivateSession activates the session s. outcome tells what became of
 // its identity on the server when there is an error.
 func (c *Client) sendActivateSession(ctx context.Context, s *Session, act activation) (outcome activationOutcome, err error) {
-	s.activateMu.Lock()
-	defer s.activateMu.Unlock()
+	if err := s.activation.acquire(ctx); err != nil {
+		return activationNotSent, err
+	}
+	defer s.activation.release()
 	if s.user.Load() != act.user {
 		return activationNotSent, errUserChanged
 	}
@@ -2286,7 +2303,7 @@ func (c *Client) sendActivateSession(ctx context.Context, s *Session, act activa
 			// (Part 6 §6.8.2).
 			if keyPolicy != "" {
 				if key, err := serverEphemeralKey(sc, keyPolicy, hdr, s.serverCertificate); err == nil && key != nil {
-					s.serverEphemeralKey, s.ephemeralKeyPolicy = key, keyPolicy
+					s.setServerEphemeralKey(key, keyPolicy)
 				}
 			}
 			return hdr.ServiceResult
@@ -2308,7 +2325,7 @@ func (c *Client) sendActivateSession(ctx context.Context, s *Session, act activa
 				return fmt.Errorf("opcua: server ephemeral key: %w", err)
 			}
 			if key != nil {
-				s.serverEphemeralKey, s.ephemeralKeyPolicy = key, keyPolicy
+				s.setServerEphemeralKey(key, keyPolicy)
 			}
 		}
 

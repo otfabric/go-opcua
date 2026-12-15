@@ -63,7 +63,7 @@ type dynamicTypes struct {
 	// gate, a capacity-1 channel, serializes the resolutions: a resolution
 	// holds it while its requests are under way, and waits for it bounded
 	// by its context.
-	gate chan struct{}
+	gate ctxGate
 	// mu guards everything below. It is held for the in-memory steps only,
 	// never across a request.
 	mu sync.Mutex
@@ -201,7 +201,7 @@ func (t *cachedType) dynamicType(ns []string) (*ua.DynamicType, bool) {
 // types returns the registry of the client, created on first use.
 func (c *Client) dynamic() *dynamicTypes {
 	c.dynOnce.Do(func() {
-		c.dyn = &dynamicTypes{cache: map[uriNodeID]*cachedType{}, unknown: map[[sha256.Size]byte]bool{}, gate: make(chan struct{}, 1)}
+		c.dyn = &dynamicTypes{cache: map[uriNodeID]*cachedType{}, unknown: map[[sha256.Size]byte]bool{}}
 	})
 	return c.dyn
 }
@@ -226,17 +226,10 @@ func (d *dynamicTypes) viewLocked(ns []string) *ua.DynamicTypes {
 }
 
 // acquire takes the resolution gate, waiting for it as long as ctx allows.
-func (d *dynamicTypes) acquire(ctx context.Context) error {
-	select {
-	case d.gate <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
+func (d *dynamicTypes) acquire(ctx context.Context) error { return d.gate.acquire(ctx) }
 
 // release gives the resolution gate back.
-func (d *dynamicTypes) release() { <-d.gate }
+func (d *dynamicTypes) release() { d.gate.release() }
 
 // currentView returns viewLocked(ns), taking mu.
 func (d *dynamicTypes) currentView(ns []string) *ua.DynamicTypes {

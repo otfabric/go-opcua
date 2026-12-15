@@ -323,8 +323,8 @@ func (c *Client) TestingPolicyID() string {
 // TestingDropEphemeralKey forgets the ephemeral key of the server.
 func (c *Client) TestingDropEphemeralKey() {
 	s := c.Session()
-	s.activateMu.Lock()
-	defer s.activateMu.Unlock()
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
 	s.serverEphemeralKey = nil
 }
 

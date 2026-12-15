@@ -60,8 +60,8 @@ func (s *Session) source(user *sessionUser) *tokenSource {
 // lacksEphemeralKey reports whether the session has no ephemeral key of the
 // server for the security policy policyURI, "" for none needed.
 func (s *Session) lacksEphemeralKey(policyURI string) bool {
-	s.activateMu.Lock()
-	defer s.activateMu.Unlock()
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
 	return policyURI != "" && (s.serverEphemeralKey == nil || s.ephemeralKeyPolicy != policyURI)
 }
 
