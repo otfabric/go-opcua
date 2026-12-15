@@ -33,8 +33,13 @@
     SecurityGroups, fails with `ErrStoreBusy` instead of waiting for the
     write of another change.
   - The `PushTargetStore` of a KeyPusher is still called with its lock held
-    (a later part of WS6a). `UpdateConfiguration` releases the lock of its
-    KeyPusher while the SecurityGroups are written.
+    (a later part of WS6a). The changes of a KeyPusher do not take the gate:
+    `UpdateConfiguration` releases the lock of its KeyPusher while the
+    SecurityGroups are written only when it changes no push target, and
+    keeps it otherwise, so a change of the KeyPusher meanwhile is made after
+    it.
+  - A change that writes a reservation for a key change on time of its own
+    freezes every SecurityGroup meanwhile, so that none it copied rotates.
 
   See [upgrading](docs/upgrading.md#to-v1850).
 
@@ -42,6 +47,8 @@
 
 - `TestKeyService_WriteWithoutLock`, `TestKeyService_FrozenDuringWrite`,
   `TestKeyService_ConnectWhileWriting`, `TestKeyService_GateEdges`,
+  `TestKeyService_ChangeWritesReservation`,
+  `TestUpdateConfiguration_TargetsKeepLock`,
   `TestWithStoreWait` (`pubsub/security`).
 - `TestKeyService_Reservation` and `TestKeyService_ReservationFailures`
   follow the reservation written in the background.

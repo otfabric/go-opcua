@@ -218,7 +218,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:437 locked in (*gds/gdsserver.GDS).startIssuing | 2 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:632 locked in (*gds/gdsserver.GDS).revokeCertificate | 2 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:769 locked in (*gds/gdsserver.GDS).getCertificateStatus | 2 | 6 7 |
-| `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:723 locked in (*pubsub/security.KeyService).locked | 2 | 6 |
+| `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:724 locked in (*pubsub/security.KeyService).locked | 2 | 6 |
 | `pubsub/sksstore.Store.mu` | pubsub/sksstore/sksstore.go:175 locked in (*pubsub/sksstore.Store).Settle | 2 | 6 |
 | `server.Condition.emitMu` | server/alarms.go:1356 locked in (*server.Condition).shelveExpired | 2 | 2 |
 | `server.Condition.emitMu` | server/alarms_branches.go:105 locked in (*server.Condition).CreateBranch | 2 | 4 |
@@ -251,10 +251,10 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:699 locked in (*pubsub/security.KeyPusher).retryLater | 1 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:768 locked in (*pubsub/security.KeyPusher).pushed | 1 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/update.go:126 locked in (*pubsub/security.KeyService).SettleUpdate | 1 | 6 |
-| `pubsub/security.KeyPusher.mu` | pubsub/security/update.go:597 locked in (*pubsub/security.KeyService).undoUpdate$1 | 1 | 6 |
-| `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:892 locked in (*pubsub/security.serviceSource).KeysForToken | 1 | 5 |
+| `pubsub/security.KeyPusher.mu` | pubsub/security/update.go:594 locked in (*pubsub/security.KeyService).undoUpdate$1 | 1 | 6 |
+| `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:898 locked in (*pubsub/security.serviceSource).KeysForToken | 1 | 5 |
 | `pubsub/security.KeyService.mu` | pubsub/security/update.go:146 locked in (*pubsub/security.KeyService).planUpdate | 1 | 6 |
-| `pubsub/security.KeyService.mu` | pubsub/security/update.go:597 locked in (*pubsub/security.KeyService).undoUpdate$1 | 1 | 6 |
+| `pubsub/security.KeyService.mu` | pubsub/security/update.go:594 locked in (*pubsub/security.KeyService).undoUpdate$1 | 1 | 6 |
 | `pubsub/sks.Puller.mu` | pubsub/sks/puller.go:166 locked in (*pubsub/sks.Puller).Sync | 1 | 5 |
 | `pubsub/sksstore.Store.mu` | pubsub/sksstore/sksstore.go:153 locked in (*pubsub/sksstore.Store).Close | 1 | 6 |
 | `server.Condition.emitMu` | server/alarms_branches.go:166 locked in (*server.Condition).DeleteBranch | 1 | 7 |
@@ -852,16 +852,16 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/security/keypusher.go:758 | `(*pubsub/security.KeyPusher).push` | `pubsub/security.PushSession.SetSecurityKeys` | transport | R2 |  | SKS key push loop |
 | pubsub/security/keypusher.go:769 | `(*pubsub/security.KeyPusher).pushed` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s* | SKS key push loop |
 | pubsub/security/keypusher.go:788 | `(*pubsub/security.KeyPusher).pushed` | `pubsub/security.KeyPusherConfig.OnError` | observational | R2 |  | SKS key push loop |
-| pubsub/security/keyservice.go:606 | `(*pubsub/security.KeyService).GetSecurityKeys` | `pubsub/security.WithClock param 0` | data provider | R2 |  | SKS key push loop |
-| pubsub/security/keyservice.go:695 | `(*pubsub/security.KeyService).rekey$1$1` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyService.mu` s |  |
+| pubsub/security/keyservice.go:607 | `(*pubsub/security.KeyService).GetSecurityKeys` | `pubsub/security.WithClock param 0` | data provider | R2 |  | SKS key push loop |
+| pubsub/security/keyservice.go:696 | `(*pubsub/security.KeyService).rekey$1$1` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyService.mu` s |  |
 | pubsub/security/store.go:78 | `(*pubsub/security.KeyService).removedAfter` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s, `pubsub/security.KeyService.mu` s | SKS key push loop |
 | pubsub/security/store.go:101 | `(*pubsub/security.KeyService).tombstonedLocked` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s*, `pubsub/security.KeyService.mu` s |  |
 | pubsub/security/store.go:422 | `(*pubsub/security.KeyService).storeLocked$2` | `pubsub/security.SecurityGroupStore.StoreSecurityGroups` | persistence | R1? R2 |  | SKS key push loop |
 | pubsub/security/store.go:453 | `(*pubsub/security.KeyPusher).restore` | `pubsub/security.PushTargetStore.LoadPushTargets` | persistence | R1 R2 | `pubsub/security.KeyPusher.mu` s |  |
 | pubsub/security/store.go:476 | `(*pubsub/security.KeyPusher).restore` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s |  |
 | pubsub/security/store.go:519 | `(*pubsub/security.KeyPusher).storeLocked` | `pubsub/security.PushTargetStore.StorePushTargets` | persistence | R1 R2 | `pubsub/security.KeyPusher.mu` s |  |
-| pubsub/security/update.go:235 | `(*pubsub/security.KeyService).planLocked` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s*, `pubsub/security.KeyService.mu` s* |  |
-| pubsub/security/update.go:615 | `(*pubsub/security.KeyService).planUndoLocked` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s, `pubsub/security.KeyService.mu` s |  |
+| pubsub/security/update.go:226 | `(*pubsub/security.KeyService).planLocked` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s*, `pubsub/security.KeyService.mu` s* |  |
+| pubsub/security/update.go:612 | `(*pubsub/security.KeyService).planUndoLocked` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s, `pubsub/security.KeyService.mu` s |  |
 | pubsub/sksstore/sksstore.go:160 | `(*pubsub/sksstore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `pubsub/sksstore.Store.mu` s |  |
 | server/pubsub_store.go:204 | `(*server.Server).restorePubSubLocked` | `server.PubSubConfigurationStore.LoadPubSubConfiguration` | persistence | R1 R2 | `uafx/fxserver.Connections.call` s | UAFX connection monitor |
 | server/pubsub_store.go:312 | `(*server.Server).storePubSubLocked` | `server.PubSubConfigurationStore.StorePubSubConfiguration` | persistence | R1 R2 | `server.pubsubState.background` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |

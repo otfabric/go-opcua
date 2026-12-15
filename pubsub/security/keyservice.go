@@ -183,8 +183,9 @@ type KeyService struct {
 	// not rotate until it returns (their current key is served within its
 	// KeyLifetime). heldP is the KeyPusher lockWith locked with ks.mu: a
 	// write releases both.
-	frozen map[string]bool
-	heldP  *KeyPusher
+	frozen    map[string]bool
+	freezeAll bool // a key change on time of a change is written
+	heldP     *KeyPusher
 	// reserveTry is when a write of the reservations was last started for
 	// a key change on time (reserveLaterLocked).
 	reserveTry time.Time
@@ -764,7 +765,7 @@ func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time, write bool) erro
 	if now.Sub(g.curStart) < g.cfg.KeyLifetime {
 		return nil
 	}
-	if ks.frozen[id] && ks.groups[id] == g {
+	if (ks.frozen[id] || ks.freezeAll) && ks.groups[id] == g {
 		return fmt.Errorf("pubsub/security: SecurityGroup %q: its current key is past its KeyLifetime while its change is written: %w", id, ErrStoreBusy)
 	}
 	n := *g
@@ -779,7 +780,12 @@ func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time, write bool) erro
 		}
 		groups := maps.Clone(ks.groups)
 		groups[id] = &n
-		if err := ks.storeLocked(groups, ks.removedAfter(groups)); err != nil {
+		// A change may have copied other groups already: none rotates
+		// while it writes.
+		ks.freezeAll = true
+		err := ks.storeLocked(groups, ks.removedAfter(groups))
+		ks.freezeAll = false
+		if err != nil {
 			return err
 		}
 	}

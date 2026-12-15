@@ -706,6 +706,8 @@ type KeyService struct {
 	// KeyLifetime). heldP is the KeyPusher lockWith locked with ks.mu: a
 	// write releases both.
 
+	// a key change on time of a change is written
+
 	// reserveTry is when a write of the reservations was last started for
 	// a key change on time (reserveLaterLocked).
 

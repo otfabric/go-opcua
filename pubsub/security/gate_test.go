@@ -203,3 +203,60 @@ func TestKeyService_GateEdges(t *testing.T) {
 	defer ks.mu.Unlock()
 	require.Equal(t, before, ks.attempted["a"], "no keys: as it was")
 }
+
+// TestKeyService_ChangeWritesReservation: a change whose group needs a
+// reservation first writes it with every SecurityGroup frozen: another one
+// past its KeyLifetime hands out no key meanwhile.
+func TestKeyService_ChangeWritesReservation(t *testing.T) {
+	ctx := context.Background()
+	clk := fakeclock.New(pushStart)
+	st := newHeldStore()
+	ks, err := OpenKeyService(ctx, st, WithClock(clk.Now), WithReservedTokenIDs(1))
+	require.NoError(t, err)
+	require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 0))) // key 1, reserved 2
+	require.NoError(t, ks.AddSecurityGroup(storeGroup("b", 0)))
+	clk.Advance(20 * time.Minute) // key 3 of each is after the reservation
+
+	st.holdNext(nil)
+	done := make(chan error, 1)
+	go func() { done <- ks.ForceKeyRotation("a") }()
+	<-st.entered
+	_, err = ks.CurrentTokenID("b")
+	require.ErrorIs(t, err, ErrStoreBusy)
+	close(st.proceed)
+	require.NoError(t, <-done)
+	cur, err := ks.CurrentTokenID("a")
+	require.NoError(t, err)
+	require.Equal(t, uint32(4), cur, "after the keys up to 3")
+}
+
+// TestUpdateConfiguration_TargetsKeepLock: an update with push targets
+// keeps the KeyPusher locked while it writes the SecurityGroups, so that a
+// change of the KeyPusher meanwhile is made after it, not lost.
+func TestUpdateConfiguration_TargetsKeepLock(t *testing.T) {
+	ctx := context.Background()
+	clk := fakeclock.New(pushStart)
+	st := newHeldStore()
+	ks, err := OpenKeyService(ctx, st, WithClock(clk.Now))
+	require.NoError(t, err)
+	net := &fakePushNet{clk: clk}
+	p, err := NewKeyPusher(ks, KeyPusherConfig{Dial: net.dial, Store: &memStore{}})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, p.Close()) }()
+
+	st.holdNext(nil)
+	done := make(chan error, 1)
+	go func() {
+		_, err := ks.UpdateConfiguration(p, ConfigurationUpdate{
+			AddGroups: []SecurityGroupConfig{storeGroup("a", 0)}, AddTargets: []StoredTarget{updateTarget("urn:u", "a")}})
+		done <- err
+	}()
+	<-st.entered
+	added := make(chan error, 1)
+	go func() { added <- p.AddPushTarget(pushTestTarget("urn:v")) }()
+	require.Never(t, func() bool { return len(added) > 0 }, 50*time.Millisecond, time.Millisecond)
+	close(st.proceed)
+	require.NoError(t, <-done)
+	require.NoError(t, <-added)
+	require.Len(t, p.PushTargets(), 2)
+}

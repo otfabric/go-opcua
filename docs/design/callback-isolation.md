@@ -1517,7 +1517,11 @@ committed state after the previous write returned, so every write is of the
 newest state, and each caller gets the outcome of its own write. A change
 that would wait longer, the store's own reentrant calls included, fails with
 `ErrStoreBusy`. Groups replaced by the change in flight are frozen (point 1 of
-the key-validity list). Reads never write: a key change on time beyond the
+the key-validity list), and all groups are while a change writes a
+reservation before it commits (it may have copied others). The KeyPusher
+lock is released during the group write only when the change has no push
+targets: KeyPusher changes are not gated, so a planned target change must
+not interleave with them. Reads never write: a key change on time beyond the
 reservation starts a background write (`writeReservations`, which reserves
 for the rotations due by then) and fails closed meanwhile. Half of the window
 triggers it early, so a healthy store is never reached. The push-target

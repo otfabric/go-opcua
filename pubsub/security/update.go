@@ -123,7 +123,7 @@ func (ks *KeyService) SettleUpdate(p *KeyPusher) error {
 		return err
 	}
 	defer ks.release()
-	defer ks.lockWith(p, true)()
+	defer ks.lockWith(p)()
 	if err := ks.settledLocked(); err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func (ks *KeyService) planUpdate(p *KeyPusher, u ConfigurationUpdate, write bool
 	if p == nil && len(u.RemoveTargets)+len(u.AddTargets)+len(u.ModifyTargets) > 0 {
 		return nil, nil, nil, fmt.Errorf("pubsub/security: push targets without a KeyPusher: %w", ua.StatusBadNotSupported)
 	}
-	release := ks.lockWith(p, write)
+	release := ks.lockWith(p)
 	// Released with defer unless the plan is returned: the plan generates
 	// keys with the clock and the random source of the options.
 	planned := false
@@ -167,21 +167,12 @@ func (ks *KeyService) planUpdate(p *KeyPusher, u ConfigurationUpdate, write bool
 }
 
 // lockWith locks p, unless it is nil, and ks, in this order.
-//
-// With gated, the caller has the gate: a write of a store releases both
-// locks (unlocked).
-func (ks *KeyService) lockWith(p *KeyPusher, gated bool) (unlock func()) {
+func (ks *KeyService) lockWith(p *KeyPusher) (unlock func()) {
 	if p != nil {
 		p.mu.Lock()
 	}
 	ks.mu.Lock()
-	if gated {
-		ks.heldP = p
-	}
 	return func() {
-		if gated {
-			ks.heldP = nil
-		}
 		ks.mu.Unlock()
 		if p != nil {
 			p.mu.Unlock()
@@ -466,6 +457,12 @@ func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange,
 		return ks.storeLocked(groups, removed)
 	}
 	oldRemoved, removed := ks.removed, ks.removedAfter(groups)
+	// The lock of p is released while the SecurityGroups are written only
+	// when the change has no push targets: those are made as planned.
+	if len(ch.targets) == 0 {
+		ks.heldP = p
+		defer func() { ks.heldP = nil }()
+	}
 	if err := store(groups, removed); err != nil {
 		return nil, err
 	}
@@ -594,7 +591,7 @@ func (ks *KeyService) undoUpdate(p *KeyPusher, ch *change, done *madeChange) err
 			return nil, err
 		}
 		defer ks.release()
-		defer ks.lockWith(p, true)()
+		defer ks.lockWith(p)()
 		var err error
 		if back, err = ks.planUndoLocked(p, ch, done); err != nil {
 			return nil, err
