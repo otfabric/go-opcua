@@ -120,6 +120,12 @@ const DefaultSKSNamespaceURI = "urn:otfabric:go-opcua:pubsub:sks"
 DefaultSKSNamespaceURI is the namespace the nodes of SecurityGroups are created in unless SKSNamespace selects another one.
 
 ```go
+const DefaultStoreWait = 10 * time.Second
+```
+
+DefaultStoreWait is the default of WithStoreWait.
+
+```go
 const DiagnosticsNamespaceURI = "urn:otfabric:go-opcua:diagnostics"
 ```
 
@@ -188,6 +194,12 @@ var ErrPubSubVersionExhausted = errors.New("server: no ConfigurationVersion of t
 ```
 
 ErrPubSubVersionExhausted reports a change of the PubSub configuration that has no ConfigurationVersion: "the new value shall be greater than the previous value" (Part 4 §7.43), and the UInt32 VersionTime is at its end. The last 65536 are kept for changes that bring an earlier configuration back. It comes with ua.StatusBadConfigurationError, and nothing was changed.
+
+```go
+var ErrStoreBusy = fmt.Errorf("server: a write of a store is in progress: %w", ua.StatusBadServerTooBusy)
+```
+
+ErrStoreBusy refuses a change of the RoleSet while another change has been writing the store of WithRoleSetStore for longer than WithStoreWait. Nothing is changed; it wraps Bad\_ServerTooBusy: the change may be repeated. A store that does not return keeps the changes fenced: no timeout releases them.
 
 ## Functions
 
@@ -5215,6 +5227,14 @@ func WithSlogLogger(l *slog.Logger) Option
 
 WithSlogLogger sets the logger from an slog.Logger. Pass nil to restore the silent default.
 
+#### func WithStoreWait
+
+```go
+func WithStoreWait(d time.Duration) Option
+```
+
+WithStoreWait sets how long a change of the RoleSet waits for another change that writes the store of WithRoleSetStore before it fails with ErrStoreBusy (DefaultStoreWait; d \<= 0 keeps it).
+
 #### func WithStrictClientCertificateUsage
 
 ```go
@@ -6320,15 +6340,17 @@ So the Anonymous role is no proof that a session is anonymous; its permissions a
 ```go
 type RoleSet struct {
 
-	// opMu serializes the changes, which add and delete nodes; mu guards
-	// roles, which the Properties read. opMu is taken before the rolesMu of
-	// a session and that before mu.
+	// gate serializes the changes, which add and delete nodes and write the
+	// store of WithRoleSetStore with no lock held; mu guards roles, which the
+	// Properties read. A change waits for the gate at most WithStoreWait
+	// (ErrStoreBusy). The gate is taken before the rolesMu of a session and
+	// that before mu.
 
 	// ns is the namespace of the roles AddRole adds, nil before the first.
 
-	// restored: the roles of WithRoleSetStore were restored; under opMu.
+	// restored: the roles of WithRoleSetStore were restored; with the gate.
 
-	// past: AddRole has to give NodeIds that no role had before; under opMu.
+	// past: AddRole has to give NodeIds that no role had before; with the gate.
 
 }
 ```

@@ -43,7 +43,7 @@ type roleCaller struct {
 	roles []*ua.NodeID
 }
 
-// mayChangeLocked checks, with opMu held, that by may still change the RoleSet: its
+// mayChangeLocked checks, with the gate held, that by may still change the RoleSet: its
 // session is open, and has the SecurityAdmin role, or the Roles that the Authorizer
 // was asked about, by the configuration of the roles at the time. by is nil for the
 // application.

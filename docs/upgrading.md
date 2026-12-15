@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.88.0
+
+| Change | What to do |
+|---|---|
+| server: a change of the RoleSet waits at most `WithStoreWait` (default 10 s) for another whose `RoleSetStore` write runs, then fails with `server.ErrStoreBusy` (Bad_ServerTooBusy); before it waited without bound, and a store that called the RoleSet deadlocked | Repeat the change; set `WithStoreWait` for slow stores. A `RoleSetStore` must not change the RoleSet |
+
 ## To v1.87.0
 
 | Change | What to do |

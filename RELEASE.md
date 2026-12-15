@@ -1,5 +1,30 @@
 # go-opcua Releases
 
+## v1.88.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.87.0
+
+### Breaking
+
+- server: the RoleSet calls its `RoleSetStore` with no lock held, one
+  change at a time behind a gate, the first part of WS6b
+  ([design](docs/design/callback-isolation.md) §9.4).
+  - A change of the RoleSet waits at most the new `WithStoreWait`
+    (`DefaultStoreWait`, 10 s) for the change whose write runs, then fails
+    with the new `server.ErrStoreBusy` (wraps Bad_ServerTooBusy) and changes
+    nothing. Before, it waited without bound. A `RoleSetStore` that changes
+    the RoleSet gets `ErrStoreBusy` instead of a deadlock; so does the
+    restore at `Start` when an application change holds the gate that long.
+  - The roles are read meanwhile, as before. A store that does not return
+    keeps the changes fenced: no timeout releases them.
+
+  See [upgrading](docs/upgrading.md#to-v1880).
+
+### Tests
+
+- `TestRoleSetStoreWithoutLock`, `TestRoleSetRestoreBusy`,
+  `TestWithStoreWait` (`server`).
 ## v1.87.0
 
 **Date:** 2026-12-15

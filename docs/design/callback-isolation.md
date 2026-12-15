@@ -449,12 +449,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 897 |
-| Under an internal lock (static or dispatch path) | 223 |
+| Under an internal lock (static or dispatch path) | 220 |
 | On an essential worker (static or dispatch path) | 283 |
-| Violating R1 | 189 |
-| Violating R2 | 359 |
-| R1? (lock only on a function-value path, or reach possible; review) | 336 |
-| R2? (reach possible; review) | 51 |
+| Violating R1 | 187 |
+| Violating R2 | 357 |
+| R1? (lock only on a function-value path, or reach possible; review) | 338 |
+| R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 897 |
 
@@ -467,7 +467,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | data provider | 417 | 116 | 172 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 6 | 19 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 6 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
-| persistence | 64 | 28 | 29 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
+| persistence | 64 | 26 | 27 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
@@ -480,13 +480,13 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | move out of lock; isolated execution with deadline | 124 |
 | move out of lock; observational lane | 6 |
 | move out of lock; post-commit dispatch | 6 |
-| move out of lock; staged persistence | 28 |
-| move out of lock; transport deadlines | 32 |
+| move out of lock; staged persistence | 26 |
+| move out of lock; transport deadlines | 31 |
 | none (construction time) | 1 |
 | observational lane | 30 |
 | post-commit dispatch | 40 |
-| staged persistence | 36 |
-| transport deadlines | 187 |
+| staged persistence | 38 |
+| transport deadlines | 188 |
 
 ### By workstream
 
@@ -496,7 +496,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 45 | 72 |
 | 5 | 134 | 7 | 64 |
-| 6 | 104 | 47 | 55 |
+| 6 | 104 | 45 | 53 |
 | 7 | 314 | 84 | 160 |
 
 <!-- END generated -->
@@ -1653,6 +1653,17 @@ to be settled (the existing fence of #173). `KeyPusher` pushes outside
 | Push certificate store (`server/push_store.go`) | under `pushManager.mu` | staged; the domain is the certificate group as written |
 | GDS (`gds/gdsserver`) | `g.mu` held across store calls; `finishRequest` writes the application then deletes the request (two writes) | staged; the two writes as one prepared batch, reconciled |
 | UAFX (`uafx/fxserver`, `uafx/fxcm`) | `fxstore.Domain` with fencing; connection-manager locks held across `Apply` | keep the Domain model; move `Apply` and the method calls to peers out of the `Connections.*`, `ConnectionManager.*` and `fxcm` `set.mu`/`persistence.mu` regions |
+
+v1.88.0 (WS6b, RoleSet) replaces `RoleSet.opMu`, the mutex that serialized
+the changes across `StoreRoleSet`, by a gate (`server/roleset_store.go`):
+the domain is the whole RoleSet as written, one change at a time, the
+store called with no lock (the roles were read under `mu`, which the write
+never held). A change waits at most `WithStoreWait` for the gate
+(`ErrStoreBusy`), the store's reentrant calls included; a store that does
+not return keeps it (no timeout releases the fence). As in the KeyService
+(v1.85.0) serialization stands in for the generation check at finalize:
+every change prepares from the committed roles after the previous write
+returned.
 
 Decision Q10: UAFX is in scope in full. No confirmed violation is deferred
 while the release claims policy 1.8.

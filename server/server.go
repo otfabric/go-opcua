@@ -357,6 +357,7 @@ type serverConfig struct {
 	roleMapper                 RoleMapper
 	roleMgmt                   *RoleManagement // WithRoleManagement
 	roleSetStore               RoleSetStore    // WithRoleSetStore
+	storeWait                  time.Duration   // WithStoreWait
 	usernameValidator          UsernameValidator
 	x509UserValidator          X509UserValidator
 	issuedTokenValidator       IssuedTokenValidator
@@ -555,6 +556,7 @@ type security struct {
 // Call [Server.Start] to begin accepting connections.
 func New(opts ...Option) (*Server, error) {
 	cfg := &serverConfig{
+		storeWait:        DefaultStoreWait,
 		cap:              capabilities,
 		applicationName:  "GOPCUA",                 // override with the ServerName option
 		manufacturerName: "otfabric",               // override with the ManufacturerName option
@@ -764,6 +766,7 @@ func New(opts ...Option) (*Server, error) {
 // installing a pre-populated ns-0 NodeNameSpace.
 func newServerNoNS(opts ...Option) (*Server, error) {
 	cfg := &serverConfig{
+		storeWait:        DefaultStoreWait,
 		cap:              capabilities,
 		applicationName:  "GOPCUA",
 		manufacturerName: "otfabric",

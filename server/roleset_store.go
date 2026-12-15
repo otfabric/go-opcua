@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -70,13 +71,57 @@ func WithRoleSetStore(st RoleSetStore) Option {
 	}
 }
 
-// restore is restoreLocked under opMu, with the change it reports.
+// ErrStoreBusy refuses a change of the RoleSet while another change has
+// been writing the store of WithRoleSetStore for longer than WithStoreWait.
+// Nothing is changed; it wraps Bad_ServerTooBusy: the change may be repeated.
+// A store that does not return keeps the changes fenced: no timeout releases
+// them.
+var ErrStoreBusy = fmt.Errorf("server: a write of a store is in progress: %w", ua.StatusBadServerTooBusy)
+
+// DefaultStoreWait is the default of WithStoreWait.
+const DefaultStoreWait = 10 * time.Second
+
+// WithStoreWait sets how long a change of the RoleSet waits for another
+// change that writes the store of WithRoleSetStore before it fails with
+// ErrStoreBusy (DefaultStoreWait; d <= 0 keeps it).
+func WithStoreWait(d time.Duration) Option {
+	return func(c *serverConfig) error {
+		if d > 0 {
+			c.storeWait = d
+		}
+		return nil
+	}
+}
+
+// acquire takes the gate of the changes of the RoleSet, waiting at most
+// WithStoreWait for the change that has it; release gives it back.
+func (rs *RoleSet) acquire() error {
+	select {
+	case rs.gate <- struct{}{}:
+		return nil
+	default:
+	}
+	t := time.NewTimer(rs.s.cfg.storeWait)
+	defer t.Stop()
+	select {
+	case rs.gate <- struct{}{}:
+		return nil
+	case <-t.C:
+		return ErrStoreBusy
+	}
+}
+
+func (rs *RoleSet) release() { <-rs.gate }
+
+// restore is restoreLocked with the gate, with the change it reports.
 func (rs *RoleSet) restore() error {
 	var props []*ua.NodeID
 	var err error
 	func() {
-		rs.opMu.Lock()
-		defer rs.opMu.Unlock()
+		if err = rs.acquire(); err != nil {
+			return
+		}
+		defer rs.release()
 		props, err = rs.restoreLocked()
 	}()
 	if err == nil && props != nil {
@@ -95,9 +140,9 @@ type restoredRole struct {
 // restoreLocked brings the RoleSet to the roles of the store once
 // (WithRoleSetStore) and returns the Properties of the roles it changed,
 // not nil when it restored, for the caller to report with changed once it
-// released opMu. It fails, and is tried again by the next call, when the
+// released the gate. It fails, and is tried again by the next call, when the
 // store cannot be loaded or its roles cannot be restored; the RoleSet then
-// keeps the roles it had. rs.opMu must be held.
+// keeps the roles it had. the gate of rs must be held.
 func (rs *RoleSet) restoreLocked() ([]*ua.NodeID, error) {
 	st := rs.s.cfg.roleSetStore
 	if st == nil || rs.restored {
@@ -244,7 +289,7 @@ func (r *managedRole) setConfig(c *managedRole) {
 
 // persistLocked writes roles, the RoleSet with a change, to the store of
 // WithRoleSetStore: the roles that are not fixed, in their order. The error
-// wraps Bad_InternalError. rs.opMu must be held.
+// wraps Bad_InternalError. the gate of rs must be held.
 func (rs *RoleSet) persistLocked(roles []*managedRole) error {
 	st := rs.s.cfg.roleSetStore
 	if st == nil {

@@ -203,17 +203,19 @@ type RoleSet struct {
 	maxEntries int
 	authorizer func(ctx context.Context, caller *MethodCaller, method string) ua.StatusCode
 
-	// opMu serializes the changes, which add and delete nodes; mu guards
-	// roles, which the Properties read. opMu is taken before the rolesMu of
-	// a session and that before mu.
-	opMu  sync.Mutex
+	// gate serializes the changes, which add and delete nodes and write the
+	// store of WithRoleSetStore with no lock held; mu guards roles, which the
+	// Properties read. A change waits for the gate at most WithStoreWait
+	// (ErrStoreBusy). The gate is taken before the rolesMu of a session and
+	// that before mu.
+	gate  chan struct{}
 	mu    sync.RWMutex
 	roles []*managedRole
 	// ns is the namespace of the roles AddRole adds, nil before the first.
 	ns *NodeNameSpace
-	// restored: the roles of WithRoleSetStore were restored; under opMu.
+	// restored: the roles of WithRoleSetStore were restored; with the gate.
 	restored bool
-	// past: AddRole has to give NodeIds that no role had before; under opMu.
+	// past: AddRole has to give NodeIds that no role had before; with the gate.
 	past bool
 }
 
@@ -331,7 +333,7 @@ func (s *Server) bindRoleSet() {
 	if cfg == nil || s.Node(roleSetNodeID) == nil {
 		return
 	}
-	rs := &RoleSet{s: s, maxRoles: cfg.MaxRoles, maxEntries: cfg.MaxEntries, authorizer: cfg.Authorizer}
+	rs := &RoleSet{s: s, maxRoles: cfg.MaxRoles, maxEntries: cfg.MaxEntries, authorizer: cfg.Authorizer, gate: make(chan struct{}, 1)}
 	if rs.maxRoles <= 0 {
 		rs.maxRoles = DefaultMaxRoles
 	}
@@ -544,7 +546,7 @@ func (rs *RoleSet) changed(props []*ua.NodeID) {
 
 // mutableLocked returns the role id that the rules of may change: a role
 // that exists (Bad_NodeIdUnknown) and is not fixed (Bad_RequestNotAllowed,
-// §4.3). rs.opMu or rs.mu must be held.
+// §4.3). the gate of rs or rs.mu must be held.
 func (rs *RoleSet) mutableLocked(id *ua.NodeID) (*managedRole, error) {
 	r := rs.findLocked(id)
 	if r == nil {
@@ -558,7 +560,7 @@ func (rs *RoleSet) mutableLocked(id *ua.NodeID) (*managedRole, error) {
 
 // update changes the role id with f, for by (nil: the application), and reports
 // the change. f changes a
-// copy of the role under opMu; the copy is written to the store of
+// copy of the role with the gate; the copy is written to the store of
 // WithRoleSetStore and then becomes the role under mu, so that a change the
 // store refused changes nothing.
 func (rs *RoleSet) update(by *roleCaller, id *ua.NodeID, f func(r *managedRole) error) error {
@@ -569,11 +571,13 @@ func (rs *RoleSet) update(by *roleCaller, id *ua.NodeID, f func(r *managedRole) 
 	return err
 }
 
-// updateLocked is update under opMu, which it releases with defer: the store
+// updateLocked is update with the gate, which it releases with defer: the store
 // of WithRoleSetStore may panic or end the goroutine.
 func (rs *RoleSet) updateLocked(by *roleCaller, id *ua.NodeID, f func(r *managedRole) error) (restored, props []*ua.NodeID, err error) {
-	rs.opMu.Lock()
-	defer rs.opMu.Unlock()
+	if err := rs.acquire(); err != nil {
+		return nil, nil, err
+	}
+	defer rs.release()
 	restored, err = rs.restoreLocked()
 	var r *managedRole
 	if err == nil {
@@ -765,8 +769,10 @@ func (rs *RoleSet) addRole(by *roleCaller, name, namespaceURI string) (*ua.NodeI
 	func() {
 		// Released with defer: the store of WithRoleSetStore may panic or
 		// end the goroutine.
-		rs.opMu.Lock()
-		defer rs.opMu.Unlock()
+		if err = rs.acquire(); err != nil {
+			return
+		}
+		defer rs.release()
 		restored, err = rs.restoreLocked()
 		if err == nil {
 			err = rs.mayChangeLocked(by)
@@ -785,7 +791,7 @@ func validRoleName(name string) bool {
 	return name != "" && len(name) <= maxRoleText && printable(name)
 }
 
-// addRoleLocked is AddRole under opMu.
+// addRoleLocked is AddRole with the gate.
 func (rs *RoleSet) addRoleLocked(name, namespaceURI string) (*ua.NodeID, error) {
 	s := rs.s
 	if namespaceURI == uaNamespaceURI {
@@ -854,7 +860,7 @@ func (rs *RoleSet) addRoleLocked(name, namespaceURI string) (*ua.NodeID, error) 
 // application has for that NodeId. A restored role keeps its NodeId, "a Server shall
 // persist the identifierType and identifier NodeId elements of a Node as well as the
 // Namespace Uri which the namespaceIndex NodeId element references" (OPC 10000-3
-// §5.2.2), while the namespace index in ident may have changed since. rs.opMu must
+// §5.2.2), while the namespace index in ident may have changed since. the gate of rs must
 // be held.
 func (rs *RoleSet) newRoleID(ns uint16, ident string) *ua.NodeID {
 	if rs.past {
@@ -866,7 +872,7 @@ func (rs *RoleSet) newRoleID(ns uint16, ident string) *ua.NodeID {
 // namespace returns the namespace of the roles AddRole adds, adding it;
 // Bad_NotSupported when the application registered RolesNamespaceURI with a
 // NameSpace that is no NodeNameSpace, to which AddRole cannot add nodes.
-// rs.opMu must be held.
+// the gate of rs must be held.
 func (rs *RoleSet) namespace() (*NodeNameSpace, error) {
 	if rs.ns != nil {
 		return rs.ns, nil
@@ -961,7 +967,7 @@ var roleMethods = []struct {
 }
 
 // addRoleNodes adds the Object of the role r with its Properties and
-// Methods (RoleType, §4.4.1) below the RoleSet. rs.opMu must be held.
+// Methods (RoleType, §4.4.1) below the RoleSet. the gate of rs must be held.
 func (rs *RoleSet) addRoleNodes(r *managedRole) {
 	s := rs.s
 	ns := rs.ns
@@ -1075,8 +1081,10 @@ func (rs *RoleSet) removeRole(by *roleCaller, role *ua.NodeID) error {
 	func() {
 		// Released with defer: the store of WithRoleSetStore may panic or
 		// end the goroutine.
-		rs.opMu.Lock()
-		defer rs.opMu.Unlock()
+		if err = rs.acquire(); err != nil {
+			return
+		}
+		defer rs.release()
 		restored, err = rs.restoreLocked()
 		if err == nil {
 			err = rs.mayChangeLocked(by)
@@ -1091,7 +1099,7 @@ func (rs *RoleSet) removeRole(by *roleCaller, role *ua.NodeID) error {
 	return err
 }
 
-// removeRoleLocked is RemoveRole under opMu.
+// removeRoleLocked is RemoveRole with the gate.
 func (rs *RoleSet) removeRoleLocked(role *ua.NodeID) error {
 	s := rs.s
 	r := rs.findLocked(role)
