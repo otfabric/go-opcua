@@ -773,25 +773,12 @@ func (x *call) persist() bool {
 		x.failPersist(nil, ua.StatusBadResourceUnavailable)
 		return false
 	}
-	// Released with defer as well: the Store may end the goroutine in
-	// Apply, whose outcome is then unknown, as for an error of it: the call
-	// is rolled back, and the store is made to follow.
-	locked, applying := true, false
+	// Every return releases the gate; the defer releases it should the
+	// code below panic. A Store that panics or ends its goroutine in Apply
+	// is an error of the Domain (unknown outcome), handled below.
+	unlock := sync.OnceFunc(p.unlock)
+	defer unlock()
 	var undo fxstore.Batch
-	unlock := func() {
-		locked = false
-		p.unlock()
-	}
-	defer func() {
-		if applying {
-			ctx, cancel := p.ctx()
-			p.requireLocked(ctx, undo, "uafx: the store did not return from writing the records of a call; the store is fenced until it is settled")
-			cancel()
-		}
-		if locked {
-			p.unlock()
-		}
-	}()
 	s := p.begin()
 	var first *element
 	now := time.Now()
@@ -853,9 +840,7 @@ func (x *call) persist() bool {
 	undo = p.undo(b)
 	x.c.crashPoint("establish.before-commit")
 	ctx, cancel := p.ctx()
-	applying = true
 	o, err := p.apply(ctx, b)
-	applying = false
 	cancel()
 	switch o {
 	case fxstore.Committed:
