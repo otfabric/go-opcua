@@ -48,6 +48,7 @@
 - `TestKeyService_WriteWithoutLock`, `TestKeyService_FrozenDuringWrite`,
   `TestKeyService_ConnectWhileWriting`, `TestKeyService_GateEdges`,
   `TestKeyService_ChangeWritesReservation`,
+  `TestKeyService_ChangeReservationRefused`,
   `TestUpdateConfiguration_TargetsKeepLock`,
   `TestWithStoreWait` (`pubsub/security`).
 - `TestKeyService_Reservation` and `TestKeyService_ReservationFailures`

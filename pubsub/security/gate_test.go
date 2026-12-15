@@ -260,3 +260,22 @@ func TestUpdateConfiguration_TargetsKeepLock(t *testing.T) {
 	require.NoError(t, <-added)
 	require.Len(t, p.PushTargets(), 2)
 }
+
+// TestKeyService_ChangeReservationRefused: a change whose reservation write
+// the store refuses fails with its error and changes nothing.
+func TestKeyService_ChangeReservationRefused(t *testing.T) {
+	ctx := context.Background()
+	clk := fakeclock.New(pushStart)
+	st := &memStore{}
+	ks, err := OpenKeyService(ctx, st, WithClock(clk.Now), WithReservedTokenIDs(1))
+	require.NoError(t, err)
+	require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 0))) // key 1, reserved 2
+	clk.Advance(20 * time.Minute)                                // key 3 is after the reservation
+	st.set(errStore)
+	require.ErrorIs(t, ks.ForceKeyRotation("a"), errStore)
+	st.set(nil)
+	cur, err := ks.CurrentTokenID("a")
+	require.ErrorIs(t, err, ErrStoreBusy, "still after the reservation")
+	require.Zero(t, cur)
+	settle(t, ks)
+}
