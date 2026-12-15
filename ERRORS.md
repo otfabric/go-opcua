@@ -205,7 +205,8 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 | `uafx/fxstore.ErrLimit` | A key, value or state over its `Limits`; from `Apply` it wraps `ErrNotCommitted`; from `Domain.Require` it is not owed and does not fence the domain |
 | `uafx/fxstore.ErrInvalidKey` | A `Domain` batch with an empty key or the reserved key `meta`; wraps `ErrNotCommitted`; never owed by `Require` |
 | `uafx/fxstore.ErrCorrupt` | Stored data that does not decode: the data file of a `FileStore`, or the meta key of a `Domain` |
-| `uafx/fxstore.ErrFenced` | A `Domain` write while an earlier write with an unknown outcome is not settled (wraps `ErrNotCommitted`) |
+| `uafx/fxstore.ErrFenced` | A `Domain` write while an earlier write with an unknown outcome is not settled, or a `Require` that is owed because it ended its wait for another write (wraps `ErrNotCommitted`) |
+| `uafx/fxstore.ErrBusy` | A `Domain` write (`Apply`, `Require`, `Settle`) that waited `DomainOptions.Wait` (default `DefaultWait`, 10 s) for another write whose `Store.Apply` has not returned; nothing is written, a `Require` is owed (wraps `ErrNotCommitted`) |
 | `uafx/fxstore.ErrForeignOwner` | `OpenDomain` of a namespace another owner wrote |
 | `uafx/fxstore.ErrSchema` | `OpenDomain` of a namespace written with a newer schema or meta format |
 | `uafx/fxstore/storetest.ErrInjected` | The error of a fault `storetest.Faulty` injects: an unknown Apply outcome, or a Load failure |

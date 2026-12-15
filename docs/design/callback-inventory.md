@@ -108,7 +108,6 @@ Static or dispatch paths only.
 | `pubsub/uadp.rawTypes.mu` | 5 | data provider |
 | `server.SecurityKeyService.mu` | 5 | data provider |
 | `server.Server.histSetMu` | 5 | data provider |
-| `uafx/fxstore.Domain.mu` | 5 | persistence, transport |
 | `uafx/fxcm.persistence.mu` | 4 | data provider, persistence, transport |
 | `uafx/fxcm.set.mu` | 4 | data provider, persistence, transport |
 | `internal/websocket.Conn.dlmu` | 3 | transport |
@@ -203,7 +202,6 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `uafx/fxserver.Connections.call` | uafx/fxserver/restore.go:995 locked in (*uafx/fxserver.Connections).Discard | 3 | 6 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:1000 locked in (*uafx/fxserver.Connections).Discard | 3 | 6 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:914 locked in (*uafx/fxserver.Connections).RetryRestore | 3 | 4 |
-| `uafx/fxstore.Domain.mu` | uafx/fxstore/domain.go:251 locked in (*uafx/fxstore.Domain).Apply | 3 | 6 |
 | `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1593 locked in (*uasc.SecureChannel).renew | 3 | 7 |
 | `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1763 locked in (*uasc.SecureChannel).sendAsyncWithTimeout | 3 | 7 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:301 locked in (*gds/gdsserver.GDS).startNewKeyPairRequest | 2 | 6 |
@@ -226,7 +224,6 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `uafx/fxcm.Manager.sksStep` | uafx/fxcm/skspush.go:446 locked in (*uafx/fxcm.run).addPush | 2 | 7 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/persist.go:1009 locked in (*uafx/fxserver.persistence).settle | 2 | 6 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/storedvars.go:319 locked in (*uafx/fxserver.Connections).clearLocked | 2 | 4 |
-| `uafx/fxstore.Domain.mu` | uafx/fxstore/domain.go:428 locked in (*uafx/fxstore.Domain).Settle | 2 | 6 |
 | `(*uafx/fxcm.Manager).verifyLoop.mu` | uafx/fxcm/verify.go:1274 locked in (*uafx/fxcm.Manager).verifyLoop$1 | 1 | 7 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/auth.go:184 locked in (*gds/gdsserver.GDS).isSelf | 1 | 4 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:418 locked in (*gds/gdsserver.GDS).finishRequest | 1 | 6 |
@@ -847,11 +844,11 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/pushstore/pushstore.go:166 | `(*server/pushstore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/pushstore.Store.mu` s |  |
 | server/rolestore/rolestore.go:147 | `(*server/rolestore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/rolestore.Store.mu` s |  |
 | uafx/fxserver/persist.go:1121 | `(*uafx/fxserver.Connections).Persistence` | `interface{Durability() uafx/fxstore.Durability}.Durability` | persistence | R1 R2 | `uafx/fxserver.persistence.mu` s |  |
-| uafx/fxstore/domain.go:338 | `(*uafx/fxstore.Domain).applyLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s, `uafx/fxstore.Domain.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
-| uafx/fxstore/domain.go:385 | `(*uafx/fxstore.Domain).apply` | `uafx/fxstore.Store.Apply` | persistence | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s, `uafx/fxstore.Domain.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
-| uafx/fxstore/domain.go:395 | `(*uafx/fxstore.Domain).load` | `uafx/fxstore.Store.Load` | persistence | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxserver.persistence.mu` s, `uafx/fxstore.Domain.mu` s | UAFX connection monitor; UAFX log store writer |
-| uafx/fxstore/domain.go:501 | `(*uafx/fxstore.Domain).confirmLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxserver.persistence.mu` s, `uafx/fxstore.Domain.mu` s | UAFX connection monitor; UAFX log store writer |
-| uafx/fxstore/file.go:249 | `(*uafx/fxstore.FileStore).read` | `io.ReadCloser.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` d, `server/pubsubstore.Store.mu` d, `server/pushstore.Store.mu` d, `server/rolestore.Store.mu` d, `uafx/fxcm.Manager.sksStep` d, `uafx/fxcm.persistence.mu` d, `uafx/fxcm.set.mu` d, `uafx/fxserver.ConnectionManager.mu` d, `uafx/fxserver.Connections.call` d, `uafx/fxserver.persistence.mu` d, `uafx/fxstore.Domain.mu` d, `uafx/fxstore.FileStore.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
+| uafx/fxstore/domain.go:400 | `(*uafx/fxstore.Domain).applyLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
+| uafx/fxstore/domain.go:447 | `(*uafx/fxstore.Domain).apply` | `uafx/fxstore.Store.Apply` | persistence | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.call` s, `uafx/fxserver.persistence.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
+| uafx/fxstore/domain.go:457 | `(*uafx/fxstore.Domain).load` | `uafx/fxstore.Store.Load` | persistence | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; UAFX log store writer |
+| uafx/fxstore/domain.go:565 | `(*uafx/fxstore.Domain).confirmLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxserver.persistence.mu` s | UAFX connection monitor; UAFX log store writer |
+| uafx/fxstore/file.go:249 | `(*uafx/fxstore.FileStore).read` | `io.ReadCloser.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` d, `server/pubsubstore.Store.mu` d, `server/pushstore.Store.mu` d, `server/rolestore.Store.mu` d, `uafx/fxcm.Manager.sksStep` d, `uafx/fxcm.persistence.mu` d, `uafx/fxcm.set.mu` d, `uafx/fxserver.ConnectionManager.mu` d, `uafx/fxserver.Connections.call` d, `uafx/fxserver.persistence.mu` d, `uafx/fxstore.FileStore.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
 
 ### Workstream 7 (160 sites)
 

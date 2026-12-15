@@ -1,5 +1,34 @@
 # go-opcua Releases
 
+## v1.92.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.91.0
+
+### Breaking
+
+- uafx/fxstore: the writes of a `Domain` wait for each other with a gate
+  instead of a mutex, the fifth part of WS6b and the first of UAFX
+  ([design](docs/design/callback-isolation.md) §9.4).
+  - `Apply`, `Require` and `Settle` wait for a write in progress, whose
+    `Store.Apply` runs with no lock held, until their context ends (not
+    committed, with the error of the context) and at most the new
+    `DomainOptions.Wait` (default `DefaultWait`, 10 s), with the new
+    `ErrBusy` (not committed). Before, they waited without bound and
+    ignored the context.
+  - A `Require` that ends its wait is owed all the same and returns
+    `ErrFenced`: the next write or `Settle` writes it first, so a removal
+    the runtime made is not lost.
+  - `State`, `Status` and `Schema` read the snapshot, as before.
+
+  See [upgrading](docs/upgrading.md#to-v1920).
+
+### Tests
+
+- `TestDomainWriteWithoutLock` (`uafx/fxstore`).
+
+---
+
 ## v1.91.0
 
 **Date:** 2026-12-15

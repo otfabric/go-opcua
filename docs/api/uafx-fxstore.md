@@ -27,6 +27,12 @@ const (
 
 Default limits.
 
+```go
+const DefaultWait = 10 * time.Second
+```
+
+DefaultWait is the DomainOptions.Wait of a zero value.
+
 ## Variables
 
 ```go
@@ -45,6 +51,12 @@ var (
 	ErrCorrupt = errors.New("fxstore: corrupt data")
 )
 ```
+
+```go
+var ErrBusy = notCommitted("fxstore: another write of the domain is in progress")
+```
+
+ErrBusy is the error of a write that waited DomainOptions.Wait for another write of the domain, whose Apply of the Store has not returned. It is not committed.
 
 ```go
 var ErrFenced = notCommitted("fxstore: fenced until an earlier write is settled")
@@ -106,11 +118,18 @@ Empty reports whether b changes nothing.
 ```go
 type Domain struct {
 
+	// gate is held by the write in progress (lock): the state below is
+	// its, and the Store is called with no lock held. A write that waits
+	// for it ends its wait with its context and after DomainOptions.Wait.
+
 	// committed state, full keys, meta included
 
 	// relative keys, owned by the domain
 
-	// snap is what State, Status and Schema read, published under mu
+	// owed are the writes of Require that ended their wait for the gate:
+	// the next holder owes them (required).
+
+	// snap is what State, Status and Schema read, published by the gate holder
 	// whenever a write, a settlement or the fence changes it.
 
 }
@@ -201,6 +220,11 @@ type DomainOptions struct {
 	Limits Limits
 	// Rand is the source of batch identities; nil is crypto/rand.
 	Rand io.Reader
+	// Wait bounds how long Apply, Require and Settle wait for another
+	// write of the domain, whose Apply of the Store runs with no lock held
+	// (0: DefaultWait); then they return ErrBusy. Their context ends the
+	// wait earlier.
+	Wait time.Duration
 }
 ```
 

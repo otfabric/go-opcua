@@ -24,6 +24,14 @@ import (
 // is written. It wraps ErrNotCommitted.
 var ErrFenced = notCommitted("fxstore: fenced until an earlier write is settled")
 
+// ErrBusy is the error of a write that waited DomainOptions.Wait for
+// another write of the domain, whose Apply of the Store has not returned.
+// It is not committed.
+var ErrBusy = notCommitted("fxstore: another write of the domain is in progress")
+
+// DefaultWait is the DomainOptions.Wait of a zero value.
+const DefaultWait = 10 * time.Second
+
 // ErrForeignOwner reports a store whose meta key names another owner.
 var ErrForeignOwner = errors.New("fxstore: the store belongs to another owner")
 
@@ -50,6 +58,11 @@ type DomainOptions struct {
 	Limits Limits
 	// Rand is the source of batch identities; nil is crypto/rand.
 	Rand io.Reader
+	// Wait bounds how long Apply, Require and Settle wait for another
+	// write of the domain, whose Apply of the Store runs with no lock held
+	// (0: DefaultWait); then they return ErrBusy. Their context ends the
+	// wait earlier.
+	Wait time.Duration
 }
 
 // Domain is one namespace of a Store as the library writes it: every Apply
@@ -77,7 +90,10 @@ type Domain struct {
 	o   DomainOptions
 	pfx string
 
-	mu         sync.Mutex
+	// gate is held by the write in progress (lock): the state below is
+	// its, and the Store is called with no lock held. A write that waits
+	// for it ends its wait with its context and after DomainOptions.Wait.
+	gate       chan struct{}
 	state      map[string][]byte // committed state, full keys, meta included
 	schema     uint16
 	rev        uint64
@@ -85,7 +101,12 @@ type Domain struct {
 	unresolved *unresolved
 	required   []Batch // relative keys, owned by the domain
 
-	// snap is what State, Status and Schema read, published under mu
+	// owed are the writes of Require that ended their wait for the gate:
+	// the next holder owes them (required).
+	oweMu sync.Mutex
+	owed  []Batch
+
+	// snap is what State, Status and Schema read, published by the gate holder
 	// whenever a write, a settlement or the fence changes it.
 	snap atomic.Pointer[snapshot]
 }
@@ -172,8 +193,11 @@ func OpenDomain(ctx context.Context, s Store, o DomainOptions) (*Domain, error) 
 	if o.Rand == nil {
 		o.Rand = rand.Reader
 	}
+	if o.Wait <= 0 {
+		o.Wait = DefaultWait
+	}
 	o.Limits = o.Limits.withDefaults()
-	d := &Domain{s: s, o: o, pfx: o.Namespace + "/"}
+	d := &Domain{s: s, o: o, pfx: o.Namespace + "/", gate: make(chan struct{}, 1)}
 	state, err := s.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("fxstore: load: %w", err)
@@ -248,8 +272,10 @@ func (d *Domain) relative(state map[string][]byte) map[string][]byte {
 // NotCommitted with ErrInvalidKey, a state over the Limits NotCommitted
 // with ErrLimit. Apply does not keep b.
 func (d *Domain) Apply(ctx context.Context, b Batch) (Outcome, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	if err := d.lock(ctx); err != nil {
+		return NotCommitted, err
+	}
+	defer d.unlock()
 	defer d.publishLocked()
 	if d.fencedLocked() {
 		return NotCommitted, ErrFenced
@@ -272,8 +298,17 @@ func (d *Domain) Apply(ctx context.Context, b Batch) (Outcome, error) {
 // Require copies b: the caller may reuse it.
 func (d *Domain) Require(ctx context.Context, b Batch) (Outcome, error) {
 	b = cloneBatch(b)
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	if err := d.lock(ctx); err != nil {
+		// Owed all the same: the next write, or Settle, writes it first.
+		if _, ferr := d.full(b); ferr != nil {
+			return NotCommitted, ferr
+		}
+		d.oweMu.Lock()
+		d.owed = append(d.owed, b)
+		d.oweMu.Unlock()
+		return NotCommitted, fmt.Errorf("%w: %w", ErrFenced, err)
+	}
+	defer d.unlock()
 	defer d.publishLocked()
 	if d.fencedLocked() {
 		if err := d.validateOwedLocked(b); err != nil {
@@ -327,6 +362,33 @@ func cloneBatch(b Batch) Batch {
 }
 
 func (d *Domain) fencedLocked() bool { return d.unresolved != nil || len(d.required) > 0 }
+
+// lock takes the gate for a write: it waits until ctx ends, with its error
+// (not committed), and at most DomainOptions.Wait, with ErrBusy. The holder
+// owes the writes of Require that ended their wait meanwhile.
+func (d *Domain) lock(ctx context.Context) error {
+	select {
+	case d.gate <- struct{}{}:
+	default:
+		t := time.NewTimer(d.o.Wait)
+		defer t.Stop()
+		select {
+		case d.gate <- struct{}{}:
+		case <-ctx.Done():
+			return AsNotCommitted(ctx.Err())
+		case <-t.C:
+			return ErrBusy
+		}
+	}
+	d.oweMu.Lock()
+	d.required = append(d.required, d.owed...)
+	d.owed = nil
+	d.oweMu.Unlock()
+	return nil
+}
+
+// unlock ends the write lock began.
+func (d *Domain) unlock() { <-d.gate }
 
 // applyLocked applies b; req is b when it is required.
 func (d *Domain) applyLocked(ctx context.Context, b Batch, req *Batch) (Outcome, error) {
@@ -425,8 +487,10 @@ func (d *Domain) full(b Batch) (Batch, error) {
 // retried: that Settle returns false with its error, and the next one goes
 // on with the remaining writes.
 func (d *Domain) Settle(ctx context.Context) (bool, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	if err := d.lock(ctx); err != nil {
+		return false, err
+	}
+	defer d.unlock()
 	defer d.publishLocked()
 	if u := d.unresolved; u != nil {
 		u.attempts++

@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.92.0
+
+| Change | What to do |
+|---|---|
+| uafx/fxstore: a `Domain` write that waits for another one whose `Store.Apply` runs ends its wait with its context, and after `DomainOptions.Wait` (default 10 s) with `ErrBusy` (not committed) instead of waiting without bound; a `Require` that ends its wait is owed (`ErrFenced`) | Repeat an `Apply`; run `Settle` after a `Require` that returns `ErrFenced`, as before |
+
 ## To v1.91.0
 
 | Change | What to do |

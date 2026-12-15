@@ -1715,6 +1715,16 @@ change of the requests when it fails, and a restart that finds a request
 whose application has its certificate treats it as completed and deletes it.
 FinishRequest therefore succeeds once the certificate is durable.
 
+v1.92.0 (WS6b, UAFX part 1) makes `fxstore.Domain.mu`, held across the
+Apply and Load of the `Store`, a gate (`Domain.lock`): the writes of a
+domain stay serialized, as its fence requires, the readers keep their
+snapshot (`State`, `Status`, `Schema`), and a write that waits for the gate
+ends its wait with its context and after `DomainOptions.Wait` (`ErrBusy`).
+A `Require` that ends its wait is owed all the same (`owed`, taken by the
+next holder of the gate), so the store still follows a change the runtime
+made. The locks of `fxserver` and `fxcm` held across `Domain` writes and
+the calls to peers follow in the next parts.
+
 Decision Q10: UAFX is in scope in full. No confirmed violation is deferred
 while the release claims policy 1.8.
 

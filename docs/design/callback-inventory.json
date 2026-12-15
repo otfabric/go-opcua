@@ -3295,6 +3295,14 @@
         "server/diagnostics_nodes.go:239 in (*server.serverDiagnostics).components"
       ]
     },
+    "P0303cac6": {
+      "acquired": "server/pushstore/pushstore.go:181 locked in (*server/pushstore.Store).Settle",
+      "calls": [
+        "server/pushstore/pushstore.go:186 in (*server/pushstore.Store).Settle",
+        "server/pushstore/pushstore.go:194 in (*server/pushstore.Store).settleLocked",
+        "uafx/fxstore/domain.go:497 in (*uafx/fxstore.Domain).Settle"
+      ]
+    },
     "P03336273": {
       "acquired": "uafx/fxserver/restore.go:858 locked in (*uafx/fxserver.Connections).RetryRestore",
       "calls": [
@@ -3449,13 +3457,6 @@
         "uasc/https.go:499 in (*uasc.SecureChannel).postHTTPS"
       ]
     },
-    "P07ecb6b5": {
-      "acquired": "server/rolestore/rolestore.go:217 locked in (*server/rolestore.Store).StoreRoleSet",
-      "calls": [
-        "server/rolestore/rolestore.go:230 in (*server/rolestore.Store).StoreRoleSet",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
-      ]
-    },
     "P087db27a": {
       "acquired": "uafx/fxserver/close.go:49 locked in (*uafx/fxserver.Connections).closeCall",
       "calls": [
@@ -3523,11 +3524,14 @@
         "client.go:2449 in (*opcua.Client).doSend"
       ]
     },
-    "P0c98ddbc": {
-      "acquired": "pubsub/sksstore/sksstore.go:236 locked in (*pubsub/sksstore.Store).write",
+    "P0c0c4bb1": {
+      "acquired": "uafx/fxserver/restore.go:1000 locked in (*uafx/fxserver.Connections).Discard",
       "calls": [
-        "pubsub/sksstore/sksstore.go:249 in (*pubsub/sksstore.Store).write",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
+        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "... 1 calls ...",
+        "uafx/fxstore/domain.go:447 in (*uafx/fxstore.Domain).apply",
+        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
       ]
     },
     "P0d12456f": {
@@ -3666,14 +3670,6 @@
         "client.go:2456 in (*opcua.Client).doSend"
       ]
     },
-    "P130971bf": {
-      "acquired": "uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts",
-      "calls": [
-        "uafx/fxcm/verify.go:972 in (*uafx/fxcm.Manager).applyVerdicts",
-        "uafx/fxcm/store.go:876 in (*uafx/fxcm.persistence).apply",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
-      ]
-    },
     "P1324d0ee": {
       "acquired": "client.go:2146 locked in (*opcua.Client).sendActivateSession",
       "calls": [
@@ -3714,6 +3710,16 @@
         "client.go:2461 in (*opcua.Client).doSend"
       ]
     },
+    "P156d525b": {
+      "acquired": "server/pushstore/pushstore.go:230 locked in (*server/pushstore.Store).write",
+      "calls": [
+        "server/pushstore/pushstore.go:242 in (*server/pushstore.Store).write",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "... 1 calls ...",
+        "uafx/fxstore/domain.go:447 in (*uafx/fxstore.Domain).apply",
+        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
+      ]
+    },
     "P15734917": {
       "acquired": "uafx/fxserver/persist.go:873 locked in (*uafx/fxserver.Connections).closePersistent",
       "calls": [
@@ -3749,15 +3755,6 @@
       "calls": [
         "gds/gdsserver/certdir.go:930 in (*gds/gdsserver.GDS).Requests",
         "gds/gdsserver/certdir.go:189 in gds/gdsserver.parseCSR"
-      ]
-    },
-    "P16055a60": {
-      "acquired": "server/pubsubstore/pubsubstore.go:179 locked in (*server/pubsubstore.Store).Settle",
-      "calls": [
-        "server/pubsubstore/pubsubstore.go:184 in (*server/pubsubstore.Store).Settle",
-        "server/pubsubstore/pubsubstore.go:192 in (*server/pubsubstore.Store).settleLocked",
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle",
-        "uafx/fxstore/domain.go:470 in (*uafx/fxstore.Domain).confirmLocked"
       ]
     },
     "P169fd203": {
@@ -3841,16 +3838,6 @@
         "... 10 calls ...",
         "uasc/secure_channel_instance.go:174 in (*uasc.channelInstance).newMessage",
         "uasc/sender_certificate.go:25 in (*uasc.channelInstance).senderCertificate"
-      ]
-    },
-    "P1a39ec62": {
-      "acquired": "uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS",
-      "calls": [
-        "uafx/fxcm/sks.go:678 in (*uafx/fxcm.run).removeSKS",
-        "uafx/fxcm/sks.go:483 in (*uafx/fxcm.Manager).own",
-        "... 3 calls ...",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked"
       ]
     },
     "P1a5c8af5": {
@@ -3945,16 +3932,6 @@
         "uapolicy/x509_ext.go:340 in uapolicy.ParseCertificate"
       ]
     },
-    "P1ec1c249": {
-      "acquired": "uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS",
-      "calls": [
-        "uafx/fxcm/sks.go:678 in (*uafx/fxcm.run).removeSKS",
-        "uafx/fxcm/sks.go:483 in (*uafx/fxcm.Manager).own",
-        "... 5 calls ...",
-        "uafx/fxstore/domain.go:385 in (*uafx/fxstore.Domain).apply",
-        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
-      ]
-    },
     "P1fac2cd3": {
       "acquired": "uafx/fxserver/establish.go:74 locked in (*uafx/fxserver.Connections).establish",
       "calls": [
@@ -3983,16 +3960,6 @@
         "... 7 calls ...",
         "ua/json_encode.go:530 in (*ua.jsonEncoder).extensionObject",
         "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf"
-      ]
-    },
-    "P21ed363d": {
-      "acquired": "uafx/fxserver/restore.go:995 locked in (*uafx/fxserver.Connections).Discard",
-      "calls": [
-        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "... 1 calls ...",
-        "uafx/fxstore/domain.go:385 in (*uafx/fxstore.Domain).apply",
-        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
       ]
     },
     "P220ce4fb": {
@@ -4074,6 +4041,14 @@
         "uafx/fxserver/cm.go:860 in (*uafx/fxserver.ConnectionManager).dropAll"
       ]
     },
+    "P2469844e": {
+      "acquired": "uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts",
+      "calls": [
+        "uafx/fxcm/verify.go:972 in (*uafx/fxcm.Manager).applyVerdicts",
+        "uafx/fxcm/store.go:876 in (*uafx/fxcm.persistence).apply",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply"
+      ]
+    },
     "P24dc955e": {
       "acquired": "client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo",
       "calls": [
@@ -4120,16 +4095,6 @@
         "... 3 calls ...",
         "internal/websocket/websocket.go:367 in (*internal/websocket.Conn).Write",
         "internal/websocket/websocket.go:400 in (*internal/websocket.Conn).writeFrame"
-      ]
-    },
-    "P266eba9c": {
-      "acquired": "uafx/fxserver/cm.go:482 locked in (*uafx/fxserver.ConnectionManager).editSet",
-      "calls": [
-        "uafx/fxserver/cm.go:509 in (*uafx/fxserver.ConnectionManager).editSet",
-        "uafx/fxcm/manager.go:1497 in (*uafx/fxcm.Manager).CommitEdit",
-        "... 5 calls ...",
-        "uafx/fxstore/domain.go:385 in (*uafx/fxstore.Domain).apply",
-        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
       ]
     },
     "P267f31a9": {
@@ -4183,16 +4148,6 @@
         "... 1 calls ...",
         "uapolicy/cert_utils.go:19 in uapolicy.LeafCertificate",
         "uapolicy/x509_ext.go:373 in uapolicy.ParseCertificates"
-      ]
-    },
-    "P29070bfb": {
-      "acquired": "uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS",
-      "calls": [
-        "uafx/fxcm/sks.go:678 in (*uafx/fxcm.run).removeSKS",
-        "uafx/fxcm/sks.go:483 in (*uafx/fxcm.Manager).own",
-        "... 2 calls ...",
-        "uafx/fxcm/store.go:876 in (*uafx/fxcm.persistence).apply",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
       ]
     },
     "P29107746": {
@@ -4265,6 +4220,14 @@
         "server/view.go:98 in (*server.Server).viewContent"
       ]
     },
+    "P2ca6ada5": {
+      "acquired": "pubsub/sksstore/sksstore.go:236 locked in (*pubsub/sksstore.Store).write",
+      "calls": [
+        "pubsub/sksstore/sksstore.go:249 in (*pubsub/sksstore.Store).write",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "uafx/fxstore/domain.go:421 in (*uafx/fxstore.Domain).applyLocked"
+      ]
+    },
     "P2ccf616b": {
       "acquired": "gds/gdsserver/certdir.go:418 locked in (*gds/gdsserver.GDS).finishRequest",
       "calls": [
@@ -4333,6 +4296,14 @@
         "uafx/fxserver/connections.go:705 in (*uafx/fxserver.Connections).node"
       ]
     },
+    "P2f47df0e": {
+      "acquired": "server/pushstore/pushstore.go:230 locked in (*server/pushstore.Store).write",
+      "calls": [
+        "server/pushstore/pushstore.go:242 in (*server/pushstore.Store).write",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "uafx/fxstore/domain.go:421 in (*uafx/fxstore.Domain).applyLocked"
+      ]
+    },
     "P2fa59a20": {
       "acquired": "client.go:2146 locked in (*opcua.Client).sendActivateSession",
       "calls": [
@@ -4378,15 +4349,6 @@
         "... 10 calls ...",
         "uasc/secure_channel_instance.go:174 in (*uasc.channelInstance).newMessage",
         "uasc/sender_certificate.go:25 in (*uasc.channelInstance).senderCertificate"
-      ]
-    },
-    "P317e3d71": {
-      "acquired": "uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts",
-      "calls": [
-        "uafx/fxcm/verify.go:972 in (*uafx/fxcm.Manager).applyVerdicts",
-        "uafx/fxcm/store.go:876 in (*uafx/fxcm.persistence).apply",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked"
       ]
     },
     "P317e7af8": {
@@ -4467,6 +4429,13 @@
     "P345a6667": {
       "acquired": "server/rolestore/rolestore.go:140 locked in (*server/rolestore.Store).Close"
     },
+    "P34679848": {
+      "acquired": "uafx/fxserver/persist.go:1009 locked in (*uafx/fxserver.persistence).settle",
+      "calls": [
+        "uafx/fxserver/persist.go:1015 in (*uafx/fxserver.persistence).settle",
+        "uafx/fxstore/domain.go:497 in (*uafx/fxstore.Domain).Settle"
+      ]
+    },
     "P34cf3841": {
       "acquired": "server/service_handlers.go:222 locked in (*server.Server).serveLocked",
       "calls": [
@@ -4475,15 +4444,6 @@
         "... 4 calls ...",
         "server/namespace_node.go:67 in server.newNodeNameSpace",
         "server/server.go:1014 in (*server.Server).AddNamespace"
-      ]
-    },
-    "P351f5327": {
-      "acquired": "uafx/fxstore/domain.go:251 locked in (*uafx/fxstore.Domain).Apply",
-      "calls": [
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked",
-        "uafx/fxstore/domain.go:385 in (*uafx/fxstore.Domain).apply",
-        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
       ]
     },
     "P36287a5c": {
@@ -4522,6 +4482,13 @@
         "uasc/secure_channel.go:1726 in (*uasc.SecureChannel).SendRequest",
         "uasc/secure_channel.go:1731 in (*uasc.SecureChannel).SendRequestWithTimeout",
         "uasc/https.go:359 in (*uasc.SecureChannel).sendDirect"
+      ]
+    },
+    "P378b0e16": {
+      "acquired": "uafx/fxserver/restore.go:995 locked in (*uafx/fxserver.Connections).Discard",
+      "calls": [
+        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply"
       ]
     },
     "P38441ce1": {
@@ -4723,14 +4690,6 @@
         "gds/gdsserver/certdir.go:128 in (*gds/gdsserver.GDS).addRequestLocked"
       ]
     },
-    "P411c1c10": {
-      "acquired": "server/pubsubstore/pubsubstore.go:240 locked in (*server/pubsubstore.Store).StorePubSubConfiguration",
-      "calls": [
-        "server/pubsubstore/pubsubstore.go:253 in (*server/pubsubstore.Store).StorePubSubConfiguration",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked"
-      ]
-    },
     "P41835326": {
       "acquired": "server/roleset.go:1179 locked in (*server.Server).deleteRolePermissions",
       "calls": [
@@ -4770,16 +4729,6 @@
         "client.go:2400 in (*opcua.Client).Send"
       ]
     },
-    "P43586c30": {
-      "acquired": "pubsub/sksstore/sksstore.go:236 locked in (*pubsub/sksstore.Store).write",
-      "calls": [
-        "pubsub/sksstore/sksstore.go:249 in (*pubsub/sksstore.Store).write",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "... 1 calls ...",
-        "uafx/fxstore/domain.go:385 in (*uafx/fxstore.Domain).apply",
-        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
-      ]
-    },
     "P43bab797": {
       "acquired": "uafx/fxserver/cm.go:681 locked in (*uafx/fxserver.ConnectionManager).drain",
       "calls": [
@@ -4797,6 +4746,14 @@
         "uasc/secure_channel.go:1833 in (*uasc.SecureChannel).sendAsyncWithTimeout",
         "uasc/secure_channel_instance.go:308 in (*uasc.channelInstance).signAndEncrypt",
         "uapolicy/securitypolicy.go:318 in (*uapolicy.EncryptionAlgorithm).Signature"
+      ]
+    },
+    "P43eef4fc": {
+      "acquired": "uafx/fxserver/restore.go:1000 locked in (*uafx/fxserver.Connections).Discard",
+      "calls": [
+        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "uafx/fxstore/domain.go:421 in (*uafx/fxstore.Domain).applyLocked"
       ]
     },
     "P448d6d18": {
@@ -4817,16 +4774,6 @@
         "... 10 calls ...",
         "uapolicy/securitypolicy.go:318 in (*uapolicy.EncryptionAlgorithm).Signature",
         "uapolicy/crypto_ecdsa.go:66 in (*uapolicy.ECDSA).Signature"
-      ]
-    },
-    "P44e3a66c": {
-      "acquired": "uafx/fxserver/cm.go:482 locked in (*uafx/fxserver.ConnectionManager).editSet",
-      "calls": [
-        "uafx/fxserver/cm.go:509 in (*uafx/fxserver.ConnectionManager).editSet",
-        "uafx/fxcm/manager.go:1497 in (*uafx/fxcm.Manager).CommitEdit",
-        "... 2 calls ...",
-        "uafx/fxcm/store.go:876 in (*uafx/fxcm.persistence).apply",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
       ]
     },
     "P450e6012": {
@@ -4899,6 +4846,16 @@
     "P47c8e563": {
       "acquired": "server/continuation_points.go:326 locked in (*server.cpRequest[server.historyCP]).put"
     },
+    "P485c4072": {
+      "acquired": "uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS",
+      "calls": [
+        "uafx/fxcm/sks.go:678 in (*uafx/fxcm.run).removeSKS",
+        "uafx/fxcm/sks.go:483 in (*uafx/fxcm.Manager).own",
+        "... 5 calls ...",
+        "uafx/fxstore/domain.go:447 in (*uafx/fxstore.Domain).apply",
+        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
+      ]
+    },
     "P4864ddd0": {
       "acquired": "client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic",
       "calls": [
@@ -4933,14 +4890,6 @@
         "... 3 calls ...",
         "uapolicy/x509_ext.go:419 in uapolicy.parseBrainpoolCertificate",
         "uapolicy/x509_ext.go:423 in uapolicy.parseBrainpoolCertificate$1"
-      ]
-    },
-    "P4b437261": {
-      "acquired": "pubsub/sksstore/sksstore.go:175 locked in (*pubsub/sksstore.Store).Settle",
-      "calls": [
-        "pubsub/sksstore/sksstore.go:180 in (*pubsub/sksstore.Store).Settle",
-        "pubsub/sksstore/sksstore.go:188 in (*pubsub/sksstore.Store).settleLocked",
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle"
       ]
     },
     "P4b563cb7": {
@@ -4980,6 +4929,16 @@
         "... 9 calls ...",
         "uasc/secure_channel_instance.go:308 in (*uasc.channelInstance).signAndEncrypt",
         "uapolicy/securitypolicy.go:318 in (*uapolicy.EncryptionAlgorithm).Signature"
+      ]
+    },
+    "P4cd45a08": {
+      "acquired": "uafx/fxserver/cm.go:482 locked in (*uafx/fxserver.ConnectionManager).editSet",
+      "calls": [
+        "uafx/fxserver/cm.go:509 in (*uafx/fxserver.ConnectionManager).editSet",
+        "uafx/fxcm/manager.go:1497 in (*uafx/fxcm.Manager).CommitEdit",
+        "... 3 calls ...",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "uafx/fxstore/domain.go:421 in (*uafx/fxstore.Domain).applyLocked"
       ]
     },
     "P4d1f8d61": {
@@ -5111,6 +5070,16 @@
         "uasc/secure_channel.go:1742 in (*uasc.SecureChannel).SendRequestWithTimeout"
       ]
     },
+    "P541c2ab0": {
+      "acquired": "server/pubsubstore/pubsubstore.go:240 locked in (*server/pubsubstore.Store).StorePubSubConfiguration",
+      "calls": [
+        "server/pubsubstore/pubsubstore.go:253 in (*server/pubsubstore.Store).StorePubSubConfiguration",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "... 1 calls ...",
+        "uafx/fxstore/domain.go:447 in (*uafx/fxstore.Domain).apply",
+        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
+      ]
+    },
     "P54256746": {
       "acquired": "server/push_file.go:279 locked in (*server.pushManager).addCertificate",
       "calls": [
@@ -5122,6 +5091,14 @@
     },
     "P542a83e8": {
       "acquired": "gds/gdsserver/certdir.go:796 locked in (*gds/gdsserver.GDS).getCertificateStatus"
+    },
+    "P54750c0b": {
+      "acquired": "server/rolestore/rolestore.go:162 locked in (*server/rolestore.Store).Settle",
+      "calls": [
+        "server/rolestore/rolestore.go:167 in (*server/rolestore.Store).Settle",
+        "server/rolestore/rolestore.go:175 in (*server/rolestore.Store).settleLocked",
+        "uafx/fxstore/domain.go:497 in (*uafx/fxstore.Domain).Settle"
+      ]
     },
     "P54d4ad45": {
       "acquired": "uafx/fxcm/store.go:1496 locked in (*uafx/fxcm.persistence).putConfig",
@@ -5222,6 +5199,13 @@
         "... 4 calls ...",
         "uapolicy/x509_ext.go:419 in uapolicy.parseBrainpoolCertificate",
         "uapolicy/x509_ext.go:423 in uapolicy.parseBrainpoolCertificate$1"
+      ]
+    },
+    "P5b155281": {
+      "acquired": "server/pubsubstore/pubsubstore.go:240 locked in (*server/pubsubstore.Store).StorePubSubConfiguration",
+      "calls": [
+        "server/pubsubstore/pubsubstore.go:253 in (*server/pubsubstore.Store).StorePubSubConfiguration",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply"
       ]
     },
     "P5c572b67": {
@@ -5408,16 +5392,6 @@
         "uapolicy/x509_ext.go:423 in uapolicy.parseBrainpoolCertificate$1"
       ]
     },
-    "P65586b6c": {
-      "acquired": "server/pubsubstore/pubsubstore.go:240 locked in (*server/pubsubstore.Store).StorePubSubConfiguration",
-      "calls": [
-        "server/pubsubstore/pubsubstore.go:253 in (*server/pubsubstore.Store).StorePubSubConfiguration",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "... 1 calls ...",
-        "uafx/fxstore/domain.go:385 in (*uafx/fxstore.Domain).apply",
-        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
-      ]
-    },
     "P658ad41e": {
       "acquired": "client_datatypes.go:418 locked in (*opcua.Client).decodeDynamic",
       "calls": [
@@ -5541,6 +5515,15 @@
       "acquired": "uasc/secure_channel.go:1735 locked in (*uasc.SecureChannel).SendRequestWithTimeout",
       "calls": [
         "uasc/secure_channel.go:1742 in (*uasc.SecureChannel).SendRequestWithTimeout"
+      ]
+    },
+    "P6a947bb6": {
+      "acquired": "server/rolestore/rolestore.go:162 locked in (*server/rolestore.Store).Settle",
+      "calls": [
+        "server/rolestore/rolestore.go:167 in (*server/rolestore.Store).Settle",
+        "server/rolestore/rolestore.go:175 in (*server/rolestore.Store).settleLocked",
+        "uafx/fxstore/domain.go:497 in (*uafx/fxstore.Domain).Settle",
+        "uafx/fxstore/domain.go:534 in (*uafx/fxstore.Domain).confirmLocked"
       ]
     },
     "P6ac5cf31": {
@@ -5778,12 +5761,6 @@
         "uapolicy/ecc.go:293 in (uapolicy.ecdsaSuite).signer"
       ]
     },
-    "P70e4c729": {
-      "acquired": "uafx/fxstore/domain.go:251 locked in (*uafx/fxstore.Domain).Apply",
-      "calls": [
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
-      ]
-    },
     "P70f2911d": {
       "acquired": "gds/gdsserver/certdir.go:857 locked in (*gds/gdsserver.GDS).checkRevocationStatus",
       "calls": [
@@ -5802,6 +5779,14 @@
         "... 1 calls ...",
         "uasc/secure_channel.go:1820 in (*uasc.SecureChannel).sendAsyncWithTimeout",
         "uacp/conn.go:670 in (*uacp.Conn).SetWriteDeadline"
+      ]
+    },
+    "P71743067": {
+      "acquired": "pubsub/sksstore/sksstore.go:175 locked in (*pubsub/sksstore.Store).Settle",
+      "calls": [
+        "pubsub/sksstore/sksstore.go:180 in (*pubsub/sksstore.Store).Settle",
+        "pubsub/sksstore/sksstore.go:188 in (*pubsub/sksstore.Store).settleLocked",
+        "uafx/fxstore/domain.go:497 in (*uafx/fxstore.Domain).Settle"
       ]
     },
     "P717ea473": {
@@ -5834,10 +5819,28 @@
         "uafx/fxserver/cmlock.go:146 in (*uafx/fxserver.ConnectionManager).methodOf"
       ]
     },
+    "P71ca4f15": {
+      "acquired": "server/pubsubstore/pubsubstore.go:179 locked in (*server/pubsubstore.Store).Settle",
+      "calls": [
+        "server/pubsubstore/pubsubstore.go:184 in (*server/pubsubstore.Store).Settle",
+        "server/pubsubstore/pubsubstore.go:192 in (*server/pubsubstore.Store).settleLocked",
+        "uafx/fxstore/domain.go:497 in (*uafx/fxstore.Domain).Settle",
+        "uafx/fxstore/domain.go:534 in (*uafx/fxstore.Domain).confirmLocked"
+      ]
+    },
     "P71d874a9": {
       "acquired": "server/node.go:571 locked in (*server.Node).setAttribute",
       "calls": [
         "server/node.go:584 in (*server.Node).setAttribute"
+      ]
+    },
+    "P71fa9ef2": {
+      "acquired": "pubsub/sksstore/sksstore.go:175 locked in (*pubsub/sksstore.Store).Settle",
+      "calls": [
+        "pubsub/sksstore/sksstore.go:180 in (*pubsub/sksstore.Store).Settle",
+        "pubsub/sksstore/sksstore.go:188 in (*pubsub/sksstore.Store).settleLocked",
+        "uafx/fxstore/domain.go:497 in (*uafx/fxstore.Domain).Settle",
+        "uafx/fxstore/domain.go:534 in (*uafx/fxstore.Domain).confirmLocked"
       ]
     },
     "P722b1c89": {
@@ -5868,6 +5871,13 @@
         "... 6 calls ...",
         "uasc/https.go:374 in (*uasc.SecureChannel).sendDirect",
         "uasc/https.go:425 in (*uasc.SecureChannel).exchange"
+      ]
+    },
+    "P72da3ad5": {
+      "acquired": "pubsub/sksstore/sksstore.go:236 locked in (*pubsub/sksstore.Store).write",
+      "calls": [
+        "pubsub/sksstore/sksstore.go:249 in (*pubsub/sksstore.Store).write",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply"
       ]
     },
     "P7319d9a6": {
@@ -5930,16 +5940,6 @@
         "... 4 calls ...",
         "server/event_monitor.go:325 in (*server.Server).eventTypeMatches",
         "server/pubsub.go:466 in (*server.Server).superType"
-      ]
-    },
-    "P7497ba87": {
-      "acquired": "uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts",
-      "calls": [
-        "uafx/fxcm/verify.go:972 in (*uafx/fxcm.Manager).applyVerdicts",
-        "uafx/fxcm/store.go:876 in (*uafx/fxcm.persistence).apply",
-        "... 2 calls ...",
-        "uafx/fxstore/domain.go:385 in (*uafx/fxstore.Domain).apply",
-        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
       ]
     },
     "P756e7aae": {
@@ -6015,6 +6015,16 @@
       "calls": [
         "server/historian.go:203 in (*server.Server).SetHistorian",
         "server/history_processed.go:243 in (*server.Server).syncAggregateFunctions"
+      ]
+    },
+    "P7a694345": {
+      "acquired": "uafx/fxserver/cm.go:482 locked in (*uafx/fxserver.ConnectionManager).editSet",
+      "calls": [
+        "uafx/fxserver/cm.go:509 in (*uafx/fxserver.ConnectionManager).editSet",
+        "uafx/fxcm/manager.go:1497 in (*uafx/fxcm.Manager).CommitEdit",
+        "... 2 calls ...",
+        "uafx/fxcm/store.go:876 in (*uafx/fxcm.persistence).apply",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply"
       ]
     },
     "P7a7fd540": {
@@ -6133,14 +6143,6 @@
         "internal/websocket/websocket.go:400 in (*internal/websocket.Conn).writeFrame"
       ]
     },
-    "P7f58428e": {
-      "acquired": "uafx/fxserver/persist.go:1009 locked in (*uafx/fxserver.persistence).settle",
-      "calls": [
-        "uafx/fxserver/persist.go:1015 in (*uafx/fxserver.persistence).settle",
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle",
-        "uafx/fxstore/domain.go:470 in (*uafx/fxstore.Domain).confirmLocked"
-      ]
-    },
     "P7fd30dba": {
       "acquired": "monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems",
       "calls": [
@@ -6155,13 +6157,6 @@
       "acquired": "gds/gdsserver/certdir.go:460 locked in (*gds/gdsserver.GDS).startIssuing",
       "calls": [
         "gds/gdsserver/certdir.go:468 in (*gds/gdsserver.GDS).startIssuing"
-      ]
-    },
-    "P808ca0cb": {
-      "acquired": "uafx/fxstore/domain.go:428 locked in (*uafx/fxstore.Domain).Settle",
-      "calls": [
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle",
-        "uafx/fxstore/domain.go:470 in (*uafx/fxstore.Domain).confirmLocked"
       ]
     },
     "P80df4d3d": {
@@ -6288,14 +6283,6 @@
         "... 7 calls ...",
         "client.go:2409 in (*opcua.Client).sendRetry",
         "client.go:2461 in (*opcua.Client).doSend"
-      ]
-    },
-    "P847cc0a0": {
-      "acquired": "server/pubsubstore/pubsubstore.go:179 locked in (*server/pubsubstore.Store).Settle",
-      "calls": [
-        "server/pubsubstore/pubsubstore.go:184 in (*server/pubsubstore.Store).Settle",
-        "server/pubsubstore/pubsubstore.go:192 in (*server/pubsubstore.Store).settleLocked",
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle"
       ]
     },
     "P852c3764": {
@@ -6439,13 +6426,6 @@
         "... 2 calls ...",
         "client.go:3265 in opcua.send[ua.BrowseResponse]",
         "client.go:2398 in (*opcua.Client).Send"
-      ]
-    },
-    "P8b165e4b": {
-      "acquired": "uafx/fxstore/domain.go:251 locked in (*uafx/fxstore.Domain).Apply",
-      "calls": [
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked"
       ]
     },
     "P8b20af47": {
@@ -6600,11 +6580,12 @@
         "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf"
       ]
     },
-    "P93860657": {
-      "acquired": "uafx/fxserver/restore.go:995 locked in (*uafx/fxserver.Connections).Discard",
+    "P93b262c2": {
+      "acquired": "server/rolestore/rolestore.go:217 locked in (*server/rolestore.Store).StoreRoleSet",
       "calls": [
-        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
+        "server/rolestore/rolestore.go:230 in (*server/rolestore.Store).StoreRoleSet",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "uafx/fxstore/domain.go:421 in (*uafx/fxstore.Domain).applyLocked"
       ]
     },
     "P941fe2a0": {
@@ -6650,6 +6631,16 @@
         "uapolicy/keys.go:112 in uapolicy.ParsePrivateKey",
         "uapolicy/keys.go:158 in uapolicy.parseECPrivateKey",
         "uapolicy/keys_ext.go:155 in uapolicy.parseBrainpoolECPrivateKey"
+      ]
+    },
+    "P951686f9": {
+      "acquired": "uafx/fxserver/restore.go:995 locked in (*uafx/fxserver.Connections).Discard",
+      "calls": [
+        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "... 1 calls ...",
+        "uafx/fxstore/domain.go:447 in (*uafx/fxstore.Domain).apply",
+        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
       ]
     },
     "P9572e3ec": {
@@ -6779,14 +6770,6 @@
         "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf"
       ]
     },
-    "P9c045d09": {
-      "acquired": "uafx/fxserver/restore.go:995 locked in (*uafx/fxserver.Connections).Discard",
-      "calls": [
-        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked"
-      ]
-    },
     "P9c905a7f": {
       "acquired": "server/diagnostics.go:939 locked in (*server.serverDiagnostics).sessionRemoved",
       "calls": [
@@ -6795,6 +6778,13 @@
         "... 3 calls ...",
         "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
         "server/node.go:584 in (*server.Node).setAttribute"
+      ]
+    },
+    "P9cdeb7dc": {
+      "acquired": "server/rolestore/rolestore.go:217 locked in (*server/rolestore.Store).StoreRoleSet",
+      "calls": [
+        "server/rolestore/rolestore.go:230 in (*server/rolestore.Store).StoreRoleSet",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply"
       ]
     },
     "P9d4ea9dc": {
@@ -6825,16 +6815,6 @@
         "... 12 calls ...",
         "uapolicy/x509_ext.go:373 in uapolicy.ParseCertificates",
         "uapolicy/x509_ext.go:340 in uapolicy.ParseCertificate"
-      ]
-    },
-    "P9e29b563": {
-      "acquired": "server/rolestore/rolestore.go:217 locked in (*server/rolestore.Store).StoreRoleSet",
-      "calls": [
-        "server/rolestore/rolestore.go:230 in (*server/rolestore.Store).StoreRoleSet",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "... 1 calls ...",
-        "uafx/fxstore/domain.go:385 in (*uafx/fxstore.Domain).apply",
-        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
       ]
     },
     "P9ed4a354": {
@@ -7029,14 +7009,6 @@
         "uasc/message.go:184 in (*uasc.Message).encodeChunks"
       ]
     },
-    "Pa67c3294": {
-      "acquired": "pubsub/sksstore/sksstore.go:236 locked in (*pubsub/sksstore.Store).write",
-      "calls": [
-        "pubsub/sksstore/sksstore.go:249 in (*pubsub/sksstore.Store).write",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked"
-      ]
-    },
     "Pa692e3a4": {
       "acquired": "client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo",
       "calls": [
@@ -7063,26 +7035,6 @@
         "pubsub/security/keyservice.go:757 via (*pubsub/security.KeyService).locked",
         "pubsub/security/keyservice.go:410 in (*pubsub/security.KeyService).AddSecurityGroup$3$1",
         "pubsub/security/store.go:130 in (*pubsub/security.KeyService).aboveLocked"
-      ]
-    },
-    "Pa8668795": {
-      "acquired": "uafx/fxserver/restore.go:1000 locked in (*uafx/fxserver.Connections).Discard",
-      "calls": [
-        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "... 1 calls ...",
-        "uafx/fxstore/domain.go:385 in (*uafx/fxstore.Domain).apply",
-        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
-      ]
-    },
-    "Paa27d5ed": {
-      "acquired": "uafx/fxserver/cm.go:482 locked in (*uafx/fxserver.ConnectionManager).editSet",
-      "calls": [
-        "uafx/fxserver/cm.go:509 in (*uafx/fxserver.ConnectionManager).editSet",
-        "uafx/fxcm/manager.go:1497 in (*uafx/fxcm.Manager).CommitEdit",
-        "... 3 calls ...",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked"
       ]
     },
     "Paa5302d4": {
@@ -7212,13 +7164,6 @@
         "pubsub/components.go:650 in (*pubsub.PubSub).completeMetaData"
       ]
     },
-    "Pb123bce2": {
-      "acquired": "uafx/fxserver/persist.go:1009 locked in (*uafx/fxserver.persistence).settle",
-      "calls": [
-        "uafx/fxserver/persist.go:1015 in (*uafx/fxserver.persistence).settle",
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle"
-      ]
-    },
     "Pb17f1ce5": {
       "acquired": "reverse.go:158 locked in (*opcua.Client).reverseListener",
       "calls": [
@@ -7268,6 +7213,13 @@
         "... 1 calls ...",
         "uapolicy/ecc.go:385 in uapolicy.NewEphemeralKey",
         "uapolicy/ecc_curve448.go:93 in (uapolicy.x448Agreement).generate"
+      ]
+    },
+    "Pb42080b8": {
+      "acquired": "server/pushstore/pushstore.go:230 locked in (*server/pushstore.Store).write",
+      "calls": [
+        "server/pushstore/pushstore.go:242 in (*server/pushstore.Store).write",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply"
       ]
     },
     "Pb4392520": {
@@ -7320,13 +7272,6 @@
         "uapolicy/x509_ext.go:423 in uapolicy.parseBrainpoolCertificate$1"
       ]
     },
-    "Pb5d6fbb8": {
-      "acquired": "server/pubsubstore/pubsubstore.go:240 locked in (*server/pubsubstore.Store).StorePubSubConfiguration",
-      "calls": [
-        "server/pubsubstore/pubsubstore.go:253 in (*server/pubsubstore.Store).StorePubSubConfiguration",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
-      ]
-    },
     "Pb5f637d9": {
       "acquired": "client_sub.go:400 locked in (*opcua.Client).sendRepublishRequestsUpTo",
       "calls": [
@@ -7355,14 +7300,6 @@
         "... 3 calls ...",
         "server/alarms.go:1256 in (*server.Condition).newEventLocked",
         "server/alarms.go:1266 in (*server.Condition).newEventOfLocked"
-      ]
-    },
-    "Pb77750cc": {
-      "acquired": "server/pushstore/pushstore.go:181 locked in (*server/pushstore.Store).Settle",
-      "calls": [
-        "server/pushstore/pushstore.go:186 in (*server/pushstore.Store).Settle",
-        "server/pushstore/pushstore.go:194 in (*server/pushstore.Store).settleLocked",
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle"
       ]
     },
     "Pb95b3325": {
@@ -7409,14 +7346,6 @@
         "server/file.go:963 in server.fileHandleStatus",
         "internal/methodargs/methodargs.go:55 in internal/methodargs.OutOfRange",
         "uamethod/method.go:193 in (*uamethod.Method).InputArguments"
-      ]
-    },
-    "Pbb714fed": {
-      "acquired": "server/rolestore/rolestore.go:162 locked in (*server/rolestore.Store).Settle",
-      "calls": [
-        "server/rolestore/rolestore.go:167 in (*server/rolestore.Store).Settle",
-        "server/rolestore/rolestore.go:175 in (*server/rolestore.Store).settleLocked",
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle"
       ]
     },
     "Pbbdb70a9": {
@@ -7540,13 +7469,6 @@
         "ua/json_encode.go:530 in (*ua.jsonEncoder).extensionObject"
       ]
     },
-    "Pc1742cef": {
-      "acquired": "uafx/fxserver/restore.go:1000 locked in (*uafx/fxserver.Connections).Discard",
-      "calls": [
-        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
-      ]
-    },
     "Pc2cf7681": {
       "acquired": "uafx/fxserver/restore.go:858 locked in (*uafx/fxserver.Connections).RetryRestore",
       "calls": [
@@ -7567,13 +7489,12 @@
         "server/node.go:584 in (*server.Node).setAttribute"
       ]
     },
-    "Pc3660e9b": {
-      "acquired": "server/rolestore/rolestore.go:162 locked in (*server/rolestore.Store).Settle",
+    "Pc3a78501": {
+      "acquired": "server/pubsubstore/pubsubstore.go:240 locked in (*server/pubsubstore.Store).StorePubSubConfiguration",
       "calls": [
-        "server/rolestore/rolestore.go:167 in (*server/rolestore.Store).Settle",
-        "server/rolestore/rolestore.go:175 in (*server/rolestore.Store).settleLocked",
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle",
-        "uafx/fxstore/domain.go:470 in (*uafx/fxstore.Domain).confirmLocked"
+        "server/pubsubstore/pubsubstore.go:253 in (*server/pubsubstore.Store).StorePubSubConfiguration",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "uafx/fxstore/domain.go:421 in (*uafx/fxstore.Domain).applyLocked"
       ]
     },
     "Pc3bbd875": {
@@ -7632,6 +7553,13 @@
         "uapolicy/x509_ext.go:423 in uapolicy.parseBrainpoolCertificate$1"
       ]
     },
+    "Pc4c8703e": {
+      "acquired": "uafx/fxserver/restore.go:1000 locked in (*uafx/fxserver.Connections).Discard",
+      "calls": [
+        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply"
+      ]
+    },
     "Pc4cc32a2": {
       "acquired": "monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems",
       "calls": [
@@ -7650,14 +7578,6 @@
         "... 8 calls ...",
         "client.go:2488 in (*opcua.Client).sendWithTimeout",
         "uasc/secure_channel.go:1731 in (*uasc.SecureChannel).SendRequestWithTimeout"
-      ]
-    },
-    "Pc4fcd303": {
-      "acquired": "server/pushstore/pushstore.go:230 locked in (*server/pushstore.Store).write",
-      "calls": [
-        "server/pushstore/pushstore.go:242 in (*server/pushstore.Store).write",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked"
       ]
     },
     "Pc51c3864": {
@@ -7728,6 +7648,14 @@
         "... 17 calls ...",
         "ua/json_decode.go:792 in (*ua.jsonDecoder).extensionObject",
         "ua/json_type_id.go:75 in (*ua.jsonDecoder).encodingOf"
+      ]
+    },
+    "Pc8a7b3e7": {
+      "acquired": "uafx/fxserver/persist.go:1009 locked in (*uafx/fxserver.persistence).settle",
+      "calls": [
+        "uafx/fxserver/persist.go:1015 in (*uafx/fxserver.persistence).settle",
+        "uafx/fxstore/domain.go:497 in (*uafx/fxstore.Domain).Settle",
+        "uafx/fxstore/domain.go:534 in (*uafx/fxstore.Domain).confirmLocked"
       ]
     },
     "Pc8eb68fd": {
@@ -7802,15 +7730,6 @@
         "... 10 calls ...",
         "internal/websocket/websocket.go:367 in (*internal/websocket.Conn).Write",
         "internal/websocket/websocket.go:400 in (*internal/websocket.Conn).writeFrame"
-      ]
-    },
-    "Pcd7a79ac": {
-      "acquired": "server/pushstore/pushstore.go:181 locked in (*server/pushstore.Store).Settle",
-      "calls": [
-        "server/pushstore/pushstore.go:186 in (*server/pushstore.Store).Settle",
-        "server/pushstore/pushstore.go:194 in (*server/pushstore.Store).settleLocked",
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle",
-        "uafx/fxstore/domain.go:470 in (*uafx/fxstore.Domain).confirmLocked"
       ]
     },
     "Pcdcc1d93": {
@@ -7908,6 +7827,14 @@
         "... 2 calls ...",
         "internal/websocket/websocket.go:367 in (*internal/websocket.Conn).Write",
         "internal/websocket/websocket.go:400 in (*internal/websocket.Conn).writeFrame"
+      ]
+    },
+    "Pd1522062": {
+      "acquired": "server/pubsubstore/pubsubstore.go:179 locked in (*server/pubsubstore.Store).Settle",
+      "calls": [
+        "server/pubsubstore/pubsubstore.go:184 in (*server/pubsubstore.Store).Settle",
+        "server/pubsubstore/pubsubstore.go:192 in (*server/pubsubstore.Store).settleLocked",
+        "uafx/fxstore/domain.go:497 in (*uafx/fxstore.Domain).Settle"
       ]
     },
     "Pd17220c8": {
@@ -8015,20 +7942,6 @@
         "client.go:2458 in (*opcua.Client).doSend"
       ]
     },
-    "Pd5ce8521": {
-      "acquired": "uafx/fxserver/restore.go:1000 locked in (*uafx/fxserver.Connections).Discard",
-      "calls": [
-        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked"
-      ]
-    },
-    "Pd63a981d": {
-      "acquired": "uafx/fxstore/domain.go:428 locked in (*uafx/fxstore.Domain).Settle",
-      "calls": [
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle"
-      ]
-    },
     "Pd6524c64": {
       "acquired": "internal/websocket/websocket.go:384 locked in (*internal/websocket.Conn).writeControl"
     },
@@ -8125,6 +8038,15 @@
         "... 2 calls ...",
         "uapolicy/x509_ext.go:387 in uapolicy.completeCertificate",
         "uapolicy/x509_ext.go:169 in uapolicy.parseExtendedPublicKey"
+      ]
+    },
+    "Pdb531b8c": {
+      "acquired": "uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts",
+      "calls": [
+        "uafx/fxcm/verify.go:972 in (*uafx/fxcm.Manager).applyVerdicts",
+        "uafx/fxcm/store.go:876 in (*uafx/fxcm.persistence).apply",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "uafx/fxstore/domain.go:421 in (*uafx/fxstore.Domain).applyLocked"
       ]
     },
     "Pdcfb0698": {
@@ -8368,6 +8290,16 @@
         "uapolicy/securitypolicy.go:318 in (*uapolicy.EncryptionAlgorithm).Signature"
       ]
     },
+    "Pe7bcd104": {
+      "acquired": "pubsub/sksstore/sksstore.go:236 locked in (*pubsub/sksstore.Store).write",
+      "calls": [
+        "pubsub/sksstore/sksstore.go:249 in (*pubsub/sksstore.Store).write",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "... 1 calls ...",
+        "uafx/fxstore/domain.go:447 in (*uafx/fxstore.Domain).apply",
+        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
+      ]
+    },
     "Pe93d0187": {
       "acquired": "gds/gdsserver/certdir.go:857 locked in (*gds/gdsserver.GDS).checkRevocationStatus",
       "calls": [
@@ -8393,6 +8325,16 @@
         "... 6 calls ...",
         "ua/json_encode.go:330 in (*ua.jsonEncoder).builtin",
         "ua/json_encode.go:530 in (*ua.jsonEncoder).extensionObject"
+      ]
+    },
+    "Peae726af": {
+      "acquired": "server/rolestore/rolestore.go:217 locked in (*server/rolestore.Store).StoreRoleSet",
+      "calls": [
+        "server/rolestore/rolestore.go:230 in (*server/rolestore.Store).StoreRoleSet",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "... 1 calls ...",
+        "uafx/fxstore/domain.go:447 in (*uafx/fxstore.Domain).apply",
+        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
       ]
     },
     "Peb0cfd2f": {
@@ -8483,6 +8425,14 @@
         "uasc/message.go:184 in (*uasc.Message).encodeChunks"
       ]
     },
+    "Peea98b04": {
+      "acquired": "uafx/fxserver/restore.go:995 locked in (*uafx/fxserver.Connections).Discard",
+      "calls": [
+        "uafx/fxserver/restore.go:1023 in (*uafx/fxserver.Connections).Discard",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "uafx/fxstore/domain.go:421 in (*uafx/fxstore.Domain).applyLocked"
+      ]
+    },
     "Peec9c26d": {
       "acquired": "pubsub/group_version.go:429 locked in (*pubsub.Change).End",
       "calls": [
@@ -8518,6 +8468,16 @@
         "... 5 calls ...",
         "server/typetree.go:118 in server.getSubRefs",
         "server/typetree.go:135 in (*server.Server).subtypesOf"
+      ]
+    },
+    "Pef689448": {
+      "acquired": "uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts",
+      "calls": [
+        "uafx/fxcm/verify.go:972 in (*uafx/fxcm.Manager).applyVerdicts",
+        "uafx/fxcm/store.go:876 in (*uafx/fxcm.persistence).apply",
+        "... 2 calls ...",
+        "uafx/fxstore/domain.go:447 in (*uafx/fxstore.Domain).apply",
+        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
       ]
     },
     "Pef71a173": {
@@ -8561,6 +8521,16 @@
         "gds/gdsserver/auth.go:187 in (*gds/gdsserver.GDS).isSelf"
       ]
     },
+    "Pf0d58e5b": {
+      "acquired": "uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS",
+      "calls": [
+        "uafx/fxcm/sks.go:678 in (*uafx/fxcm.run).removeSKS",
+        "uafx/fxcm/sks.go:483 in (*uafx/fxcm.Manager).own",
+        "... 3 calls ...",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply",
+        "uafx/fxstore/domain.go:421 in (*uafx/fxstore.Domain).applyLocked"
+      ]
+    },
     "Pf12d62ec": {
       "acquired": "gds/pull.go:53 locked in (*gds.PullClient).Namespace",
       "calls": [
@@ -8581,14 +8551,6 @@
         "server/view.go:98 in (*server.Server).viewContent"
       ]
     },
-    "Pf23dd6e7": {
-      "acquired": "server/rolestore/rolestore.go:217 locked in (*server/rolestore.Store).StoreRoleSet",
-      "calls": [
-        "server/rolestore/rolestore.go:230 in (*server/rolestore.Store).StoreRoleSet",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "uafx/fxstore/domain.go:359 in (*uafx/fxstore.Domain).applyLocked"
-      ]
-    },
     "Pf245ff67": {
       "acquired": "monitor/subscription.go:483 locked in (*monitor.Subscription).RemoveMonitorItems",
       "calls": [
@@ -8601,15 +8563,6 @@
     },
     "Pf2eb6ac3": {
       "acquired": "gds/gdsserver/certdir.go:857 locked in (*gds/gdsserver.GDS).checkRevocationStatus"
-    },
-    "Pf30241cf": {
-      "acquired": "pubsub/sksstore/sksstore.go:175 locked in (*pubsub/sksstore.Store).Settle",
-      "calls": [
-        "pubsub/sksstore/sksstore.go:180 in (*pubsub/sksstore.Store).Settle",
-        "pubsub/sksstore/sksstore.go:188 in (*pubsub/sksstore.Store).settleLocked",
-        "uafx/fxstore/domain.go:433 in (*uafx/fxstore.Domain).Settle",
-        "uafx/fxstore/domain.go:470 in (*uafx/fxstore.Domain).confirmLocked"
-      ]
     },
     "Pf30a917d": {
       "acquired": "uafx/fxserver/restore.go:858 locked in (*uafx/fxserver.Connections).RetryRestore",
@@ -8642,16 +8595,6 @@
     "Pf3c4c3d2": {
       "acquired": "pubsub/security/keypusher.go:724 locked in (*pubsub/security.KeyPusher).schedule"
     },
-    "Pf3c578ff": {
-      "acquired": "server/pushstore/pushstore.go:230 locked in (*server/pushstore.Store).write",
-      "calls": [
-        "server/pushstore/pushstore.go:242 in (*server/pushstore.Store).write",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply",
-        "... 1 calls ...",
-        "uafx/fxstore/domain.go:385 in (*uafx/fxstore.Domain).apply",
-        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
-      ]
-    },
     "Pf3e03a3a": {
       "acquired": "pubsub/transport/udp/udp.go:582 locked in (*pubsub/transport/udp.Conn).Subscribe",
       "calls": [
@@ -8667,13 +8610,6 @@
         "... 4 calls ...",
         "internal/websocket/websocket.go:400 in (*internal/websocket.Conn).writeFrame",
         "internal/websocket/websocket.go:407 in (*internal/websocket.Conn).writeFrameLocked"
-      ]
-    },
-    "Pf42bb1a1": {
-      "acquired": "server/pushstore/pushstore.go:230 locked in (*server/pushstore.Store).write",
-      "calls": [
-        "server/pushstore/pushstore.go:242 in (*server/pushstore.Store).write",
-        "uafx/fxstore/domain.go:257 in (*uafx/fxstore.Domain).Apply"
       ]
     },
     "Pf462d44e": {
@@ -8756,6 +8692,16 @@
         "internal/websocket/websocket.go:407 in (*internal/websocket.Conn).writeFrameLocked"
       ]
     },
+    "Pf888e50b": {
+      "acquired": "uafx/fxserver/cm.go:482 locked in (*uafx/fxserver.ConnectionManager).editSet",
+      "calls": [
+        "uafx/fxserver/cm.go:509 in (*uafx/fxserver.ConnectionManager).editSet",
+        "uafx/fxcm/manager.go:1497 in (*uafx/fxcm.Manager).CommitEdit",
+        "... 5 calls ...",
+        "uafx/fxstore/domain.go:447 in (*uafx/fxstore.Domain).apply",
+        "uafx/fxstore/file.go:186 in (*uafx/fxstore.FileStore).Apply"
+      ]
+    },
     "Pf8e00dbb": {
       "acquired": "server/https.go:583 locked in (*server.httpsServer).start",
       "calls": [
@@ -8811,6 +8757,15 @@
         "ua/json_type_id.go:57 in (*ua.codecOptions).dataTypeOf"
       ]
     },
+    "Pfa126249": {
+      "acquired": "server/pushstore/pushstore.go:181 locked in (*server/pushstore.Store).Settle",
+      "calls": [
+        "server/pushstore/pushstore.go:186 in (*server/pushstore.Store).Settle",
+        "server/pushstore/pushstore.go:194 in (*server/pushstore.Store).settleLocked",
+        "uafx/fxstore/domain.go:497 in (*uafx/fxstore.Domain).Settle",
+        "uafx/fxstore/domain.go:534 in (*uafx/fxstore.Domain).confirmLocked"
+      ]
+    },
     "Pfb35d789": {
       "acquired": "server/wss_json.go:315 locked in (*server.wssJSONServer).handle",
       "calls": [
@@ -8828,6 +8783,16 @@
         "... 4 calls ...",
         "uapolicy/x509_ext.go:419 in uapolicy.parseBrainpoolCertificate",
         "uapolicy/x509_ext.go:423 in uapolicy.parseBrainpoolCertificate$1"
+      ]
+    },
+    "Pfb48a98a": {
+      "acquired": "uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS",
+      "calls": [
+        "uafx/fxcm/sks.go:678 in (*uafx/fxcm.run).removeSKS",
+        "uafx/fxcm/sks.go:483 in (*uafx/fxcm.Manager).own",
+        "... 2 calls ...",
+        "uafx/fxcm/store.go:876 in (*uafx/fxcm.persistence).apply",
+        "uafx/fxstore/domain.go:283 in (*uafx/fxstore.Domain).Apply"
       ]
     },
     "Pfb49f9ab": {
@@ -9154,17 +9119,17 @@
     {"id":"internal/websocket/handshake.go:170:30","file":"internal/websocket/handshake.go","line":170,"function":"internal/websocket.Accept","call":"net/http.ReadRequest","via_external":["net/http.ReadRequest"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*uacp.Listener).handshake"],"application_api_count":0,"possible_essential_worker_count":1},"cancellation":"none: reached through external code","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"internal/websocket/handshake.go:175:20","file":"internal/websocket/handshake.go","line":175,"function":"internal/websocket.Accept","call":"io.ReadCloser.Close","via_external":["dynamic call into (*bufio.Reader).Read","dynamic call into (*bufio.Reader).fill","dynamic call into (*bufio.Reader).writeBuf","dynamic call into (*bufio.Writer).Flush","dynamic call into (*bufio.Writer).ReadFrom","dynamic call into (*bufio.Writer).Write","dynamic call into (*crypto/tls.Config).time","dynamic call into (*crypto/tls.Conn).Close","dynamic call into (*crypto/tls.Conn).RemoteAddr","dynamic call into (*crypto/tls.Conn).SetReadDeadline","dynamic call into (*crypto/tls.Conn).SetWriteDeadline","dynamic call into (*crypto/tls.Conn).clientHandshake$1","dynamic call into (*crypto/tls.Conn).clientSessionCacheKey","dynamic call into (*crypto/tls.Conn).flush","dynamic call into (*crypto/tls.Conn).handleNewSessionTicket","dynamic call into (*crypto/tls.Conn).loadSession","dynamic call into (*crypto/tls.Conn).readClientHello","dynamic call into (*crypto/tls.Conn).readFromUntil","dynamic call into (*crypto/tls.Conn).write","dynamic call into (*crypto/tls.clientHandshakeState).doFullHandshake","dynamic call into (*crypto/tls.clientHandshakeState).handshake","dynamic call into (*crypto/tls.clientHandshakeState).saveSessionTicket","dynamic call into (*crypto/tls.clientHandshakeStateTLS13).readServerCertificate","dynamic call into (*io.LimitedReader).Read","dynamic call into (*io.multiReader).Read","dynamic call into (*mime/multipart.stickyErrorReader).Read","dynamic call into (*net/http.bodyEOFSignal).Read","dynamic call into (*net/http.cancelTimerBody).Read","dynamic call into (*net/http.chunkWriter).Write","dynamic call into (*net/http.connReader).Read","dynamic call into (*net/http.connReader).startBackgroundRead","dynamic call into (*net/http.expectContinueReader).Close","dynamic call into (*net/http.expectContinueReader).Read","dynamic call into (*net/http.loggingConn).Close","dynamic call into (*net/http.loggingConn).Read","dynamic call into (*net/http.loggingConn).Write","dynamic call into (*net/http.maxBytesReader).Close","dynamic call into (*net/http.maxBytesReader).Read","dynamic call into (*net/http.persistConn).Read","dynamic call into (*net/http.readTrackingBody).Close","dynamic call into (*net/http.readTrackingBody).Read","dynamic call into (*net/http.readWriteCloserBody).Read","dynamic call into (*net/http.response).ReadFrom$1","dynamic call into (*net/http/internal.chunkedWriter).Write","dynamic call into (io.discard).ReadFrom","dynamic call into (net/http.bufioFlushWriter).Write","dynamic call into (net/http.checkConnErrorWriter).Write","dynamic call into (net/http.persistConnWriter).Write","dynamic call into (net/http.stringWriter).WriteString","dynamic call into io.ReadAtLeast","dynamic call into io.WriteString","dynamic call into io.copyBuffer","dynamic call into net/http/internal/http2.writeWithByteTimeout"],"reach":"direct","application_code":["io.ReadCloser.Close"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*uacp.Listener).handshake"],"application_api_count":0,"possible_essential_worker_count":1},"cancellation":"none: reached through external code","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"internal/websocket/handshake.go:214:29","file":"internal/websocket/handshake.go","line":214,"function":"internal/websocket.Accept","call":"io.WriteString","via_external":["io.WriteString"],"reach":"direct","application_code":["net.Conn.Write"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*uacp.Listener).handshake"],"application_api_count":0,"possible_essential_worker_count":1},"cancellation":"none: reached through external code","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/websocket/websocket.go:168:21","file":"internal/websocket/websocket.go","line":168,"function":"(*internal/websocket.Conn).Read","call":"(*bufio.Reader).Read","via_external":["(*bufio.Reader).Read"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":52,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/websocket/websocket.go:194:26","file":"internal/websocket/websocket.go","line":194,"function":"(*internal/websocket.Conn).nextFrame","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":52,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/websocket/websocket.go:208:27","file":"internal/websocket/websocket.go","line":208,"function":"(*internal/websocket.Conn).nextFrame","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":52,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/websocket/websocket.go:214:27","file":"internal/websocket/websocket.go","line":214,"function":"(*internal/websocket.Conn).nextFrame","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":52,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/websocket/websocket.go:231:27","file":"internal/websocket/websocket.go","line":231,"function":"(*internal/websocket.Conn).nextFrame","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":52,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/websocket/websocket.go:270:26","file":"internal/websocket/websocket.go","line":270,"function":"(*internal/websocket.Conn).control","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":52,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"internal/websocket/websocket.go:168:21","file":"internal/websocket/websocket.go","line":168,"function":"(*internal/websocket.Conn).Read","call":"(*bufio.Reader).Read","via_external":["(*bufio.Reader).Read"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":51,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"internal/websocket/websocket.go:194:26","file":"internal/websocket/websocket.go","line":194,"function":"(*internal/websocket.Conn).nextFrame","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":51,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"internal/websocket/websocket.go:208:27","file":"internal/websocket/websocket.go","line":208,"function":"(*internal/websocket.Conn).nextFrame","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":51,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"internal/websocket/websocket.go:214:27","file":"internal/websocket/websocket.go","line":214,"function":"(*internal/websocket.Conn).nextFrame","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":51,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"internal/websocket/websocket.go:231:27","file":"internal/websocket/websocket.go","line":231,"function":"(*internal/websocket.Conn).nextFrame","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":51,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"internal/websocket/websocket.go:270:26","file":"internal/websocket/websocket.go","line":270,"function":"(*internal/websocket.Conn).control","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","possible_lock_count":51,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)"},
     {"id":"internal/websocket/websocket.go:329:24","file":"internal/websocket/websocket.go","line":329,"function":"(*internal/websocket.Conn).ReadMessage","call":"io.CopyN","via_external":["io.CopyN"],"reach":"direct","application_code":["io.ReadCloser.Read","io.Reader.Read","net.Conn.Read","net.Conn.Write"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":2,"goroutine_root_examples":["(*uasc.wsMux).read","no caller in the analysed program: (*server.wssJSONServer).serve"],"application_api_count":0},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/websocket/websocket.go:386:27","file":"internal/websocket/websocket.go","line":386,"function":"(*internal/websocket.Conn).writeControl","call":"net.Conn.SetWriteDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetWriteDeadline"],"reach":"possible","application_code":["net.Conn.SetWriteDeadline"],"category":"transport","workstream":7,"remediation":"transport deadlines","locks_held":[{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd6524c64"}],"possible_lock_count":51,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"operations needing a held lock wait","reentrancy":{"lock_cycle_api_count":698,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/websocket/websocket.go:390:28","file":"internal/websocket/websocket.go","line":390,"function":"(*internal/websocket.Conn).writeControl$1","call":"net.Conn.SetWriteDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetWriteDeadline"],"reach":"possible","application_code":["net.Conn.SetWriteDeadline"],"category":"transport","workstream":7,"remediation":"transport deadlines","locks_held":[{"lock":"internal/websocket.Conn.dlmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P8b20af47"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P76946bee"}],"possible_lock_count":51,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"operations needing a held lock wait","reentrancy":{"lock_cycle_api_count":700,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/websocket/websocket.go:411:22","file":"internal/websocket/websocket.go","line":411,"function":"(*internal/websocket.Conn).writeFrameLocked","call":"net.Conn.Write","via_external":["dynamic call into (*bufio.Reader).Read","dynamic call into (*bufio.Reader).fill","dynamic call into (*bufio.Writer).Flush","dynamic call into (*bufio.Writer).Write","dynamic call into (*crypto/tls.ClientHelloInfo).SupportsCertificate","dynamic call into (*crypto/tls.Config).getCertificate","dynamic call into (*crypto/tls.Config).time","dynamic call into (*crypto/tls.Config).writeKeyLog","dynamic call into (*crypto/tls.Conn).Close","dynamic call into (*crypto/tls.Conn).RemoteAddr","dynamic call into (*crypto/tls.Conn).clientHandshake$1","dynamic call into (*crypto/tls.Conn).clientSessionCacheKey","dynamic call into (*crypto/tls.Conn).flush","dynamic call into (*crypto/tls.Conn).getClientCertificate","dynamic call into (*crypto/tls.Conn).handleNewSessionTicket","dynamic call into (*crypto/tls.Conn).loadSession","dynamic call into (*crypto/tls.Conn).processCertsFromClient","dynamic call into (*crypto/tls.Conn).readClientHello","dynamic call into (*crypto/tls.Conn).readFromUntil","dynamic call into (*crypto/tls.Conn).sendSessionTicket","dynamic call into (*crypto/tls.Conn).verifyServerCertificate","dynamic call into (*crypto/tls.Conn).write","dynamic call into (*crypto/tls.clientHandshakeState).doFullHandshake","dynamic call into (*crypto/tls.clientHandshakeState).handshake","dynamic call into (*crypto/tls.clientHandshakeState).saveSessionTicket","dynamic call into (*crypto/tls.clientHandshakeStateTLS13).readServerCertificate","dynamic call into (*crypto/tls.ecdheKeyAgreement).generateServerKeyExchange","dynamic call into (*crypto/tls.serverHandshakeState).checkForResumption","dynamic call into (*crypto/tls.serverHandshakeState).doFullHandshake","dynamic call into (*crypto/tls.serverHandshakeState).doResumeHandshake","dynamic call into (*crypto/tls.serverHandshakeState).processClientHello","dynamic call into (*crypto/tls.serverHandshakeState).sendSessionTicket","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).checkForResumption","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).readClientCertificate","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).sendServerCertificate","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).sendServerParameters","dynamic call into (*io.LimitedReader).Read","dynamic call into (*io.multiReader).Read","dynamic call into (*mime/multipart.stickyErrorReader).Read","dynamic call into (*net/http.bodyEOFSignal).Read","dynamic call into (*net/http.cancelTimerBody).Read","dynamic call into (*net/http.chunkWriter).Write","dynamic call into (*net/http.connReader).Read","dynamic call into (*net/http.connReader).startBackgroundRead","dynamic call into (*net/http.expectContinueReader).Read","dynamic call into (*net/http.loggingConn).Close","dynamic call into (*net/http.loggingConn).Read","dynamic call into (*net/http.loggingConn).Write","dynamic call into (*net/http.maxBytesReader).Read","dynamic call into (*net/http.persistConn).Read","dynamic call into (*net/http.readTrackingBody).Read","dynamic call into (*net/http.readWriteCloserBody).Read","dynamic call into (crypto/tls.rsaKeyAgreement).processClientKeyExchange","dynamic call into (net/http.checkConnErrorWriter).Write","dynamic call into (net/http.persistConnWriter).Write","dynamic call into crypto.SignMessage","dynamic call into crypto/ecdsa.SignASN1","dynamic call into crypto/ecdsa.VerifyASN1","dynamic call into crypto/ecdsa.signRFC6979","dynamic call into crypto/tls.selectSignatureScheme","dynamic call into crypto/tls.unsupportedCertificateError","dynamic call into io.ReadAtLeast","dynamic call into io.WriteString","dynamic call into net/http/internal/http2.writeWithByteTimeout"],"reach":"possible","application_code":["crypto.Signer.Decrypt","crypto.Signer.Public","crypto.Signer.Sign","crypto/elliptic.Curve.Params","crypto/tls.ClientSessionCache.Get","crypto/tls.ClientSessionCache.Put","crypto/tls.Config.EncryptedClientHelloRejectionVerify","crypto/tls.Config.GetCertificate","crypto/tls.Config.GetClientCertificate","crypto/tls.Config.GetConfigForClient","crypto/tls.Config.GetEncryptedClientHelloKeys","crypto/tls.Config.Time","crypto/tls.Config.UnwrapSession","crypto/tls.Config.VerifyConnection","crypto/tls.Config.VerifyPeerCertificate","crypto/tls.Config.WrapSession","io.ReadCloser.Read","io.Reader.Read","io.Writer.Write","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"authorization","workstream":7,"remediation":"move out of lock; isolated decision + revalidation","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","uasc.SecureChannel.openingMu","uasc.SecureChannel.sendGate","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P159138f6"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"P96de5c72"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P678a5754"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pb529ddb1"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pd7a83b91"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P25cb5507"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"Pcd4953f5"},{"lock":"server.wssJSONConn.wmu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pfb35d789"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pd0d6c09b"},{"lock":"uasc.SecureChannel.sendGate","mode":"read","released_by_defer":false,"path_confidence":"dispatch","path":"P7f2133b3"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pc821df4b"}],"possible_lock_count":41,"possible_lock_examples":["filetransfer.resolver.mu","gds/gdsserver.GDS.mu","internal/appcert.mu","pubsub.PubSub.callMu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server channel writer","server connection receive loop","server reverse connect loop","server session reaper","server subscription publish loop","uacp listener handshake"],"possible_essential_worker_count":24},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: internal/websocket.Conn.wmu, opcua.dynamicTypes.mu, uasc.SecureChannel.sendGate; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":701,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
-    {"id":"internal/websocket/websocket.go:437:18","file":"internal/websocket/websocket.go","line":437,"function":"internal/websocket.appendFrame","call":"crypto/rand.Read","via_external":["crypto/rand.Read"],"reach":"possible","application_code":["crypto.Signer.Public","crypto.Signer.Sign","crypto/tls.ClientSessionCache.Get","crypto/tls.ClientSessionCache.Put","crypto/tls.Config.GetConfigForClient","crypto/tls.Config.GetEncryptedClientHelloKeys","crypto/tls.Config.Time","crypto/tls.Config.VerifyConnection","io.ReadCloser.Read","io.Reader.Read","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"authorization","workstream":7,"remediation":"move out of lock; isolated decision + revalidation","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","uasc.SecureChannel.openingMu","uasc.SecureChannel.sendGate","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P6e952551"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"Pf8590839"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7e2cd57f"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P230a9d92"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P448d6d18"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf40117d4"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"P89217d9c"},{"lock":"server.wssJSONConn.wmu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf462d44e"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P993a025a"},{"lock":"uasc.SecureChannel.sendGate","mode":"read","released_by_defer":false,"path_confidence":"dispatch","path":"P71b673ac"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P05f3ea13"}],"possible_lock_count":41,"possible_lock_examples":["filetransfer.resolver.mu","gds/gdsserver.GDS.mu","internal/appcert.mu","pubsub.PubSub.callMu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server channel writer","server connection receive loop","server reverse connect loop","server session reaper","server subscription publish loop","uacp listener handshake"],"possible_essential_worker_count":24},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: internal/websocket.Conn.wmu, opcua.dynamicTypes.mu, uasc.SecureChannel.sendGate; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":701,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
+    {"id":"internal/websocket/websocket.go:386:27","file":"internal/websocket/websocket.go","line":386,"function":"(*internal/websocket.Conn).writeControl","call":"net.Conn.SetWriteDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetWriteDeadline"],"reach":"possible","application_code":["net.Conn.SetWriteDeadline"],"category":"transport","workstream":7,"remediation":"transport deadlines","locks_held":[{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd6524c64"}],"possible_lock_count":50,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"operations needing a held lock wait","reentrancy":{"lock_cycle_api_count":698,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"internal/websocket/websocket.go:390:28","file":"internal/websocket/websocket.go","line":390,"function":"(*internal/websocket.Conn).writeControl$1","call":"net.Conn.SetWriteDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetWriteDeadline"],"reach":"possible","application_code":["net.Conn.SetWriteDeadline"],"category":"transport","workstream":7,"remediation":"transport deadlines","locks_held":[{"lock":"internal/websocket.Conn.dlmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P8b20af47"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P76946bee"}],"possible_lock_count":50,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","gds/gdsserver.GDS.mu","internal/appcert.mu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"possible_essential_worker_count":38},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"operations needing a held lock wait","reentrancy":{"lock_cycle_api_count":700,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"internal/websocket/websocket.go:411:22","file":"internal/websocket/websocket.go","line":411,"function":"(*internal/websocket.Conn).writeFrameLocked","call":"net.Conn.Write","via_external":["dynamic call into (*bufio.Reader).Read","dynamic call into (*bufio.Reader).fill","dynamic call into (*bufio.Writer).Flush","dynamic call into (*bufio.Writer).Write","dynamic call into (*crypto/tls.ClientHelloInfo).SupportsCertificate","dynamic call into (*crypto/tls.Config).getCertificate","dynamic call into (*crypto/tls.Config).time","dynamic call into (*crypto/tls.Config).writeKeyLog","dynamic call into (*crypto/tls.Conn).Close","dynamic call into (*crypto/tls.Conn).RemoteAddr","dynamic call into (*crypto/tls.Conn).clientHandshake$1","dynamic call into (*crypto/tls.Conn).clientSessionCacheKey","dynamic call into (*crypto/tls.Conn).flush","dynamic call into (*crypto/tls.Conn).getClientCertificate","dynamic call into (*crypto/tls.Conn).handleNewSessionTicket","dynamic call into (*crypto/tls.Conn).loadSession","dynamic call into (*crypto/tls.Conn).processCertsFromClient","dynamic call into (*crypto/tls.Conn).readClientHello","dynamic call into (*crypto/tls.Conn).readFromUntil","dynamic call into (*crypto/tls.Conn).sendSessionTicket","dynamic call into (*crypto/tls.Conn).verifyServerCertificate","dynamic call into (*crypto/tls.Conn).write","dynamic call into (*crypto/tls.clientHandshakeState).doFullHandshake","dynamic call into (*crypto/tls.clientHandshakeState).handshake","dynamic call into (*crypto/tls.clientHandshakeState).saveSessionTicket","dynamic call into (*crypto/tls.clientHandshakeStateTLS13).readServerCertificate","dynamic call into (*crypto/tls.ecdheKeyAgreement).generateServerKeyExchange","dynamic call into (*crypto/tls.serverHandshakeState).checkForResumption","dynamic call into (*crypto/tls.serverHandshakeState).doFullHandshake","dynamic call into (*crypto/tls.serverHandshakeState).doResumeHandshake","dynamic call into (*crypto/tls.serverHandshakeState).processClientHello","dynamic call into (*crypto/tls.serverHandshakeState).sendSessionTicket","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).checkForResumption","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).readClientCertificate","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).sendServerCertificate","dynamic call into (*crypto/tls.serverHandshakeStateTLS13).sendServerParameters","dynamic call into (*io.LimitedReader).Read","dynamic call into (*io.multiReader).Read","dynamic call into (*mime/multipart.stickyErrorReader).Read","dynamic call into (*net/http.bodyEOFSignal).Read","dynamic call into (*net/http.cancelTimerBody).Read","dynamic call into (*net/http.chunkWriter).Write","dynamic call into (*net/http.connReader).Read","dynamic call into (*net/http.connReader).startBackgroundRead","dynamic call into (*net/http.expectContinueReader).Read","dynamic call into (*net/http.loggingConn).Close","dynamic call into (*net/http.loggingConn).Read","dynamic call into (*net/http.loggingConn).Write","dynamic call into (*net/http.maxBytesReader).Read","dynamic call into (*net/http.persistConn).Read","dynamic call into (*net/http.readTrackingBody).Read","dynamic call into (*net/http.readWriteCloserBody).Read","dynamic call into (crypto/tls.rsaKeyAgreement).processClientKeyExchange","dynamic call into (net/http.checkConnErrorWriter).Write","dynamic call into (net/http.persistConnWriter).Write","dynamic call into crypto.SignMessage","dynamic call into crypto/ecdsa.SignASN1","dynamic call into crypto/ecdsa.VerifyASN1","dynamic call into crypto/ecdsa.signRFC6979","dynamic call into crypto/tls.selectSignatureScheme","dynamic call into crypto/tls.unsupportedCertificateError","dynamic call into io.ReadAtLeast","dynamic call into io.WriteString","dynamic call into net/http/internal/http2.writeWithByteTimeout"],"reach":"possible","application_code":["crypto.Signer.Decrypt","crypto.Signer.Public","crypto.Signer.Sign","crypto/elliptic.Curve.Params","crypto/tls.ClientSessionCache.Get","crypto/tls.ClientSessionCache.Put","crypto/tls.Config.EncryptedClientHelloRejectionVerify","crypto/tls.Config.GetCertificate","crypto/tls.Config.GetClientCertificate","crypto/tls.Config.GetConfigForClient","crypto/tls.Config.GetEncryptedClientHelloKeys","crypto/tls.Config.Time","crypto/tls.Config.UnwrapSession","crypto/tls.Config.VerifyConnection","crypto/tls.Config.VerifyPeerCertificate","crypto/tls.Config.WrapSession","io.ReadCloser.Read","io.Reader.Read","io.Writer.Write","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"authorization","workstream":7,"remediation":"move out of lock; isolated decision + revalidation","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","uasc.SecureChannel.openingMu","uasc.SecureChannel.sendGate","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P159138f6"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"P96de5c72"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P678a5754"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pb529ddb1"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pd7a83b91"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P25cb5507"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"Pcd4953f5"},{"lock":"server.wssJSONConn.wmu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pfb35d789"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pd0d6c09b"},{"lock":"uasc.SecureChannel.sendGate","mode":"read","released_by_defer":false,"path_confidence":"dispatch","path":"P7f2133b3"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pc821df4b"}],"possible_lock_count":40,"possible_lock_examples":["filetransfer.resolver.mu","gds/gdsserver.GDS.mu","internal/appcert.mu","pubsub.PubSub.callMu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server channel writer","server connection receive loop","server reverse connect loop","server session reaper","server subscription publish loop","uacp listener handshake"],"possible_essential_worker_count":24},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: internal/websocket.Conn.wmu, opcua.dynamicTypes.mu, uasc.SecureChannel.sendGate; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":701,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
+    {"id":"internal/websocket/websocket.go:437:18","file":"internal/websocket/websocket.go","line":437,"function":"internal/websocket.appendFrame","call":"crypto/rand.Read","via_external":["crypto/rand.Read"],"reach":"possible","application_code":["crypto.Signer.Public","crypto.Signer.Sign","crypto/tls.ClientSessionCache.Get","crypto/tls.ClientSessionCache.Put","crypto/tls.Config.GetConfigForClient","crypto/tls.Config.GetEncryptedClientHelloKeys","crypto/tls.Config.Time","crypto/tls.Config.VerifyConnection","io.ReadCloser.Read","io.Reader.Read","net.Conn.Close","net.Conn.Read","net.Conn.RemoteAddr","net.Conn.SetReadDeadline","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"authorization","workstream":7,"remediation":"move out of lock; isolated decision + revalidation","move_out_of":["gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu","opcua.Client.subMux","opcua.Session.activateMu","opcua.dynamicTypes.mu","uasc.SecureChannel.openingMu","uasc.SecureChannel.sendGate","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds.PullClient.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P6e952551"},{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"Pf8590839"},{"lock":"monitor.Subscription.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7e2cd57f"},{"lock":"opcua.Client.deliverMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P230a9d92"},{"lock":"opcua.Client.subMux","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P448d6d18"},{"lock":"opcua.Session.activateMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf40117d4"},{"lock":"opcua.dynamicTypes.mu","mode":"write","released_by_defer":false,"path_confidence":"dispatch","path":"P89217d9c"},{"lock":"server.wssJSONConn.wmu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf462d44e"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P993a025a"},{"lock":"uasc.SecureChannel.sendGate","mode":"read","released_by_defer":false,"path_confidence":"dispatch","path":"P71b673ac"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P05f3ea13"}],"possible_lock_count":40,"possible_lock_examples":["filetransfer.resolver.mu","gds/gdsserver.GDS.mu","internal/appcert.mu","pubsub.PubSub.callMu"],"goroutines":{"goroutine_root_count":280,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/amqp.Client).run","(*internal/amqp.Client).writer"],"application_api_count":505,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server channel writer","server connection receive loop","server reverse connect loop","server session reaper","server subscription publish loop","uacp listener handshake"],"possible_essential_worker_count":24},"cancellation":"none: reached through external code","panic":"unrecovered on 228 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: internal/websocket.Conn.wmu, opcua.dynamicTypes.mu, uasc.SecureChannel.sendGate; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":701,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1?","R2?"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
     {"id":"internal/websocket/websocket.go:454:30","file":"internal/websocket/websocket.go","line":454,"function":"(*internal/websocket.Conn).Close$1","call":"net.Conn.SetWriteDeadline","via_external":["dynamic call into (*crypto/tls.Conn).SetWriteDeadline"],"reach":"possible","application_code":["net.Conn.SetWriteDeadline"],"category":"transport","workstream":7,"remediation":"transport deadlines","locks_held":[{"lock":"internal/websocket.Conn.wmu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"P36f0bb61"}],"goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["no caller in the analysed program: (*internal/websocket.Conn).Close$1"],"application_api_count":0},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"leaves held: internal/websocket.Conn.wmu","block":"operations needing a held lock wait","reentrancy":{"lock_cycle_api_count":698,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R2?"],"hand_classification":"category: kind table (kinds.go)"},
     {"id":"internal/websocket/websocket.go:459:26","file":"internal/websocket/websocket.go","line":459,"function":"(*internal/websocket.Conn).Close$1","call":"net.Conn.Close","via_external":["dynamic call into (*bufio.Reader).Read","dynamic call into (*bufio.Writer).Flush","dynamic call into (*crypto/tls.Conn).Close","dynamic call into (*crypto/tls.Conn).SetWriteDeadline","dynamic call into (*crypto/tls.Conn).flush","dynamic call into (*crypto/tls.Conn).write","dynamic call into (*io.LimitedReader).Read","dynamic call into (*io.multiReader).Read","dynamic call into (*mime/multipart.stickyErrorReader).Read","dynamic call into (*net/http.bodyEOFSignal).Read","dynamic call into (*net/http.cancelTimerBody).Read","dynamic call into (*net/http.connReader).Read","dynamic call into (*net/http.expectContinueReader).Read","dynamic call into (*net/http.loggingConn).Read","dynamic call into (*net/http.maxBytesReader).Read","dynamic call into (*net/http.persistConn).Read","dynamic call into (*net/http.readTrackingBody).Read","dynamic call into (*net/http.readWriteCloserBody).Read","dynamic call into io.ReadAtLeast"],"reach":"possible","application_code":["io.ReadCloser.Read","io.Reader.Read","net.Conn.Close","net.Conn.Read","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["no caller in the analysed program: (*internal/websocket.Conn).Close$1"],"application_api_count":0},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"internal/websocket/websocket.go:465:60","file":"internal/websocket/websocket.go","line":465,"function":"(*internal/websocket.Conn).LocalAddr","call":"net.Conn.LocalAddr","via_external":["dynamic call into (*crypto/tls.Conn).LocalAddr"],"reach":"possible","application_code":["net.Conn.LocalAddr"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*uacp.Conn).LocalAddr"]},"cancellation":"none: reached through external code","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
@@ -9765,12 +9730,12 @@
     {"id":"uafx/fxserver/restore.go:1120:13","file":"uafx/fxserver/restore.go","line":1120,"function":"(*uafx/fxserver.Connections).setSupportsPersistence","call":"server.NameSpace.AddNode","reach":"direct","application_code":["server.NameSpace.AddNode"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["uafx/fxserver.EnableConnections"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"uafx/fxserver/storedvars.go:170:13","file":"uafx/fxserver/storedvars.go","line":170,"function":"(*uafx/fxserver.Connections).storageMethod","call":"server.NameSpace.AddNode","reach":"direct","application_code":["server.NameSpace.AddNode"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["uafx/fxserver.EnableConnections"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"uafx/fxserver/storedvars.go:552:17","file":"uafx/fxserver/storedvars.go","line":552,"function":"(*uafx/fxserver.Connections).applyOne","call":"func value uafx/fxserver.ConnectionOptions.ApplyStoredValue","reach":"direct","application_code":["uafx/fxserver.ConnectionOptions.ApplyStoredValue"],"category":"persistence","workstream":4,"remediation":"staged persistence","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["uafx/fxserver.EnableConnections"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"uafx/fxstore/domain.go:177:22","file":"uafx/fxstore/domain.go","line":177,"function":"uafx/fxstore.OpenDomain","call":"uafx/fxstore.Store.Load","reach":"direct","application_code":["uafx/fxstore.Store.Load"],"category":"persistence","workstream":6,"remediation":"staged persistence","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["no caller in the analysed program: uafx/fxstore/storetest.Run$1"],"application_api_count":12,"application_api_examples":["uafx/fxstore.OpenDomain","pubsub/sksstore.Open"]},"cancellation":"context.Context passed","panic":"unrecovered on 1 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"uafx/fxstore/domain.go:338:26","file":"uafx/fxstore/domain.go","line":338,"function":"(*uafx/fxstore.Domain).applyLocked","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":6,"remediation":"move out of lock; transport deadlines","move_out_of":["pubsub/sksstore.Store.mu","server/pubsubstore.Store.mu","server/pushstore.Store.mu","server/rolestore.Store.mu","uafx/fxcm.Manager.sksStep","uafx/fxcm.persistence.mu","uafx/fxcm.set.mu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.call","uafx/fxserver.persistence.mu","uafx/fxstore.Domain.mu"],"locks_held":[{"lock":"pubsub/sksstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P0c98ddbc"},{"lock":"server/pubsubstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb5d6fbb8"},{"lock":"server/pushstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pf42bb1a1"},{"lock":"server/rolestore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P07ecb6b5"},{"lock":"uafx/fxcm.Manager.sksStep","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P29070bfb"},{"lock":"uafx/fxcm.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P130971bf"},{"lock":"uafx/fxcm.set.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P130971bf"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P44e3a66c"},{"lock":"uafx/fxserver.Connections.call","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P93860657"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc1742cef"},{"lock":"uafx/fxstore.Domain.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P70e4c729"}],"possible_lock_count":29,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":113,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/callback.Executor).worker","(*internal/mqtt.Client).deliverLoop"],"application_api_count":469,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["UAFX connection manager verify loop","UAFX connection monitor","UAFX log store writer"],"possible_essential_worker_count":23},"cancellation":"none: reached through external code","panic":"unrecovered on 12 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":714,"lock_cycle_api_examples":["(*uafx/fxstore.Domain).Apply","(*uafx/fxstore.Domain).Require","(*uafx/fxstore.Domain).Settle"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
-    {"id":"uafx/fxstore/domain.go:385:18","file":"uafx/fxstore/domain.go","line":385,"function":"(*uafx/fxstore.Domain).apply","call":"uafx/fxstore.Store.Apply","reach":"direct","application_code":["uafx/fxstore.Store.Apply"],"category":"persistence","workstream":6,"remediation":"move out of lock; staged persistence","move_out_of":["pubsub/sksstore.Store.mu","server/pubsubstore.Store.mu","server/pushstore.Store.mu","server/rolestore.Store.mu","uafx/fxcm.Manager.sksStep","uafx/fxcm.persistence.mu","uafx/fxcm.set.mu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.call","uafx/fxserver.persistence.mu","uafx/fxstore.Domain.mu"],"locks_held":[{"lock":"pubsub/sksstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa67c3294"},{"lock":"server/pubsubstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P411c1c10"},{"lock":"server/pushstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc4fcd303"},{"lock":"server/rolestore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pf23dd6e7"},{"lock":"uafx/fxcm.Manager.sksStep","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P1a39ec62"},{"lock":"uafx/fxcm.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P317e3d71"},{"lock":"uafx/fxcm.set.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P317e3d71"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Paa27d5ed"},{"lock":"uafx/fxserver.Connections.call","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P9c045d09"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd5ce8521"},{"lock":"uafx/fxstore.Domain.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P8b165e4b"}],"possible_lock_count":29,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":113,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/callback.Executor).worker","(*internal/mqtt.Client).deliverLoop"],"application_api_count":469,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["UAFX connection manager verify loop","UAFX connection monitor","UAFX log store writer"],"possible_essential_worker_count":23},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":714,"lock_cycle_api_examples":["(*uafx/fxstore.Domain).Apply","(*uafx/fxstore.Domain).Require","(*uafx/fxstore.Domain).Settle"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
-    {"id":"uafx/fxstore/domain.go:395:17","file":"uafx/fxstore/domain.go","line":395,"function":"(*uafx/fxstore.Domain).load","call":"uafx/fxstore.Store.Load","reach":"direct","application_code":["uafx/fxstore.Store.Load"],"category":"persistence","workstream":6,"remediation":"move out of lock; staged persistence","move_out_of":["pubsub/sksstore.Store.mu","server/pubsubstore.Store.mu","server/pushstore.Store.mu","server/rolestore.Store.mu","uafx/fxserver.persistence.mu","uafx/fxstore.Domain.mu"],"locks_held":[{"lock":"pubsub/sksstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pf30241cf"},{"lock":"server/pubsubstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P16055a60"},{"lock":"server/pushstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pcd7a79ac"},{"lock":"server/rolestore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc3660e9b"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P7f58428e"},{"lock":"uafx/fxstore.Domain.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P808ca0cb"}],"goroutines":{"goroutine_root_count":3,"goroutine_root_examples":["(*uafx/fxcm.persistence).startSettle$1","(*uafx/fxserver.Connections).monitor","(*uafx/fxserver.logStore).run"],"application_api_count":13,"application_api_examples":["(*pubsub/sksstore.Store).Settle","(*pubsub/sksstore.Store).StorePushTargets"],"essential_workers":["UAFX connection monitor","UAFX log store writer"]},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":705,"lock_cycle_api_examples":["(*uafx/fxstore.Domain).Apply","(*uafx/fxstore.Domain).Require","(*uafx/fxstore.Domain).Settle"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
-    {"id":"uafx/fxstore/domain.go:501:26","file":"uafx/fxstore/domain.go","line":501,"function":"(*uafx/fxstore.Domain).confirmLocked","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":6,"remediation":"move out of lock; transport deadlines","move_out_of":["pubsub/sksstore.Store.mu","server/pubsubstore.Store.mu","server/pushstore.Store.mu","server/rolestore.Store.mu","uafx/fxserver.persistence.mu","uafx/fxstore.Domain.mu"],"locks_held":[{"lock":"pubsub/sksstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P4b437261"},{"lock":"server/pubsubstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P847cc0a0"},{"lock":"server/pushstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb77750cc"},{"lock":"server/rolestore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pbb714fed"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb123bce2"},{"lock":"uafx/fxstore.Domain.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd63a981d"}],"goroutines":{"goroutine_root_count":3,"goroutine_root_examples":["(*uafx/fxcm.persistence).startSettle$1","(*uafx/fxserver.Connections).monitor","(*uafx/fxserver.logStore).run"],"application_api_count":13,"application_api_examples":["(*pubsub/sksstore.Store).Settle","(*pubsub/sksstore.Store).StorePushTargets"],"essential_workers":["UAFX connection monitor","UAFX log store writer"]},"cancellation":"none: reached through external code","panic":"unrecovered on 3 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":705,"lock_cycle_api_examples":["(*uafx/fxstore.Domain).Apply","(*uafx/fxstore.Domain).Require","(*uafx/fxstore.Domain).Settle"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
-    {"id":"uafx/fxstore/file.go:249:25","file":"uafx/fxstore/file.go","line":249,"function":"(*uafx/fxstore.FileStore).read","call":"io.ReadAll","via_external":["io.ReadAll"],"reach":"direct","application_code":["io.ReadCloser.Read"],"category":"transport","workstream":6,"remediation":"move out of lock; transport deadlines","move_out_of":["pubsub/sksstore.Store.mu","server/pubsubstore.Store.mu","server/pushstore.Store.mu","server/rolestore.Store.mu","uafx/fxcm.Manager.sksStep","uafx/fxcm.persistence.mu","uafx/fxcm.set.mu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.call","uafx/fxserver.persistence.mu","uafx/fxstore.Domain.mu","uafx/fxstore.FileStore.mu"],"locks_held":[{"lock":"pubsub/sksstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P43586c30"},{"lock":"server/pubsubstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P65586b6c"},{"lock":"server/pushstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf3c578ff"},{"lock":"server/rolestore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P9e29b563"},{"lock":"uafx/fxcm.Manager.sksStep","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P1ec1c249"},{"lock":"uafx/fxcm.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7497ba87"},{"lock":"uafx/fxcm.set.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P7497ba87"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P266eba9c"},{"lock":"uafx/fxserver.Connections.call","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P21ed363d"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pa8668795"},{"lock":"uafx/fxstore.Domain.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P351f5327"},{"lock":"uafx/fxstore.FileStore.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6af0e092"}],"possible_lock_count":29,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":113,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/callback.Executor).worker","(*internal/mqtt.Client).deliverLoop"],"application_api_count":476,"application_api_examples":["uafx/fxstore.OpenDomain","(*filetransfer.Directory).CreateDirectory"],"essential_workers":["UAFX connection manager verify loop","UAFX connection monitor","UAFX log store writer"],"possible_essential_worker_count":23},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":724,"lock_cycle_api_examples":["(*uafx/fxstore.Domain).Apply","(*uafx/fxstore.Domain).Require","(*uafx/fxstore.Domain).Settle"]},"violates":["R1","R2"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
+    {"id":"uafx/fxstore/domain.go:201:22","file":"uafx/fxstore/domain.go","line":201,"function":"uafx/fxstore.OpenDomain","call":"uafx/fxstore.Store.Load","reach":"direct","application_code":["uafx/fxstore.Store.Load"],"category":"persistence","workstream":6,"remediation":"staged persistence","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["no caller in the analysed program: uafx/fxstore/storetest.Run$1"],"application_api_count":12,"application_api_examples":["uafx/fxstore.OpenDomain","pubsub/sksstore.Open"]},"cancellation":"context.Context passed","panic":"unrecovered on 1 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"uafx/fxstore/domain.go:400:26","file":"uafx/fxstore/domain.go","line":400,"function":"(*uafx/fxstore.Domain).applyLocked","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":6,"remediation":"move out of lock; transport deadlines","move_out_of":["pubsub/sksstore.Store.mu","server/pubsubstore.Store.mu","server/pushstore.Store.mu","server/rolestore.Store.mu","uafx/fxcm.Manager.sksStep","uafx/fxcm.persistence.mu","uafx/fxcm.set.mu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.call","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"pubsub/sksstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P72da3ad5"},{"lock":"server/pubsubstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P5b155281"},{"lock":"server/pushstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb42080b8"},{"lock":"server/rolestore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P9cdeb7dc"},{"lock":"uafx/fxcm.Manager.sksStep","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pfb48a98a"},{"lock":"uafx/fxcm.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2469844e"},{"lock":"uafx/fxcm.set.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2469844e"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P7a694345"},{"lock":"uafx/fxserver.Connections.call","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P378b0e16"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc4c8703e"}],"possible_lock_count":29,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":113,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/callback.Executor).worker","(*internal/mqtt.Client).deliverLoop"],"application_api_count":469,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["UAFX connection manager verify loop","UAFX connection monitor","UAFX log store writer"],"possible_essential_worker_count":23},"cancellation":"none: reached through external code","panic":"unrecovered on 12 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":711,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
+    {"id":"uafx/fxstore/domain.go:447:18","file":"uafx/fxstore/domain.go","line":447,"function":"(*uafx/fxstore.Domain).apply","call":"uafx/fxstore.Store.Apply","reach":"direct","application_code":["uafx/fxstore.Store.Apply"],"category":"persistence","workstream":6,"remediation":"move out of lock; staged persistence","move_out_of":["pubsub/sksstore.Store.mu","server/pubsubstore.Store.mu","server/pushstore.Store.mu","server/rolestore.Store.mu","uafx/fxcm.Manager.sksStep","uafx/fxcm.persistence.mu","uafx/fxcm.set.mu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.call","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"pubsub/sksstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2ca6ada5"},{"lock":"server/pubsubstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc3a78501"},{"lock":"server/pushstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2f47df0e"},{"lock":"server/rolestore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P93b262c2"},{"lock":"uafx/fxcm.Manager.sksStep","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pf0d58e5b"},{"lock":"uafx/fxcm.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pdb531b8c"},{"lock":"uafx/fxcm.set.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pdb531b8c"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P4cd45a08"},{"lock":"uafx/fxserver.Connections.call","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Peea98b04"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P43eef4fc"}],"possible_lock_count":29,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":113,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/callback.Executor).worker","(*internal/mqtt.Client).deliverLoop"],"application_api_count":469,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["UAFX connection manager verify loop","UAFX connection monitor","UAFX log store writer"],"possible_essential_worker_count":23},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":711,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
+    {"id":"uafx/fxstore/domain.go:457:17","file":"uafx/fxstore/domain.go","line":457,"function":"(*uafx/fxstore.Domain).load","call":"uafx/fxstore.Store.Load","reach":"direct","application_code":["uafx/fxstore.Store.Load"],"category":"persistence","workstream":6,"remediation":"move out of lock; staged persistence","move_out_of":["pubsub/sksstore.Store.mu","server/pubsubstore.Store.mu","server/pushstore.Store.mu","server/rolestore.Store.mu","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"pubsub/sksstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P71fa9ef2"},{"lock":"server/pubsubstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P71ca4f15"},{"lock":"server/pushstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pfa126249"},{"lock":"server/rolestore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6a947bb6"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc8a7b3e7"}],"goroutines":{"goroutine_root_count":3,"goroutine_root_examples":["(*uafx/fxcm.persistence).startSettle$1","(*uafx/fxserver.Connections).monitor","(*uafx/fxserver.logStore).run"],"application_api_count":13,"application_api_examples":["(*pubsub/sksstore.Store).Settle","(*pubsub/sksstore.Store).StorePushTargets"],"essential_workers":["UAFX connection monitor","UAFX log store writer"]},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":698,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
+    {"id":"uafx/fxstore/domain.go:565:26","file":"uafx/fxstore/domain.go","line":565,"function":"(*uafx/fxstore.Domain).confirmLocked","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":6,"remediation":"move out of lock; transport deadlines","move_out_of":["pubsub/sksstore.Store.mu","server/pubsubstore.Store.mu","server/pushstore.Store.mu","server/rolestore.Store.mu","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"pubsub/sksstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P71743067"},{"lock":"server/pubsubstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd1522062"},{"lock":"server/pushstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P0303cac6"},{"lock":"server/rolestore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P54750c0b"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P34679848"}],"goroutines":{"goroutine_root_count":3,"goroutine_root_examples":["(*uafx/fxcm.persistence).startSettle$1","(*uafx/fxserver.Connections).monitor","(*uafx/fxserver.logStore).run"],"application_api_count":13,"application_api_examples":["(*pubsub/sksstore.Store).Settle","(*pubsub/sksstore.Store).StorePushTargets"],"essential_workers":["UAFX connection monitor","UAFX log store writer"]},"cancellation":"none: reached through external code","panic":"unrecovered on 3 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":698,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
+    {"id":"uafx/fxstore/file.go:249:25","file":"uafx/fxstore/file.go","line":249,"function":"(*uafx/fxstore.FileStore).read","call":"io.ReadAll","via_external":["io.ReadAll"],"reach":"direct","application_code":["io.ReadCloser.Read"],"category":"transport","workstream":6,"remediation":"move out of lock; transport deadlines","move_out_of":["pubsub/sksstore.Store.mu","server/pubsubstore.Store.mu","server/pushstore.Store.mu","server/rolestore.Store.mu","uafx/fxcm.Manager.sksStep","uafx/fxcm.persistence.mu","uafx/fxcm.set.mu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.call","uafx/fxserver.persistence.mu","uafx/fxstore.FileStore.mu"],"locks_held":[{"lock":"pubsub/sksstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pe7bcd104"},{"lock":"server/pubsubstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P541c2ab0"},{"lock":"server/pushstore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P156d525b"},{"lock":"server/rolestore.Store.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Peae726af"},{"lock":"uafx/fxcm.Manager.sksStep","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P485c4072"},{"lock":"uafx/fxcm.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pef689448"},{"lock":"uafx/fxcm.set.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pef689448"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pf888e50b"},{"lock":"uafx/fxserver.Connections.call","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P951686f9"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P0c0c4bb1"},{"lock":"uafx/fxstore.FileStore.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6af0e092"}],"possible_lock_count":29,"possible_lock_examples":["filetransfer.resolver.mu","gds.PullClient.mu","monitor.Subscription.mu","opcua.Client.deliverMu"],"goroutines":{"goroutine_root_count":113,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/callback.Executor).worker","(*internal/mqtt.Client).deliverLoop"],"application_api_count":476,"application_api_examples":["uafx/fxstore.OpenDomain","(*filetransfer.Directory).CreateDirectory"],"essential_workers":["UAFX connection manager verify loop","UAFX connection monitor","UAFX log store writer"],"possible_essential_worker_count":23},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":724,"lock_cycle_api_examples":["(*uafx/fxstore.Domain).Apply","(*uafx/fxstore.Domain).Require","(*uafx/fxstore.Domain).Settle"]},"violates":["R1","R2"],"essential_worker_path":"dispatch","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go"},
     {"id":"uafx/fxstore/storetest/storetest.go:30:21","file":"uafx/fxstore/storetest/storetest.go","line":30,"function":"uafx/fxstore/storetest.Run$1","call":"func value t0 (uafx/fxstore/storetest.Open)","reach":"direct","application_code":["uafx/fxstore/storetest.Run param 1"],"category":"persistence","workstream":6,"remediation":"staged persistence","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["no caller in the analysed program: uafx/fxstore/storetest.Run$1"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"uafx/fxstore/storetest/storetest.go:32:16","file":"uafx/fxstore/storetest/storetest.go","line":32,"function":"uafx/fxstore/storetest.Run$1","call":"uafx/fxstore.Store.Close","reach":"direct","application_code":["uafx/fxstore.Store.Close"],"category":"persistence","workstream":6,"remediation":"staged persistence","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["no caller in the analysed program: uafx/fxstore/storetest.Run$1"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"uafx/fxstore/storetest/storetest.go:79:20","file":"uafx/fxstore/storetest/storetest.go","line":79,"function":"uafx/fxstore/storetest.init$4","call":"uafx/fxstore.Store.Load","reach":"direct","application_code":["uafx/fxstore.Store.Load"],"category":"persistence","workstream":6,"remediation":"staged persistence","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["no caller in the analysed program: uafx/fxstore/storetest.Run$1"],"application_api_count":0},"cancellation":"context.Context passed","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},

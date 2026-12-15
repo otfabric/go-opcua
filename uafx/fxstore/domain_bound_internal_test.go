@@ -34,9 +34,11 @@ func TestDomainConfirmsBounded(t *testing.T) {
 			t.Fatal("settled on a store that loses every write")
 		}
 	}
-	d.mu.Lock()
+	if err := d.lock(ctx); err != nil {
+		t.Fatal(err)
+	}
 	n := len(d.unresolved.confirms)
-	d.mu.Unlock()
+	d.unlock()
 	if n != maxConfirms {
 		t.Fatalf("confirmations kept = %d; want %d", n, maxConfirms)
 	}
