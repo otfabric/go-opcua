@@ -1389,13 +1389,15 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   SecurityTokenId the SKS may hand out before its next write, 64 after the
   last key of the group (`security.WithReservedTokenIDs`). A key change on
   time within it needs no write; one after it writes a new reservation first,
-  and hands out no key when the store refuses it. A restart starts after the
+  and hands out no key when the store refuses it (the current key is past its
+  KeyLifetime). A reservation starts after that of an earlier write whose
+  outcome is not known. A restart starts after the
   reservation, as many again (a store of v1.80.0 and before holds the last
   SecurityTokenId) and the KeyLifetimes elapsed, at least one: a clock set
   back over the restart repeats no SecurityTokenId. A group whose
-  SecurityTokenIds would pass a full cycle (more than 2³²−2 KeyLifetimes since
-  the last write) is not restored: `OpenKeyService` fails with
-  Bad_InvalidState.
+  SecurityTokenIds would pass a full cycle since the last write (the
+  reservation, the KeyLifetimes since and its keys) is not restored:
+  `OpenKeyService` fails with Bad_InvalidState.
 - Not stored: SecurityGroupFolders of AddSecurityGroupFolder that no
   SecurityGroup is in, the times of the last push and error of a push target,
   and the UserTokenPolicy fields that are not used (the store has no

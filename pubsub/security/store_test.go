@@ -232,7 +232,7 @@ func TestOpenKeyService(t *testing.T) {
 	fast := groups[0]
 	fast.Config.KeyLifetime = time.Millisecond
 	fast.Since = clk.Now()
-	clk.Advance(time.Duration(1<<32-1-64) * time.Millisecond)
+	clk.Advance(time.Duration(1<<32-1-64-3) * time.Millisecond) // and its 3 keys
 	_, err = OpenKeyService(ctx, &memStore{groups: []StoredGroup{fast}}, WithClock(clk.Now))
 	require.ErrorIs(t, err, ua.StatusBadInvalidState)
 	clk.Advance(-time.Millisecond)

@@ -113,8 +113,8 @@ func storeFailure(err error) error {
 //
 // It fails when st cannot be loaded or written, holds a SecurityGroup
 // AddSecurityGroup refuses, or one whose SecurityTokenIds would pass a full
-// cycle (more than 2³²−2 KeyLifetimes since it was written: an unsafe
-// state, Bad_InvalidState).
+// cycle since it was written (the reservation, the KeyLifetimes since and its
+// keys: an unsafe state, Bad_InvalidState).
 func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) (*KeyService, error) {
 	if st == nil {
 		return nil, errors.New("pubsub/security: OpenKeyService needs a store")
@@ -134,7 +134,7 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 		// before holds the last SecurityTokenId, after which rotation on
 		// time handed out ids without a write), and the KeyLifetimes since.
 		skip := ks.reserve + max(elapsed, 1)
-		if skip >= tokenIDs {
+		if skip+uint64(s.Config.MaxFutureKeyCount)+1 >= tokenIDs {
 			return nil, fmt.Errorf("pubsub/security: the stored SecurityGroup %q: its SecurityTokenIds would pass a full cycle: %w",
 				s.Config.SecurityGroupID, ua.StatusBadInvalidState)
 		}
@@ -159,9 +159,14 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 }
 
 // reservation is the reservation a write of g holds: the reserved number of
-// SecurityTokenIds after its last key.
+// SecurityTokenIds after its last key, or the reservation of an earlier
+// write of the group whose outcome is not known when that is later.
 func (ks *KeyService) reservation(g *sksGroup) uint32 {
-	return advanceTokenID(g.last(), ks.reserve)
+	r := advanceTokenID(g.last(), ks.reserve)
+	if a, ok := ks.attempted[g.cfg.SecurityGroupID]; ok && tokenDistance(r, a) < tokenIDs/2 {
+		return a
+	}
+	return r
 }
 
 // reservedLocked records that the store holds the reservations of groups.
@@ -260,7 +265,11 @@ func (ks *KeyService) putLocked(id string, g *sksGroup) error {
 // later release, replaces this with a write outside the lock.
 func (ks *KeyService) storeLocked(groups map[string]*sksGroup) error {
 	ks.behind = true
-	if err := ks.store.StoreSecurityGroups(context.Background(), ks.storedGroups(groups)); err != nil {
+	stored := ks.storedGroups(groups)
+	for _, s := range stored {
+		ks.attempted[s.Config.SecurityGroupID] = s.LastTokenID
+	}
+	if err := ks.store.StoreSecurityGroups(context.Background(), stored); err != nil {
 		return storeFailure(err)
 	}
 	ks.behind = false

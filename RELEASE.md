@@ -12,20 +12,23 @@
   ([design](docs/design/callback-isolation.md) §9.3).
   - `StoredGroup.LastTokenID` is the last SecurityTokenId the KeyService may
     hand out before its next write: the new `WithReservedTokenIDs` (default
-    `DefaultReservedTokenIDs`, 64) after the last key of the group. A key
-    change on time within it needs no write.
+    `DefaultReservedTokenIDs`, 64, at most `MaxReservedTokenIDs`) after the
+    last key of the group, or after the reservation of an earlier write
+    whose outcome is not known. A key change on time within it needs no
+    write.
   - A key change on time that would hand out a key after the reservation
     writes a new one first. When the store refuses it, the keys do not
-    change and `GetSecurityKeys` fails (fail closed); it was handed out
-    without a write.
+    change and `GetSecurityKeys` fails (fail closed): the current key is past
+    its KeyLifetime, which a refused write does not extend. Before, such
+    keys were handed out without a write.
   - A restart starts after the reservation, as many again (a store of
     v1.80.0 and before holds the last SecurityTokenId, after which rotation
     on time handed out ids without a write) and the KeyLifetimes elapsed, at
     least one. A clock set back over the restart repeats no SecurityTokenId;
     it could repeat those of the rotations since the last write.
-  - A stored group whose SecurityTokenIds would pass a full cycle (more than
-    2³²−2 KeyLifetimes since the last write) fails `OpenKeyService` with
-    Bad_InvalidState instead of wrapping silently.
+  - A stored group whose SecurityTokenIds would pass a full cycle since the
+    last write (the reservation, the KeyLifetimes since and its keys) fails
+    `OpenKeyService` with Bad_InvalidState instead of wrapping silently.
   - A store of this release opened by v1.82.0 or before starts after the
     reservation as well: the record format is unchanged.
 
@@ -33,7 +36,8 @@
 
 ### Tests
 
-- `TestKeyService_Reservation`, `TestTokenDistance` (`pubsub/security`).
+- `TestKeyService_Reservation`, `TestKeyService_ReservationFailures`,
+  `TestReservedTokenIDsOption`, `TestTokenDistance` (`pubsub/security`).
 - `TestOpenKeyService` and `TestSKS_Store` (`server`) expect the
   SecurityTokenIds after the reservation; `TestOpenKeyService` refuses a
   group whose ids would pass a full cycle.

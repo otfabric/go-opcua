@@ -1490,8 +1490,12 @@ persisted `LastTokenID` is the reservation, and every open advances by W on
 top of the elapsed lifetimes, which covers a v1.53.0 store (its
 `LastTokenID` is the last id) and costs W ids per restart. The record
 format stays, so an older binary reads the store and starts above the
-reservation. The tombstones, the staged writes of §9.2 and the withdrawal of
-keys follow.
+reservation. A write whose outcome is not known leaves its reservation as the
+floor of the next (`KeyService.attempted`). The full-cycle refusal counts the
+reservation, the elapsed lifetimes and the group's own keys. When a
+reservation write fails, no key is served, the current one included: it is
+past its lifetime, which a fence never extends. The tombstones, the staged
+writes of §9.2 and the withdrawal of keys follow.
 
 **Token id progression (OPC 10000-14 §8.3.2).** The SecurityTokenId
 starts at 1 and increments by 1 each time the KeyLifetime elapses, even

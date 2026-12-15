@@ -159,6 +159,10 @@ type KeyService struct {
 	limits     Limits
 	refused    atomic.Uint64 // refusals at limits, see LimitRefusals
 	reserve    uint64        // WithReservedTokenIDs
+	// attempted is the latest reservation of a write of a SecurityGroup,
+	// by id, whatever its outcome: a later one starts after it, also when
+	// the write may have been made.
+	attempted map[string]uint32
 
 	mu        sync.Mutex
 	store     SecurityGroupStore // nil: the groups are in memory
@@ -206,6 +210,7 @@ func NewKeyService(opts ...Option) *KeyService {
 		limits: Limits{SecurityGroups: o.maxGroups, KeyBytes: o.maxKeyBytes, SecurityGroupFolders: o.maxFolders,
 			PushTargets: o.maxTargets, PushTargetFolders: o.maxTFolders},
 		groups:    make(map[string]*sksGroup),
+		attempted: make(map[string]uint32),
 		listeners: make(map[int]func(GroupEvent)),
 		rekeyed:   make(map[int]func(string)),
 	}
@@ -709,7 +714,9 @@ func (ks *KeyService) KeySource(securityGroupID string) (KeySource, error) {
 // new key is generated at the end and the past keys are cut to
 // MaxPastKeyCount. A group of the KeyService with a store hands out no key
 // after its reservation: the store holds a new one first, or the keys do not
-// change and the error is returned (fail closed).
+// change and the error is returned (fail closed). The keys as they were are
+// not handed out either: the current one is past its KeyLifetime, which a
+// refused write does not extend.
 func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time) error {
 	n := *g
 	if err := ks.rotateLocked(&n, now); err != nil {

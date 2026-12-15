@@ -83,10 +83,15 @@ const DefaultReservedTokenIDs = 64
 // WithReservedTokenIDs sets how many SecurityTokenIds after the last key of
 // a SecurityGroup a KeyService of OpenKeyService reserves in its store: the
 // key changes on time within them need no write, and a restart starts after
-// them (Part 14 §8.3.2). Values below 1 select DefaultReservedTokenIDs.
+// them (Part 14 §8.3.2). Values below 1 select DefaultReservedTokenIDs;
+// values above MaxReservedTokenIDs select that.
 func WithReservedTokenIDs(n int) Option {
-	return func(o *options) { o.reserve = n }
+	return func(o *options) { o.reserve = min(n, MaxReservedTokenIDs) }
 }
+
+// MaxReservedTokenIDs is the most SecurityTokenIds WithReservedTokenIDs
+// reserves.
+const MaxReservedTokenIDs = 1 << 20
 
 // WithClock sets the clock of the key rotation (tests use a fake clock).
 func WithClock(now func() time.Time) Option {
