@@ -40,6 +40,9 @@
 
 ### Tests
 
+- `TestChaosRuntimeChurn` (`chaos/pubsub`) accepts Bad_UserAccessDenied for
+  a read of a component whose Node was replaced while the read was decided,
+  as it does for a Method call.
 - `TestKeyService_Tombstone`, `TestOpenKeyService_Tombstones`,
   `TestKeysHeld`, `TestUpdateConfiguration_UndoAfterTombstone`,
   `TestUpdateConfiguration_RollbackTombstones`, `TestRemovalsBounded`,

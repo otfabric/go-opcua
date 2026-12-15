@@ -382,8 +382,10 @@ func (c *churn) remoteWorker(rng *rand.Rand, cl *opcua.Client, w int, stop <-cha
 			c.check(op, re.Status)
 		case err != nil && !c.closed.Load():
 			// A component removed by another worker between the
-			// browse and the call.
-			if errors.Is(err, ua.StatusBadNotFound) || errors.Is(err, ua.StatusBadNodeIDUnknown) {
+			// browse and the call, or whose Node was replaced while the
+			// read was decided (refused, not decided again, v1.62.0).
+			if errors.Is(err, ua.StatusBadNotFound) || errors.Is(err, ua.StatusBadNodeIDUnknown) ||
+				errors.Is(err, ua.StatusBadUserAccessDenied) {
 				c.check(op, nil)
 				continue
 			}
