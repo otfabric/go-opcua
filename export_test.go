@@ -271,6 +271,14 @@ func (c *Client) TestingDistrust() {
 	c.cfg.certValidator.trustedCerts, c.cfg.certValidator.trustedCertsList = nil, nil
 }
 
+// TestingHoldActivation holds the activation gate of the session as an
+// activation in progress does, until release is called.
+func (c *Client) TestingHoldActivation() (release func()) {
+	s := c.Session()
+	_ = s.activation.acquire(context.Background())
+	return s.activation.release
+}
+
 // TestingBeforeRegister runs f when a recreated subscription is about to be
 // registered.
 func (c *Client) TestingBeforeRegister(f func()) {

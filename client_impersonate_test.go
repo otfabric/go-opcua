@@ -576,6 +576,13 @@ func TestImpersonateEphemeralKey(t *testing.T) {
 	ts.set(func() { ts.err = nil })
 	// The activation for the key has a secret itself.
 	require.ErrorContains(t, alice(), "no ephemeral key for the new identity")
+	// An activation in progress, which brings the next key, is waited for
+	// as long as the context allows.
+	release := c.TestingHoldActivation()
+	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	require.ErrorIs(t, c.Impersonate(short, opcua.AuthUsername("alice", "secret-alice")), context.DeadlineExceeded)
+	cancel()
+	release()
 	got, _, count := seen.last()
 	require.Equal(t, "UserTokenTypeIssuedToken ", got)
 	require.Equal(t, n, count)

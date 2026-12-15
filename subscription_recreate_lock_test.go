@@ -126,6 +126,16 @@ func TestRecreateWithoutSubMux(t *testing.T) {
 	res, err := c.SetPublishingMode(ctx, false, sub4.SubscriptionID)
 	require.NoError(t, err)
 	require.Equal(t, []ua.StatusCode{ua.StatusOK}, res.Results, "the server has the recreated subscription")
+	// The mode cannot be set (the recreation is given up meanwhile): the
+	// recreated subscription stays registered.
+	mctx, mcancel := context.WithCancel(ctx)
+	c.TestingBeforeRegister(func() {
+		sub4.TestingSetPublishingEnabled(true)
+		mcancel()
+	})
+	require.NoError(t, c.TestingRecreateSubscription(mctx, sub4.SubscriptionID))
+	c.TestingBeforeRegister(nil)
+	require.Contains(t, c.SubscriptionIDs(), sub4.SubscriptionID)
 	require.NoError(t, sub4.Cancel(ctx))
 
 	// Cancelled while it is recreated, and the recreation fails: it is not
