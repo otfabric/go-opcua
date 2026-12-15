@@ -215,8 +215,8 @@ func (s goexitSource) ReadPublishedData(ctx context.Context, items []*ua.Publish
 	return s.MemoryDataSource.ReadPublishedData(ctx, items)
 }
 
-// A DataSource that ends the goroutine of its writer group: the group is in
-// Error and publishes again after the RetryInterval.
+// A DataSource that ends its goroutine (it reads on one of its own): the
+// fields of that cycle are Bad, the group goes on publishing.
 func TestDataSourceGoexit(t *testing.T) {
 	t.Parallel()
 	url := memURL(t)
@@ -231,10 +231,16 @@ func TestDataSourceGoexit(t *testing.T) {
 	pub := start(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds},
 		AttachWriterGroups(memConnection("pub", url, uint16(7)), WriterGroup("wg", 10, 10*time.Millisecond, DataSetWriter("w", 20, "pds")))),
 		WithDataSource(goexitSource{MemoryDataSource: ds, fail: failGoexit.once()}), WithEventHandler(pubEvents.event))
-	require.Eventually(t, func() bool { return exitEvent(pubEvents.events(), "wg") }, 5*time.Second, time.Millisecond)
-	require.Equal(t, uint64(1), counters(t, pub).CallbackExits)
-	waitState(t, pub, wgID(t, pub), ua.PubSubStateOperational)
-	require.Eventually(t, func() bool { return len(rec.dataSets()) > 0 }, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return counters(t, pub).CallbackExits == 1 }, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool {
+		for _, d := range rec.dataSets() {
+			if d.Fields[0].Value.Status == ua.StatusOK {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, time.Millisecond)
+	require.False(t, exitEvent(pubEvents.events(), "wg"))
 }
 
 // A hook of the transport configuration that ends the goroutine of its

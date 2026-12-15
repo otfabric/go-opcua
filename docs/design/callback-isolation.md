@@ -110,7 +110,10 @@ lane per reader (`pubsub/delivery.go`), with the number dropped before a
 DataSet in `ReceivedDataSet.Gap` (the gap marker of events). v1.80.0 calls the
 `TargetWriter` on a write lane per reader with a deadline
 (`pubsub/target_lane.go`): a late or saturated write fails explicitly, and
-none overtakes one still running for its reader.
+none overtakes one still running for its reader. v1.81.0 reads the
+`DataSource` before the cycle takes `pubMu`, on a goroutine of its own with a
+deadline (`pubsub/source.go`): a late read gives Bad fields, as a failing
+source did.
 The rest of WS4b (application NameSpaces in the modules of the server, the
 server's own serial modules, data providers and Close), the rest of WS5 and
 workstreams 6b to 8 are not implemented yet.

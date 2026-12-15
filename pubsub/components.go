@@ -147,6 +147,9 @@ func (c *connection) config() *ua.PubSubConnectionDataType {
 type writerGroup struct {
 	base
 	conn *connection
+	// sourceBusy tells that a read of the DataSource for the group runs;
+	// sourceLate that the last one did not return in time (readSource).
+	sourceBusy, sourceLate bool
 	// exited holds the group in Error after application code ended its
 	// goroutine, until the RetryInterval passed (exit.go).
 	exited   bool

@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.81.0
+
+| Change | What to do |
+|---|---|
+| pubsub: the DataSource is read on a goroutine of its own with a deadline (`WithDataSourceTimeout`, 10 s): a read that does not return in time, or that a cycle finds still running, gives Bad fields (`Counters.DataSourceTimeouts`); one that ends its goroutine no longer puts its writer group in Error | A DataSource that may take longer than 10 s sets `WithDataSourceTimeout`; it returns when its context ends |
+
 ## To v1.80.0
 
 | Change | What to do |

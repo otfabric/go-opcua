@@ -185,7 +185,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `uafx/fxserver.Connections.mu` | uafx/fxserver/txn.go:132 locked in (*uafx/fxserver.Connections).followMoved | 5 | 4 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:397 locked in (*gds/gdsserver.GDS).finishRequest | 4 | 6 |
 | `monitor.Subscription.mu` | monitor/subscription.go:374 locked in (*monitor.Subscription).AddMonitorItems | 4 | 4 5 7 |
-| `pubsub.PubSub.mu` | pubsub/publisher.go:258 locked in (*pubsub.PubSub).publishLayout | 4 | 4 5 7 |
+| `pubsub.PubSub.mu` | pubsub/publisher.go:266 locked in (*pubsub.PubSub).publishLayout | 4 | 4 5 7 |
 | `server.RoleSet.opMu` | server/roleset.go:1078 locked in (*server.RoleSet).removeRole$1 | 4 | 4 |
 | `server.groupState.evalMu` | server/alarms_groups.go:203 locked in (*server.Server).RemoveAlarmGroup | 4 | 4 |
 | `server.pubsubState.mu` | server/pubsub_credentials_push.go:465 locked in (*server.pubsubModel).deleteCredential | 4 | 4 |

@@ -84,6 +84,12 @@ const (
 Default content masks, used when a group or writer has no message settings.
 
 ```go
+const DefaultDataSourceTimeout = 10 * time.Second
+```
+
+DefaultDataSourceTimeout is how long a read of the DataSource may take without [WithDataSourceTimeout](#func-withdatasourcetimeout).
+
+```go
 const DefaultJSONDecompressionLimit = 16 << 20
 ```
 
@@ -135,7 +141,7 @@ ErrActionTimeout is wrapped by the error of a call that got no Done response wit
 var ErrCallbackExited = errors.New("pubsub: application code ended a goroutine of the runtime (runtime.Goexit)")
 ```
 
-ErrCallbackExited is the error ([Status.LastError](#func-status-lasterror), [Event.Err](#func-event-err)) of a connection or a writer group whose goroutine application code ended with runtime.Goexit, which recover does not see: an event handler, a DataSource, a KeySource, a transport or a hook of the options. The component is in Error for the RetryInterval ([WithRetryInterval](#func-withretryinterval)) and then starts again, with a new transport; what it held (pending Action responses, chunks being reassembled) is dropped. Counters.CallbackExits counts these ends.
+ErrCallbackExited is the error ([Status.LastError](#func-status-lasterror), [Event.Err](#func-event-err)) of a connection or a writer group whose goroutine application code ended with runtime.Goexit, which recover does not see: an event handler, a KeySource, a transport or a hook of the options. The component is in Error for the RetryInterval ([WithRetryInterval](#func-withretryinterval)) and then starts again, with a new transport; what it held (pending Action responses, chunks being reassembled) is dropped. Counters.CallbackExits counts these ends.
 
 ```go
 var ErrClosed = errors.New("pubsub: runtime closed")
@@ -833,6 +839,10 @@ type Counters struct {
 	// DataSetHandlers because those of their reader fell too far behind
 	// (WithDataSetHandler).
 	DataSetsDropped uint64
+	// DataSourceTimeouts counts reads of the DataSource that did not return
+	// within WithDataSourceTimeout, and publish cycles that found one still
+	// running: their fields are Bad or have their SubstituteValues.
+	DataSourceTimeouts uint64
 	// StateChanges counts state transitions.
 	StateChanges uint64
 	// Panics counts panics the runtime recovered from: in an application
@@ -933,6 +943,8 @@ type DataSource interface {
 DataSource reads the values of PublishedDataItems for the publisher.
 
 ReadPublishedData returns one DataValue per variable, in order. It honours the AttributeId and the IndexRange of the PublishedVariableDataType; the runtime applies the SubstituteValue to Bad values itself. A missing value is reported with a Bad status, not by leaving the slot nil.
+
+It is called on a goroutine of its own, before the publish cycle takes its lock, one read at a time per writer group, with a deadline ([WithDataSourceTimeout](#func-withdatasourcetimeout)): a read that does not return in time, or that a cycle finds still running, yields Bad fields (BadNoData, or their SubstituteValues), counted in Counters.DataSourceTimeouts. One that panics or ends its goroutine yields Bad fields for its cycle.
 
 ### type DataSourceFunc
 
@@ -1529,6 +1541,14 @@ func WithDataSource(ds DataSource) Option
 ```
 
 WithDataSource sets the source of the values of PublishedDataItems.
+
+#### func WithDataSourceTimeout
+
+```go
+func WithDataSourceTimeout(d time.Duration) Option
+```
+
+WithDataSourceTimeout sets how long a read of the DataSource may take: its context ends then, and the fields of the read are Bad (BadNoData) or have their SubstituteValues. Until a late read returns, the cycles of its writer group do not read again and their fields are Bad as well; Close waits for it. 0 is DefaultDataSourceTimeout.
 
 #### func WithDataTypeEncodings
 

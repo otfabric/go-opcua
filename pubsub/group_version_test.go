@@ -741,12 +741,19 @@ func TestPublishLayoutEnds(t *testing.T) {
 	p.unlock()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	require.True(t, p.publishLayout(ctx, g, gen, 0), "another cycle runs")
+	require.True(t, g.seqs.pubMu.lock(t.Context()))
+	require.True(t, p.publishLayout(ctx, g, gen, 0, nil), "another cycle runs")
+	g.seqs.pubMu.unlock()
+	// The cycle that reads the DataSource does not hold pubMu; it ends
+	// without sending when it finds the group gone.
 	require.NoError(t, p.RemoveWriterGroup(id))
 	close(src.may)
-	require.True(t, g.seqs.pubMu.lock(t.Context()))
-	g.seqs.pubMu.unlock()
-	require.Empty(t, bus.sentTo(url), "the group is gone")
+	require.Eventually(t, func() bool {
+		p.lock()
+		defer p.unlock()
+		return !g.sourceBusy
+	}, 5*time.Second, time.Millisecond)
+	require.Never(t, func() bool { return len(bus.sentTo(url)) > 0 }, 50*time.Millisecond, time.Millisecond, "the group is gone")
 
 	c := p.BeginChange()
 	defer c.End(true)
@@ -757,7 +764,7 @@ func TestPublishLayoutEnds(t *testing.T) {
 	g = p.comps[id].(*writerGroup)
 	gen = g.gen
 	p.unlock()
-	require.False(t, p.publishLayout(t.Context(), g, gen, 0))
+	require.False(t, p.publishLayout(t.Context(), g, gen, 0, nil))
 	p.publishCycle(ctx, g, gen, 0)
 	require.Empty(t, bus.sentTo(url))
 }

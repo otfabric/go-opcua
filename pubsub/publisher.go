@@ -158,15 +158,16 @@ func (p *PubSub) publishCycle(ctx context.Context, g *writerGroup, gen uint64, b
 			// The PublishingInterval of begin may be over.
 			return
 		}
-		if p.publishLayout(ctx, g, gen, begin) {
+		if p.publishLayout(ctx, g, gen, begin, p.presample(ctx, g, gen)) {
 			return
 		}
 	}
 }
 
-// publishLayout is publishCycle for the layout the group has. It returns false
-// if that changed before the messages were built.
-func (p *PubSub) publishLayout(ctx context.Context, g *writerGroup, gen uint64, begin int64) bool {
+// publishLayout is publishCycle for the layout the group has, with the values
+// read before (presample). It returns false if that changed before the
+// messages were built, or since the values were read.
+func (p *PubSub) publishLayout(ctx context.Context, g *writerGroup, gen uint64, begin int64, pre map[*dataSetWriter]sampled) bool {
 	if !g.seqs.pubMu.lock(ctx) {
 		return true
 	}
@@ -193,6 +194,13 @@ func (p *PubSub) publishLayout(ctx context.Context, g *writerGroup, gen uint64, 
 	}
 	if g.held {
 		return false
+	}
+	for _, w := range g.writers {
+		if it := sampledItems(w); it != nil {
+			if s, ok := pre[w]; !ok || !sameItems(s.items, it) {
+				return false
+			}
+		}
 	}
 	version := g.version()
 	tc := groupTC(g)
@@ -246,7 +254,7 @@ func (p *PubSub) publishLayout(ctx context.Context, g *writerGroup, gen uint64, 
 	values := make([][]*ua.DataValue, len(plan))
 	for i, e := range plan {
 		if len(e.items) > 0 {
-			values[i] = p.sample(ctx, e.items)
+			values[i] = pre[e.w].vals
 		}
 	}
 
@@ -411,11 +419,10 @@ func (p *PubSub) groupKeys(g *writerGroup, gen uint64) (ks security.KeySource, m
 
 // sample reads the values of published variables and applies their
 // SubstituteValues.
-func (p *PubSub) sample(ctx context.Context, items []*ua.PublishedVariableDataType) []*ua.DataValue {
+func (p *PubSub) sample(ctx context.Context, g *writerGroup, items []*ua.PublishedVariableDataType) []*ua.DataValue {
 	var vals []*ua.DataValue
-	if ds := p.opts.dataSource; ds != nil {
-		// A panicking DataSource yields no values: the fields are Bad.
-		p.protect("DataSource", func() { vals = ds.ReadPublishedData(ctx, items) })
+	if p.opts.dataSource != nil {
+		vals = p.readSource(ctx, g, items)
 	}
 	out := make([]*ua.DataValue, len(items))
 	now := time.Now()

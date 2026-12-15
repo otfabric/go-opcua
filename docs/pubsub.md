@@ -73,6 +73,13 @@ _ = values.Set(counter, uint32(42)) // published with the next interval
 ```
 
 `DataSource` is an interface; implement it to publish values from anywhere.
+It is read on a goroutine of its own, before the publish cycle takes its lock,
+one read at a time per writer group, with a deadline
+(`WithDataSourceTimeout`, 10 s by default). A read that does not return in
+time, or that a cycle finds still running, gives that cycle Bad fields
+(BadNoData, or their SubstituteValues), counted in
+`Counters.DataSourceTimeouts` and reported once by a warning until a read
+returns in time.
 A connection with WriterGroups and no PublisherId (nil) has the default one of the
 runtime, as "the default PublisherId is used if it is not assigned by a configuration
 tool" (§6.2.7.1): `ps.DefaultPublisherID(profile)`, a UInt64, or a String for the
@@ -614,7 +621,9 @@ goroutine it ended goes to Error with `pubsub.ErrCallbackExited` and starts
 again after its RetryInterval, with a new transport; the callbacks queued after
 it still run. A DataSetHandler runs on the delivery lane of its reader: one
 that ends that goroutine skips the other handlers of its DataSet, and the lane
-goes on with the next DataSet; the connection keeps running.
+goes on with the next DataSet; the connection keeps running. A TargetWriter
+and a DataSource run on goroutines of their own as well: one that ends its
+goroutine fails the writes of its call, or gives its cycle Bad fields.
 
 The DataSetHandlers of a reader run on a goroutine of the reader, in the order
 of its DataSets, those of different readers concurrently. At most 256 DataSets,
