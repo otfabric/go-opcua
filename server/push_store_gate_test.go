@@ -81,3 +81,57 @@ func TestPushStoreWithoutLock(t *testing.T) {
 	require.Equal(t, [][]byte{p.ClientCert, p.StrangerCert}, s.TrustList().TrustedCertificates)
 	require.Len(t, st.stored(), 1)
 }
+
+// TestPushStoreBusyKeepsTransaction: with ApplyImmediately, a DeleteCertificate
+// of the session whose change is being written is refused with
+// Bad_ServerTooBusy and leaves that change's transaction alone.
+func TestPushStoreBusyKeepsTransaction(t *testing.T) {
+	p := pushPKI(t)
+	st := &heldBatchStore{hold: make(chan struct{}, 1), entered: make(chan struct{}, 1), proceed: make(chan struct{})}
+	s := newPushServer(t, PushManagement{Store: st, ApplyImmediately: true})
+	ctx, _ := adminCtx(s)
+
+	st.hold <- struct{}{}
+	done := make(chan ua.StatusCode, 1)
+	go func() {
+		_, sc := tlCall(t, s, ctx, mAdd, p.StrangerCert, true)
+		done <- sc
+	}()
+	<-st.entered
+	_, sc := pushCall(t, s, ctx, scObj, mDelete, defaultGroup, rsaType)
+	require.Equal(t, ua.StatusBadServerTooBusy, sc)
+	s.push.mu.Lock()
+	tx := s.push.tx
+	s.push.mu.Unlock()
+	require.NotNil(t, tx)
+
+	close(st.proceed)
+	require.Equal(t, ua.StatusOK, <-done)
+	require.Equal(t, ua.StatusOK, s.push.diagnostics().result)
+	require.Equal(t, [][]byte{p.ClientCert, p.StrangerCert}, s.TrustList().TrustedCertificates)
+}
+
+// TestPushCloseAndUpdateBusy: CloseAndUpdate while a change is written is
+// refused with Bad_ServerTooBusy and leaves the handle open, so that the
+// client can call again.
+func TestPushCloseAndUpdateBusy(t *testing.T) {
+	s := newPushServer(t, PushManagement{})
+	ctx, _ := adminCtx(s)
+	out, sc := tlCall(t, s, ctx, mOpen, byte(0x06))
+	require.Equal(t, ua.StatusOK, sc)
+	h := out[0].Value().(uint32)
+	g := s.push.groups[groupApplication]
+
+	s.push.mu.Lock()
+	s.push.writing = true
+	s.push.mu.Unlock()
+	_, sc = tlCall(t, s, ctx, mCloseUpd, h)
+	require.Equal(t, ua.StatusBadServerTooBusy, sc)
+	require.Equal(t, 1, g.file.OpenCount())
+
+	s.push.mu.Lock()
+	s.push.writing = false
+	s.push.mu.Unlock()
+	_, sc = tlCall(t, s, ctx, mClose, h)
+	require.Equal(t, ua.StatusOK, sc)
+}

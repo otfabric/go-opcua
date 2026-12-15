@@ -16,7 +16,7 @@
     (ApplyChanges, CancelChanges, UpdateCertificate,
     CreateSelfSignedCertificate, DeleteCertificate, ResetToServerDefaults,
     CreateSigningRequest with a new key), AddCertificate, RemoveCertificate,
-    Open for writing and CloseAndUpdate of a TrustList, and
+    Open for writing (Open for reading goes on) and CloseAndUpdate of a TrustList, which keeps its handle open, and
     `Server.SetGroupTrustList`. Before, they waited for the write without
     bound, and a Store that called them deadlocked.
   - The end of the session whose transaction is being written leaves the

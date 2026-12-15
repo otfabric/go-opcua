@@ -189,6 +189,12 @@ func (m *pushManager) fileCloseAndUpdate(ctx context.Context, c *MethodCaller, g
 	// what it wrote. It is closed without m.mu, counted in opening as an
 	// open handle until the change is made.
 	m.mu.Lock()
+	// While a change is written the handle stays open: the client may
+	// call again. One that starts after this check closes it.
+	if sc := m.busyLocked(); sc != ua.StatusOK {
+		m.unlock()
+		return nil, sc
+	}
 	g.opening++
 	m.unlock()
 	b, sc := g.file.CloseAndTake(ctx, in.FileHandle, nil)

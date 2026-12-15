@@ -1110,8 +1110,9 @@ func (m *pushManager) recheckLocked(trust map[groupKind]*trustList) {
 	}
 }
 
-// unlock releases mu and then runs the work a change left for after it.
-// Only the holder of mu queues work, so the work is that of the caller.
+// unlock releases mu and then runs the work queued for after it: that of
+// the caller, and while the Store ran without mu (storeLocked) that of
+// another holder, which runs it then.
 func (m *pushManager) unlock() {
 	after := m.after
 	m.after = nil
