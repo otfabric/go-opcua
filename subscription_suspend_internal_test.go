@@ -29,6 +29,7 @@ type modeCall struct {
 type modeServer struct {
 	c      *Client
 	sub    *Subscription
+	ch     chan *PublishNotificationData
 	mu     sync.Mutex
 	calls  []modeCall
 	result ua.StatusCode
@@ -59,7 +60,8 @@ func newModeServer(t *testing.T) *modeServer {
 		m.events = append(m.events, ev)
 		m.mu.Unlock()
 	}))
-	m.sub = &Subscription{SubscriptionID: 5, c: m.c, Notifs: make(chan *PublishNotificationData), cancelled: make(chan struct{}),
+	m.ch = make(chan *PublishNotificationData)
+	m.sub = &Subscription{SubscriptionID: 5, c: m.c, Notifs: m.ch, cancelled: make(chan struct{}),
 		items: map[uint32]*monitoredItem{}, params: &SubscriptionParameters{}, appliedID: 5, appliedEnabled: true}
 	m.sub.delivery = newDeliveryQueue(m.sub, DeliveryBlock, 6, 2)
 	return m
@@ -207,4 +209,23 @@ func TestSendPublishingModeResults(t *testing.T) {
 	})
 	sub := &Subscription{c: c}
 	require.ErrorIs(t, sub.sendPublishingMode(1, false), ua.StatusBadUnexpectedError)
+	offline := &Subscription{c: newNotifyTestClient(t)}
+	require.Error(t, offline.sendPublishingMode(1, false), "not connected")
+}
+
+// The goroutine of the queue enables the publishing again, and reports it,
+// once it has handed enough notifications to the channel.
+func TestDeliveryResumesOnItsGoroutine(t *testing.T) {
+	t.Parallel()
+	m := newModeServer(t)
+	m.c.startDelivery(m.sub.delivery)
+	// Whether or not the goroutine took the first one already, 5 are
+	// queued at least once.
+	m.push(6)
+	for range 6 {
+		<-m.ch
+	}
+	m.waitCalls(t, modeCall{5, false}, modeCall{5, true})
+	require.Equal(t, []DeliveryState{DeliverySuspended, DeliveryActive}, m.states())
+	require.Equal(t, uint64(6), m.sub.DeliveryStats().Delivered)
 }

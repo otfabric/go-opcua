@@ -151,10 +151,12 @@ func TestNotifySubscription_NilAndInvalid(t *testing.T) {
 	require.ErrorIs(t, msg.Error, errors.ErrEmptyResponse)
 
 	c.notifySubscription(sub, &ua.NotificationMessage{
-		NotificationData: []*ua.ExtensionObject{nil},
+		NotificationData: []*ua.ExtensionObject{nil, {}},
 	})
 	msg = <-ch
 	require.ErrorIs(t, msg.Error, errors.ErrEmptyResponse)
+	msg = <-ch
+	require.ErrorIs(t, msg.Error, errors.ErrEmptyResponse, "an ExtensionObject without a value")
 
 	c.notifySubscription(sub, &ua.NotificationMessage{
 		NotificationData: []*ua.ExtensionObject{
