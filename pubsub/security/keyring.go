@@ -61,12 +61,13 @@ type options struct {
 	maxTargets  int
 	maxTFolders int // push target folders
 	reserve     int // WithReservedTokenIDs
+	storeWait   time.Duration
 }
 
 func buildOptions(opts []Option) options {
 	o := options{now: time.Now, maxPastKeys: DefaultMaxPastKeys, maxGroups: DefaultMaxSecurityGroups, maxKeyBytes: DefaultMaxKeyBytes,
 		maxFolders: DefaultMaxSecurityGroupFolders, maxTargets: DefaultMaxPushTargets, maxTFolders: DefaultMaxPushTargetFolders,
-		reserve: DefaultReservedTokenIDs}
+		reserve: DefaultReservedTokenIDs, storeWait: DefaultStoreWait}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&o)
@@ -92,6 +93,24 @@ func WithReservedTokenIDs(n int) Option {
 // MaxReservedTokenIDs is the most SecurityTokenIds WithReservedTokenIDs
 // reserves.
 const MaxReservedTokenIDs = 1 << 20
+
+// DefaultStoreWait is how long a change of a KeyService waits by default for
+// the write of a store that another change makes (WithStoreWait).
+const DefaultStoreWait = 10 * time.Second
+
+// WithStoreWait sets how long a change of the SecurityGroups or push targets
+// waits for the write of a store another change makes before it fails with
+// ErrStoreBusy (default DefaultStoreWait); d <= 0 is the default. The writes
+// are made one at a time, without the locks of the KeyService: the store
+// may call the KeyService, whose changes then fail with ErrStoreBusy.
+func WithStoreWait(d time.Duration) Option {
+	return func(o *options) {
+		if d <= 0 {
+			d = DefaultStoreWait
+		}
+		o.storeWait = d
+	}
+}
 
 // WithClock sets the clock of the key rotation (tests use a fake clock).
 func WithClock(now func() time.Time) Option {

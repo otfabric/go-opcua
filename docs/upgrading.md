@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.85.0
+
+| Change | What to do |
+|---|---|
+| pubsub/security: the KeyService writes its `SecurityGroupStore` without its lock, one change at a time; a change waits at most `WithStoreWait` (default 10 s) for another's write and then fails with `ErrStoreBusy` (Bad_ServerTooBusy), as does a change the store makes; `GetSecurityKeys` and a `KeySource` fail with `ErrStoreBusy` instead of writing when a key change on time needs a new reservation (written in the background) or the group's change is being written past its KeyLifetime | Repeat a change that fails with `ErrStoreBusy`. A store may now read the KeyService (`GetSecurityKeys`, `SecurityGroups`) while it writes |
+
 ## To v1.84.0
 
 | Change | What to do |

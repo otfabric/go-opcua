@@ -1,5 +1,53 @@
 # go-opcua Releases
 
+## v1.85.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.84.0
+
+### Breaking
+
+- pubsub/security: the KeyService writes its `SecurityGroupStore` outside its
+  lock, the third part of WS6a ([design](docs/design/callback-isolation.md)
+  §9.2, §9.3).
+  - The domain is the collection of SecurityGroups. One change at a time
+    writes it, holding a gate rather than the lock, and every write is of the
+    newest state, so no write undoes a later one. Keys, SecurityGroups and
+    `KeySource`s are served while the store runs. A store that does not
+    return keeps the gate: no timeout releases it.
+  - A change waits at most the new `WithStoreWait` (`DefaultStoreWait`,
+    10 s) for the write of another, then fails with the new `ErrStoreBusy`
+    (Bad_ServerTooBusy) and changes nothing. A change the store makes while
+    it writes fails the same way instead of deadlocking.
+  - A SecurityGroup whose change is being written does not rotate. Its
+    current key is served within its KeyLifetime, and `ErrStoreBusy` is
+    returned after it until the write returns: a fence never extends a
+    lifetime.
+  - A key change on time no longer writes the store in `GetSecurityKeys`
+    or a `KeySource`. Past half of the reservation, a write of a new one
+    starts in the background. A key change that needs a SecurityTokenId
+    after the reservation starts one as well (at most one a second) and
+    fails with `ErrStoreBusy` until it is written; before, it wrote in the
+    caller, under the lock.
+  - `KeyPusher.ConnectSecurityGroup`, when the store may not hold the
+    SecurityGroups, fails with `ErrStoreBusy` instead of waiting for the
+    write of another change.
+  - The `PushTargetStore` of a KeyPusher is still called with its lock held
+    (a later part of WS6a). `UpdateConfiguration` releases the lock of its
+    KeyPusher while the SecurityGroups are written.
+
+  See [upgrading](docs/upgrading.md#to-v1850).
+
+### Tests
+
+- `TestKeyService_WriteWithoutLock`, `TestKeyService_FrozenDuringWrite`,
+  `TestKeyService_ConnectWhileWriting`, `TestKeyService_GateEdges`,
+  `TestWithStoreWait` (`pubsub/security`).
+- `TestKeyService_Reservation` and `TestKeyService_ReservationFailures`
+  follow the reservation written in the background.
+
+---
+
 ## v1.84.0
 
 **Date:** 2026-12-15

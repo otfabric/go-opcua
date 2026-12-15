@@ -78,6 +78,12 @@ const DefaultReservedTokenIDs = 64
 DefaultReservedTokenIDs is the number of SecurityTokenIds a KeyService of OpenKeyService reserves in its store after the last one it has, without WithReservedTokenIDs.
 
 ```go
+const DefaultStoreWait = 10 * time.Second
+```
+
+DefaultStoreWait is how long a change of a KeyService waits by default for the write of a store that another change makes (WithStoreWait).
+
+```go
 const MaxReservedTokenIDs = 1 << 20
 ```
 
@@ -155,6 +161,12 @@ var ErrSecurityGroupLimit = fmt.Errorf("pubsub/security: the SecurityGroups of t
 ```
 
 ErrSecurityGroupLimit refuses a SecurityGroup, or a modification of one, above the number of SecurityGroups or the key material of a KeyService (WithMaxSecurityGroups, WithMaxKeyBytes). It wraps Bad\_ResourceUnavailable: "The operation could not be processed because all resources were in use" (OPC 10000-4 §7.38.2).
+
+```go
+var ErrStoreBusy = fmt.Errorf("pubsub/security: a write of a store of the KeyService is in progress: %w", ua.StatusBadServerTooBusy)
+```
+
+ErrStoreBusy refuses a change of the SecurityGroups or push targets of a KeyService while another change writes a store for longer than WithStoreWait, or a change the store makes while it writes, and a key the KeyService cannot hand out until a write of its store returns (the current key is past its KeyLifetime, or no SecurityTokenId is reserved for the next). It wraps Bad\_ServerTooBusy: the change may be repeated.
 
 ## Functions
 
@@ -685,6 +697,18 @@ type KeyService struct {
 
 	// removed are the tombstones of removed SecurityGroups, by id.
 
+	// gate is held by the one change that may write a store (cap 1); it is
+	// taken before ks.mu and the mu of a KeyPusher. storeWait is
+	// WithStoreWait.
+
+	// frozen are the SecurityGroups whose change is being written: they do
+	// not rotate until it returns (their current key is served within its
+	// KeyLifetime). heldP is the KeyPusher lockWith locked with ks.mu: a
+	// write releases both.
+
+	// reserveTry is when a write of the reservations was last started for
+	// a key change on time (reserveLaterLocked).
+
 	// nil: the groups are in memory
 	// a write of the store did not return nil: it may not hold the groups
 
@@ -1044,6 +1068,14 @@ func WithReservedTokenIDs(n int) Option
 ```
 
 WithReservedTokenIDs sets how many SecurityTokenIds after the last key of a SecurityGroup a KeyService of OpenKeyService reserves in its store: the key changes on time within them need no write, and a restart starts after them (Part 14 §8.3.2). Values below 1 select DefaultReservedTokenIDs; values above MaxReservedTokenIDs select that.
+
+#### func WithStoreWait
+
+```go
+func WithStoreWait(d time.Duration) Option
+```
+
+WithStoreWait sets how long a change of the SecurityGroups or push targets waits for the write of a store another change makes before it fails with ErrStoreBusy (default DefaultStoreWait); d \<= 0 is the default. The writes are made one at a time, without the locks of the KeyService: the store may call the KeyService, whose changes then fail with ErrStoreBusy.
 
 ### type Policy
 

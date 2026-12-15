@@ -13,51 +13,81 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
+// settle waits for a write of ks that is in progress.
+func settle(t *testing.T, ks *KeyService) {
+	t.Helper()
+	require.NoError(t, ks.gated(func() error { return nil }))
+}
+
 // TestKeyService_Reservation: key changes on time within the reserved
-// SecurityTokenIds need no write; one that would hand out a key after them
-// writes a new reservation first, and changes nothing when the store
-// refuses it (fail closed). A restart starts after the reservation.
+// SecurityTokenIds need no write; past half of the reservation a write of a
+// new one starts. One that would hand out a key after it fails closed
+// (ErrStoreBusy) and starts the write, also when the store refuses it, and
+// is made once the write returned nil. A restart starts after the
+// reservation.
 func TestKeyService_Reservation(t *testing.T) {
 	ctx := context.Background()
 	clk := fakeclock.New(pushStart)
 	st := &memStore{}
-	ks, err := OpenKeyService(ctx, st, WithClock(clk.Now), WithReservedTokenIDs(3))
+	ks, err := OpenKeyService(ctx, st, WithClock(clk.Now), WithReservedTokenIDs(4))
 	require.NoError(t, err)
-	require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 1))) // keys 1, 2; reserved 5
+	require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 1))) // keys 1, 2; reserved 6
 	writes := st.writes
-	groups, _, _ := st.stored()
-	require.Equal(t, uint32(5), groups[0].LastTokenID)
+	stored := func() uint32 {
+		groups, _, _ := st.stored()
+		return groups[0].LastTokenID
+	}
+	require.Equal(t, uint32(6), stored())
+	last := func() uint32 {
+		ks.mu.Lock()
+		defer ks.mu.Unlock()
+		return ks.groups["a"].last()
+	}
 
-	// Keys 3 to 5 are reserved.
-	clk.Advance(30 * time.Minute)
+	// Keys 3 and 4: within the first half.
+	clk.Advance(20 * time.Minute)
 	cur, err := ks.CurrentTokenID("a")
 	require.NoError(t, err)
-	require.Equal(t, uint32(4), cur)
+	require.Equal(t, uint32(3), cur)
+	settle(t, ks)
 	require.Equal(t, writes, st.writes, "within the reservation")
-
-	// Key 6 is not: refused, nothing changes and no key is handed out.
+	// Key 5: past half; written with the keys of the time it is written.
 	clk.Advance(10 * time.Minute)
-	st.set(errStore)
-	_, err = ks.GetSecurityKeys("a", 0, 1)
-	require.ErrorIs(t, err, errStore)
-	ks.mu.Lock()
-	require.Equal(t, uint32(5), ks.groups["a"].last())
-	ks.mu.Unlock()
+	_, err = ks.CurrentTokenID("a")
+	require.NoError(t, err)
+	settle(t, ks)
+	require.Equal(t, uint32(5+4), stored())
 
-	// Written: key 6 with the reservation up to 9.
+	// Keys after 9 are not reserved: refused, nothing changes and no key
+	// is handed out, also when asked again within a second.
+	st.set(errStore)
+	clk.Advance(50 * time.Minute)
+	for range 2 {
+		_, err = ks.GetSecurityKeys("a", 0, 1)
+		require.ErrorIs(t, err, ErrStoreBusy)
+		require.Equal(t, ua.StatusBadServerTooBusy, StatusCode(err))
+		settle(t, ks)
+	}
+	require.Equal(t, uint32(5), last())
+
+	// Written: keys up to 10 with the reservation up to 14.
 	st.set(nil)
+	clk.Advance(time.Second)
+	_, err = ks.GetSecurityKeys("a", 0, 1)
+	require.ErrorIs(t, err, ErrStoreBusy)
+	settle(t, ks)
 	k, err := ks.GetSecurityKeys("a", 0, 1)
 	require.NoError(t, err)
-	require.Equal(t, uint32(5), k.FirstTokenID)
-	groups, _, _ = st.stored()
-	require.Equal(t, uint32(9), groups[0].LastTokenID)
+	require.Equal(t, uint32(9), k.FirstTokenID)
+	require.Equal(t, uint32(10+4), stored())
 
-	// A restart starts after 9, 3 more and the KeyLifetime.
-	ks, err = OpenKeyService(ctx, st, WithClock(clk.Now), WithReservedTokenIDs(3))
+	// A restart starts after 14, 4 more and the KeyLifetimes since the key
+	// that was current when the reservation was written: 5.
+	ks, err = OpenKeyService(ctx, st, WithClock(clk.Now), WithReservedTokenIDs(4))
 	require.NoError(t, err)
 	cur, err = ks.CurrentTokenID("a")
 	require.NoError(t, err)
-	require.Equal(t, uint32(9+3+1), cur)
+	require.Equal(t, uint32(14+4+5), cur)
 }
 
 // TestTokenDistance: within one cycle of the SecurityTokenIds, across the
@@ -87,8 +117,12 @@ func TestKeyService_ReservationFailures(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadInternalError)
 	rnd.fail.Store(false)
 
+	// The write a key change on time starts panics: the KeyService stays
+	// as it was.
 	st.failNext(func() { panic("store") })
-	require.Panics(t, func() { _, _ = ks.GetSecurityKeys("a", 0, 0) })
+	_, err = ks.GetSecurityKeys("a", 0, 0)
+	require.ErrorIs(t, err, ErrStoreBusy)
+	settle(t, ks)
 	ks.mu.Lock()
 	require.Equal(t, uint32(1), ks.groups["a"].last())
 	require.Equal(t, uint32(2), ks.groups["a"].reserved)

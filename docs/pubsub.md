@@ -1388,9 +1388,10 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   counts, by the clock. The store holds a reservation: the last
   SecurityTokenId the SKS may hand out before its next write, 64 after the
   last key of the group (`security.WithReservedTokenIDs`). A key change on
-  time within it needs no write; one after it writes a new reservation first,
-  and hands out no key when the store refuses it (the current key is past its
-  KeyLifetime). A reservation starts after that of an earlier write whose
+  time within it needs no write. Past half of it, a write of a new one starts
+  in the background; a key change that needs a SecurityTokenId after it
+  starts one too and hands out no key until it is written (`ErrStoreBusy`;
+  the current key is past its KeyLifetime). A reservation starts after that of an earlier write whose
   outcome is not known. A restart starts after the
   reservation, as many again (a store of v1.80.0 and before holds the last
   SecurityTokenId) and the KeyLifetimes elapsed, at least one: a clock set
@@ -1434,11 +1435,16 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   store of version 2 (`fxstore.ErrSchema`).
 
 Other backends implement `security.SecurityGroupStore` and
-`security.PushTargetStore`. The KeyService and the KeyPusher call them with
-their lock held, so that two writes never overlap: a store that does not
-return holds up the KeyService or the KeyPusher, and a store must not call
-either of them. Staged writes outside the lock are planned with the
-callback-isolation work (engineering ADR-0020).
+`security.PushTargetStore`. The KeyService writes the SecurityGroups one
+change at a time, without its lock: keys and SecurityGroups are served while
+the store runs, and a SecurityGroup whose change is being written does not
+rotate (its current key is served within its KeyLifetime, none after it). A
+change waits at most `security.WithStoreWait` (default 10 s) for the write of
+another and then fails with `security.ErrStoreBusy` (Bad_ServerTooBusy); so
+does a change the store makes itself. A store that does not return keeps the
+writes fenced: no timeout releases them. The KeyPusher still calls its
+`PushTargetStore` with its lock held; staged writes of the push targets
+follow with the callback-isolation work (engineering ADR-0020).
 
 ## TransportSettings
 

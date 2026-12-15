@@ -345,11 +345,20 @@ func (ks *KeyService) instanceOf(securityGroupID string) (instance string, ok bo
 // holds: a push target is connected to it when the store holds it. It fails
 // when the store may not hold the SecurityGroups and refuses to write them
 // again.
+//
+// The caller may hold the mu of a KeyPusher: the gate is taken only without
+// waiting, ErrStoreBusy when a change has it.
 func (ks *KeyService) settledInstanceOf(securityGroupID string) (instance string, ok bool, err error) {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
-	if err := ks.settledLocked(); err != nil {
-		return "", false, err
+	if ks.behind {
+		if !ks.tryAcquire() {
+			return "", false, ErrStoreBusy
+		}
+		defer ks.release()
+		if err := ks.settledLocked(); err != nil {
+			return "", false, err
+		}
 	}
 	g, ok := ks.groups[securityGroupID]
 	if !ok {
@@ -383,10 +392,13 @@ func (ks *KeyService) putLocked(id string, g *sksGroup) error {
 // groups or the SecurityGroups before them, and the next write of all
 // SecurityGroups settles it.
 //
-// The store is called with ks.mu held, so that two writes never overlap and
-// one cannot overwrite a later one; a store that does not return holds up the
-// KeyService. The staged persistence of the callback-isolation work, in a
-// later release, replaces this with a write outside the lock.
+// The caller has the gate (acquire), so that two writes never overlap and one
+// cannot overwrite a later one, and every write is of the newest state. The
+// store is called without ks.mu (unlocked): reads go on, and the
+// SecurityGroups groups replaces are frozen until it returns. A store that
+// does not return holds the gate: changes fail with ErrStoreBusy after
+// WithStoreWait, and the domain stays fenced until it returns (no timeout
+// releases it).
 func (ks *KeyService) storeLocked(groups map[string]*sksGroup, removed map[string]tombstone) error {
 	ks.behind = true
 	stored := ks.storedGroups(groups, removed)
@@ -395,11 +407,29 @@ func (ks *KeyService) storeLocked(groups map[string]*sksGroup, removed map[strin
 			ks.attempted[s.Config.SecurityGroupID] = s.LastTokenID
 		}
 	}
-	if err := ks.store.StoreSecurityGroups(context.Background(), stored); err != nil {
+	var frozen []string
+	for id, g := range groups {
+		if old := ks.groups[id]; old != nil && old != g && !ks.frozen[id] {
+			ks.frozen[id] = true
+			frozen = append(frozen, id)
+		}
+	}
+	defer func() { // with ks.mu again
+		for _, id := range frozen {
+			delete(ks.frozen, id)
+		}
+	}()
+	if err := ks.unlocked(func() error { return ks.store.StoreSecurityGroups(context.Background(), stored) }); err != nil {
 		return storeFailure(err)
 	}
 	ks.behind = false
-	ks.reservedLocked(groups)
+	// The reservations written: SecurityGroups that rotated meanwhile hand
+	// out no key after them.
+	for _, s := range stored {
+		if g := groups[s.Config.SecurityGroupID]; g != nil && s.RemovedUntil.IsZero() {
+			g.reserved = s.LastTokenID
+		}
+	}
 	return nil
 }
 

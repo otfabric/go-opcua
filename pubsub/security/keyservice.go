@@ -76,6 +76,14 @@ type Limits struct {
 // (OPC 10000-4 §7.38.2).
 var ErrSecurityGroupLimit = fmt.Errorf("pubsub/security: the SecurityGroups of the KeyService are at its limit: %w", ua.StatusBadResourceUnavailable)
 
+// ErrStoreBusy refuses a change of the SecurityGroups or push targets of a
+// KeyService while another change writes a store for longer than
+// WithStoreWait, or a change the store makes while it writes, and a key the
+// KeyService cannot hand out until a write of its store returns (the current
+// key is past its KeyLifetime, or no SecurityTokenId is reserved for the
+// next). It wraps Bad_ServerTooBusy: the change may be repeated.
+var ErrStoreBusy = fmt.Errorf("pubsub/security: a write of a store of the KeyService is in progress: %w", ua.StatusBadServerTooBusy)
+
 // ErrPushTargetLimit refuses a push target, or a push target folder, above
 // the limits of a KeyPusher (WithMaxPushTargets, WithMaxPushTargetFolders of
 // its KeyService). It wraps Bad_ResourceUnavailable.
@@ -166,6 +174,21 @@ type KeyService struct {
 	// removed are the tombstones of removed SecurityGroups, by id.
 	removed map[string]tombstone
 
+	// gate is held by the one change that may write a store (cap 1); it is
+	// taken before ks.mu and the mu of a KeyPusher. storeWait is
+	// WithStoreWait.
+	gate      chan struct{}
+	storeWait time.Duration
+	// frozen are the SecurityGroups whose change is being written: they do
+	// not rotate until it returns (their current key is served within its
+	// KeyLifetime). heldP is the KeyPusher lockWith locked with ks.mu: a
+	// write releases both.
+	frozen map[string]bool
+	heldP  *KeyPusher
+	// reserveTry is when a write of the reservations was last started for
+	// a key change on time (reserveLaterLocked).
+	reserveTry time.Time
+
 	mu        sync.Mutex
 	store     SecurityGroupStore // nil: the groups are in memory
 	behind    bool               // a write of the store did not return nil: it may not hold the groups
@@ -213,6 +236,9 @@ func NewKeyService(opts ...Option) *KeyService {
 			PushTargets: o.maxTargets, PushTargetFolders: o.maxTFolders},
 		groups:    make(map[string]*sksGroup),
 		attempted: make(map[string]uint32),
+		gate:      make(chan struct{}, 1),
+		storeWait: o.storeWait,
+		frozen:    make(map[string]bool),
 		removed:   make(map[string]tombstone),
 		listeners: make(map[int]func(GroupEvent)),
 		rekeyed:   make(map[int]func(string)),
@@ -361,14 +387,16 @@ func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error {
 		return err
 	}
 	g.instance = ks.newInstance()
-	if err := ks.locked(func() error {
-		held = false
-		ks.pending = ks.pending.sub(need)
-		if _, ok := ks.groups[cfg.SecurityGroupID]; ok {
-			return fmt.Errorf("pubsub/security: SecurityGroup %q exists: %w", cfg.SecurityGroupID, ua.StatusBadNodeIDExists)
-		}
-		ks.aboveLocked(g)
-		return ks.putLocked(cfg.SecurityGroupID, g)
+	if err := ks.gated(func() error {
+		return ks.locked(func() error {
+			held = false
+			ks.pending = ks.pending.sub(need)
+			if _, ok := ks.groups[cfg.SecurityGroupID]; ok {
+				return fmt.Errorf("pubsub/security: SecurityGroup %q exists: %w", cfg.SecurityGroupID, ua.StatusBadNodeIDExists)
+			}
+			ks.aboveLocked(g)
+			return ks.putLocked(cfg.SecurityGroupID, g)
+		})
 	}); err != nil {
 		return err
 	}
@@ -511,15 +539,17 @@ func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.T
 // OpenKeyService refuses it).
 func (ks *KeyService) RemoveSecurityGroup(securityGroupID string) error {
 	var g *sksGroup
-	if err := ks.locked(func() error {
-		var ok bool
-		if g, ok = ks.groups[securityGroupID]; !ok {
-			return fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
-		}
-		if err := ks.admitRemovalsLocked(1); err != nil {
-			return err
-		}
-		return ks.putLocked(securityGroupID, nil)
+	if err := ks.gated(func() error {
+		return ks.locked(func() error {
+			var ok bool
+			if g, ok = ks.groups[securityGroupID]; !ok {
+				return fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
+			}
+			if err := ks.admitRemovalsLocked(1); err != nil {
+				return err
+			}
+			return ks.putLocked(securityGroupID, nil)
+		})
 	}); err != nil {
 		return err
 	}
@@ -584,7 +614,7 @@ func (ks *KeyService) GetSecurityKeys(securityGroupID string, startingTokenID, r
 }
 
 func (ks *KeyService) keysLocked(g *sksGroup, startingTokenID, requestedKeyCount uint32, now time.Time) (*SecurityKeys, error) {
-	if err := ks.advanceLocked(g, now); err != nil {
+	if err := ks.advanceLocked(g, now, false); err != nil {
 		return nil, err
 	}
 
@@ -660,23 +690,25 @@ func (ks *KeyService) ForceKeyRotation(securityGroupID string) error {
 // rekey changes the keys of a group with change, starts the KeyLifetime of
 // its new current key, and tells the listeners of onRekey.
 func (ks *KeyService) rekey(securityGroupID string, change func(g *sksGroup) error) error {
-	if err := ks.locked(func() error {
-		now := ks.now()
-		g, ok := ks.groups[securityGroupID]
-		if !ok {
-			return fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
-		}
-		// The keys the group has by now: the last one is the last that was
-		// handed out.
-		if err := ks.advanceLocked(g, now); err != nil {
-			return err
-		}
-		n := *g
-		if err := change(&n); err != nil {
-			return err
-		}
-		n.curStart = now
-		return ks.putLocked(securityGroupID, &n)
+	if err := ks.gated(func() error {
+		return ks.locked(func() error {
+			now := ks.now()
+			g, ok := ks.groups[securityGroupID]
+			if !ok {
+				return fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
+			}
+			// The keys the group has by now: the last one is the last that was
+			// handed out.
+			if err := ks.advanceLocked(g, now, true); err != nil {
+				return err
+			}
+			n := *g
+			if err := change(&n); err != nil {
+				return err
+			}
+			n.curStart = now
+			return ks.putLocked(securityGroupID, &n)
+		})
 	}); err != nil {
 		return err
 	}
@@ -720,25 +752,42 @@ func (ks *KeyService) KeySource(securityGroupID string) (KeySource, error) {
 // since the current key became current: the next key becomes current, a
 // new key is generated at the end and the past keys are cut to
 // MaxPastKeyCount. A group of the KeyService with a store hands out no key
-// after its reservation: the store holds a new one first, or the keys do not
-// change and the error is returned (fail closed). The keys as they were are
-// not handed out either: the current one is past its KeyLifetime, which a
-// refused write does not extend.
-func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time) error {
+// after its reservation: with write (the caller has the gate) the store
+// holds a new one first; without, a write is started (reserveLaterLocked)
+// and ErrStoreBusy returned. Either way the keys do not change until then
+// and none is handed out (fail closed): the current one is past its
+// KeyLifetime, which a write does not extend. A group whose change is
+// being written does not rotate (ErrStoreBusy). Past half of its
+// reservation, a group starts a write of a new one.
+func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time, write bool) error {
+	id := g.cfg.SecurityGroupID
+	if now.Sub(g.curStart) < g.cfg.KeyLifetime {
+		return nil
+	}
+	if ks.frozen[id] && ks.groups[id] == g {
+		return fmt.Errorf("pubsub/security: SecurityGroup %q: its current key is past its KeyLifetime while its change is written: %w", id, ErrStoreBusy)
+	}
 	n := *g
 	if err := ks.rotateLocked(&n, now); err != nil {
 		return err
 	}
-	if ks.store != nil && ks.groups[g.cfg.SecurityGroupID] == g &&
-		tokenDistance(g.last(), n.last()) > tokenDistance(g.last(), g.reserved) {
+	live := ks.store != nil && ks.groups[id] == g
+	if live && tokenDistance(g.last(), n.last()) > tokenDistance(g.last(), g.reserved) {
+		if !write {
+			ks.reserveLaterLocked()
+			return fmt.Errorf("pubsub/security: SecurityGroup %q: no SecurityTokenId is reserved for its next key: %w", id, ErrStoreBusy)
+		}
 		groups := maps.Clone(ks.groups)
-		groups[g.cfg.SecurityGroupID] = &n
+		groups[id] = &n
 		if err := ks.storeLocked(groups, ks.removedAfter(groups)); err != nil {
 			return err
 		}
 	}
 	// The fields rotation changes: cfg is read without the lock.
 	g.entries, g.cur, g.curStart, g.reserved = n.entries, n.cur, n.curStart, n.reserved
+	if live && !write && tokenDistance(g.last(), g.reserved) < ks.reserve/2 {
+		ks.reserveLaterLocked()
+	}
 	return nil
 }
 
@@ -846,7 +895,7 @@ func (s *serviceSource) KeysForToken(tokenID uint32) (*Keys, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: security group %q removed", ErrNoKeys, s.id)
 	}
-	if err := s.ks.advanceLocked(g, now); err != nil {
+	if err := s.ks.advanceLocked(g, now, false); err != nil {
 		return nil, err
 	}
 	for _, e := range g.entries {

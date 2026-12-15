@@ -448,15 +448,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 895 |
-| Under an internal lock (static or dispatch path) | 228 |
-| On an essential worker (static or dispatch path) | 282 |
-| Violating R1 | 193 |
+| Application execution points | 897 |
+| Under an internal lock (static or dispatch path) | 226 |
+| On an essential worker (static or dispatch path) | 283 |
+| Violating R1 | 191 |
 | Violating R2 | 361 |
-| R1? (lock only on a function-value path, or reach possible; review) | 331 |
+| R1? (lock only on a function-value path, or reach possible; review) | 335 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
-| Category hand classified (kinds.go) | 895 |
+| Category hand classified (kinds.go) | 897 |
 
 ### By category
 
@@ -464,10 +464,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 12 | 33 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 415 | 115 | 171 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
-| notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
+| data provider | 417 | 117 | 173 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| notification | 46 | 6 | 19 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
-| persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
+| persistence | 64 | 30 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
@@ -477,15 +477,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | isolated decision + revalidation | 91 |
 | isolated execution with deadline | 292 |
 | move out of lock; isolated decision + revalidation | 23 |
-| move out of lock; isolated execution with deadline | 123 |
+| move out of lock; isolated execution with deadline | 125 |
 | move out of lock; observational lane | 5 |
-| move out of lock; post-commit dispatch | 9 |
-| move out of lock; staged persistence | 31 |
+| move out of lock; post-commit dispatch | 6 |
+| move out of lock; staged persistence | 30 |
 | move out of lock; transport deadlines | 33 |
 | none (construction time) | 1 |
 | observational lane | 31 |
-| post-commit dispatch | 37 |
-| staged persistence | 33 |
+| post-commit dispatch | 40 |
+| staged persistence | 34 |
 | transport deadlines | 186 |
 
 ### By workstream
@@ -495,8 +495,8 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 45 | 72 |
-| 5 | 132 | 5 | 62 |
-| 6 | 104 | 53 | 59 |
+| 5 | 134 | 7 | 64 |
+| 6 | 104 | 49 | 57 |
 | 7 | 314 | 84 | 160 |
 
 <!-- END generated -->
@@ -1505,7 +1505,23 @@ reservation, the same rule within one change. The tombstone is a
 `StoredGroup` with `RemovedUntil` and a Config of only the id, so a store
 that drops the new field fails the open (fail closed) instead of restoring
 the group. `sksstore` keeps it under `removed/`, which an older binary
-refuses as an unknown record: a downgrade fails closed. An undo that creates
+refuses as an unknown record: a downgrade fails closed.
+
+v1.85.0 moves the writes of the SecurityGroups out of `ks.mu`
+(`pubsub/security/gate.go`). A gate (a channel of capacity one) is the
+fence of the domain. Every change takes it before any lock, waiting at most
+`WithStoreWait`, and `storeLocked` releases `ks.mu`, and the KeyPusher lock
+of `UpdateConfiguration`, around the store call. Point 2 of §9.2 is met by
+serializing changes rather than by group commit: a change prepares from the
+committed state after the previous write returned, so every write is of the
+newest state, and each caller gets the outcome of its own write. A change
+that would wait longer, the store's own reentrant calls included, fails with
+`ErrStoreBusy`. Groups replaced by the change in flight are frozen (point 1 of
+the key-validity list). Reads never write: a key change on time beyond the
+reservation starts a background write (`writeReservations`, which reserves
+for the rotations due by then) and fails closed meanwhile. Half of the window
+triggers it early, so a healthy store is never reached. The push-target
+domain is still written under `p.mu` (a later part). An undo that creates
 a group again starts after the tombstone too. A change that is not made
 restores the tombstones it had, not recomputed ones. Tombstones cannot be
 evicted while keys may be held, so their number is bounded by refusing
