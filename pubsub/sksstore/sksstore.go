@@ -218,8 +218,11 @@ func diff(cur, want map[string][]byte, of func(key string) bool) fxstore.Batch {
 	return b
 }
 
-// isGroup reports whether k is the key of a SecurityGroup.
-func isGroup(k string) bool { return strings.HasPrefix(k, groupPrefix) }
+// isGroup reports whether k is the key of a SecurityGroup, or of a removed
+// one.
+func isGroup(k string) bool {
+	return strings.HasPrefix(k, groupPrefix) || strings.HasPrefix(k, removedPrefix)
+}
 
 // write makes want the records with the keys of, in one atomic write, unless
 // err is the error of making them.

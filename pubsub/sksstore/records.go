@@ -32,9 +32,13 @@ var null = []byte{0xff, 0xff, 0xff, 0xff}
 
 // Record keys.
 const (
-	groupPrefix  = "group/"
-	targetPrefix = "target/"
-	foldersKey   = "folders"
+	groupPrefix = "group/"
+	// removedPrefix is the key of a removed SecurityGroup (a tombstone,
+	// security.StoredGroup.RemovedUntil). One of v1.82.0 and before does
+	// not know it: it does not open a store with one.
+	removedPrefix = "removed/"
+	targetPrefix  = "target/"
+	foldersKey    = "folders"
 )
 
 // groupBody is the record of a SecurityGroup. KeyLifetime and Since (after
@@ -53,6 +57,14 @@ type groupBody struct {
 	RolePermissions     []*ua.RolePermissionType
 	GroupProperties     []*ua.KeyValuePair
 	Instance            string
+}
+
+// removedBody is the record of a removed SecurityGroup. Until is
+// nanoseconds after the Unix epoch.
+type removedBody struct {
+	SecurityGroupID string
+	LastTokenID     uint32
+	Until           int64
 }
 
 // targetBody is the record of a push target. RetryInterval is nanoseconds;
@@ -174,6 +186,13 @@ func groupRecords(groups []security.StoredGroup, namespaces []string) (map[strin
 	m := map[string][]byte{}
 	for _, g := range groups {
 		c := g.Config
+		if !g.RemovedUntil.IsZero() {
+			k := key(removedPrefix, c.SecurityGroupID)
+			if err := put(m, k, &removedBody{SecurityGroupID: c.SecurityGroupID, LastTokenID: g.LastTokenID, Until: g.RemovedUntil.UnixNano()}); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		k := key(groupPrefix, c.SecurityGroupID)
 		ns, err := named(namespaces, k, c.RolePermissions, c.GroupProperties)
 		if err != nil {
@@ -239,7 +258,7 @@ func decodeState(recs map[string][]byte, namespaces []string) (state, error) {
 	for _, k := range slices.Sorted(maps.Keys(recs)) {
 		b := recs[k]
 		switch {
-		case isGroup(k):
+		case strings.HasPrefix(k, groupPrefix):
 			var x groupBody
 			if err := get(k, b, &x, null); err != nil {
 				return state{}, err
@@ -258,6 +277,18 @@ func decodeState(recs map[string][]byte, namespaces []string) (state, error) {
 					RolePermissions: perms, GroupProperties: props,
 				},
 				LastTokenID: x.LastTokenID, Since: time.Unix(0, x.Since).UTC(), Instance: x.Instance,
+			})
+		case strings.HasPrefix(k, removedPrefix):
+			var x removedBody
+			if err := get(k, b, &x, nil); err != nil {
+				return state{}, err
+			}
+			if key(removedPrefix, x.SecurityGroupID) != k || x.LastTokenID == 0 || x.Until == 0 {
+				return state{}, corrupt(k)
+			}
+			s.groups = append(s.groups, security.StoredGroup{
+				Config:      security.SecurityGroupConfig{SecurityGroupID: x.SecurityGroupID},
+				LastTokenID: x.LastTokenID, RemovedUntil: time.Unix(0, x.Until).UTC(),
 			})
 		case strings.HasPrefix(k, targetPrefix):
 			var x targetBody

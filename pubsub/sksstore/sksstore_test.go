@@ -126,6 +126,22 @@ func TestRoundTrip(t *testing.T) {
 	require.ErrorIs(t, err, ErrClosed)
 }
 
+// TestRemovedGroups: the records of removed SecurityGroups are written and
+// read with the SecurityGroups, and replaced with them.
+func TestRemovedGroups(t *testing.T) {
+	s := openMem(t, &fxstore.MemoryStore{})
+	until := time.Unix(0, 1_700_000_000_000_000_000).UTC()
+	removed := security.StoredGroup{Config: security.SecurityGroupConfig{SecurityGroupID: "r"}, LastTokenID: 70, RemovedUntil: until}
+	want := append(groups("a"), removed)
+	require.NoError(t, s.StoreSecurityGroups(ctx, want))
+	require.Equal(t, content{groups: want}, load(t, s))
+	require.NoError(t, s.StoreSecurityGroups(ctx, groups("a")))
+	require.Equal(t, content{groups: groups("a")}, load(t, s))
+	twice := removed
+	twice.LastTokenID = 71
+	require.ErrorContains(t, s.StoreSecurityGroups(ctx, []security.StoredGroup{removed, twice}), "twice")
+}
+
 // TestOutcomes: a write that fails leaves what the store had, at once or
 // after Settle, and the store refuses writes until then.
 func TestOutcomes(t *testing.T) {
@@ -194,6 +210,16 @@ func TestRecordErrors(t *testing.T) {
 			m[k(tg)] = rec(&targetBody{ApplicationURI: "urn:t", SecurityGroups: []string{"a", "b"}, Instances: []string{"x"}})
 		},
 		"no LastTokenID": func(m map[string][]byte) { m[k(g)] = rec(&groupBody{SecurityGroupID: "a"}) },
+		"removed short":  func(m map[string][]byte) { m[k(key(removedPrefix, "r"))] = []byte{recordFormat, 1} },
+		"removed key": func(m map[string][]byte) {
+			m[k(key(removedPrefix, "r"))] = rec(&removedBody{SecurityGroupID: "s", LastTokenID: 1, Until: 1})
+		},
+		"removed no LastTokenID": func(m map[string][]byte) {
+			m[k(key(removedPrefix, "r"))] = rec(&removedBody{SecurityGroupID: "r", Until: 1})
+		},
+		"removed no Until": func(m map[string][]byte) {
+			m[k(key(removedPrefix, "r"))] = rec(&removedBody{SecurityGroupID: "r", LastTokenID: 1})
+		},
 	} {
 		cp := map[string][]byte{}
 		for k, v := range st {

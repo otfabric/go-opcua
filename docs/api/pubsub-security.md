@@ -683,6 +683,8 @@ type KeyService struct {
 	// by id, whatever its outcome: a later one starts after it, also when
 	// the write may have been made.
 
+	// removed are the tombstones of removed SecurityGroups, by id.
+
 	// nil: the groups are in memory
 	// a write of the store did not return nil: it may not hold the groups
 
@@ -1306,6 +1308,13 @@ type StoredGroup struct {
 	// after it: AddSecurityGroup makes one. It is empty for a group of a
 	// store without instances.
 	Instance string
+	// RemovedUntil, when not zero, makes this the record of a removed
+	// SecurityGroup (a tombstone): until then, a SecurityGroup created with
+	// its id starts after LastTokenID, as its keys may still be held. Its
+	// Config has only the SecurityGroupId. A store that does not keep it
+	// restores no SecurityGroup: one without the rest of Config fails
+	// OpenKeyService.
+	RemovedUntil time.Time
 }
 ```
 

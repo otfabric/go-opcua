@@ -34,6 +34,82 @@ type StoredGroup struct {
 	// after it: AddSecurityGroup makes one. It is empty for a group of a
 	// store without instances.
 	Instance string
+	// RemovedUntil, when not zero, makes this the record of a removed
+	// SecurityGroup (a tombstone): until then, a SecurityGroup created with
+	// its id starts after LastTokenID, as its keys may still be held. Its
+	// Config has only the SecurityGroupId. A store that does not keep it
+	// restores no SecurityGroup: one without the rest of Config fails
+	// OpenKeyService.
+	RemovedUntil time.Time
+}
+
+// tombstone is a removed SecurityGroup (StoredGroup.RemovedUntil): a
+// SecurityGroup created with its id before until starts after last.
+type tombstone struct {
+	last  uint32
+	until time.Time
+}
+
+// maxKeysHeld bounds keysHeld, so that the time a tombstone ends stays
+// within what a store keeps (Unix nanoseconds).
+const maxKeysHeld = 100 * 365 * 24 * time.Hour
+
+// keysHeld is how long after its removal the keys of a SecurityGroup with
+// cfg may still be held: every key a Publisher or Subscriber may have, past,
+// current and future, expires within it. It is at most maxKeysHeld.
+func keysHeld(cfg *SecurityGroupConfig) time.Duration {
+	n := time.Duration(cfg.MaxPastKeyCount) + time.Duration(cfg.MaxFutureKeyCount) + 1
+	if n > maxKeysHeld/cfg.KeyLifetime {
+		return maxKeysHeld
+	}
+	return n * cfg.KeyLifetime
+}
+
+// removedAfter returns the tombstones once groups replace the SecurityGroups:
+// those of the SecurityGroups groups no longer has, and those before that
+// have not expired and whose id groups does not have (a SecurityGroup
+// created with it started after the tombstone).
+func (ks *KeyService) removedAfter(groups map[string]*sksGroup) map[string]tombstone {
+	now := ks.now()
+	out := make(map[string]tombstone)
+	for id, t := range ks.removed {
+		if _, ok := groups[id]; !ok && now.Before(t.until) {
+			out[id] = t
+		}
+	}
+	for id, g := range ks.groups {
+		if _, ok := groups[id]; !ok {
+			out[id] = tombstone{last: ks.reservation(g), until: now.Add(keysHeld(&g.cfg))}
+		}
+	}
+	return out
+}
+
+// setGroupsLocked makes groups the SecurityGroups, with the tombstones of
+// the change.
+func (ks *KeyService) setGroupsLocked(groups map[string]*sksGroup) {
+	ks.removed = ks.removedAfter(groups)
+	ks.groups = groups
+}
+
+// aboveLocked makes g, a new SecurityGroup, start after every
+// SecurityTokenId a SecurityGroup with its id may have handed out: one
+// removed (its tombstone), or one g replaces. Keys are not bound to their
+// SecurityTokenIds before they are handed out.
+func (ks *KeyService) aboveLocked(g *sksGroup) {
+	id := g.cfg.SecurityGroupID
+	var floor uint32
+	if t, ok := ks.removed[id]; ok && ks.now().Before(t.until) {
+		floor = t.last
+	} else if old := ks.groups[id]; old != nil {
+		floor = ks.reservation(old)
+	} else {
+		return
+	}
+	for i := range g.entries {
+		floor = NextTokenID(floor)
+		g.entries[i].id = floor
+	}
 }
 
 // SecurityGroupStore keeps the SecurityGroups of a KeyService over a restart
@@ -126,6 +202,18 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 	ks := NewKeyService(opts...)
 	now := ks.now()
 	for _, s := range groups {
+		id := s.Config.SecurityGroupID
+		if !s.RemovedUntil.IsZero() {
+			if _, ok := ks.removed[id]; ok {
+				return nil, fmt.Errorf("pubsub/security: the removed SecurityGroup %q: stored twice: %w", id, ua.StatusBadNodeIDExists)
+			}
+			if now.Before(s.RemovedUntil) {
+				ks.removed[id] = tombstone{last: s.LastTokenID, until: s.RemovedUntil}
+			} else {
+				ks.removed[id] = tombstone{} // expired: for the check of a group with the id
+			}
+			continue
+		}
 		var elapsed uint64
 		if life := s.Config.KeyLifetime; life > 0 && now.After(s.Since) {
 			elapsed = uint64(now.Sub(s.Since) / life)
@@ -147,6 +235,14 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 		}
 		g.instance = s.Instance
 		ks.groups[g.cfg.SecurityGroupID] = g
+	}
+	for id, t := range ks.removed {
+		if ks.groups[id] != nil {
+			return nil, fmt.Errorf("pubsub/security: the stored SecurityGroup %q: stored as removed as well: %w", id, ua.StatusBadNodeIDExists)
+		}
+		if t.until.IsZero() {
+			delete(ks.removed, id)
+		}
 	}
 	ks.store = st
 	if len(groups) > 0 { // the reservations of the new keys
@@ -179,7 +275,11 @@ func (ks *KeyService) reservedLocked(groups map[string]*sksGroup) {
 // storedGroups returns groups as the store keeps them, sorted by id, with
 // their reservations.
 func (ks *KeyService) storedGroups(groups map[string]*sksGroup) []StoredGroup {
-	out := make([]StoredGroup, 0, len(groups))
+	removed := ks.removedAfter(groups)
+	out := make([]StoredGroup, 0, len(groups)+len(removed))
+	for id, t := range removed {
+		out = append(out, StoredGroup{Config: SecurityGroupConfig{SecurityGroupID: id}, LastTokenID: t.last, RemovedUntil: t.until})
+	}
 	for _, g := range groups {
 		out = append(out, StoredGroup{
 			Config:      cloneConfig(g.cfg),
@@ -234,22 +334,18 @@ func (ks *KeyService) settledInstanceOf(securityGroupID string) (instance string
 // putLocked makes g the group with the id (nil: none), in the store first:
 // the groups change only when the store returned nil.
 func (ks *KeyService) putLocked(id string, g *sksGroup) error {
+	groups := maps.Clone(ks.groups)
+	if g != nil {
+		groups[id] = g
+	} else {
+		delete(groups, id)
+	}
 	if ks.store != nil {
-		groups := maps.Clone(ks.groups)
-		if g != nil {
-			groups[id] = g
-		} else {
-			delete(groups, id)
-		}
 		if err := ks.storeLocked(groups); err != nil {
 			return err
 		}
 	}
-	if g != nil {
-		ks.groups[id] = g
-	} else {
-		delete(ks.groups, id)
-	}
+	ks.setGroupsLocked(groups)
 	return nil
 }
 
@@ -267,7 +363,9 @@ func (ks *KeyService) storeLocked(groups map[string]*sksGroup) error {
 	ks.behind = true
 	stored := ks.storedGroups(groups)
 	for _, s := range stored {
-		ks.attempted[s.Config.SecurityGroupID] = s.LastTokenID
+		if s.RemovedUntil.IsZero() {
+			ks.attempted[s.Config.SecurityGroupID] = s.LastTokenID
+		}
 	}
 	if err := ks.store.StoreSecurityGroups(context.Background(), stored); err != nil {
 		return storeFailure(err)

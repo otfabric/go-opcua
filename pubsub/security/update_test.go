@@ -109,7 +109,9 @@ func (r *updateRig) same() {
 	_, st, sf := r.pushed.stored()
 	var ids []SecurityGroupConfig
 	for _, g := range sg {
-		ids = append(ids, g.Config)
+		if g.RemovedUntil.IsZero() {
+			ids = append(ids, g.Config)
+		}
 	}
 	require.Equal(r, groups, ids)
 	require.Equal(r, targets, st)
@@ -182,7 +184,8 @@ func TestUpdateConfiguration(t *testing.T) {
 }
 
 // TestUpdateConfiguration_Replace: what is removed may be added again, as a
-// new element with nothing of the old one.
+// new element with nothing of the old one but SecurityTokenIds after its
+// reservation (its keys may still be held).
 func TestUpdateConfiguration_Replace(t *testing.T) {
 	r := newUpdateRig(t, 2)
 	g0, t0, _ := r.state()
@@ -197,7 +200,7 @@ func TestUpdateConfiguration_Replace(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"-a", "+a"}, r.takeEvents())
-	require.Equal(t, uint32(1), r.token("a"))
+	require.Equal(t, uint32(4+DefaultReservedTokenIDs+1), r.token("a"), "after the keys 1 to 4 and the reservation")
 	require.Equal(t, []string{"b"}, r.connected("urn:t"))
 	s, _ := r.p.PushTarget("urn:t")
 	require.Equal(t, "opc.tcp://other:4840", s.EndpointURL)

@@ -95,7 +95,9 @@ func TestKeyService_StoreFails(t *testing.T) {
 				stored, _, _ := st.stored()
 				var configs []SecurityGroupConfig
 				for _, g := range stored {
-					configs = append(configs, g.Config)
+					if g.RemovedUntil.IsZero() {
+						configs = append(configs, g.Config)
+					}
 				}
 				require.Equal(t, ks.SecurityGroups(), configs)
 			})

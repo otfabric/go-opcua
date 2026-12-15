@@ -1398,6 +1398,16 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   SecurityTokenIds would pass a full cycle since the last write (the
   reservation, the KeyLifetimes since and its keys) is not restored:
   `OpenKeyService` fails with Bad_InvalidState.
+- A removed SecurityGroup leaves a tombstone, its reservation, for the time
+  its keys may still be held: (MaxPastKeyCount + MaxFutureKeyCount + 1)
+  KeyLifetimes, at most a century. A SecurityGroup created with its id
+  within that time, by `AddSecurityGroup` or `UpdateConfiguration`, starts
+  after it; one that replaces a SecurityGroup in an update starts after the
+  reservation of the replaced one. After that time it starts at 1. Part 14
+  §8.3.2 does not say how SecurityTokenIds continue for a SecurityGroup
+  created again. With a store the tombstone survives a restart
+  (`StoredGroup.RemovedUntil`; `sksstore` keeps it as a record of its own,
+  which v1.83.0 and before do not open).
 - Not stored: SecurityGroupFolders of AddSecurityGroupFolder that no
   SecurityGroup is in, the times of the last push and error of a push target,
   and the UserTokenPolicy fields that are not used (the store has no

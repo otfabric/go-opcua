@@ -1,5 +1,45 @@
 # go-opcua Releases
 
+## v1.84.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.83.0
+
+### Breaking
+
+- pubsub/security: SecurityTokenIds continue across the removal and
+  re-creation of a SecurityGroup, the second part of WS6a
+  ([design](docs/design/callback-isolation.md) §9.3).
+  - A removed SecurityGroup leaves a tombstone: its reservation, for the
+    time its keys may still be held, (MaxPastKeyCount + MaxFutureKeyCount +
+    1) KeyLifetimes, at most a century. A SecurityGroup created with its id
+    within that time starts after it, with and without a store; after it,
+    at 1. Before, it started at 1 at once, and a Subscriber that still held
+    a key of the removed one could take it for the new one's.
+  - A SecurityGroup that replaces one in `UpdateConfiguration` starts after
+    the reservation of the replaced one; before, at 1.
+  - The new `StoredGroup.RemovedUntil` marks a tombstone in a store. Its
+    Config has only the SecurityGroupId, so a store that does not keep the
+    field fails `OpenKeyService` rather than restore a SecurityGroup.
+    `OpenKeyService` refuses a tombstone stored twice or with a
+    SecurityGroup of its id, and drops an expired one at its write.
+  - `sksstore` keeps a tombstone as a record of its own (`removed/`). A
+    directory with one is corrupt to v1.83.0 and before: a downgrade after
+    a removal fails to open until the tombstone expired and was written
+    away.
+
+  See [upgrading](docs/upgrading.md#to-v1840).
+
+### Tests
+
+- `TestKeyService_Tombstone`, `TestOpenKeyService_Tombstones`,
+  `TestKeysHeld` (`pubsub/security`); `TestRemovedGroups` and the corrupt
+  tombstone records of `TestRecordErrors` (`pubsub/sksstore`).
+- `TestUpdateConfiguration_Replace` expects the replacing SecurityGroup
+  after the reservation of the one it replaces.
+
+---
+
 ## v1.83.0
 
 **Date:** 2026-12-15

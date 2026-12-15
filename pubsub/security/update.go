@@ -244,6 +244,7 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		if err != nil {
 			return nil, err
 		}
+		ks.aboveLocked(g)
 		g.instance = ks.newInstance()
 		_, ch.replaced[id] = ch.groups[id]
 		ch.groups[id] = g
@@ -404,7 +405,7 @@ func (ks *KeyService) commitLocked(p *KeyPusher, ch *change) (*madeChange, error
 			return
 		}
 		// The SecurityGroups may have been written before the push targets.
-		ks.groups = old
+		ks.setGroupsLocked(old)
 		if ks.store != nil && len(ch.groups) > 0 {
 			ks.behind = true
 		}
@@ -439,7 +440,7 @@ func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange,
 	if err := store(groups); err != nil {
 		return nil, err
 	}
-	ks.groups = groups
+	ks.setGroupsLocked(groups)
 	if len(ch.targets) == 0 { // always without a KeyPusher
 		return done, nil
 	}
@@ -459,7 +460,7 @@ func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange,
 			}
 		}
 	}); err != nil {
-		ks.groups = old
+		ks.setGroupsLocked(old)
 		if rerr := store(old); rerr != nil {
 			err = errors.Join(err, fmt.Errorf("pubsub/security: storing the SecurityGroups again: %w", rerr))
 		}

@@ -448,15 +448,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 893 |
-| Under an internal lock (static or dispatch path) | 226 |
-| On an essential worker (static or dispatch path) | 281 |
-| Violating R1 | 191 |
-| Violating R2 | 359 |
+| Application execution points | 895 |
+| Under an internal lock (static or dispatch path) | 228 |
+| On an essential worker (static or dispatch path) | 282 |
+| Violating R1 | 193 |
+| Violating R2 | 361 |
 | R1? (lock only on a function-value path, or reach possible; review) | 331 |
 | R2? (reach possible; review) | 52 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
-| Category hand classified (kinds.go) | 893 |
+| Category hand classified (kinds.go) | 895 |
 
 ### By category
 
@@ -464,7 +464,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 12 | 33 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 113 | 169 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 415 | 115 | 171 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 9 | 21 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 31 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -477,7 +477,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | isolated decision + revalidation | 91 |
 | isolated execution with deadline | 292 |
 | move out of lock; isolated decision + revalidation | 23 |
-| move out of lock; isolated execution with deadline | 121 |
+| move out of lock; isolated execution with deadline | 123 |
 | move out of lock; observational lane | 5 |
 | move out of lock; post-commit dispatch | 9 |
 | move out of lock; staged persistence | 31 |
@@ -496,7 +496,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 45 | 72 |
 | 5 | 132 | 5 | 62 |
-| 6 | 102 | 51 | 57 |
+| 6 | 104 | 53 | 59 |
 | 7 | 314 | 84 | 160 |
 
 <!-- END generated -->
@@ -1494,8 +1494,19 @@ reservation. A write whose outcome is not known leaves its reservation as the
 floor of the next (`KeyService.attempted`). The full-cycle refusal counts the
 reservation, the elapsed lifetimes and the group's own keys. When a
 reservation write fails, no key is served, the current one included: it is
-past its lifetime, which a fence never extends. The tombstones, the staged
-writes of §9.2 and the withdrawal of keys follow.
+past its lifetime, which a fence never extends.
+
+v1.84.0 adds the tombstones (`pubsub/security/store.go` `removedAfter`,
+`aboveLocked`): every change of the SecurityGroups goes through
+`setGroupsLocked`, which records a tombstone for each group the change
+removes and drops those that expired or whose id is live again. A group that
+replaces a live one in an update starts after the replaced one's
+reservation, the same rule within one change. The tombstone is a
+`StoredGroup` with `RemovedUntil` and a Config of only the id, so a store
+that drops the new field fails the open (fail closed) instead of restoring
+the group. `sksstore` keeps it under `removed/`, which an older binary
+refuses as an unknown record: a downgrade fails closed. The staged writes of
+§9.2 and the withdrawal of keys follow.
 
 **Token id progression (OPC 10000-14 §8.3.2).** The SecurityTokenId
 starts at 1 and increments by 1 each time the KeyLifetime elapses, even
