@@ -294,10 +294,13 @@ func TestNonceSequenceRestartedPublisher(t *testing.T) {
 			s := &signedSender{t: t, keys: src}
 			// Far more messages than the restarted publisher sends in
 			// the test.
+			// In batches the delivery lane of the reader holds.
 			for i := range uint16(1000) {
 				bus.inject(url, "", s.encode(i+1, 1))
+				if (i+1)%100 == 0 {
+					require.Eventually(t, func() bool { return len(rec.dataSets()) == int(i+1) }, 5*time.Second, time.Millisecond)
+				}
 			}
-			require.Eventually(t, func() bool { return len(rec.dataSets()) == 1000 }, 5*time.Second, time.Millisecond)
 			// The record is fresh when the restarted publisher starts.
 			bus.inject(url, "", s.encode(1001, 1))
 			require.Eventually(t, func() bool { return len(rec.dataSets()) == 1001 }, 5*time.Second, time.Millisecond)
