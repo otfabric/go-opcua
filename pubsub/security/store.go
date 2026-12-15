@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"time"
 
@@ -65,10 +66,14 @@ func keysHeld(cfg *SecurityGroupConfig) time.Duration {
 	return n * cfg.KeyLifetime
 }
 
+// lastTime is the latest time a store keeps (Unix nanoseconds).
+var lastTime = time.Unix(0, math.MaxInt64)
+
 // removedAfter returns the tombstones once groups replace the SecurityGroups:
 // those of the SecurityGroups groups no longer has, and those before that
 // have not expired and whose id groups does not have (a SecurityGroup
-// created with it started after the tombstone).
+// created with it started after the tombstone). A change computes them once:
+// the store and the KeyService hold the same.
 func (ks *KeyService) removedAfter(groups map[string]*sksGroup) map[string]tombstone {
 	now := ks.now()
 	out := make(map[string]tombstone)
@@ -79,17 +84,40 @@ func (ks *KeyService) removedAfter(groups map[string]*sksGroup) map[string]tombs
 	}
 	for id, g := range ks.groups {
 		if _, ok := groups[id]; !ok {
-			out[id] = tombstone{last: ks.reservation(g), until: now.Add(keysHeld(&g.cfg))}
+			until := now.Add(keysHeld(&g.cfg))
+			if until.After(lastTime) {
+				until = lastTime
+			}
+			out[id] = tombstone{last: ks.reservation(g), until: until}
 		}
 	}
 	return out
 }
 
-// setGroupsLocked makes groups the SecurityGroups, with the tombstones of
-// the change.
-func (ks *KeyService) setGroupsLocked(groups map[string]*sksGroup) {
-	ks.removed = ks.removedAfter(groups)
-	ks.groups = groups
+// tombstonedLocked reports whether a SecurityGroup with the id was removed
+// and its tombstone has not expired.
+func (ks *KeyService) tombstonedLocked(id string) bool {
+	t, ok := ks.removed[id]
+	return ok && ks.now().Before(t.until)
+}
+
+// admitRemovalsLocked refuses the removal of n SecurityGroups when it would
+// make more tombstones that have not expired than the KeyService keeps
+// SecurityGroups (WithMaxSecurityGroups): a tombstone cannot be dropped
+// while the keys of its SecurityGroup may be held, so removing and adding
+// SecurityGroups of new ids stops there until some expire (fail closed).
+func (ks *KeyService) admitRemovalsLocked(n int) error {
+	live := 0
+	for id := range ks.removed {
+		if ks.tombstonedLocked(id) {
+			live++
+		}
+	}
+	if uint64(live+n) > ks.limit.groups {
+		ks.refused.Add(1)
+		return fmt.Errorf("pubsub/security: more than %d removed SecurityGroups whose keys may be held: %w", ks.limit.groups, ErrSecurityGroupLimit)
+	}
+	return nil
 }
 
 // aboveLocked makes g, a new SecurityGroup, start after every
@@ -99,8 +127,8 @@ func (ks *KeyService) setGroupsLocked(groups map[string]*sksGroup) {
 func (ks *KeyService) aboveLocked(g *sksGroup) {
 	id := g.cfg.SecurityGroupID
 	var floor uint32
-	if t, ok := ks.removed[id]; ok && ks.now().Before(t.until) {
-		floor = t.last
+	if ks.tombstonedLocked(id) {
+		floor = ks.removed[id].last
 	} else if old := ks.groups[id]; old != nil {
 		floor = ks.reservation(old)
 	} else {
@@ -246,7 +274,7 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 	}
 	ks.store = st
 	if len(groups) > 0 { // the reservations of the new keys
-		if err := st.StoreSecurityGroups(ctx, ks.storedGroups(ks.groups)); err != nil {
+		if err := st.StoreSecurityGroups(ctx, ks.storedGroups(ks.groups, ks.removed)); err != nil {
 			return nil, storeFailure(err)
 		}
 		ks.reservedLocked(ks.groups)
@@ -274,8 +302,7 @@ func (ks *KeyService) reservedLocked(groups map[string]*sksGroup) {
 
 // storedGroups returns groups as the store keeps them, sorted by id, with
 // their reservations.
-func (ks *KeyService) storedGroups(groups map[string]*sksGroup) []StoredGroup {
-	removed := ks.removedAfter(groups)
+func (ks *KeyService) storedGroups(groups map[string]*sksGroup, removed map[string]tombstone) []StoredGroup {
 	out := make([]StoredGroup, 0, len(groups)+len(removed))
 	for id, t := range removed {
 		out = append(out, StoredGroup{Config: SecurityGroupConfig{SecurityGroupID: id}, LastTokenID: t.last, RemovedUntil: t.until})
@@ -340,12 +367,13 @@ func (ks *KeyService) putLocked(id string, g *sksGroup) error {
 	} else {
 		delete(groups, id)
 	}
+	removed := ks.removedAfter(groups)
 	if ks.store != nil {
-		if err := ks.storeLocked(groups); err != nil {
+		if err := ks.storeLocked(groups, removed); err != nil {
 			return err
 		}
 	}
-	ks.setGroupsLocked(groups)
+	ks.groups, ks.removed = groups, removed
 	return nil
 }
 
@@ -359,9 +387,9 @@ func (ks *KeyService) putLocked(id string, g *sksGroup) error {
 // one cannot overwrite a later one; a store that does not return holds up the
 // KeyService. The staged persistence of the callback-isolation work, in a
 // later release, replaces this with a write outside the lock.
-func (ks *KeyService) storeLocked(groups map[string]*sksGroup) error {
+func (ks *KeyService) storeLocked(groups map[string]*sksGroup, removed map[string]tombstone) error {
 	ks.behind = true
-	stored := ks.storedGroups(groups)
+	stored := ks.storedGroups(groups, removed)
 	for _, s := range stored {
 		if s.RemovedUntil.IsZero() {
 			ks.attempted[s.Config.SecurityGroupID] = s.LastTokenID
@@ -382,7 +410,7 @@ func (ks *KeyService) settledLocked() error {
 	if !ks.behind {
 		return nil
 	}
-	return ks.storeLocked(ks.groups)
+	return ks.storeLocked(ks.groups, ks.removedAfter(ks.groups))
 }
 
 // restore adds the push targets of the store.

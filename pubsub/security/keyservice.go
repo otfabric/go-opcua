@@ -516,6 +516,9 @@ func (ks *KeyService) RemoveSecurityGroup(securityGroupID string) error {
 		if g, ok = ks.groups[securityGroupID]; !ok {
 			return fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
 		}
+		if err := ks.admitRemovalsLocked(1); err != nil {
+			return err
+		}
 		return ks.putLocked(securityGroupID, nil)
 	}); err != nil {
 		return err
@@ -730,7 +733,7 @@ func (ks *KeyService) advanceLocked(g *sksGroup, now time.Time) error {
 		tokenDistance(g.last(), n.last()) > tokenDistance(g.last(), g.reserved) {
 		groups := maps.Clone(ks.groups)
 		groups[g.cfg.SecurityGroupID] = &n
-		if err := ks.storeLocked(groups); err != nil {
+		if err := ks.storeLocked(groups, ks.removedAfter(groups)); err != nil {
 			return err
 		}
 	}

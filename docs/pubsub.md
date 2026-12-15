@@ -1405,7 +1405,10 @@ pusher, err := security.NewKeyPusher(ks, security.KeyPusherConfig{Dial: dialer.D
   after it; one that replaces a SecurityGroup in an update starts after the
   reservation of the replaced one. After that time it starts at 1. Part 14
   §8.3.2 does not say how SecurityTokenIds continue for a SecurityGroup
-  created again. With a store the tombstone survives a restart
+  created again. The undo of an update starts a SecurityGroup it creates again
+  after them as well. There are at most as many tombstones that have not
+  expired as the KeyService keeps SecurityGroups: a removal beyond that fails
+  with `ErrSecurityGroupLimit` until one expires. With a store the tombstone survives a restart
   (`StoredGroup.RemovedUntil`; `sksstore` keeps it as a record of its own,
   which v1.83.0 and before do not open).
 - Not stored: SecurityGroupFolders of AddSecurityGroupFolder that no

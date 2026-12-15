@@ -16,27 +16,39 @@
     within that time starts after it, with and without a store; after it,
     at 1. Before, it started at 1 at once, and a Subscriber that still held
     a key of the removed one could take it for the new one's.
-  - A SecurityGroup that replaces one in `UpdateConfiguration` starts after
-    the reservation of the replaced one; before, at 1.
+  - A SecurityGroup that replaces one in `UpdateConfiguration`, and one
+    that the undo of an update creates again, starts after the reservation
+    of the replaced one or the tombstone of its id; before, at 1 or after
+    the keys it had.
+  - The tombstones that have not expired are at most as many as the
+    KeyService keeps SecurityGroups (`WithMaxSecurityGroups`): a removal
+    beyond that fails with `ErrSecurityGroupLimit` until one expires (fail
+    closed), as a tombstone cannot be dropped while keys of its group may be
+    held. An update that is not made leaves the tombstones as they were.
   - The new `StoredGroup.RemovedUntil` marks a tombstone in a store. Its
     Config has only the SecurityGroupId, so a store that does not keep the
     field fails `OpenKeyService` rather than restore a SecurityGroup.
     `OpenKeyService` refuses a tombstone stored twice or with a
-    SecurityGroup of its id, and drops an expired one at its write.
+    SecurityGroup of its id, and drops an expired one at its write. The end
+    of a tombstone is at most the latest time a store keeps (2262).
   - `sksstore` keeps a tombstone as a record of its own (`removed/`). A
-    directory with one is corrupt to v1.83.0 and before: a downgrade after
-    a removal fails to open until the tombstone expired and was written
-    away.
+    directory with one is corrupt data to v1.83.0 and before: after a
+    removal, a downgrade fails to open the store until this release, or a
+    later one, wrote it again after the tombstone expired.
 
   See [upgrading](docs/upgrading.md#to-v1840).
 
 ### Tests
 
 - `TestKeyService_Tombstone`, `TestOpenKeyService_Tombstones`,
-  `TestKeysHeld` (`pubsub/security`); `TestRemovedGroups` and the corrupt
+  `TestKeysHeld`, `TestUpdateConfiguration_UndoAfterTombstone`,
+  `TestUpdateConfiguration_RollbackTombstones`, `TestRemovalsBounded`,
+  `TestTombstoneUntilBounded` (`pubsub/security`); `TestRemovedGroups` and the corrupt
   tombstone records of `TestRecordErrors` (`pubsub/sksstore`).
-- `TestUpdateConfiguration_Replace` expects the replacing SecurityGroup
-  after the reservation of the one it replaces.
+- `TestUpdateConfiguration`, `TestUpdateConfiguration_Replace` and the
+  server's `TestPubSubConfigurationSKS` and
+  `TestPubSubConfigurationSKS_Revert` expect a SecurityGroup created again
+  after the reservation of the one before.
 
 ---
 

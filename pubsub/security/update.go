@@ -226,6 +226,9 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate) (*change, 
 		used = used.sub(g.usage())
 		ch.groups[id] = nil
 	}
+	if err := ks.admitRemovalsLocked(len(u.RemoveGroups)); err != nil {
+		return nil, err
+	}
 	for _, cfg := range u.AddGroups {
 		id := cfg.SecurityGroupID
 		if group(id) != nil {
@@ -398,14 +401,14 @@ func (ks *KeyService) modifiedLocked(g *sksGroup, cfg SecurityGroupConfig, now t
 // store that refused the push targets (SettleUpdate). The store of push
 // targets marks the KeyPusher behind itself (KeyPusher.storeLocked).
 func (ks *KeyService) commitLocked(p *KeyPusher, ch *change) (*madeChange, error) {
-	old := ks.groups
+	old, removed := ks.groups, ks.removed
 	returned := false
 	defer func() {
 		if returned {
 			return
 		}
 		// The SecurityGroups may have been written before the push targets.
-		ks.setGroupsLocked(old)
+		ks.groups, ks.removed = old, removed
 		if ks.store != nil && len(ch.groups) > 0 {
 			ks.behind = true
 		}
@@ -431,16 +434,17 @@ func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange,
 	// The SecurityGroups are written when they change, and when the store may
 	// not hold them: the push targets name them.
 	write := ks.store != nil && (len(ch.groups) > 0 || ks.behind)
-	store := func(groups map[string]*sksGroup) error {
+	store := func(groups map[string]*sksGroup, removed map[string]tombstone) error {
 		if !write {
 			return nil
 		}
-		return ks.storeLocked(groups)
+		return ks.storeLocked(groups, removed)
 	}
-	if err := store(groups); err != nil {
+	oldRemoved, removed := ks.removed, ks.removedAfter(groups)
+	if err := store(groups, removed); err != nil {
 		return nil, err
 	}
-	ks.setGroupsLocked(groups)
+	ks.groups, ks.removed = groups, removed
 	if len(ch.targets) == 0 { // always without a KeyPusher
 		return done, nil
 	}
@@ -460,8 +464,8 @@ func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange,
 			}
 		}
 	}); err != nil {
-		ks.setGroupsLocked(old)
-		if rerr := store(old); rerr != nil {
+		ks.groups, ks.removed = old, oldRemoved
+		if rerr := store(old, oldRemoved); rerr != nil {
 			err = errors.Join(err, fmt.Errorf("pubsub/security: storing the SecurityGroups again: %w", rerr))
 		}
 		return nil, err
@@ -605,6 +609,9 @@ func (ks *KeyService) planUndoLocked(p *KeyPusher, ch *change, done *madeChange)
 			if err != nil {
 				return nil, err
 			}
+			// After the SecurityGroup that replaced it, or the tombstone of
+			// one with its id that was added and removed meanwhile.
+			ks.aboveLocked(n)
 			n.instance = before.instance
 			// Pushed to all its targets, one that was connected to the group
 			// that was added for it as well.

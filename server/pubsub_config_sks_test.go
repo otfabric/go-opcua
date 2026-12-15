@@ -234,6 +234,10 @@ func TestPubSubConfigurationSKS(t *testing.T) {
 	require.Len(t, refs(t, alice, res.Objects[0], id.HasPushedSecurityGroup, ua.BrowseDirectionForward), 2)
 
 	// The removals come first: the file may have a name twice (§9.1.3.7.6).
+	// The SecurityGroup that replaces one starts after its reservation.
+	old, err := s.ks.GetSecurityKeys("named", 0, 100)
+	require.NoError(t, err)
+	first := old.FirstTokenID + uint32(len(old.Keys)) - 1 + pubsubsec.DefaultReservedTokenIDs + 1
 	again := fileTarget("urn:t2", "named")
 	res = updateResult(t, r, &ua.PubSubConfiguration2DataType{
 		SecurityGroups:       []*ua.SecurityGroupDataType{{Name: "named"}, fileGroup("named"), {Name: "SecurityGroup1"}},
@@ -242,7 +246,7 @@ func TestPubSubConfigurationSKS(t *testing.T) {
 		remote.Ref(refAdd, refTarget, 0, 0, 1), remote.Ref(refRemove, refTarget, 0, 0, 0), remote.Ref(refRemove, refTarget, 0, 0, 2),
 		remote.Ref(refAdd, refSG, 0, 0, 1), remote.Ref(refRemove, refSG, 0, 0, 0), remote.Ref(refRemove, refSG, 0, 0, 2))
 	require.Equal(t, make([]ua.StatusCode, 6), res.Results)
-	s.await(t, "urn:t2/named/1")
+	s.await(t, fmt.Sprintf("urn:t2/named/%d", first))
 	null := ua.NewTwoByteNodeID(0)
 	require.Equal(t, []*ua.NodeID{null, null, null}, []*ua.NodeID{res.Objects[1], res.Objects[2], res.Objects[4]})
 	require.Equal(t, mustGroupNode(t, s, "named"), res.Objects[3])
@@ -718,7 +722,7 @@ func TestPubSubConfigurationSKS_Revert(t *testing.T) {
 	require.Equal(t, "sg1", ks.SecurityGroups()[0].SecurityGroupID)
 	k, err := ks.GetSecurityKeys("sg1", 0, 0)
 	require.NoError(t, err)
-	require.Equal(t, uint32(4), k.FirstTokenID, "new keys after those it had")
+	require.Equal(t, uint32(3+pubsubsec.DefaultReservedTokenIDs+1), k.FirstTokenID, "new keys after its tombstone: those it had and the reservation")
 	require.Empty(t, s.p.PushTargets())
 	require.Empty(t, s.srv.PubSubDefaultSecurityKeyServices())
 	require.Empty(t, s.srv.PubSub().Configuration().Connections)

@@ -34,8 +34,8 @@ var null = []byte{0xff, 0xff, 0xff, 0xff}
 const (
 	groupPrefix = "group/"
 	// removedPrefix is the key of a removed SecurityGroup (a tombstone,
-	// security.StoredGroup.RemovedUntil). One of v1.82.0 and before does
-	// not know it: it does not open a store with one.
+	// security.StoredGroup.RemovedUntil). The library of v1.83.0 and before
+	// does not know it: it does not open a store with one (corrupt data).
 	removedPrefix = "removed/"
 	targetPrefix  = "target/"
 	foldersKey    = "folders"

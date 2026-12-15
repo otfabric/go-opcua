@@ -1505,7 +1505,11 @@ reservation, the same rule within one change. The tombstone is a
 `StoredGroup` with `RemovedUntil` and a Config of only the id, so a store
 that drops the new field fails the open (fail closed) instead of restoring
 the group. `sksstore` keeps it under `removed/`, which an older binary
-refuses as an unknown record: a downgrade fails closed. The staged writes of
+refuses as an unknown record: a downgrade fails closed. An undo that creates
+a group again starts after the tombstone too. A change that is not made
+restores the tombstones it had, not recomputed ones. Tombstones cannot be
+evicted while keys may be held, so their number is bounded by refusing
+removals beyond `WithMaxSecurityGroups` (fail closed). The staged writes of
 §9.2 and the withdrawal of keys follow.
 
 **Token id progression (OPC 10000-14 §8.3.2).** The SecurityTokenId

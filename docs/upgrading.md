@@ -11,7 +11,7 @@ in minor releases, and most have no option to restore the behaviour before.
 
 | Change | What to do |
 |---|---|
-| pubsub/security: a SecurityGroup created with the id of one removed, while the keys of that one may be held, or one that replaces a SecurityGroup in `UpdateConfiguration`, starts after its reservation instead of at SecurityTokenId 1; the store holds tombstones (`StoredGroup.RemovedUntil`) | A `SecurityGroupStore` of the application keeps `RemovedUntil`: one that drops it restores the tombstone as a SecurityGroup without configuration, and `OpenKeyService` fails. An `sksstore` directory with a tombstone is not opened by v1.83.0 and before |
+| pubsub/security: a SecurityGroup created with the id of one removed, while the keys of that one may be held, or one that replaces a SecurityGroup in `UpdateConfiguration`, starts after its reservation instead of at SecurityTokenId 1; the store holds tombstones (`StoredGroup.RemovedUntil`); a removal fails with `ErrSecurityGroupLimit` while as many tombstones as `WithMaxSecurityGroups` have not expired | A `SecurityGroupStore` of the application keeps `RemovedUntil`: one that drops it restores the tombstone as a SecurityGroup without configuration, and `OpenKeyService` fails. An `sksstore` directory with a tombstone is not opened by v1.83.0 and before. Expect a removal refused after many removals within the time the keys are held |
 
 ## To v1.83.0
 
