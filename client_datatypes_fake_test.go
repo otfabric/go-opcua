@@ -373,17 +373,23 @@ func TestDynamicTypes_ResolveLimits(t *testing.T) {
 	require.ErrorIs(t, c.LoadDataTypes(ctx, ns2(1000)), ua.StatusBadTooManyOperations)
 }
 
-// TestDynamicTypes_Busy: a decoding that may not resolve does not wait for
-// a resolution in progress.
+// TestDynamicTypes_Busy: a resolution in progress (the gate held while its
+// requests are under way) does not hold the registry: a decoding that may
+// not resolve uses the DataTypes resolved so far, one that may waits for
+// the gate as long as its context allows, and so does LoadDataTypes.
 func TestDynamicTypes_Busy(t *testing.T) {
 	c := &Client{cfg: &Config{}}
 	c.atomicNamespaces.Store(fakeNamespaces)
 	eo := &ua.ExtensionObject{TypeID: &ua.ExpandedNodeID{NodeID: fakeID(2, 1)}, EncodingMask: ua.ExtensionObjectBinary, RawBody: []byte{1}}
 	d := c.dynamic()
-	d.mu.Lock()
-	require.ErrorIs(t, c.decodeDynamic(context.Background(), eo, false), ua.StatusBadResourceUnavailable)
-	d.mu.Unlock()
+	require.NoError(t, d.acquire(context.Background()))
 	require.ErrorIs(t, c.decodeDynamic(context.Background(), eo, false), ua.StatusBadDataTypeIDUnknown)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, c.decodeDynamic(ctx, eo, true), context.DeadlineExceeded)
+	require.ErrorIs(t, c.LoadDataTypes(ctx, fakeID(2, 1)), context.DeadlineExceeded)
+	require.NotNil(t, c.DynamicTypes(), "the registry is not held")
+	d.release()
 	require.Nil(t, eo.Value)
 }
 

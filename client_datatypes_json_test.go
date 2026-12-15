@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
@@ -118,8 +119,9 @@ func TestDynamicTypeDecoding_JSON(t *testing.T) {
 	}
 }
 
-// jsonTypes does not wait for a resolution it is part of, and asks the server
-// nothing without a session.
+// jsonTypes does not wait for a resolution it is part of, waits for another
+// one only as long as the request allows, and asks the server nothing
+// without a session.
 func TestDynamicTypeDecoding_JSONTypes(t *testing.T) {
 	f := newDynFixture(t, 1, nil)
 	ctx := context.Background()
@@ -140,13 +142,22 @@ func TestDynamicTypeDecoding_JSONTypes(t *testing.T) {
 	require.Nil(t, c.jsonTypes(ctx, f.id(9999)).Type(f.id(9999)))
 	require.NotNil(t, c.jsonTypes(ctx, inner).Type(inner))
 
+	// Another resolution holds the gate: the request ends before it is
+	// free, and the DataType stays unresolved.
+	d := c.dynamic()
+	require.NoError(t, d.acquire(ctx))
+	short, cancelShort := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancelShort()
+	require.Nil(t, c.jsonTypes(short, f.id(dynHolder)).Type(f.id(dynHolder)))
+	d.release()
+
 	require.NoError(t, c.Close(ctx))
 	require.NotNil(t, c.jsonTypes(ctx, inner).Type(inner))
 	require.Nil(t, c.jsonTypes(ctx, f.id(dynHolder)).Type(f.id(dynHolder)))
-	d := c.dynamic()
-	d.mu.Lock()
-	require.Nil(t, c.jsonTypes(ctx, inner))
-	d.mu.Unlock()
+	// Without a session it does not wait for a resolution in progress.
+	require.NoError(t, d.acquire(ctx))
+	require.NotNil(t, c.jsonTypes(ctx, inner).Type(inner))
+	d.release()
 }
 
 // OPC 10000-6 §5.4.2.16 Table 40: the UaTypeId of a body in UA Binary is the NodeId

@@ -238,3 +238,43 @@ func TestRecordApplication(t *testing.T) {
 	c.recordApplication(issue())
 	require.Equal(t, "urn:a", c.cfg.certValidator.applicationURI(), "the first one counts")
 }
+
+// TestRepublishWithoutDeliverMu: the recovery does not hold deliverMu while
+// a Republish request is under way, and does not deliver a message that was
+// delivered meanwhile (by the gap filling of the publish loop).
+func TestRepublishWithoutDeliverMu(t *testing.T) {
+	t.Parallel()
+	header := newFakeTypes().header
+	var c *Client
+	sub := &Subscription{SubscriptionID: 1, nextSeq: 1}
+	free := make(chan bool, 1)
+	c = handlerClient(t, map[uint16]server.Handler{
+		id.RepublishRequestEncodingDefaultBinary: func(_ context.Context, _ *uasc.SecureChannel, r ua.Request, _ uint32) (ua.Response, error) {
+			seq := r.(*ua.RepublishRequest).RetransmitSequenceNumber
+			switch seq {
+			case 1:
+				ok := c.deliverMu.TryLock()
+				if ok {
+					c.deliverMu.Unlock()
+				}
+				free <- ok
+			case 2:
+				// delivered meanwhile
+				c.deliverMu.Lock()
+				sub.lastSeq, sub.nextSeq = 2, 3
+				c.deliverMu.Unlock()
+			default:
+				return nil, ua.StatusBadMessageNotAvailable
+			}
+			return &ua.RepublishResponse{ResponseHeader: header(r), NotificationMessage: &ua.NotificationMessage{SequenceNumber: seq}}, nil
+		},
+	}, SkipNamespaceUpdate())
+	sub.c = c
+	res, err := c.sendRepublishRequestsUpTo(context.Background(), 20, sub, nil)
+	require.NoError(t, err)
+	require.True(t, <-free, "deliverMu was held across the Republish request")
+	require.Equal(t, 1, res.republishedCount)
+	c.deliverMu.Lock()
+	require.Equal(t, uint32(3), sub.nextSeq)
+	c.deliverMu.Unlock()
+}

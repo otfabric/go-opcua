@@ -370,10 +370,11 @@ func (s *Subscription) AddNodeIDs(ctx context.Context, nodes ...*ua.NodeID) erro
 }
 
 // AddMonitorItems adds nodes with monitoring parameters to the subscription.
+//
+// The lock of the subscription is not held across the round trip: the
+// handles are registered before it, so that notifications that arrive
+// before the answer find their node, and the items are recorded after it.
 func (s *Subscription) AddMonitorItems(ctx context.Context, nodes ...Request) ([]Item, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if len(nodes) == 0 {
 		// some server implementionations allow an empty monitoreditemrequest, some don't.
 		// beter to just return
@@ -383,6 +384,7 @@ func (s *Subscription) AddMonitorItems(ctx context.Context, nodes ...Request) ([
 	toAdd := make([]*ua.MonitoredItemCreateRequest, 0)
 
 	// Add handles and make requests
+	s.mu.Lock()
 	for i, node := range nodes {
 		handle := atomic.AddUint32(&s.monitor.nextClientHandle, 1)
 		s.handles[handle] = nodes[i].NodeID
@@ -401,9 +403,12 @@ func (s *Subscription) AddMonitorItems(ctx context.Context, nodes ...Request) ([
 		}
 		toAdd = append(toAdd, request)
 	}
+	s.mu.Unlock()
 	// The handles were registered before the call; a call that created
 	// nothing must not leave them behind.
 	forget := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		for i := range nodes {
 			delete(s.handles, nodes[i].handle)
 		}
@@ -425,6 +430,8 @@ func (s *Subscription) AddMonitorItems(ctx context.Context, nodes ...Request) ([
 	}
 	var monitoredItems []Item
 	var itemErrors []error
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for i, res := range resp.Results {
 		if res.StatusCode != ua.StatusOK {
 			// Report the rejected item individually and drop the handle we
@@ -466,6 +473,7 @@ func (s *Subscription) RemoveNodeIDs(ctx context.Context, nodes ...*ua.NodeID) e
 	}
 
 	var toRemove []Item
+	s.mu.RLock()
 	for _, node := range nodes {
 		for _, item := range s.itemLookup {
 			if item.nodeID.String() == node.String() {
@@ -474,26 +482,28 @@ func (s *Subscription) RemoveNodeIDs(ctx context.Context, nodes ...*ua.NodeID) e
 			}
 		}
 	}
+	s.mu.RUnlock()
 
 	return s.RemoveMonitorItems(ctx, toRemove...)
 }
 
-// RemoveMonitorItems removes nodes.
+// RemoveMonitorItems removes nodes. The lock of the subscription is not
+// held across the round trip.
 func (s *Subscription) RemoveMonitorItems(ctx context.Context, items ...Item) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if len(items) == 0 {
 		return nil
 	}
 
 	var toRemove []uint32
+	s.mu.RLock()
 	for _, item := range items {
 		if _, ok := s.itemLookup[item.id]; !ok {
+			s.mu.RUnlock()
 			return fmt.Errorf("%w: item %v", errors.ErrMonitoredItemNotFound, item.id)
 		}
 		toRemove = append(toRemove, item.id)
 	}
+	s.mu.RUnlock()
 
 	// The items are forgotten only once the server has answered: if the
 	// call fails they are still monitored there and must stay known here
@@ -513,10 +523,12 @@ func (s *Subscription) RemoveMonitorItems(ctx context.Context, items ...Item) er
 
 	// A Bad result means the server does not have the item (any more):
 	// it is gone either way.
+	s.mu.Lock()
 	for _, item := range items {
 		delete(s.itemLookup, item.id)
 		delete(s.handles, item.handle)
 	}
+	s.mu.Unlock()
 	for _, res := range resp.Results {
 		if res != ua.StatusOK {
 			return res
@@ -527,15 +539,14 @@ func (s *Subscription) RemoveMonitorItems(ctx context.Context, items ...Item) er
 }
 
 // ModifyMonitorItems modifies nodes with monitoring parameters to the subscription.
+// The lock of the subscription is not held across the round trip.
 func (s *Subscription) ModifyMonitorItems(ctx context.Context, nodes ...Request) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if len(nodes) == 0 {
 		return nil
 	}
 
 	toModify := make([]*ua.MonitoredItemModifyRequest, 0)
+	s.mu.RLock()
 
 	for _, node := range nodes {
 		found := false
@@ -558,9 +569,11 @@ func (s *Subscription) ModifyMonitorItems(ctx context.Context, nodes ...Request)
 			break
 		}
 		if !found {
+			s.mu.RUnlock()
 			return fmt.Errorf("%w: node %v", errors.ErrMonitoredItemNotFound, node.NodeID)
 		}
 	}
+	s.mu.RUnlock()
 
 	resp, err := s.sub.ModifyMonitoredItems(ctx, ua.TimestampsToReturnBoth, toModify...)
 	if err != nil {
@@ -601,6 +614,7 @@ func (s *Subscription) SetMonitoringModeForNodeIDs(ctx context.Context, monitori
 	}
 
 	var toSet []Item
+	s.mu.RLock()
 	for _, node := range nodes {
 		for _, item := range s.itemLookup {
 			if item.nodeID.String() == node.String() {
@@ -609,15 +623,13 @@ func (s *Subscription) SetMonitoringModeForNodeIDs(ctx context.Context, monitori
 			}
 		}
 	}
+	s.mu.RUnlock()
 
 	return s.SetMonitoringMode(ctx, monitoringMode, toSet...)
 }
 
 // SetMonitoringMode sets the monitoring mode for nodes.
 func (s *Subscription) SetMonitoringMode(ctx context.Context, monitoringMode ua.MonitoringMode, items ...Item) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if len(items) == 0 {
 		return nil
 	}

@@ -590,3 +590,62 @@ func trustGDS(t *testing.T, srv *server.Server, g *gdsserver.GDS) {
 	add(&tl.TrustedCrls, crls)
 	require.NoError(t, srv.SetClientTrustList(tl))
 }
+
+// holdFirstRequest holds the first request of the client after armed is
+// set, in OnRequest, until release is closed.
+type holdFirstRequest struct {
+	armed, first atomic.Bool
+	entered      chan struct{}
+	release      chan struct{}
+}
+
+func (h *holdFirstRequest) OnRequest(string) {
+	if h.armed.Load() && h.first.CompareAndSwap(false, true) {
+		close(h.entered)
+		<-h.release
+	}
+}
+func (*holdFirstRequest) OnResponse(string, time.Duration)     {}
+func (*holdFirstRequest) OnError(string, time.Duration, error) {}
+func (*holdFirstRequest) OnTimeout(string, time.Duration)      {}
+
+// TestPull_NamespaceWithoutLock: the lookup of the namespace is a round trip
+// made without the lock of the PullClient, so a second lookup does not wait
+// for a first one that has not returned.
+func TestPull_NamespaceWithoutLock(t *testing.T) {
+	t.Parallel()
+	g, url := gdsServer(t, gdsserver.Config{})
+	p := pki(t)
+	h := &holdFirstRequest{entered: make(chan struct{}), release: make(chan struct{})}
+	c, err := dialWith(t, url, ua.MessageSecurityModeSignAndEncrypt, identity{p.ClientCert, p.ClientKey}, adminUser, adminPass, opcua.WithMetrics(h))
+	require.NoError(t, err)
+	pc := gds.NewPullClient(c)
+	ctx := ctxOf(t)
+	h.armed.Store(true)
+	first := make(chan error, 1)
+	go func() {
+		_, err := pc.Namespace(ctx)
+		first <- err
+	}()
+	<-h.entered
+	second := make(chan error, 1)
+	go func() {
+		ns, err := pc.Namespace(ctx)
+		if err == nil && ns != g.Namespace() {
+			err = fmt.Errorf("namespace %d, want %d", ns, g.Namespace())
+		}
+		second <- err
+	}()
+	select {
+	case err := <-second:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		close(h.release)
+		t.Fatal("the second lookup waited for the first one")
+	}
+	close(h.release)
+	require.NoError(t, <-first)
+	ns, err := pc.Namespace(ctx)
+	require.NoError(t, err)
+	require.Equal(t, g.Namespace(), ns)
+}

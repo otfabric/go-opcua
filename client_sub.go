@@ -234,29 +234,43 @@ func (c *Client) partitionSubscriptions() (intact, broken []uint32) {
 // replace the previous one. err is set when the subscription could not be
 // recreated; missing is set when it was, but the server did not create all
 // of its triggering links again.
+//
+// subMux is held only to take the subscription out of the client and to put
+// it back, not across the round trips (DeleteSubscriptions,
+// CreateSubscription, CreateMonitoredItems, the triggering links). Meanwhile
+// the subscription is counted as being created (subCreating), so that a
+// Publish response for its new id is not taken for one a lost
+// CreateSubscription left behind, and a Cancel of it ends the recreation
+// (recreateCreate checks it under subMux when it registers the new id).
 func (c *Client) recreateSubscription(ctx context.Context, id uint32) (missing, err error) {
 	c.awaitGap(ctx, id)
 
 	c.subMux.Lock()
-	defer c.subMux.Unlock()
-
 	sub, ok := c.subs[id]
 	if !ok {
+		c.subMux.Unlock()
 		return nil, ua.StatusBadSubscriptionIDInvalid
 	}
-
-	_ = sub.recreateDelete(ctx)
 	// forgetSubscription pauses the publish loop when this was the last
 	// subscription. Resume after a successful recreate so standalone callers
 	// (outside the reconnect path) do not leave publishing permanently paused.
 	c.forgetSubscriptionNeedsSubMuxLock(ctx, id)
+	sub.outForRecreate = true
+	c.subCreating.Add(1)
+	c.subMux.Unlock()
+	defer c.subCreating.Add(-1)
+
+	_ = sub.recreateDelete(ctx)
 	if err := sub.recreateCreate(ctx); err != nil {
+		c.subMux.Lock()
+		sub.outForRecreate = false
 		// Do not lose the subscription: without an entry in c.subs no later
 		// recovery would ever try again and its consumer would silently
 		// stop receiving data. recreateCreate registers the subscription
 		// itself once the server has assigned a new id; if it failed before
-		// that, put it back under the id it is known by.
-		if _, ok := c.subs[sub.id()]; !ok {
+		// that, put it back under the id it is known by. A cancelled
+		// subscription stays gone.
+		if _, ok := c.subs[sub.id()]; !ok && !sub.isCancelled() {
 			c.subs[sub.id()] = sub
 			c.subGen++
 			stats.Subscription().Add("Count", 1)
@@ -265,10 +279,19 @@ func (c *Client) recreateSubscription(ctx context.Context, id uint32) (missing, 
 		// Whatever exists on the server now is incomplete (for example a
 		// subscription without its monitored items).
 		sub.needsRecreate = true
+		cancelled := sub.isCancelled()
+		c.subMux.Unlock()
+		if cancelled {
+			// Cancel left the deletion to the recreation: delete what the
+			// server may still have under the id the subscription has now.
+			_ = sub.delete(ctx, sub.id())
+		}
 		sub.notifyNotRecreated(ctx, err)
 		return nil, err
 	}
+	c.subMux.Lock()
 	sub.needsRecreate = false
+	c.subMux.Unlock()
 	// A link the server refuses now would be refused by every later
 	// attempt as well: the subscription delivers without it rather than
 	// being recreated over and over.
@@ -396,10 +419,12 @@ func (c *Client) sendRepublishRequestsUpTo(ctx context.Context, limit int, sub *
 
 	// Republishing reads and advances the subscription's sequence numbers and
 	// delivers to its consumer, just like the publish loop does for a live
-	// PublishResponse. deliverMu keeps the two apart, see processResponse.
+	// PublishResponse. deliverMu keeps the two apart, see processResponse. It
+	// is not held across the Republish requests: a message is delivered only
+	// if the subscription still expects it when the response is there (the
+	// gap filling of the publish loop may have delivered it meanwhile, see
+	// republishForGap).
 	c.deliverMu.Lock()
-	defer c.deliverMu.Unlock()
-
 	// If our expected next sequence number isn't in the server's retransmission queue
 	// some notifications may have been lost. We log a warning and continue rather than
 	// failing because data loss during reconnection is expected per Part 4 §6.7.
@@ -408,12 +433,15 @@ func (c *Client) sendRepublishRequestsUpTo(ctx context.Context, limit int, sub *
 		result.gapDetected = true
 		c.observeLost(sub.id(), sub.nextSeq, firstAvailableAfter(availableSeq, sub.nextSeq)-1, "not in the retransmission queue of the server after a reconnect")
 	}
+	c.deliverMu.Unlock()
 
 	for range limit {
+		c.deliverMu.Lock()
 		req := &ua.RepublishRequest{
 			SubscriptionID:           sub.id(),
 			RetransmitSequenceNumber: sub.nextSeq,
 		}
+		c.deliverMu.Unlock()
 
 		c.cfg.logger.Debug("republishing subscription", "sub_id", req.SubscriptionID, "seq_num", req.RetransmitSequenceNumber)
 
@@ -471,14 +499,20 @@ func (c *Client) sendRepublishRequestsUpTo(ctx context.Context, limit int, sub *
 				return result, nil
 			}
 
-			// Process the republished notification and advance sequence number
-			c.notifySubscription(ctx, sub, res.NotificationMessage)
-			sub.lastSeq = res.NotificationMessage.SequenceNumber
-			sub.nextSeq = sub.lastSeq + 1
-			result.republishedCount++
-			c.cfg.logger.Debug("republished notification", "seq_num", res.NotificationMessage.SequenceNumber, "sub_id", sub.id())
+			// Process the republished notification and advance sequence
+			// number, unless it was delivered meanwhile.
+			c.deliverMu.Lock()
+			if sub.nextSeq == req.RetransmitSequenceNumber {
+				c.notifySubscription(ctx, sub, res.NotificationMessage)
+				sub.lastSeq = res.NotificationMessage.SequenceNumber
+				sub.nextSeq = sub.lastSeq + 1
+				result.republishedCount++
+				c.cfg.logger.Debug("republished notification", "seq_num", res.NotificationMessage.SequenceNumber, "sub_id", sub.id())
+			}
+			next := sub.nextSeq
+			c.deliverMu.Unlock()
 
-			if len(availableSeq) > 0 && !slices.Contains(availableSeq, sub.nextSeq) {
+			if len(availableSeq) > 0 && !slices.Contains(availableSeq, next) {
 				c.cfg.logger.Debug("republishing subscription complete", "sub_id", sub.id())
 				return result, nil
 			}
@@ -603,16 +637,17 @@ func (c *Client) markSilentSubscriptions() int {
 }
 
 // forgetSubscriptionOf removes sub from the client and returns the id it was
-// registered with.
-func (c *Client) forgetSubscriptionOf(ctx context.Context, sub *Subscription) uint32 {
+// registered with; recreated reports that recreateSubscription has it out of
+// the client right now.
+func (c *Client) forgetSubscriptionOf(ctx context.Context, sub *Subscription) (id uint32, recreated bool) {
 	c.subMux.Lock()
 	defer c.subMux.Unlock()
 
-	id := sub.id()
+	id = sub.id()
 	if c.subs[id] == sub {
 		c.forgetSubscriptionNeedsSubMuxLock(ctx, id)
 	}
-	return id
+	return id, sub.outForRecreate
 }
 
 func (c *Client) forgetSubscriptionNeedsSubMuxLock(ctx context.Context, id uint32) {

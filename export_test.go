@@ -23,19 +23,15 @@ func (c *Client) TestingRecreateSubscription(ctx context.Context, id uint32) err
 	return err
 }
 
-// TestingRecreateDelete is recreateDelete, under the client's subMux as
+// TestingRecreateDelete is recreateDelete, without the client's subMux as
 // recreateSubscription calls it.
 func (s *Subscription) TestingRecreateDelete(ctx context.Context) error {
-	s.c.subMux.Lock()
-	defer s.c.subMux.Unlock()
 	return s.recreateDelete(ctx)
 }
 
-// TestingRecreateCreate is recreateCreate, under the client's subMux as
+// TestingRecreateCreate is recreateCreate, without the client's subMux as
 // recreateSubscription calls it.
 func (s *Subscription) TestingRecreateCreate(ctx context.Context) error {
-	s.c.subMux.Lock()
-	defer s.c.subMux.Unlock()
 	return s.recreateCreate(ctx)
 }
 
@@ -277,14 +273,18 @@ func (c *Client) TestingDistrust() {
 
 // TestingOccupyID makes the client know a subscription by id, until free is
 // called.
+//
+// The id is taken when a recreated subscription is about to be registered,
+// so that the publish loop, which runs meanwhile, never sees the stand-in.
 func (c *Client) TestingOccupyID(id uint32) (free func()) {
-	c.subMux.Lock()
-	defer c.subMux.Unlock()
 	other := &Subscription{c: c}
-	c.subs[id] = other
+	c.subMux.Lock()
+	c.beforeRegister = func() { c.subs[id] = other }
+	c.subMux.Unlock()
 	return func() {
 		c.subMux.Lock()
 		defer c.subMux.Unlock()
+		c.beforeRegister = nil
 		if c.subs[id] == other {
 			delete(c.subs, id)
 		}

@@ -79,6 +79,11 @@ type Subscription struct {
 	// reconnect failed. The next recovery then recreates it instead of
 	// trying to transfer and republish it. Guarded by Client.subMux.
 	needsRecreate bool
+
+	// outForRecreate is set, under the client's subMux, while
+	// recreateSubscription has the subscription out of the client: a Cancel
+	// meanwhile leaves the deletion to the recreation.
+	outForRecreate bool
 	// recreated is when the subscription, which had ended on the server, was
 	// recreated last. Guarded by the subMux of the client.
 	recreated time.Time
@@ -282,6 +287,19 @@ type PublishNotificationData struct {
 func (s *Subscription) ID() uint32 { return s.id() }
 
 // id returns the current subscription id.
+// isCancelled reports whether Cancel was called.
+func (s *Subscription) isCancelled() bool {
+	if s.cancelled == nil {
+		return false
+	}
+	select {
+	case <-s.cancelled:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Subscription) id() uint32 {
 	s.idMu.RLock()
 	defer s.idMu.RUnlock()
@@ -312,7 +330,12 @@ func (s *Subscription) Cancel(ctx context.Context) error {
 	// the client's subscription lock: a reconnect may be recreating it right
 	// now, which gives it a new id. Cancelling "the old id" would leave the
 	// recreated subscription registered and alive on the server.
-	id := s.c.forgetSubscriptionOf(ctx, s)
+	id, recreated := s.c.forgetSubscriptionOf(ctx, s)
+	if recreated {
+		// The recreation deleted the old subscription and deletes the new
+		// one when it sees the Cancel.
+		return nil
+	}
 	return s.delete(ctx, id)
 }
 
@@ -926,7 +949,25 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 	s.lastSeq = 0
 	s.nextSeq = 1
 
-	if err := s.c.registerSubscriptionNeedsSubMuxLock(s, in); err != nil {
+	s.c.subMux.Lock()
+	if f := s.c.beforeRegister; f != nil {
+		f()
+	}
+	s.outForRecreate = false
+	if s.isCancelled() {
+		// Cancel ran meanwhile: it found nothing to forget, so the new
+		// subscription is deleted here.
+		s.c.subMux.Unlock()
+		_ = s.delete(ctx, res.SubscriptionID)
+		return fmt.Errorf("%w: cancelled while it was recreated", ua.StatusBadSubscriptionIDInvalid)
+	}
+	err = s.c.registerSubscriptionNeedsSubMuxLock(s, in)
+	if err == nil {
+		stats.Subscription().Add("Count", 1)
+		s.c.updatePublishTimeoutNeedsSubMuxLock()
+	}
+	s.c.subMux.Unlock()
+	if err != nil {
 		return err
 	}
 	s.c.cfg.logger.Debug("recreateCreate: subscription registered", "sub_id", s.id())

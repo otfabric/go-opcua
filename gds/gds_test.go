@@ -105,6 +105,12 @@ type identity struct {
 // channel of the mode; user empty is anonymous.
 func dial(t *testing.T, url string, mode ua.MessageSecurityMode, id identity, user, pass string) (*opcua.Client, error) {
 	t.Helper()
+	return dialWith(t, url, mode, id, user, pass)
+}
+
+// dialWith is dial with more options of the client.
+func dialWith(t *testing.T, url string, mode ua.MessageSecurityMode, id identity, user, pass string, more ...opcua.Option) (*opcua.Client, error) {
+	t.Helper()
 	ep := endpoint(t, url, mode)
 	tok := ua.UserTokenTypeAnonymous
 	if user != "" {
@@ -122,6 +128,7 @@ func dial(t *testing.T, url string, mode ua.MessageSecurityMode, id identity, us
 	if user != "" {
 		opts = append(opts, opcua.AuthUsername(user, pass))
 	}
+	opts = append(opts, more...)
 	c, err := opcua.NewClient(url, append([]opcua.Option{opcua.InsecureNoSecurity()}, opts...)...)
 	if err != nil {
 		return nil, err

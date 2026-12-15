@@ -180,6 +180,10 @@ type Client struct {
 	subCreating    atomic.Int32
 	subCreatesLost atomic.Int32
 
+	// beforeRegister, set by a test, runs in recreateCreate with subMux
+	// held, before the recreated subscription is registered.
+	beforeRegister func()
+
 	// namespacesOf is the session the cached NamespaceArray was read in.
 	namespacesOf atomic.Pointer[Session]
 

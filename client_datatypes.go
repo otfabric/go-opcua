@@ -60,7 +60,12 @@ func DynamicTypeDecoding(enabled bool) Option {
 
 // dynamicTypes is the registry of a client.
 type dynamicTypes struct {
-	// mu serializes resolution and guards everything below.
+	// gate, a capacity-1 channel, serializes the resolutions: a resolution
+	// holds it while its requests are under way, and waits for it bounded
+	// by its context.
+	gate chan struct{}
+	// mu guards everything below. It is held for the in-memory steps only,
+	// never across a request.
 	mu sync.Mutex
 	// cache holds the DataTypes resolved so far, by namespace URI and
 	// identifier.
@@ -196,7 +201,7 @@ func (t *cachedType) dynamicType(ns []string) (*ua.DynamicType, bool) {
 // types returns the registry of the client, created on first use.
 func (c *Client) dynamic() *dynamicTypes {
 	c.dynOnce.Do(func() {
-		c.dyn = &dynamicTypes{cache: map[uriNodeID]*cachedType{}, unknown: map[[sha256.Size]byte]bool{}}
+		c.dyn = &dynamicTypes{cache: map[uriNodeID]*cachedType{}, unknown: map[[sha256.Size]byte]bool{}, gate: make(chan struct{}, 1)}
 	})
 	return c.dyn
 }
@@ -218,6 +223,26 @@ func (d *dynamicTypes) viewLocked(ns []string) *ua.DynamicTypes {
 	clear(d.unknown)
 	d.current.Store(&dynamicView{d.ns, view})
 	return view
+}
+
+// acquire takes the resolution gate, waiting for it as long as ctx allows.
+func (d *dynamicTypes) acquire(ctx context.Context) error {
+	select {
+	case d.gate <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// release gives the resolution gate back.
+func (d *dynamicTypes) release() { <-d.gate }
+
+// currentView returns viewLocked(ns), taking mu.
+func (d *dynamicTypes) currentView(ns []string) *ua.DynamicTypes {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.viewLocked(ns)
 }
 
 // maxUnknownEncodings bounds the encodings kept as unknown: they are forgotten
@@ -263,10 +288,7 @@ func equalStrings(a, b []string) bool {
 // when the namespace table changes (a reconnect to a server with another
 // table): get it again then.
 func (c *Client) DynamicTypes() *ua.DynamicTypes {
-	d := c.dynamic()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.viewLocked(c.Namespaces())
+	return c.dynamic().currentView(c.Namespaces())
 }
 
 // LoadDataTypes reads the DataTypeDefinition of the DataTypes
@@ -277,10 +299,11 @@ func (c *Client) DynamicTypes() *ua.DynamicTypes {
 // resolve; the others are added.
 func (c *Client) LoadDataTypes(ctx context.Context, dataTypeIDs ...*ua.NodeID) error {
 	d := c.dynamic()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	ns := c.Namespaces()
-	return c.loadDataTypesLocked(ctx, d, ns, dataTypeIDs)
+	if err := d.acquire(ctx); err != nil {
+		return err
+	}
+	defer d.release()
+	return c.loadDataTypes(ctx, d, c.Namespaces(), dataTypeIDs)
 }
 
 // DecodeExtensionObjects decodes, with [Client.DynamicTypes], the
@@ -343,7 +366,7 @@ func (e jsonEncodings) EncodingOf(dataTypeID *ua.NodeID, encodingMask byte) *ua.
 }
 
 // resolvingKey marks the context of the requests of a resolution, which holds
-// the registry.
+// the resolution gate.
 type resolvingKey struct{}
 
 // jsonTypes returns the set for the DataType of a JSON body (OPC 10000-6
@@ -356,28 +379,35 @@ func (c *Client) jsonTypes(ctx context.Context, dataTypeID *ua.NodeID) *ua.Dynam
 	}
 	d := c.dynamic()
 	resolve := c.State() == Connected && !c.publishRecoveryInProgress()
-	if resolve {
-		d.mu.Lock()
-	} else if !d.mu.TryLock() {
-		return nil // as in decodeDynamic
-	}
-	defer d.mu.Unlock()
 	ns := c.Namespaces()
-	view := d.viewLocked(ns)
 	// Not an encoding: the prefix keeps the two apart.
 	key := "DataType " + dataTypeID.String()
-	if !resolve || view.Type(dataTypeID) != nil || view.TypeByEncoding(dataTypeID) != nil || d.isUnknown(key) {
+	known := func() (*ua.DynamicTypes, bool) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		view := d.viewLocked(ns)
+		return view, view.Type(dataTypeID) != nil || view.TypeByEncoding(dataTypeID) != nil || d.isUnknown(key)
+	}
+	view, ok := known()
+	if !resolve || ok {
 		return view
 	}
 	// The values of ctx are those of the request whose response is decoded.
 	rctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()
-	err := c.loadDataTypesLocked(rctx, d, ns, []*ua.NodeID{dataTypeID})
+	if err := d.acquire(rctx); err != nil {
+		return view
+	}
+	defer d.release()
+	// One resolved meanwhile is found in the view: no request is sent.
+	err := c.loadDataTypes(rctx, d, ns, []*ua.NodeID{dataTypeID})
 	if err != nil {
 		c.cfg.logger.Debug("dynamic type decoding", "error", err)
 	}
 	var re *requestError
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if view = d.viewLocked(ns); view.Type(dataTypeID) == nil && !errors.As(err, &re) {
 		d.markUnknown(key)
 	}
@@ -393,10 +423,6 @@ const maxResolveRounds = 8
 // ExtensionObjects in the Variants of decoded values and one per resolution.
 // What is nested deeper stays undecoded. The limit is one of this library.
 const maxDecodePasses = 32
-
-// errDynamicBusy is the error of a decoding without resolution while a
-// resolution is in progress.
-var errDynamicBusy = fmt.Errorf("opcua: DataTypes are being resolved: %w", ua.StatusBadResourceUnavailable)
 
 // decodeDynamic decodes the ExtensionObjects of v; without resolve it uses
 // the DataTypes resolved so far only.
@@ -414,14 +440,10 @@ func (c *Client) decodeDynamic(ctx context.Context, v any, resolve bool) error {
 		if passes == maxDecodePasses {
 			return fmt.Errorf("opcua: ExtensionObjects nested in more than %d levels of values: %w", maxDecodePasses, ua.StatusBadEncodingLimitsExceeded)
 		}
-		if resolve {
-			d.mu.Lock()
-		} else if !d.mu.TryLock() {
-			// A resolution holds the registry, waiting for the server:
-			// the publish loop during a recovery does not wait for it,
-			// and the values stay undecoded.
-			return errDynamicBusy
-		}
+		// mu is held while the values decode, not while a resolution waits
+		// for the server: a decoding without resolution (the publish loop
+		// during a recovery) uses the DataTypes resolved so far.
+		d.mu.Lock()
 		ns := c.Namespaces()
 		view := d.viewLocked(ns)
 		var missing []*ua.NodeID
@@ -459,9 +481,13 @@ func (c *Client) decodeDynamic(ctx context.Context, v any, resolve bool) error {
 			}
 			continue // the decoded values may hold more
 		}
-		rounds++
-		err := c.resolveEncodingsLocked(ctx, d, ns, missing)
 		d.mu.Unlock()
+		rounds++
+		err := d.acquire(ctx)
+		if err == nil {
+			err = c.resolveEncodings(ctx, d, ns, missing)
+			d.release()
+		}
 		if err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -556,8 +582,9 @@ func collectExtensionObjects(v any, out []*ua.ExtensionObject) []*ua.ExtensionOb
 
 // resolveEncodingsLocked finds the DataTypes of the encodings: "The
 // DataTypeEncoding Node shall provide the inverse HasEncoding Reference to
-// its DataType" (OPC 10000-3 §5.8.3), and loads them. d.mu is held.
-func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns []string, encodings []*ua.NodeID) error {
+// its DataType" (OPC 10000-3 §5.8.3), and loads them. The resolution gate is
+// held, d.mu is not.
+func (c *Client) resolveEncodings(ctx context.Context, d *dynamicTypes, ns []string, encodings []*ua.NodeID) error {
 	ctx = context.WithValue(ctx, resolvingKey{}, true)
 	var dataTypes []*ua.NodeID
 	var firstErr error
@@ -592,7 +619,9 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 				target = e // the UaTypeId of a JSON message is the DataType (OPC 10000-6 §5.4.2.16)
 			}
 			if target == nil {
+				d.mu.Lock()
 				d.markUnknown(e.String())
+				d.mu.Unlock()
 				if firstErr == nil {
 					firstErr = fmt.Errorf("opcua: the server has no DataType for the encoding %s: %w", e, ua.StatusBadDataTypeIDUnknown)
 				}
@@ -601,7 +630,7 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 			dataTypes = append(dataTypes, target)
 		}
 	}
-	if err := c.loadDataTypesLocked(ctx, d, ns, dataTypes); err != nil {
+	if err := c.loadDataTypes(ctx, d, ns, dataTypes); err != nil {
 		var re *requestError
 		if errors.As(err, &re) {
 			return err
@@ -611,6 +640,8 @@ func (c *Client) resolveEncodingsLocked(ctx context.Context, d *dynamicTypes, ns
 		}
 	}
 	// An encoding whose DataType could not be loaded is not asked again.
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	view := d.viewLocked(ns)
 	for _, e := range encodings {
 		if view.TypeByEncoding(e) == nil && view.Type(e) == nil {
@@ -657,10 +688,13 @@ type loaded struct {
 }
 
 // loadDataTypesLocked reads the DataTypes ids and the DataTypes their
-// fields use, and adds them to the cache and the view. d.mu is held.
-func (c *Client) loadDataTypesLocked(ctx context.Context, d *dynamicTypes, ns []string, ids []*ua.NodeID) error {
+// fields use, and adds them to the cache and the view. The resolution gate
+// is held, d.mu is not: it is taken for the cache, never across a request.
+// Only a resolution changes the cache, so what it reads of it without mu
+// stays as read.
+func (c *Client) loadDataTypes(ctx context.Context, d *dynamicTypes, ns []string, ids []*ua.NodeID) error {
 	ctx = context.WithValue(ctx, resolvingKey{}, true)
-	view := d.viewLocked(ns)
+	view := d.currentView(ns)
 	got := map[string]*loaded{}
 	var firstErr error
 	queue := append([]*ua.NodeID(nil), ids...)
@@ -703,6 +737,8 @@ func (c *Client) loadDataTypesLocked(ctx context.Context, d *dynamicTypes, ns []
 	if err := c.readSupertypes(ctx, got, view); err != nil {
 		return &requestError{err}
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	for _, key := range sortedKeys(got) {
 		l := got[key]
 		t, err := d.cacheType(l, got, view, ns)

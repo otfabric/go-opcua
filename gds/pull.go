@@ -48,18 +48,24 @@ type PullClient struct {
 // NewPullClient returns a PullClient that uses the session of c.
 func NewPullClient(c *opcua.Client) *PullClient { return &PullClient{c: c} }
 
-// Namespace returns the index of the GDS namespace on the server.
+// Namespace returns the index of the GDS namespace on the server. The
+// lookup is a round trip made without the lock of the PullClient: calls
+// that start before the first one returned look it up as well, and get the
+// same index.
 func (p *PullClient) Namespace(ctx context.Context) (uint16, error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.ok {
-		return p.ns, nil
+	ns, ok := p.ns, p.ok
+	p.mu.Unlock()
+	if ok {
+		return ns, nil
 	}
 	ns, err := p.c.FindNamespace(ctx, gdsid.NamespaceURI)
 	if err != nil {
 		return 0, fmt.Errorf("gds: the server has no GDS namespace: %w", err)
 	}
+	p.mu.Lock()
 	p.ns, p.ok = ns, true
+	p.mu.Unlock()
 	return ns, nil
 }
 
