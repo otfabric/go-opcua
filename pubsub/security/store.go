@@ -448,8 +448,9 @@ func (p *KeyPusher) restore() error {
 	if p.cfg.Store == nil {
 		return nil
 	}
-	// NewKeyPusher has the gate, not p.mu, while the store loads: a
-	// SecurityGroup removed meanwhile is disconnected after it (groupRemoved).
+	// NewKeyPusher has the gate, not p.mu, while the store loads; the
+	// SecurityGroups of the targets are checked against the KeyService after
+	// it (instanceOf).
 	targets, folders, err := p.cfg.Store.LoadPushTargets(p.ctx)
 	if err != nil {
 		return fmt.Errorf("pubsub/security: load the push targets: %w", err)

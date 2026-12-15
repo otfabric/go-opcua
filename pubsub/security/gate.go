@@ -58,6 +58,16 @@ func (p *KeyPusher) acquire() error { return acquireGate(p.gate, p.ks.storeWait)
 
 func (p *KeyPusher) release() { <-p.gate }
 
+// tryAcquire takes the gate of p if no change has it.
+func (p *KeyPusher) tryAcquire() bool {
+	select {
+	case p.gate <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 // locked runs f with the gate of p and p.mu: a change of the push targets.
 // The lock is released with defer: f calls the store (KeyPusherConfig.Store),
 // application code that may panic or end the goroutine (runtime.Goexit), which

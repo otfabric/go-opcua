@@ -172,7 +172,7 @@ ErrSecurityGroupLimit refuses a SecurityGroup, or a modification of one, above t
 var ErrStoreBusy = fmt.Errorf("pubsub/security: a write of a store of the KeyService is in progress: %w", ua.StatusBadServerTooBusy)
 ```
 
-ErrStoreBusy refuses a change of the SecurityGroups of a KeyService, or of the push targets of a KeyPusher, while another change writes the store of the same for longer than WithStoreWait, or a change the store makes while it writes, and a key the KeyService cannot hand out until a write of its store returns (the current key is past its KeyLifetime, or no SecurityTokenId is reserved for the next). It wraps Bad\_ServerTooBusy: the change may be repeated.
+ErrStoreBusy refuses a change of the SecurityGroups of a KeyService, or of the push targets of a KeyPusher, while another change writes the same store for longer than WithStoreWait, or a change the store makes while it writes; and a key the KeyService cannot hand out until a write of its store returns (the current key is past its KeyLifetime, or no SecurityTokenId is reserved for the next). It wraps Bad\_ServerTooBusy: the change may be repeated.
 
 ## Functions
 

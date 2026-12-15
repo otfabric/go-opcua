@@ -262,6 +262,9 @@ func (p *KeyPusher) AddPushTarget(t PushTarget) error {
 		}); err != nil {
 			return err
 		}
+		if p.closed {
+			return ErrPusherClosed // stored, not pushed
+		}
 		p.folders = folders
 		p.targets[t.ApplicationURI] = pt
 		p.startLocked(pt)
@@ -275,8 +278,8 @@ func (p *KeyPusher) AddPushTarget(t PushTarget) error {
 
 // admitLocked refuses targets push targets and folders push target folders
 // that are more than the KeyPusher has and above the limits of its
-// KeyService. Every change of them is made under p.mu, which holds the place
-// while it is made.
+// KeyService. Every change of them is made with the gate of p, which holds
+// the place while it is made.
 func (p *KeyPusher) admitLocked(targets, folders int) error {
 	lim := p.ks.limits
 	if targets > len(p.targets) && targets > lim.PushTargets {
@@ -512,7 +515,7 @@ func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string)
 			return err
 		}
 		if p.closed {
-			return nil
+			return ErrPusherClosed // stored, not pushed
 		}
 		// A removal that did not wait for the gate (groupRemoved) may have
 		// removed it while the store ran: the store holds a connection the
@@ -592,6 +595,9 @@ func (p *KeyPusher) TriggerKeyUpdate(applicationURI string) error {
 // does not return does not keep the connection. Without the gate the store is
 // written by the next change (p.behind, p.stale).
 func (p *KeyPusher) groupRemoved(securityGroupID string) {
+	if !p.hasGroup(securityGroupID) {
+		return // a connection made meanwhile is checked after its write
+	}
 	var changed []string
 	gated := p.acquire()
 	if gated == nil {
@@ -628,19 +634,30 @@ func (p *KeyPusher) groupRemoved(securityGroupID string) {
 // has a connection of a SecurityGroup with the same id, which was removed,
 // would connect the new one at the next start.
 func (p *KeyPusher) groupAdded(securityGroupID string) {
-	p.mu.Lock()
-	behind := p.behind
-	p.mu.Unlock()
-	if !behind {
+	// A change of the push targets in flight writes them all; it, or the
+	// next, settles the store (p.behind stays set).
+	if !p.tryAcquire() {
 		return
 	}
-	err := p.locked(func() error {
-		if !p.behind {
-			return nil
+	defer p.release()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.behind {
+		return
+	}
+	p.storeRefused(securityGroupID, p.storeLocked(p.folders, nil))
+}
+
+// hasGroup tells whether a push target has the SecurityGroup.
+func (p *KeyPusher) hasGroup(securityGroupID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, t := range p.targets {
+		if _, ok := t.groups[securityGroupID]; ok {
+			return true
 		}
-		return p.storeLocked(p.folders, nil)
-	})
-	p.storeRefused(securityGroupID, err)
+	}
+	return false
 }
 
 // storeRefused reports the error of the store, nil for none.

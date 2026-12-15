@@ -29,8 +29,13 @@
     pushed), and `OnError` gets `ErrStoreBusy`; the store holds the
     connection until the next write of the push targets or `SettleUpdate`.
     A connection to a SecurityGroup removed while it is written fails with
-    Bad_NotFound.
-  - A KeyPusher closed while a change is written starts no push afterwards.
+    Bad_NotFound, and an update does not connect again a SecurityGroup
+    removed before it whose removal the KeyPusher was not yet told. A
+    SecurityGroup added while the push targets are written does not wait:
+    that write, or the next, settles the store.
+  - A KeyPusher closed while a change is written starts no push afterwards;
+    `AddPushTarget` and `ConnectSecurityGroup` return `ErrPusherClosed`
+    (the store holds the change).
 
   See [upgrading](docs/upgrading.md#to-v1870).
 
@@ -39,7 +44,8 @@
 - `TestKeyPusher_WriteWithoutLock`, `TestKeyPusher_RemovedWhileWriting`,
   `TestKeyPusher_ConnectWhileRemoved`, `TestKeyPusher_ClosedWhileWriting`,
   `TestUpdateConfiguration_WritesWithoutLocks`,
-  `TestUpdateConfiguration_GroupsBusy` (`pubsub/security`).
+  `TestUpdateConfiguration_GroupsBusy`,
+  `TestUpdateConfiguration_RemovedBeforeTold` (`pubsub/security`).
 
 ---
 

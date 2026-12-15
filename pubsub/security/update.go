@@ -501,6 +501,12 @@ func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange,
 	if len(ch.targets) == 0 { // always without a KeyPusher
 		return done, nil
 	}
+	// A SecurityGroup removed before the plan may be told to p only now
+	// (groupRemoved after the gate of the KeyService): its connections the
+	// plan copied from the targets are dropped.
+	for uri, t := range ch.targets {
+		ch.targets[uri] = ks.liveLocked(t)
+	}
 	folders := p.folders
 	for uri, t := range ch.targets {
 		done.targets[uri] = p.storedTargetLocked(uri)
@@ -528,6 +534,21 @@ func (ks *KeyService) commitStoredLocked(p *KeyPusher, ch *change) (*madeChange,
 		p.putTargetLocked(uri, t, ch.push[uri])
 	}
 	return done, nil
+}
+
+// liveLocked returns d without the SecurityGroups that ks does not have, or
+// has as another instance.
+func (ks *KeyService) liveLocked(d *StoredTarget) *StoredTarget {
+	gone := func(id string) bool {
+		g, ok := ks.groups[id]
+		return !ok || g.instance != d.Instances[id]
+	}
+	if d == nil || !slices.ContainsFunc(d.SecurityGroups, gone) {
+		return d
+	}
+	n := d.clone()
+	n.disconnect(gone)
+	return n
 }
 
 func (t *StoredTarget) clone() *StoredTarget {

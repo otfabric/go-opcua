@@ -449,11 +449,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 897 |
-| Under an internal lock (static or dispatch path) | 222 |
+| Under an internal lock (static or dispatch path) | 223 |
 | On an essential worker (static or dispatch path) | 283 |
-| Violating R1 | 188 |
-| Violating R2 | 358 |
-| R1? (lock only on a function-value path, or reach possible; review) | 337 |
+| Violating R1 | 189 |
+| Violating R2 | 359 |
+| R1? (lock only on a function-value path, or reach possible; review) | 336 |
 | R2? (reach possible; review) | 51 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 897 |
@@ -466,7 +466,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 417 | 116 | 172 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 6 | 19 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 36 | 6 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 64 | 28 | 29 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
@@ -478,12 +478,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | isolated execution with deadline | 293 |
 | move out of lock; isolated decision + revalidation | 23 |
 | move out of lock; isolated execution with deadline | 124 |
-| move out of lock; observational lane | 5 |
+| move out of lock; observational lane | 6 |
 | move out of lock; post-commit dispatch | 6 |
 | move out of lock; staged persistence | 28 |
 | move out of lock; transport deadlines | 32 |
 | none (construction time) | 1 |
-| observational lane | 31 |
+| observational lane | 30 |
 | post-commit dispatch | 40 |
 | staged persistence | 36 |
 | transport deadlines | 187 |
@@ -496,7 +496,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 45 | 72 |
 | 5 | 134 | 7 | 64 |
-| 6 | 104 | 46 | 54 |
+| 6 | 104 | 47 | 55 |
 | 7 | 314 | 84 | 160 |
 
 <!-- END generated -->
@@ -1536,7 +1536,12 @@ told after the KeyService gate is released; `groupRemoved` waits for the
 KeyPusher gate at most `WithStoreWait` and then disconnects in memory only
 (`p.behind`, and `p.stale`, so that the write in flight does not settle the
 store); a connection written meanwhile is checked again against the group's
-instance after its write. Close during a write starts no target goroutine.
+instance after its write, and `UpdateConfiguration` drops from the targets it
+writes the groups `ks.groups` no longer has (`liveLocked`), a removal not yet
+told. `groupRemoved` takes no gate when no target has the group;
+`groupAdded` only tries the gate (a write in flight writes all targets).
+Close during a write starts no target goroutine; the change returns
+`ErrPusherClosed`.
 
 v1.86.0 withdraws keys (`sksGroup.withdrawn`): `InvalidateKeys` and
 `RemoveSecurityGroup` set it on the live group before the write, so it is set

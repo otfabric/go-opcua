@@ -173,7 +173,14 @@ func TestKeyPusher_ClosedWhileWriting(t *testing.T) {
 		r := newStoreRig(t)
 		r.hs.holdTargets(func() { require.NoError(t, r.p.Close()) })
 		go func() { <-r.hs.entered; close(r.hs.proceed) }()
-		require.NoError(t, r.p.AddPushTarget(pushTestTarget("urn:u")))
+		require.ErrorIs(t, r.p.AddPushTarget(pushTestTarget("urn:u")), ErrPusherClosed)
+	})
+	t.Run("update", func(t *testing.T) {
+		r := newStoreRig(t)
+		r.hs.holdTargets(func() { require.NoError(t, r.p.Close()) })
+		go func() { <-r.hs.entered; close(r.hs.proceed) }()
+		_, err := r.ks.UpdateConfiguration(r.p, ConfigurationUpdate{AddTargets: []StoredTarget{updateTarget("urn:u", "a")}})
+		require.NoError(t, err)
 	})
 	t.Run("connect", func(t *testing.T) {
 		r := newStoreRig(t)
@@ -181,7 +188,7 @@ func TestKeyPusher_ClosedWhileWriting(t *testing.T) {
 		r.hs.holdTargets(func() { require.NoError(t, r.p.Close()) })
 		go func() { <-r.hs.entered; close(r.hs.proceed) }()
 		_, err := r.p.ConnectSecurityGroup("urn:t", "b")
-		require.NoError(t, err)
+		require.ErrorIs(t, err, ErrPusherClosed)
 	})
 	t.Run("settled", func(t *testing.T) {
 		// Closed while the SecurityGroups are written again for the
@@ -202,6 +209,27 @@ func TestKeyPusher_ClosedWhileWriting(t *testing.T) {
 		_, err = p.ConnectSecurityGroup("urn:t", "a")
 		require.ErrorIs(t, err, ErrPusherClosed)
 	})
+}
+
+// TestUpdateConfiguration_RemovedBeforeTold: an update whose plan copies a
+// push target with a SecurityGroup that was removed, but not yet told to the
+// KeyPusher, does not connect it again.
+func TestUpdateConfiguration_RemovedBeforeTold(t *testing.T) {
+	r := newStoreRig(t)
+	defer func() { require.NoError(t, r.p.Close()) }()
+	for _, id := range []string{"g", "x"} {
+		require.NoError(t, r.ks.AddSecurityGroup(storeGroup(id, 0)))
+		_, err := r.p.ConnectSecurityGroup("urn:t", id)
+		require.NoError(t, err)
+	}
+	r.ks.mu.Lock()
+	delete(r.ks.groups, "g") // removed; groupRemoved not yet run
+	r.ks.mu.Unlock()
+	_, err := r.ks.UpdateConfiguration(r.p, ConfigurationUpdate{RemoveGroups: []string{"x"}})
+	require.NoError(t, err)
+	s, _ := r.p.PushTarget("urn:t")
+	require.Equal(t, []string{"a"}, s.SecurityGroups)
+	require.Equal(t, []string{"a"}, r.storedGroups("urn:t"))
 }
 
 // TestUpdateConfiguration_WritesWithoutLocks: an update with push targets
