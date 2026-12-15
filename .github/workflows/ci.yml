@@ -24,9 +24,9 @@ jobs:
       # tests (87 % alone), so the 94 % gate moved to coverage-merged (make coverage-merged-check), on the
       # same merged metric (95.5 % on #43; 95.4 % before the split). The
       # per-package gate of the coverage-gate job stays.
-      fuzz-time: 10s
-      # The fuzz job runs all 112 targets in turn: at least 17 minutes, over
-      # the default of 15, and 25 on a hosted runner.
+      # No fuzz-time: the shared fuzz job runs all 112 targets in turn (25
+      # minutes on a hosted runner, the longest job); the fuzz job below
+      # runs them in shards.
       timeout-minutes: 40
       # The default exclusions, without cmd/ (its generators have tests:
       # CI-005), plus chaos/..., which runs in the chaos job, and the
@@ -129,15 +129,17 @@ jobs:
   # limit, which is short for the plain run. Each step prints its wall time
   # and the peak RSS of its largest process.
   server:
-    name: ${{ matrix.race && 'Race' || 'Test' }} server (Go ${{ matrix.go-version }})
+    name: ${{ matrix.race && 'Race' || 'Test' }} ${{ matrix.pkg }} (Go ${{ matrix.go-version }})
     runs-on: ubuntu-latest
-    # Usual totals: 5 minutes plain, 14 race.
-    timeout-minutes: ${{ matrix.race && 40 || 20 }}
+    # One job per package, in parallel: in turn they took up to 23 minutes
+    # under the race detector (server alone 7).
+    timeout-minutes: ${{ matrix.race && 15 || 8 }}
     strategy:
       fail-fast: false
       matrix:
         go-version: ["1.26", "1.27"]
         race: [false, true]
+        pkg: [".", "./server", "./uafx/fxcm", "./uafx/fxserver", "./conformance/security"]
     env:
       # The UAFX multicast end-to-end test (uafx/fxcm) must run here, not
       # skip: it fails when no interface carries UDP multicast.
@@ -155,38 +157,19 @@ jobs:
           echo "CPUs: $(nproc)"
           free -m
           df -h .
-      # A later package runs after an earlier one failed, so that a run
-      # reports all of them.
-      - name: Test the root package
+      - name: Test ${{ matrix.pkg }}
         timeout-minutes: ${{ matrix.race && 12 || 6 }}
-        run: /usr/bin/time go test -count=1 $GO_TEST_FLAGS .
-      - name: Test server
-        if: ${{ !cancelled() }}
-        timeout-minutes: ${{ matrix.race && 12 || 6 }}
-        run: /usr/bin/time go test -count=1 $GO_TEST_FLAGS ./server
-      - name: Test uafx/fxcm
-        if: ${{ !cancelled() }}
-        timeout-minutes: ${{ matrix.race && 12 || 6 }}
-        run: /usr/bin/time go test -count=1 $GO_TEST_FLAGS ./uafx/fxcm
-      - name: Test uafx/fxserver
-        if: ${{ !cancelled() }}
-        timeout-minutes: ${{ matrix.race && 12 || 6 }}
-        run: /usr/bin/time go test -count=1 $GO_TEST_FLAGS ./uafx/fxserver
-      - name: Test conformance/security
-        if: ${{ !cancelled() }}
-        timeout-minutes: ${{ matrix.race && 12 || 6 }}
-        run: /usr/bin/time go test -count=1 $GO_TEST_FLAGS ./conformance/security
+        run: /usr/bin/time go test -count=1 $GO_TEST_FLAGS ${{ matrix.pkg }}
       - name: Kernel out-of-memory messages
         if: ${{ failure() }}
         run: sudo dmesg | grep -iE 'out of memory|oom-kill|killed process' || echo "none"
 
   # The shared coverage job no longer runs the tests of the root, server,
-  # uafx/fxcm, uafx/fxserver and conformance/security packages, so this job runs them with the same -coverpkg, merges the profile into the
-  # shared job's (go tool cover adds up blocks seen in both), gates the total
-  # at the repository minimum and uploads the server profile to Codecov, which
-  # merges uploads of one commit.
-  coverage-merged:
-    needs: ci
+  # uafx/fxcm, uafx/fxserver and conformance/security packages, so this job
+  # runs them with the same -coverpkg and uploads the profile to Codecov,
+  # which merges the uploads of one commit (after_n_builds in codecov.yml).
+  # It does not wait for the ci job: only the merged gate below does.
+  coverage-server:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -205,6 +188,35 @@ jobs:
         # unchanged. It usually takes 3 to 6 minutes.
         timeout-minutes: 20
         run: go test -count=1 -p 1 -timeout=10m -covermode=atomic -coverpkg="$COVERPKG" -coverprofile=server.out . ./server ./uafx/fxcm ./uafx/fxserver ./conformance/security
+      - name: Keep the profile for the merged gate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-server
+          path: server.out
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: server.out
+          flags: unittests
+          name: go-opcua
+          fail_ci_if_error: false
+
+  # The profile of coverage-server merged into the shared job's (go tool
+  # cover adds up blocks seen in both), gated at the repository minimum.
+  coverage-merged:
+    needs: [ci, coverage-server]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+      - name: Download the server coverage profile
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: coverage-server
       - name: Download the shared coverage profile
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -216,14 +228,48 @@ jobs:
         run: |
           { cat shared/coverage.out; tail -n +2 server.out; } > merged.out
           make coverage-merged-check PROFILE=merged.out
-      - name: Upload to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+
+  # Every fuzz target for 10 s, in six shards (the shared job ran them in
+  # turn: 25 minutes). The targets are found in the sources, so a shard
+  # compiles only the packages it fuzzes. Go 1.26 has a fuzz coordinator
+  # race at the end of -fuzztime (go.dev/issue/75804), fixed in 1.27.
+  fuzz:
+    name: Fuzz smoke (${{ matrix.shard }}/6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          use_oidc: true
-          files: server.out
-          flags: unittests
-          name: go-opcua
-          fail_ci_if_error: false
+          go-version: '1.27'
+      - name: Fuzz the targets of this shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          grep -rE --include='*_test.go' -o '^func Fuzz[A-Za-z0-9_]*\(' . \
+            | sed -E 's|^(.*)/[^/]*_test.go:func (Fuzz[A-Za-z0-9_]*)\($|\1 \2|' \
+            | sort -u > targets.txt
+          echo "$(wc -l < targets.txt) targets"
+          i=0
+          while read -r dir target; do
+            i=$((i + 1))
+            [ $(( (i - 1) % 6 + 1 )) -eq "$SHARD" ] || continue
+            echo "::group::$dir $target"
+            go test -run '^$' -fuzz "^${target}\$" -fuzztime 10s "$dir"
+            echo "::endgroup::"
+          done < targets.txt
+      - name: Keep failing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures-${{ matrix.shard }}
+          path: '**/testdata/fuzz/**'
+          if-no-files-found: ignore
 
   # Every library package must reach 90% statement coverage on its own,
   # generated code excluded (make coverage-pkg-check, internal/cmd/coverage-gate).
