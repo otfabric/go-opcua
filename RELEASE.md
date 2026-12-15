@@ -1,5 +1,45 @@
 # go-opcua Releases
 
+## v1.93.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.92.0
+
+### Breaking
+
+- uafx/fxstore: a `Domain` waits for a call of its `Store` only until the
+  context of the call ends, the sixth part of WS6b and the last of UAFX
+  ([design](docs/design/callback-isolation.md) §9.4).
+  - An `Apply` of the Store that has not returned by then leaves the write
+    with an unknown outcome: `Domain.Apply` returns `Unknown` with the
+    context's error, and the domain is fenced. A `Load` of a `Settle` that
+    has not returned is the error of that `Settle`. Before, the Domain
+    waited for the Store without bound.
+  - The call keeps running, and the Domain makes no other call of the
+    Store until it returned: a timeout never releases the fence. The
+    writes wait for it at most `DomainOptions.Wait` (`ErrBusy`).
+  - The Store gets a copy of the values of a Batch: it may still hold
+    them after `Apply` returned.
+- uafx/fxcm: the writes of the store are ordered by a gate whose wait is
+  bounded by `StoreTimeout`, and the lock of the persistence is not held
+  while the store runs.
+  - A write that waits longer for another one is not made: `fxstore.ErrBusy`
+    in the chain, handled as a write that did not commit.
+  - `Manager.StoreStatus` and the checks of a set (recovery, blocked,
+    read-only) no longer wait for the store.
+  - The lock of a set stays held across the write of its journal, its
+    configuration or a verdict: that write is the fence of the set, and
+    the Domain now bounds it by `StoreTimeout`.
+
+  See [upgrading](docs/upgrading.md#to-v1930).
+
+### Tests
+
+- `TestDomainStoreIgnoresContext` (`uafx/fxstore`), `TestStoreWriteGate`
+  (`uafx/fxcm`).
+
+---
+
 ## v1.92.0
 
 **Date:** 2026-12-15

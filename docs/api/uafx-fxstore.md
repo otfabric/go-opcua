@@ -129,6 +129,9 @@ type Domain struct {
 	// owed are the writes of Require that ended their wait for the gate:
 	// the next holder owes them (required).
 
+	// abandoned is the end of a call of the Store that did not return in
+	// time (storeCall); the holder of the gate sets it, unlock reads it.
+
 	// snap is what State, Status and Schema read, published by the gate holder
 	// whenever a write, a settlement or the fence changes it.
 
@@ -471,7 +474,11 @@ type Store interface {
 	//
 	// A Domain takes an Apply that panics or ends the goroutine
 	// (runtime.Goexit) as one whose outcome is unknown, and a Load that
-	// panics as one that fails.
+	// does as one that fails. It calls the Store on a goroutine of its own
+	// and waits until the context of the call ends: an Apply that has not
+	// returned by then has an unknown outcome, and the domain makes no
+	// other call of the Store until it returned (its writes wait for it,
+	// at most DomainOptions.Wait).
 	Apply(ctx context.Context, b Batch) error
 	// Close releases the store. Load and Apply after Close return
 	// ErrClosed.

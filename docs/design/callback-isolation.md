@@ -449,10 +449,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 898 |
-| Under an internal lock (static or dispatch path) | 178 |
-| On an essential worker (static or dispatch path) | 283 |
-| Violating R1 | 145 |
-| Violating R2 | 326 |
+| Under an internal lock (static or dispatch path) | 176 |
+| On an essential worker (static or dispatch path) | 280 |
+| Violating R1 | 143 |
+| Violating R2 | 324 |
 | R1? (lock only on a function-value path, or reach possible; review) | 380 |
 | R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
@@ -467,7 +467,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | data provider | 417 | 110 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 0 | 17 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 6 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
-| persistence | 65 | 6 | 10 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
+| persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
@@ -479,12 +479,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | move out of lock; isolated decision + revalidation | 13 |
 | move out of lock; isolated execution with deadline | 118 |
 | move out of lock; observational lane | 6 |
-| move out of lock; staged persistence | 6 |
+| move out of lock; staged persistence | 4 |
 | move out of lock; transport deadlines | 31 |
 | none (construction time) | 1 |
 | observational lane | 30 |
 | post-commit dispatch | 46 |
-| staged persistence | 59 |
+| staged persistence | 61 |
 | transport deadlines | 188 |
 
 ### By workstream
@@ -495,7 +495,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 21 | 56 |
 | 5 | 134 | 7 | 64 |
-| 6 | 105 | 27 | 38 |
+| 6 | 105 | 25 | 36 |
 | 7 | 314 | 84 | 160 |
 
 <!-- END generated -->
@@ -1735,7 +1735,23 @@ as in §9.4 for PubSub, and waits up to `StoreTimeout` for the gate (not
 for a change of a call of this package, which writes nothing there);
 nothing holding the gate changes the PubSub configuration. A hook queued
 behind a slow write may therefore refuse a change that a longer wait
-would have recorded. The locks of `fxcm` and its calls to peers follow
+would have recorded.
+
+v1.93.0 (WS6b, UAFX part 2) completes UAFX. `fxstore.Domain` calls the
+Store on a goroutine of its own (`storeCall`) and waits only until the
+context of the call ends: an `Apply` that has not returned has an unknown
+outcome and fences the domain, and the gate stays with the call until it
+returns (§9.2: a timeout never releases the fence). Every lock a caller
+holds across a `Domain` write is therefore held for a bounded time.
+`fxcm` orders its writes with a gate (`persistence.gate`, bounded by
+`StoreTimeout`) and releases `persistence.mu` while the store runs, so its
+readers do not wait for it. Deviation, recorded: the lock of a set stays
+held across the write of its journal, configuration or verdict. That write
+is the set's fence (the snapshot of its records and the write are one
+step), and releasing the lock would let other changes of the set
+interleave with a journal whose memory follows the write; the wait of the
+set's readers is bounded by `StoreTimeout` instead of removed. The calls
+to peers of `fxcm` are WS7. The locks of `fxcm` and its calls to peers follow
 in the next part.
 
 Decision Q10: UAFX is in scope in full. No confirmed violation is deferred

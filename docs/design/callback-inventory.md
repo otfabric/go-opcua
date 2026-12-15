@@ -9,10 +9,10 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | | Sites |
 |---|---:|
 | Application execution points | 898 |
-| Under an internal lock (static or dispatch path) | 178 |
-| On an essential worker (static or dispatch path) | 283 |
-| Violating R1 | 145 |
-| Violating R2 | 326 |
+| Under an internal lock (static or dispatch path) | 176 |
+| On an essential worker (static or dispatch path) | 280 |
+| Violating R1 | 143 |
+| Violating R2 | 324 |
 | R1? (lock only on a function-value path, or reach possible; review) | 380 |
 | R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
@@ -27,7 +27,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | data provider | 417 | 110 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 0 | 17 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 6 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
-| persistence | 65 | 6 | 10 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
+| persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ## By remediation
@@ -39,12 +39,12 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | move out of lock; isolated decision + revalidation | 13 |
 | move out of lock; isolated execution with deadline | 118 |
 | move out of lock; observational lane | 6 |
-| move out of lock; staged persistence | 6 |
+| move out of lock; staged persistence | 4 |
 | move out of lock; transport deadlines | 31 |
 | none (construction time) | 1 |
 | observational lane | 30 |
 | post-commit dispatch | 46 |
-| staged persistence | 59 |
+| staged persistence | 61 |
 | transport deadlines | 188 |
 
 ## By workstream
@@ -55,7 +55,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 21 | 56 |
 | 5 | 134 | 7 | 64 |
-| 6 | 105 | 27 | 38 |
+| 6 | 105 | 25 | 36 |
 | 7 | 314 | 84 | 160 |
 
 ## Locks held at application execution points
@@ -83,7 +83,7 @@ Static or dispatch paths only.
 | `internal/appcert.mu` | 15 | data provider, transport |
 | `server.pushManager.mu` | 15 | data provider |
 | `opcua.Client.trustMu` | 14 | authorization, data provider |
-| `uafx/fxserver.ConnectionManager.mu` | 14 | data provider, observational, persistence, transport |
+| `uafx/fxserver.ConnectionManager.mu` | 12 | data provider, observational, transport |
 | `server.SubscriptionService.Mu` | 10 | data provider, transport |
 | `server.httpsServer.mu` | 10 | data provider |
 | `server.pubsubState.mu` | 10 | data provider |
@@ -92,31 +92,30 @@ Static or dispatch paths only.
 | `server.serverConfig.idMu` | 9 | data provider |
 | `server.serverDiagnostics.mu` | 9 | data provider |
 | `pubsub/security.KeyService.mu` | 8 | data provider, transport |
-| `uafx/fxcm.Manager.sksStep` | 8 | persistence, transport |
 | `pubsub.PubSub.mu` | 7 | data provider, transport |
 | `uafx/fxserver.persistence.mu` | 7 | data provider |
 | `pubsub/security.KeyPusher.mu` | 6 | data provider, observational |
-| `pubsub/sksstore.Store.mu` | 6 | persistence, transport |
-| `server/pubsubstore.Store.mu` | 6 | persistence, transport |
-| `server/pushstore.Store.mu` | 6 | persistence, transport |
-| `server/rolestore.Store.mu` | 6 | persistence, transport |
+| `uafx/fxcm.Manager.sksStep` | 6 | transport |
 | `uafx/fxserver.Connections.health` | 6 | data provider |
 | `uafx/fxserver.Connections.mu` | 6 | data provider |
 | `internal/websocket.Conn.wmu` | 5 | authorization, transport |
 | `pubsub/uadp.rawTypes.mu` | 5 | data provider |
 | `server.SecurityKeyService.mu` | 5 | data provider |
 | `server.Server.histSetMu` | 5 | data provider |
-| `uafx/fxcm.persistence.mu` | 4 | data provider, persistence, transport |
-| `uafx/fxcm.set.mu` | 4 | data provider, persistence, transport |
 | `internal/websocket.Conn.dlmu` | 3 | transport |
+| `pubsub/sksstore.Store.mu` | 3 | persistence, transport |
 | `server.Subscription.evMu` | 3 | authorization, data provider |
 | `server.cpMemory.mu` | 3 | authorization |
 | `server.cpStore.mu` | 3 | authorization |
 | `server.wssJSONConn.wmu` | 3 | authorization, transport |
+| `server/pubsubstore.Store.mu` | 3 | persistence, transport |
+| `server/pushstore.Store.mu` | 3 | persistence, transport |
+| `server/rolestore.Store.mu` | 3 | persistence, transport |
 | `server.MapNamespace.Mu` | 2 | data provider |
 | `server.namespaceMeta.mu` | 2 | data provider |
 | `server.namespaceMeta.versionMu` | 2 | data provider |
 | `uacp.ReverseListener.mu` | 2 | transport |
+| `uafx/fxcm.set.mu` | 2 | data provider, transport |
 | `(*uafx/fxcm.Manager).verifyLoop.mu` | 1 | observational |
 | `opcua.Client.connMu` | 1 | transport |
 | `pubsub/sks.Puller.mu` | 1 | data provider |
@@ -129,6 +128,7 @@ Static or dispatch paths only.
 | `uacp.Conn.openMu` | 1 | transport |
 | `uafx/fxcm.Manager.mu` | 1 | data provider |
 | `uafx/fxcm.Manager.obs.mu` | 1 | observational |
+| `uafx/fxcm.persistence.mu` | 1 | data provider |
 | `uafx/fxcm.set.monitorMu` | 1 | observational |
 | `uafx/fxserver.Log.mu` | 1 | data provider |
 | `uafx/fxstore.FileStore.mu` | 1 | transport |
@@ -164,7 +164,6 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.SubscriptionService.Mu` | server/subscription_service.go:689 locked in (*server.SubscriptionService).transfer | 6 | 7 |
 | `server.serverConfig.idMu` | server/server_config.go:151 locked in (*server.serverConfig).identityFor | 6 | 7 |
 | `server.sessionObs.mu` | server/session_observer.go:171 locked in (*server.sessionObs).activate | 6 | 7 |
-| `uafx/fxcm.Manager.sksStep` | uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS | 6 | 6 7 |
 | `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:852 locked in (*uafx/fxserver.ConnectionManager).dropAll | 6 | 4 |
 | `uafx/fxserver.Connections.health` | uafx/fxserver/endpoint.go:383 locked in (*uafx/fxserver.Connections).writeHealth | 6 | 4 |
 | `pubsub/uadp.rawTypes.mu` | pubsub/uadp/rawtypes.go:274 locked in (*pubsub/uadp.rawTypes).field | 5 | 4 5 7 |
@@ -180,17 +179,11 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.groupState.evalMu` | server/alarms_groups.go:203 locked in (*server.Server).RemoveAlarmGroup | 4 | 4 |
 | `server.pubsubState.mu` | server/pubsub_credentials_push.go:465 locked in (*server.pubsubModel).deleteCredential | 4 | 4 |
 | `server.serverDiagnostics.mu` | server/diagnostics.go:960 locked in (*server.serverDiagnostics).sessionNamespace | 4 | 4 |
-| `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:482 locked in (*uafx/fxserver.ConnectionManager).editSet | 4 | 6 7 |
-| `pubsub/sksstore.Store.mu` | pubsub/sksstore/sksstore.go:236 locked in (*pubsub/sksstore.Store).write | 3 | 6 |
+| `uafx/fxcm.Manager.sksStep` | uafx/fxcm/sks.go:632 locked in (*uafx/fxcm.run).removeSKS | 4 | 6 7 |
 | `server.Condition.emitMu` | server/alarms.go:792 locked in (*server.Server).RemoveCondition | 3 | 4 |
 | `server.Condition.emitMu` | server/alarms.go:889 locked in (*server.Condition).Update | 3 | 2 4 |
 | `server.Condition.mu` | server/alarms.go:891 locked in (*server.Condition).Update | 3 | 2 4 |
 | `server.serverDiagnostics.mu` | server/diagnostics.go:939 locked in (*server.serverDiagnostics).sessionRemoved | 3 | 4 |
-| `server/pubsubstore.Store.mu` | server/pubsubstore/pubsubstore.go:240 locked in (*server/pubsubstore.Store).StorePubSubConfiguration | 3 | 6 |
-| `server/pushstore.Store.mu` | server/pushstore/pushstore.go:230 locked in (*server/pushstore.Store).write | 3 | 6 |
-| `server/rolestore.Store.mu` | server/rolestore/rolestore.go:217 locked in (*server/rolestore.Store).StoreRoleSet | 3 | 6 |
-| `uafx/fxcm.persistence.mu` | uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts | 3 | 6 |
-| `uafx/fxcm.set.mu` | uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts | 3 | 6 |
 | `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:701 locked in (*uafx/fxserver.ConnectionManager).apply | 3 | 4 7 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/restore.go:920 locked in (*uafx/fxserver.Connections).RetryRestore | 3 | 4 |
 | `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1593 locked in (*uasc.SecureChannel).renew | 3 | 7 |
@@ -198,7 +191,6 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:301 locked in (*gds/gdsserver.GDS).startNewKeyPairRequest | 2 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:796 locked in (*gds/gdsserver.GDS).getCertificateStatus | 2 | 6 7 |
 | `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:755 locked in (*pubsub/security.KeyService).locked | 2 | 6 |
-| `pubsub/sksstore.Store.mu` | pubsub/sksstore/sksstore.go:175 locked in (*pubsub/sksstore.Store).Settle | 2 | 6 |
 | `server.Condition.emitMu` | server/alarms.go:1356 locked in (*server.Condition).shelveExpired | 2 | 2 |
 | `server.Condition.emitMu` | server/alarms_branches.go:105 locked in (*server.Condition).CreateBranch | 2 | 4 |
 | `server.Condition.emitMu` | server/alarms_timing.go:217 locked in (*server.Condition).reAlarm | 2 | 2 |
@@ -209,10 +201,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.namespaceMeta.mu` | server/roleset.go:1179 locked in (*server.Server).deleteRolePermissions | 2 | 4 |
 | `server.namespaceMeta.versionMu` | server/model_change.go:331 locked in (*server.Server).bumpNodeVersion$1 | 2 | 4 |
 | `server.serverDiagnostics.mu` | server/diagnostics_nodes.go:144 locked in (*server.serverDiagnostics).addSession | 2 | 4 |
-| `server/pubsubstore.Store.mu` | server/pubsubstore/pubsubstore.go:179 locked in (*server/pubsubstore.Store).Settle | 2 | 6 |
-| `server/pushstore.Store.mu` | server/pushstore/pushstore.go:181 locked in (*server/pushstore.Store).Settle | 2 | 6 |
-| `server/rolestore.Store.mu` | server/rolestore/rolestore.go:162 locked in (*server/rolestore.Store).Settle | 2 | 6 |
 | `uafx/fxcm.Manager.sksStep` | uafx/fxcm/skspush.go:446 locked in (*uafx/fxcm.run).addPush | 2 | 7 |
+| `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:482 locked in (*uafx/fxserver.ConnectionManager).editSet | 2 | 6 7 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/storedvars.go:323 locked in (*uafx/fxserver.Connections).clearLocked | 2 | 4 |
 | `(*uafx/fxcm.Manager).verifyLoop.mu` | uafx/fxcm/verify.go:1274 locked in (*uafx/fxcm.Manager).verifyLoop$1 | 1 | 7 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/auth.go:184 locked in (*gds/gdsserver.GDS).isSelf | 1 | 4 |
@@ -233,6 +223,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `pubsub/security.KeyService.mu` | pubsub/security/update.go:647 locked in (*pubsub/security.KeyService).undoUpdate$1 | 1 | 6 |
 | `pubsub/sks.Puller.mu` | pubsub/sks/puller.go:166 locked in (*pubsub/sks.Puller).Sync | 1 | 5 |
 | `pubsub/sksstore.Store.mu` | pubsub/sksstore/sksstore.go:153 locked in (*pubsub/sksstore.Store).Close | 1 | 6 |
+| `pubsub/sksstore.Store.mu` | pubsub/sksstore/sksstore.go:175 locked in (*pubsub/sksstore.Store).Settle | 1 | 6 |
+| `pubsub/sksstore.Store.mu` | pubsub/sksstore/sksstore.go:236 locked in (*pubsub/sksstore.Store).write | 1 | 6 |
 | `server.Condition.emitMu` | server/alarms_branches.go:166 locked in (*server.Condition).DeleteBranch | 1 | 7 |
 | `server.FileDirectory.mu` | server/file_directory.go:738 locked in (*server.FileDirectory).moveOrCopy$1 | 1 | 7 |
 | `server.Node.mu` | server/node.go:571 locked in (*server.Node).setAttribute | 1 | 4 |
@@ -241,15 +233,22 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.pushManager.mu` | server/push_file.go:201 locked in (*server.pushManager).fileCloseAndUpdate | 1 | 7 |
 | `server.pushManager.mu` | server/push_methods.go:352 locked in (*server.pushManager).updateCertificate | 1 | 7 |
 | `server/pubsubstore.Store.mu` | server/pubsubstore/pubsubstore.go:157 locked in (*server/pubsubstore.Store).Close | 1 | 6 |
+| `server/pubsubstore.Store.mu` | server/pubsubstore/pubsubstore.go:179 locked in (*server/pubsubstore.Store).Settle | 1 | 6 |
+| `server/pubsubstore.Store.mu` | server/pubsubstore/pubsubstore.go:240 locked in (*server/pubsubstore.Store).StorePubSubConfiguration | 1 | 6 |
 | `server/pushstore.Store.mu` | server/pushstore/pushstore.go:159 locked in (*server/pushstore.Store).Close | 1 | 6 |
+| `server/pushstore.Store.mu` | server/pushstore/pushstore.go:181 locked in (*server/pushstore.Store).Settle | 1 | 6 |
+| `server/pushstore.Store.mu` | server/pushstore/pushstore.go:230 locked in (*server/pushstore.Store).write | 1 | 6 |
 | `server/rolestore.Store.mu` | server/rolestore/rolestore.go:140 locked in (*server/rolestore.Store).Close | 1 | 6 |
+| `server/rolestore.Store.mu` | server/rolestore/rolestore.go:162 locked in (*server/rolestore.Store).Settle | 1 | 6 |
+| `server/rolestore.Store.mu` | server/rolestore/rolestore.go:217 locked in (*server/rolestore.Store).StoreRoleSet | 1 | 6 |
 | `uacp.ReverseListener.mu` | uacp/reverse.go:584 locked in (*uacp.ReverseListener).offer | 1 | 7 |
 | `uacp.ReverseListener.mu` | uacp/reverse.go:701 locked in (*uacp.ReverseListener).AcceptSince | 1 | 7 |
-| `uafx/fxcm.Manager.mu` | uafx/fxcm/store.go:1044 locked in (*uafx/fxcm.persistence).follow | 1 | 7 |
+| `uafx/fxcm.Manager.mu` | uafx/fxcm/store.go:1095 locked in (*uafx/fxcm.persistence).follow | 1 | 7 |
 | `uafx/fxcm.Manager.obs.mu` | uafx/fxcm/run.go:252 locked in (*uafx/fxcm.Manager).observeAdded | 1 | 7 |
-| `uafx/fxcm.persistence.mu` | uafx/fxcm/store.go:1496 locked in (*uafx/fxcm.persistence).putConfig | 1 | 7 |
+| `uafx/fxcm.persistence.mu` | uafx/fxcm/store.go:1547 locked in (*uafx/fxcm.persistence).putConfig | 1 | 7 |
 | `uafx/fxcm.set.monitorMu` | uafx/fxcm/monitor.go:142 locked in (*uafx/fxcm.Manager).monitorFound | 1 | 7 |
 | `uafx/fxcm.set.mu` | uafx/fxcm/manager.go:1505 locked in (*uafx/fxcm.Manager).commitLocked | 1 | 7 |
+| `uafx/fxcm.set.mu` | uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts | 1 | 6 |
 | `uafx/fxserver.Connections.mu` | uafx/fxserver/endpoint.go:243 locked in (*uafx/fxserver.Connections).refresh | 1 | 4 |
 | `uafx/fxserver.Log.mu` | uafx/fxserver/logobject.go:346 locked in (*uafx/fxserver.Log).getRecords | 1 | 7 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/group_version.go:200 locked in (*uafx/fxserver.persistence).restoreVersions | 1 | 5 |
@@ -781,7 +780,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/uadp/security.go:230 | `(*pubsub/uadp.decoder).unprotect` | `pubsub/security.Policy.MessageNonceLength` | data provider | R1? R2 |  | the transport's receive goroutine |
 | pubsub/uadp/security.go:232 | `(*pubsub/uadp.decoder).unprotect` | `pubsub/security.Policy.Decrypt` | data provider | R1? R2 |  | the transport's receive goroutine |
 
-### Workstream 6 (38 sites)
+### Workstream 6 (36 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -818,11 +817,9 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/push.go:1130 | `server.runAll` | `pubsub.EventSource.SubscribeEvents result 0` | notification | R1? R2 |  | server session reaper |
 | server/pushstore/pushstore.go:166 | `(*server/pushstore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/pushstore.Store.mu` s |  |
 | server/rolestore/rolestore.go:147 | `(*server/rolestore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/rolestore.Store.mu` s |  |
-| uafx/fxstore/domain.go:400 | `(*uafx/fxstore.Domain).applyLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
-| uafx/fxstore/domain.go:447 | `(*uafx/fxstore.Domain).apply` | `uafx/fxstore.Store.Apply` | persistence | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.persistence.mu` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
-| uafx/fxstore/domain.go:457 | `(*uafx/fxstore.Domain).load` | `uafx/fxstore.Store.Load` | persistence | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s | UAFX connection monitor; UAFX log store writer |
-| uafx/fxstore/domain.go:565 | `(*uafx/fxstore.Domain).confirmLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s | UAFX connection monitor; UAFX log store writer |
-| uafx/fxstore/file.go:249 | `(*uafx/fxstore.FileStore).read` | `io.ReadCloser.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` d, `server/pubsubstore.Store.mu` d, `server/pushstore.Store.mu` d, `server/rolestore.Store.mu` d, `uafx/fxcm.Manager.sksStep` d, `uafx/fxcm.persistence.mu` d, `uafx/fxcm.set.mu` d, `uafx/fxserver.ConnectionManager.mu` d, `uafx/fxstore.FileStore.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
+| uafx/fxstore/domain.go:415 | `(*uafx/fxstore.Domain).applyLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
+| uafx/fxstore/domain.go:597 | `(*uafx/fxstore.Domain).confirmLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s | UAFX connection monitor; UAFX log store writer |
+| uafx/fxstore/file.go:249 | `(*uafx/fxstore.FileStore).read` | `io.ReadCloser.Read` | transport | R1 R2 | `uafx/fxstore.FileStore.mu` s |  |
 
 ### Workstream 7 (160 sites)
 

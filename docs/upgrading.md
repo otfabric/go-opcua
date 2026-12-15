@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.93.0
+
+| Change | What to do |
+|---|---|
+| uafx/fxstore: a `Domain` no longer waits for `Store.Apply` or `Store.Load` after the context of the call ended: the write has an unknown outcome (the domain is fenced) and the call keeps running; the next writes wait for it at most `DomainOptions.Wait` (`ErrBusy`). The Batch an `Apply` takes is copied | A Store that honours its context behaves as before; settle the domain as after any unknown outcome |
+| uafx/fxcm: a write of the store waits for another one at most `StoreTimeout`, then is not made (`fxstore.ErrBusy`, not committed); `Manager.StoreStatus` and the checks of a set no longer wait for the store | Repeat the operation |
+
 ## To v1.92.0
 
 | Change | What to do |

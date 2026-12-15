@@ -27,17 +27,27 @@ import (
 // completion could not write is kept in memory as Unresolved (reported,
 // never closed) and its intent stays in the store (§6.3).
 //
-// Lock order: a set's mu, then mu, then owedMu, then a run's mu. mu
-// serializes the writes, so that the counters a write carries are those of
-// the writes before it, and a journal write holds the lock of its set from
-// the snapshot of its records to the end of its write (lockJournal);
-// nothing holding mu takes Manager.mu or a set's mu.
+// Lock order: a set's mu, then gate, then mu, then owedMu, then a run's
+// mu. gate serializes the writes (lockWrite), so that the counters a write
+// carries are those of the writes before it, and a journal write holds the
+// lock of its set from the snapshot of its records to the end of its write
+// (lockJournal); nothing holding gate or mu takes Manager.mu or a set's mu.
+// mu is not held while the store runs (apply): the readers (status,
+// recovery, checkKey, checkBlocked) do not wait for it. The lock of the set
+// stays held across the write of its journal or configuration: the write
+// is its fence, and the Domain bounds it by StoreTimeout (a call of the
+// Store that does not return by then has an unknown outcome).
 type persistence struct {
 	m       *Manager
 	d       *fxstore.Domain
 	timeout time.Duration
 
-	mu sync.Mutex
+	// gate is held by the write in progress (lockWrite).
+	gate chan struct{}
+	mu   sync.Mutex
+	// noGate: the writer holding mu did not get the gate within
+	// StoreTimeout; its apply is not made (fxstore.ErrBusy).
+	noGate bool
 	// gen is the highest generation a write used or may have used: a
 	// write with an unknown outcome consumes its generations too (§3.5:
 	// never reused).
@@ -253,7 +263,7 @@ func storeError(o fxstore.Outcome, err error) error {
 // fails New: never a silent fallback to memory only (decision C3-D1).
 func openPersistence(m *Manager, opts Options) (*persistence, error) {
 	p := &persistence{
-		m: m, timeout: opts.StoreTimeout, failed: map[string]error{}, owed: map[string][]OwedWork{},
+		m: m, timeout: opts.StoreTimeout, gate: make(chan struct{}, 1), failed: map[string]error{}, owed: map[string][]OwedWork{},
 		orphans: map[string]string{}, active: map[RunID]bool{}, blockedSets: map[string]string{},
 		unverified: map[string]bool{}, verifyErr: map[string]string{},
 	}
@@ -280,6 +290,37 @@ func openPersistence(m *Manager, opts Options) (*persistence, error) {
 
 func (p *persistence) ctx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), p.timeout)
+}
+
+// lockWrite takes the gate of the writes, waiting at most StoreTimeout,
+// then mu. Without the gate the apply of the writer is not made (noGate).
+func (p *persistence) lockWrite() {
+	held := false
+	select {
+	case p.gate <- struct{}{}:
+		held = true
+	default:
+		t := time.NewTimer(p.timeout)
+		select {
+		case p.gate <- struct{}{}:
+			held = true
+		case <-t.C:
+			p.m.log.Warn("fxcm: a write of the store waited StoreTimeout for another one; it is not made")
+		}
+		t.Stop()
+	}
+	p.mu.Lock()
+	p.noGate = !held
+}
+
+// unlockWrite releases what lockWrite took.
+func (p *persistence) unlockWrite() {
+	held := !p.noGate
+	p.noGate = false
+	p.mu.Unlock()
+	if held {
+		<-p.gate
+	}
 }
 
 // loaded is a state of the store decoded and checked.
@@ -842,12 +883,16 @@ func epKeyOf(key SetKey, rec *record) string {
 	return epStoreKey(key, rec.addr, qualify(rec.FunctionalEntity, rec.nsa), rec.Name)
 }
 
-// apply writes b with the counters. The caller holds p.mu. While the
+// apply writes b with the counters. The caller holds lockWrite; apply
+// releases mu while the store runs. Without the gate (noGate) nothing is
+// written: fxstore.ErrBusy, not committed. While the
 // Manager reconciles after an unknown outcome, or its counters cannot be
 // trusted, nothing is written. An unknown outcome consumes the generation
 // gen, fences the Manager and starts settling the store.
 func (p *persistence) apply(b fxstore.Batch, gen uint64) (fxstore.Outcome, error) {
 	switch {
+	case p.noGate:
+		return fxstore.NotCommitted, fxstore.ErrBusy
 	case p.readOnly != "":
 		return fxstore.NotCommitted, fxstore.AsNotCommitted(fmt.Errorf("%w: the store is read-only: %s", ua.StatusBadInvalidState, p.readOnly))
 	case p.fence:
@@ -873,7 +918,13 @@ func (p *persistence) apply(b fxstore.Batch, gen uint64) (fxstore.Outcome, error
 	if sets {
 		p.m.crashPoint("set.before-apply")
 	}
-	o, err := p.d.Apply(ctx, b)
+	// mu is released while the store runs; the gate keeps the order.
+	var o fxstore.Outcome
+	func() {
+		p.mu.Unlock()
+		defer p.mu.Lock()
+		o, err = p.d.Apply(ctx, b)
+	}()
 	if sets && o == fxstore.Committed {
 		p.m.crashPoint("set.after-apply")
 	}
@@ -927,10 +978,10 @@ func (p *persistence) retain(id RunID, k string) {
 	p.retained[id][k] = true
 }
 
-// write is apply under p.mu.
+// write is apply under lockWrite.
 func (p *persistence) write(b fxstore.Batch, gen uint64) (fxstore.Outcome, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.lockWrite()
+	defer p.unlockWrite()
 	return p.apply(b, gen)
 }
 
@@ -940,9 +991,9 @@ func (p *persistence) write(b fxstore.Batch, gen uint64) (fxstore.Outcome, error
 // order. It returns the unlock.
 func (p *persistence) lockJournal(s *set) func() {
 	s.mu.Lock()
-	p.mu.Lock()
+	p.lockWrite()
 	return func() {
-		p.mu.Unlock()
+		p.unlockWrite()
 		s.mu.Unlock()
 	}
 }
@@ -1493,8 +1544,8 @@ func (p *persistence) heldName(key SetKey, addr ServerAddress, name string) bool
 // generation. It returns the generation and the fingerprint, or the
 // storeError of the write.
 func (p *persistence) putConfig(cfg *Config) (uint64, []byte, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.lockWrite()
+	defer p.unlockWrite()
 	gen := p.gen + 1
 	var b fxstore.Batch
 	fp, err := putSet(&b, cfg, gen)
@@ -1526,8 +1577,8 @@ type setChange struct {
 // returns the generation and fingerprint of each next Config, in the order
 // of cs.
 func (p *persistence) switchSets(cs []setChange, runs []RunID) ([]uint64, [][]byte, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.lockWrite()
+	defer p.unlockWrite()
 	var b fxstore.Batch
 	gens := make([]uint64, len(cs))
 	fps := make([][]byte, len(cs))
@@ -1566,8 +1617,8 @@ func (p *persistence) switchSets(cs []setChange, runs []RunID) ([]uint64, [][]by
 // with the completion of the intents of runs that are not active whose
 // places the verdict decides the last (design §6.3). The caller holds s.mu.
 func (p *persistence) settleRecord(s *set, rec *record, v Verdict) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.lockWrite()
+	defer p.unlockWrite()
 	var b fxstore.Batch
 	k := epKeyOf(s.cfg.key, rec)
 	l := decodeState(p.d.State())

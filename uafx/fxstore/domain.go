@@ -106,6 +106,10 @@ type Domain struct {
 	oweMu sync.Mutex
 	owed  []Batch
 
+	// abandoned is the end of a call of the Store that did not return in
+	// time (storeCall); the holder of the gate sets it, unlock reads it.
+	abandoned chan struct{}
+
 	// snap is what State, Status and Schema read, published by the gate holder
 	// whenever a write, a settlement or the fence changes it.
 	snap atomic.Pointer[snapshot]
@@ -387,8 +391,19 @@ func (d *Domain) lock(ctx context.Context) error {
 	return nil
 }
 
-// unlock ends the write lock began.
-func (d *Domain) unlock() { <-d.gate }
+// unlock ends the write lock began. After a call of the Store that did not
+// return in time (storeCall), the gate is released when it returns.
+func (d *Domain) unlock() {
+	if fin := d.abandoned; fin != nil {
+		d.abandoned = nil
+		go func() {
+			<-fin
+			<-d.gate
+		}()
+		return
+	}
+	<-d.gate
+}
 
 // applyLocked applies b; req is b when it is required.
 func (d *Domain) applyLocked(ctx context.Context, b Batch, req *Batch) (Outcome, error) {
@@ -410,16 +425,7 @@ func (d *Domain) applyLocked(ctx context.Context, b Batch, req *Batch) (Outcome,
 		d.unresolved = &unresolved{id: id, rev: m.rev, base: d.id, before: d.state, after: next, required: req,
 			confirms: map[batchID]bool{}, maxRev: m.rev, since: time.Now(), lastErr: err}
 	}
-	// A Store that ends the goroutine in Apply leaves the outcome unknown:
-	// the domain is fenced until Settle knows it.
-	returned := false
-	defer func() {
-		if !returned {
-			unknown(errStoreExited)
-		}
-	}()
 	err = d.apply(ctx, full)
-	returned = true
 	switch o := OutcomeOf(err); o {
 	case Committed:
 		d.state, d.rev, d.id, d.schema = next, m.rev, id, m.schema
@@ -432,29 +438,55 @@ func (d *Domain) applyLocked(ctx context.Context, b Batch, req *Batch) (Outcome,
 	}
 }
 
-// errStoreExited is the outcome of an Apply of the Store that did not
-// return: it ended the goroutine.
-var errStoreExited = errors.New("fxstore: the Apply of the store did not return")
+// errStoreExited is the error of a call of the Store that ended its
+// goroutine (runtime.Goexit).
+var errStoreExited = errors.New("fxstore: the store ended the goroutine of the call")
 
-// apply is the Apply of the Store. A panic of it is an error with an
-// unknown outcome: the Store may have written b.
-func (d *Domain) apply(ctx context.Context, b Batch) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("fxstore: the Apply of the store panicked: %v", r)
-		}
-	}()
-	return d.s.Apply(ctx, b)
+// apply is the Apply of the Store (storeCall). An error of it, a panic and
+// a Goexit leave the outcome unknown: the Store may have written b.
+func (d *Domain) apply(ctx context.Context, b Batch) error {
+	_, err := storeCall(ctx, d, "Apply", func() (struct{}, error) { return struct{}{}, d.s.Apply(ctx, b) })
+	return err
 }
 
-// load is the Load of the Store, with a panic of it as an error.
-func (d *Domain) load(ctx context.Context) (state map[string][]byte, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			state, err = nil, fmt.Errorf("fxstore: the Load of the store panicked: %v", r)
-		}
+// load is the Load of the Store (storeCall).
+func (d *Domain) load(ctx context.Context) (map[string][]byte, error) {
+	return storeCall(ctx, d, "Load", func() (map[string][]byte, error) { return d.s.Load(ctx) })
+}
+
+// storeCall runs f, a call of the Store, on a goroutine of its own and
+// waits for it until ctx ends. Then it returns an error (an unknown outcome
+// for an Apply), and the call keeps the gate until it returns (abandoned,
+// unlock): a timeout never releases the fence, and no other call of the
+// Store follows it meanwhile. A panic of f and a Goexit are errors. The
+// caller holds the gate.
+func storeCall[T any](ctx context.Context, d *Domain, op string, f func() (T, error)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	done := make(chan result, 1)
+	fin := make(chan struct{})
+	go func() {
+		defer close(fin)
+		r := result{err: errStoreExited}
+		defer func() {
+			if p := recover(); p != nil {
+				r = result{err: fmt.Errorf("fxstore: the %s of the store panicked: %v", op, p)}
+			}
+			done <- r
+		}()
+		v, err := f()
+		r = result{v: v, err: err}
 	}()
-	return d.s.Load(ctx)
+	select {
+	case r := <-done:
+		return r.v, r.err
+	case <-ctx.Done():
+		d.abandoned = fin
+		var zero T
+		return zero, fmt.Errorf("fxstore: the %s of the store did not return when its context ended: %w", op, ctx.Err())
+	}
 }
 
 // full returns b with full keys; it refuses the meta key and empty keys.
@@ -464,7 +496,7 @@ func (d *Domain) full(b Batch) (Batch, error) {
 		if k == "" || k == "meta" {
 			return Batch{}, AsNotCommitted(fmt.Errorf("%w %q", ErrInvalidKey, k))
 		}
-		out.Puts[d.pfx+k] = v
+		out.Puts[d.pfx+k] = clone(v) // the Store may hold it after Apply returned (storeCall)
 	}
 	for _, k := range b.Deletes {
 		if k == "" || k == "meta" {
