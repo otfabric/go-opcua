@@ -100,9 +100,18 @@ func (c *stopCheckClock) AfterFunc(d time.Duration, f func()) func() bool {
 	stop := c.armedClock.AfterFunc(d, f)
 	return func() bool {
 		c.stops.Add(1)
-		if c.l.mu.TryLock() {
-			c.l.mu.Unlock()
-		} else {
+		// Another goroutine may hold the lock for a moment; the caller
+		// holds it for as long as stop runs.
+		held := true
+		for range 50 {
+			if c.l.mu.TryLock() {
+				c.l.mu.Unlock()
+				held = false
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if held {
 			c.held.Add(1)
 		}
 		return stop()

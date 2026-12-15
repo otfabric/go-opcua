@@ -37,6 +37,10 @@
 - Tests that checked a DataSetHandler right after a message wait for its
   delivery; `TestCallbackGoexitUDP` ends the receive goroutine with an event
   handler.
+- `TestConfigurationVersion` (`server`) sets the value its data source reads
+  atomically: the announcer of the server reads it after the change.
+- `TestHandshakeLimiter_StopOffLock` (`server`) tells a lock another goroutine
+  holds for a moment from one its caller holds.
 
 ---
 

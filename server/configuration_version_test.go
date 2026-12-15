@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,9 +111,11 @@ func TestConfigurationVersion(t *testing.T) {
 	require.NoError(t, sem.SetAttribute(ua.AttributeIDAccessLevelEx, constantBits(ua.AccessLevelExTypeConstant)))
 	require.NoError(t, sem.SetAttribute(ua.AttributeIDValue, DataValueFromValue(int32(3))))
 	changed(true, "SemanticChange and Constant")
-	val := int32(3)
-	sem.SetValueFunc(func() *ua.DataValue { return DataValueFromValue(val) })
-	val = 4
+	var val atomic.Int32
+	val.Store(3)
+	sem.SetValueFunc(func() *ua.DataValue { return DataValueFromValue(val.Load()) })
+	// The announcer of the server reads the value after the change.
+	val.Store(4)
 	srv.ChangeNotification(sem.ID())
 	changed(true, "SemanticChange and Constant of a data source")
 }

@@ -147,6 +147,7 @@ func TestValueSize(t *testing.T) {
 	require.Equal(t, 16+1+16+2, valueSize([]string{"a", "bc"}))
 	require.Equal(t, 96, valueSize([]int32{1, 2, 3}))
 	require.Equal(t, 16+3+16+1, valueSize([][]byte{{1, 2, 3}, {4}}))
+	require.Equal(t, 16+32, valueSize([][]int32{{1, 2}}))
 	type named []byte
 	require.Equal(t, 4, valueSize(named{1, 2, 3, 4}))
 	require.Equal(t, 16, valueSize(int32(1)))
