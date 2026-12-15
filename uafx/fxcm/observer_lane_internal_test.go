@@ -86,3 +86,28 @@ func TestObserverRemovesItself(t *testing.T) {
 	require.NoError(t, m.Close())
 	require.NoError(t, m.FlushObservers(ctx), "after Close")
 }
+
+// An Observer removed by another during the delivery of an Event does not
+// get it; Close gives up on an Observer that does not return.
+func TestObserverRemovedDuringDelivery(t *testing.T) {
+	t.Parallel()
+	m := offlineManager(t, Options{CallTimeout: 20 * time.Millisecond})
+	var removeSecond func()
+	got := make(chan string, 4)
+	m.AddObserver(ObserverFunc(func(Event) {
+		got <- "first"
+		removeSecond()
+	}))
+	removeSecond = m.AddObserver(ObserverFunc(func(Event) { got <- "second" }))
+	m.observe(Event{Kind: EventSetAdded})
+	require.NoError(t, m.FlushObservers(context.Background()))
+	require.Equal(t, "first", <-got)
+	require.Empty(t, got)
+
+	stuck := make(chan struct{})
+	defer close(stuck)
+	m.AddObserver(ObserverFunc(func(Event) { <-stuck }))
+	m.observe(Event{Kind: EventSetAdded})
+	m.observe(Event{Kind: EventSetAdded})
+	require.NoError(t, m.Close())
+}

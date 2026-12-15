@@ -681,9 +681,8 @@ func (c *ConnectionManager) drain() {
 	// The Events the Manager reported so far reach the queue first; a
 	// slow Observer of the application delays this at most CallTimeout.
 	ctx, cancel := context.WithTimeout(context.Background(), c.m.Options().CallTimeout)
-	if err := c.m.FlushObservers(ctx); err != nil {
-		c.log.Warn("fxserver: the events of the Manager were not all delivered in time", "error", err)
-	}
+	// An Event delivered later is applied by loop.
+	_ = c.m.FlushObservers(ctx)
 	cancel()
 	c.amu.Lock()
 	defer c.amu.Unlock()

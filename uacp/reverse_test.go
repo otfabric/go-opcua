@@ -1111,3 +1111,11 @@ func TestAcceptReverseSkipsSilentConnection(t *testing.T) {
 		})
 	}
 }
+
+// A waiter is woken once however many connections arrive meanwhile.
+func TestReverseWaiterPoke(t *testing.T) {
+	w := &reverseWaiter{wake: make(chan struct{}, 1)}
+	w.poke()
+	w.poke()
+	require.Len(t, w.wake, 1)
+}

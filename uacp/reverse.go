@@ -328,6 +328,14 @@ type reverseWaiter struct {
 	wake chan struct{} // buffered: a wake is never lost
 }
 
+// poke wakes w, unless it is woken already.
+func (w *reverseWaiter) poke() {
+	select {
+	case w.wake <- struct{}{}:
+	default: // already woken
+	}
+}
+
 // ListenReverse opens a listener for reverse connections on addr, which is
 // either a "host:port" address or an "opc.tcp://host:port" URL. An empty or
 // unspecified host listens on all addresses, port 0 picks a free port. cfg
@@ -612,10 +620,7 @@ func (l *ReverseListener) offer(p *reverseConn) {
 	l.pending = append(l.pending, p)
 	l.wg.Add(1)
 	for _, w := range l.waiters {
-		select {
-		case w.wake <- struct{}{}:
-		default: // already woken
-		}
+		w.poke()
 	}
 	l.mu.Unlock()
 

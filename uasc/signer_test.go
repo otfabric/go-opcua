@@ -5,6 +5,9 @@ package uasc
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"io"
 	"runtime"
 	"sync/atomic"
@@ -113,4 +116,32 @@ func TestCustomSignerDefaultLimit(t *testing.T) {
 	sig, err := p.client.signAsymmetric(algo, []byte("chunk"))
 	require.NoError(t, err)
 	require.NotEmpty(t, sig)
+}
+
+// A custom signer's signature is checked with the certificate: one by
+// another key, and any when the certificate or the policy is unusable,
+// fails.
+func TestCustomSignerVerification(t *testing.T) {
+	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	h := &hsmSigner{sign: func(digest []byte) ([]byte, error) { return other.Sign(rand.Reader, digest, crypto.SHA256) }}
+	p := newCovPair(t, covECC, covOpts{noOpen: true, tweakClient: func(c *Config) {
+		h.key = c.LocalPrivateKey
+		c.LocalPrivateKey = h
+	}})
+	err = p.client.Open(context.Background())
+	require.ErrorIs(t, err, ua.StatusBadSecurityChecksFailed)
+	require.ErrorContains(t, err, "the certificate does not verify")
+
+	h.sign = nil
+	algo, err := uapolicy.AsymmetricKeys(covECC.uri, h, nil)
+	require.NoError(t, err)
+	cert := p.client.cfg.Certificate
+	p.client.cfg.Certificate = []byte("not a certificate")
+	_, err = p.client.signAsymmetric(algo, []byte("chunk"))
+	require.Error(t, err)
+	p.client.cfg.Certificate = cert
+	p.client.cfg.SecurityPolicyURI = "urn:unknown"
+	_, err = p.client.signAsymmetric(algo, []byte("chunk"))
+	require.Error(t, err)
 }
