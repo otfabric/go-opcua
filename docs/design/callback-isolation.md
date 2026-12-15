@@ -115,7 +115,8 @@ none overtakes one still running for its reader. v1.81.0 reads the
 deadline (`pubsub/source.go`): a late read gives Bad fields, as a failing
 source did. v1.82.0 completes WS5: `PubSub.Close` waits for the goroutines
 of the runtime with a bound (`WithCloseTimeout`, `ErrCloseTimeout`), and the
-Action senders of a connection are closed on goroutines of their own. The
+Action senders of a connection (stopped or evicted) are closed on goroutines
+of their own. The
 transports of connections already close on their own goroutines, after
 `teardownTimeout` at the latest (`pubsub/lifecycle.go`), and the Action
 handler already had admission (MaxConcurrent, Bad_TooManyOperations; the

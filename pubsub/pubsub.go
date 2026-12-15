@@ -52,6 +52,10 @@ type PubSub struct {
 	// waiting is set before Close waits for wg: wg.Add is allowed only
 	// before (closeTransportLocked).
 	waiting bool
+	// closeDone is closed when the first Close ends, with closeErr its
+	// result.
+	closeDone chan struct{}
+	closeErr  error
 	// closing is set with closed: the delivery lanes stop.
 	closing atomic.Bool
 	root    base
@@ -279,12 +283,18 @@ const DefaultCloseTimeout = 10 * time.Second
 
 // waitGoroutines waits for wg, at most d; it reports whether they ended.
 func (p *PubSub) waitGoroutines(d time.Duration) bool {
+	return runWithin(d, p.wg.Wait)
+}
+
+// runWithin runs f on a goroutine of its own and waits for it at most d; it
+// reports whether f returned.
+func runWithin(d time.Duration, f func()) bool {
 	done := make(chan struct{})
 	go func() {
-		p.wg.Wait()
+		f()
 		close(done)
 	}()
-	t := time.NewTimer(d)
+	t := time.NewTimer(max(d, 0))
 	defer t.Stop()
 	select {
 	case <-done:
@@ -481,29 +491,44 @@ func (p *PubSub) waitReady(ctx, run context.Context, ready []<-chan struct{}) er
 // does not return) may outlive the timeout: Close then returns
 // [ErrCloseTimeout], and they end when that code returns. The callbacks of
 // the runtime (DataSetHandler, TargetWriter, event handlers, Action
-// handlers) run on its goroutines: Close called from one of them returns
-// ErrCloseTimeout; start it in a goroutine of its own instead. The DataSets
-// that wait for the DataSetHandlers are dropped.
+// handlers, the SecurityObserver) run on its goroutines: Close called from
+// one of them returns ErrCloseTimeout; start it in a goroutine of its own
+// instead. A later call waits for the first and returns its result. The
+// DataSets that wait for the DataSetHandlers are dropped.
 func (p *PubSub) Close() (err error) {
 	// The runtime stops even if application code that stopping calls
 	// (reconcileLocked) ends this goroutine.
 	first := false
+	var done chan struct{}
 	defer func() {
-		if first {
-			p.withLock(func() { p.waiting = true })
-			if !p.waitGoroutines(p.closeTimeout()) {
-				p.log.Warn("pubsub: goroutines of the runtime did not end within the close timeout", "timeout", p.closeTimeout())
-				err = ErrCloseTimeout
+		if !first {
+			if done != nil {
+				// The result of the first call, when it ends.
+				<-done
+				err = p.closeErr
 			}
-			p.stopSecurityObserver()
-			p.log.Settle()
+			return
 		}
+		deadline := time.Now().Add(p.closeTimeout())
+		p.withLock(func() { p.waiting = true })
+		ok := p.waitGoroutines(time.Until(deadline))
+		// The SecurityObserver is application code as well.
+		ok = runWithin(time.Until(deadline), p.stopSecurityObserver) && ok
+		if !ok {
+			p.log.Warn("pubsub: goroutines of the runtime did not end within the close timeout", "timeout", p.closeTimeout())
+			err = ErrCloseTimeout
+		}
+		p.log.Settle()
+		p.closeErr = err
+		close(p.closeDone)
 	}()
 	p.withLock(func() {
 		if p.closed {
+			done = p.closeDone
 			return
 		}
 		first = true
+		p.closeDone = make(chan struct{})
 		p.closed = true
 		p.closing.Store(true)
 		p.running = false

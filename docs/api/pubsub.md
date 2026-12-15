@@ -1545,7 +1545,7 @@ WithChunkReassembly sets the limits of the reassembly of chunked UADP NetworkMes
 func WithCloseTimeout(d time.Duration) Option
 ```
 
-WithCloseTimeout sets how long [PubSub.Close](#func-pubsub-close) waits for the goroutines of the runtime; those that application code holds up longer outlive it, and Close returns ErrCloseTimeout. 0 is DefaultCloseTimeout.
+WithCloseTimeout sets how long [PubSub.Close](#func-pubsub-close) waits for the goroutines of the runtime and the SecurityObserver; those that application code holds up longer outlive it, and Close returns ErrCloseTimeout. 0 is DefaultCloseTimeout.
 
 #### func WithDataSetHandler
 
@@ -1743,6 +1743,9 @@ type PubSub struct {
 	// waiting is set before Close waits for wg: wg.Add is allowed only
 	// before (closeTransportLocked).
 
+	// closeDone is closed when the first Close ends, with closeErr its
+	// result.
+
 	// closing is set with closed: the delivery lanes stop.
 
 	// requestRecords are the MessageNonces of the ActionRequests that
@@ -1883,7 +1886,7 @@ func (p *PubSub) Close() (err error)
 
 Close stops the runtime and waits for its goroutines, at most the close timeout ([WithCloseTimeout](#func-withclosetimeout)). It closes all transports. Close is idempotent; the runtime cannot be started again.
 
-Goroutines that application code holds up (a callback, a transport that does not return) may outlive the timeout: Close then returns ErrCloseTimeout, and they end when that code returns. The callbacks of the runtime (DataSetHandler, TargetWriter, event handlers, Action handlers) run on its goroutines: Close called from one of them returns ErrCloseTimeout; start it in a goroutine of its own instead. The DataSets that wait for the DataSetHandlers are dropped.
+Goroutines that application code holds up (a callback, a transport that does not return) may outlive the timeout: Close then returns ErrCloseTimeout, and they end when that code returns. The callbacks of the runtime (DataSetHandler, TargetWriter, event handlers, Action handlers, the SecurityObserver) run on its goroutines: Close called from one of them returns ErrCloseTimeout; start it in a goroutine of its own instead. A later call waits for the first and returns its result. The DataSets that wait for the DataSetHandlers are dropped.
 
 #### func (PubSub) Component
 

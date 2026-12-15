@@ -396,8 +396,9 @@ func WithDataSourceTimeout(d time.Duration) Option {
 }
 
 // WithCloseTimeout sets how long [PubSub.Close] waits for the goroutines of
-// the runtime; those that application code holds up longer outlive it, and
-// Close returns [ErrCloseTimeout]. 0 is [DefaultCloseTimeout].
+// the runtime and the SecurityObserver; those that application code holds up
+// longer outlive it, and Close returns [ErrCloseTimeout]. 0 is
+// [DefaultCloseTimeout].
 func WithCloseTimeout(d time.Duration) Option {
 	return func(o *options) { o.closeTimeout = d }
 }

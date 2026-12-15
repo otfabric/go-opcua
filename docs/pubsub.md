@@ -651,11 +651,12 @@ TargetWriter that panics or ends its goroutine fails the writes of its call
 never returns holds up the writes of its reader.
 
 `Close` waits for the goroutines of the runtime at most `WithCloseTimeout`
-(10 s by default). Those that application code holds up longer (a callback
-or a transport that does not return) outlive it, and `Close` returns
-`pubsub.ErrCloseTimeout`; they end when that code returns. Called from a
-callback of the runtime, `Close` returns `ErrCloseTimeout` instead of
-deadlocking.
+(10 s by default). Those that application code holds up longer (a callback,
+the SecurityObserver or a transport that does not return) outlive it, and
+`Close` returns `pubsub.ErrCloseTimeout`; they end when that code returns.
+Called from a callback of the runtime, `Close` returns `ErrCloseTimeout`
+instead of deadlocking. A later call waits for the first and returns its
+result.
 
 ### Security observations
 
