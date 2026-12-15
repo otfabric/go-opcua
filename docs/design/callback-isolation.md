@@ -1750,7 +1750,9 @@ held across the write of its journal, configuration or verdict. That write
 is the set's fence (the snapshot of its records and the write are one
 step), and releasing the lock would let other changes of the set
 interleave with a journal whose memory follows the write; the wait of the
-set's readers is bounded by `StoreTimeout` instead of removed. The calls
+set's readers is bounded (at most twice `StoreTimeout`, with the wait for
+the gate) instead of removed. `OpenDomain` loads the Store before the
+Domain is shared, with no such bound. The calls
 to peers of `fxcm` are WS7. The locks of `fxcm` and its calls to peers follow
 in the next part.
 

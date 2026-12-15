@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,4 +48,41 @@ func TestStoreWriteGate(t *testing.T) {
 	if o, _ := p.write(put, 0); o != fxstore.Committed {
 		t.Fatalf("write = %v", o)
 	}
+
+	// mu is free while the store runs: the readers answer.
+	bs := &blockingStore{entered: make(chan struct{}), release: make(chan struct{})}
+	p.d, err = fxstore.OpenDomain(ctx, bs, fxstore.DomainOptions{Namespace: "cm", Owner: "o"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs.block.Store(true)
+	go func() {
+		o, _ := p.write(put, 0)
+		done <- o
+	}()
+	<-bs.entered
+	_ = p.status()
+	if err := p.checkKey(SetKey{Name: "s"}); err != nil {
+		t.Fatalf("checkKey = %v", err)
+	}
+	close(bs.release)
+	if o := <-done; o != fxstore.Committed {
+		t.Fatalf("write = %v", o)
+	}
+}
+
+// blockingStore holds an Apply, when block is set, until release is closed.
+type blockingStore struct {
+	fxstore.MemoryStore
+	block   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *blockingStore) Apply(ctx context.Context, b fxstore.Batch) error {
+	if s.block.Swap(false) {
+		close(s.entered)
+		<-s.release
+	}
+	return s.MemoryStore.Apply(ctx, b)
 }

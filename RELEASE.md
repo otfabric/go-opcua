@@ -16,8 +16,11 @@
     has not returned is the error of that `Settle`. Before, the Domain
     waited for the Store without bound.
   - The call keeps running, and the Domain makes no other call of the
-    Store until it returned: a timeout never releases the fence. The
-    writes wait for it at most `DomainOptions.Wait` (`ErrBusy`).
+    Store until it returned: a timeout never releases the fence. Its
+    writes and `Settle` wait for it at most `DomainOptions.Wait`
+    (`ErrBusy`). A call whose context ended before it started is not made
+    (not committed). `OpenDomain` loads the Store with no such bound, as
+    before.
   - The Store gets a copy of the values of a Batch: it may still hold
     them after `Apply` returned.
 - uafx/fxcm: the writes of the store are ordered by a gate whose wait is
@@ -29,14 +32,15 @@
     read-only) no longer wait for the store.
   - The lock of a set stays held across the write of its journal, its
     configuration or a verdict: that write is the fence of the set, and
-    the Domain now bounds it by `StoreTimeout`.
+    the Domain now bounds it by `StoreTimeout`; with the wait for the gate,
+    the readers of that set wait at most twice `StoreTimeout`.
 
   See [upgrading](docs/upgrading.md#to-v1930).
 
 ### Tests
 
-- `TestDomainStoreIgnoresContext` (`uafx/fxstore`), `TestStoreWriteGate`
-  (`uafx/fxcm`).
+- `TestDomainStoreIgnoresContext`, `TestStoreCallReturnedCounts`
+  (`uafx/fxstore`), `TestStoreWriteGate` (`uafx/fxcm`).
 
 ---
 

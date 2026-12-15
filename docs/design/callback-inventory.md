@@ -243,9 +243,9 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server/rolestore.Store.mu` | server/rolestore/rolestore.go:217 locked in (*server/rolestore.Store).StoreRoleSet | 1 | 6 |
 | `uacp.ReverseListener.mu` | uacp/reverse.go:584 locked in (*uacp.ReverseListener).offer | 1 | 7 |
 | `uacp.ReverseListener.mu` | uacp/reverse.go:701 locked in (*uacp.ReverseListener).AcceptSince | 1 | 7 |
-| `uafx/fxcm.Manager.mu` | uafx/fxcm/store.go:1095 locked in (*uafx/fxcm.persistence).follow | 1 | 7 |
+| `uafx/fxcm.Manager.mu` | uafx/fxcm/store.go:1100 locked in (*uafx/fxcm.persistence).follow | 1 | 7 |
 | `uafx/fxcm.Manager.obs.mu` | uafx/fxcm/run.go:252 locked in (*uafx/fxcm.Manager).observeAdded | 1 | 7 |
-| `uafx/fxcm.persistence.mu` | uafx/fxcm/store.go:1547 locked in (*uafx/fxcm.persistence).putConfig | 1 | 7 |
+| `uafx/fxcm.persistence.mu` | uafx/fxcm/store.go:1552 locked in (*uafx/fxcm.persistence).putConfig | 1 | 7 |
 | `uafx/fxcm.set.monitorMu` | uafx/fxcm/monitor.go:142 locked in (*uafx/fxcm.Manager).monitorFound | 1 | 7 |
 | `uafx/fxcm.set.mu` | uafx/fxcm/manager.go:1505 locked in (*uafx/fxcm.Manager).commitLocked | 1 | 7 |
 | `uafx/fxcm.set.mu` | uafx/fxcm/verify.go:906 locked in (*uafx/fxcm.Manager).applyVerdicts | 1 | 6 |
@@ -818,7 +818,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/pushstore/pushstore.go:166 | `(*server/pushstore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/pushstore.Store.mu` s |  |
 | server/rolestore/rolestore.go:147 | `(*server/rolestore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/rolestore.Store.mu` s |  |
 | uafx/fxstore/domain.go:415 | `(*uafx/fxstore.Domain).applyLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s, `uafx/fxcm.Manager.sksStep` s, `uafx/fxcm.set.mu` s, `uafx/fxserver.ConnectionManager.mu` s | UAFX connection manager verify loop; UAFX connection monitor; UAFX log store writer |
-| uafx/fxstore/domain.go:597 | `(*uafx/fxstore.Domain).confirmLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s | UAFX connection monitor; UAFX log store writer |
+| uafx/fxstore/domain.go:606 | `(*uafx/fxstore.Domain).confirmLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s | UAFX connection monitor; UAFX log store writer |
 | uafx/fxstore/file.go:249 | `(*uafx/fxstore.FileStore).read` | `io.ReadCloser.Read` | transport | R1 R2 | `uafx/fxstore.FileStore.mu` s |  |
 
 ### Workstream 7 (160 sites)

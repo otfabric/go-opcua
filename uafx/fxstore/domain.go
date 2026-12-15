@@ -465,6 +465,11 @@ func storeCall[T any](ctx context.Context, d *Domain, op string, f func() (T, er
 		v   T
 		err error
 	}
+	var zero T
+	if err := ctx.Err(); err != nil {
+		// Not started: nothing was written.
+		return zero, AsNotCommitted(fmt.Errorf("fxstore: the %s of the store is not made: %w", op, err))
+	}
 	done := make(chan result, 1)
 	fin := make(chan struct{})
 	go func() {
@@ -483,8 +488,12 @@ func storeCall[T any](ctx context.Context, d *Domain, op string, f func() (T, er
 	case r := <-done:
 		return r.v, r.err
 	case <-ctx.Done():
+		select {
+		case r := <-done: // it returned as well: its result counts
+			return r.v, r.err
+		default:
+		}
 		d.abandoned = fin
-		var zero T
 		return zero, fmt.Errorf("fxstore: the %s of the store did not return when its context ended: %w", op, ctx.Err())
 	}
 }

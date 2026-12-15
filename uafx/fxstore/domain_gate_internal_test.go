@@ -110,13 +110,16 @@ func TestDomainWriteWithoutLock(t *testing.T) {
 // Apply write and return an error.
 type stuckStore struct {
 	MemoryStore
-	apply, load, fail atomic.Bool
-	applyRel, loadRel chan struct{}
+	apply, load, fail, panics atomic.Bool
+	applyRel, loadRel         chan struct{}
 }
 
 func (s *stuckStore) Apply(_ context.Context, b Batch) error {
 	if s.apply.Load() {
 		<-s.applyRel
+		if s.panics.Load() {
+			panic("test: the store panics after its caller gave up")
+		}
 	}
 	err := s.MemoryStore.Apply(context.Background(), b)
 	if err == nil && s.fail.Swap(false) {
@@ -200,5 +203,67 @@ func TestDomainStoreIgnoresContext(t *testing.T) {
 	}
 	if string(d.State()["b"]) != "1" {
 		t.Fatalf("State = %v", d.State())
+	}
+
+	// A write whose context ended before it started is not made.
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if o, err := d.Apply(ended, Batch{Puts: map[string][]byte{"c": []byte("1")}}); o != NotCommitted || !errors.Is(err, context.Canceled) {
+		t.Fatalf("Apply = %v, %v", o, err)
+	}
+	if d.Status().Fenced {
+		t.Fatal("fenced by a write that was not made")
+	}
+
+	// A call that panics after its caller gave up: the gate is free when it
+	// ended, and the outcome is settled from the store.
+	s.applyRel = make(chan struct{})
+	s.apply.Store(true)
+	s.panics.Store(true)
+	if o, _ := d.Apply(short(), Batch{Puts: map[string][]byte{"c": []byte("1")}}); o != Unknown {
+		t.Fatalf("Apply = %v", o)
+	}
+	s.apply.Store(false)
+	close(s.applyRel)
+	for {
+		ok, err := d.Settle(ctx)
+		if ok {
+			break
+		}
+		if !errors.Is(err, ErrBusy) || time.Now().After(deadline) {
+			t.Fatalf("Settle = %v, %v", ok, err)
+		}
+	}
+	if _, has := d.State()["c"]; has {
+		t.Fatalf("State = %v", d.State())
+	}
+}
+
+// lateCtx is a context that is not ended when the call starts and ended
+// once the call has returned (Done waits a little).
+type lateCtx struct {
+	context.Context
+	done chan struct{}
+}
+
+func (c lateCtx) Done() <-chan struct{} {
+	time.Sleep(2 * time.Millisecond) // the call returns meanwhile
+	return c.done
+}
+
+func (lateCtx) Err() error { return nil }
+
+// TestStoreCallReturnedCounts: a call of the Store that returned when its
+// context ended has its result, not an unknown outcome.
+func TestStoreCallReturnedCounts(t *testing.T) {
+	d := &Domain{}
+	ctx := lateCtx{Context: context.Background(), done: make(chan struct{})}
+	close(ctx.done)
+	for range 64 {
+		v, err := storeCall(ctx, d, "Load", func() (int, error) { return 1, nil })
+		if err == nil && v != 1 {
+			t.Fatalf("storeCall = %v, %v", v, err)
+		}
+		d.abandoned = nil
 	}
 }

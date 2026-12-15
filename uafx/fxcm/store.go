@@ -36,7 +36,9 @@ import (
 // recovery, checkKey, checkBlocked) do not wait for it. The lock of the set
 // stays held across the write of its journal or configuration: the write
 // is its fence, and the Domain bounds it by StoreTimeout (a call of the
-// Store that does not return by then has an unknown outcome).
+// Store that does not return by then has an unknown outcome): with the
+// wait for the gate, the readers of the set wait at most twice
+// StoreTimeout.
 type persistence struct {
 	m       *Manager
 	d       *fxstore.Domain
@@ -293,9 +295,10 @@ func (p *persistence) ctx() (context.Context, context.CancelFunc) {
 }
 
 // lockWrite takes the gate of the writes, waiting at most StoreTimeout,
-// then mu. Without the gate the apply of the writer is not made (noGate).
-func (p *persistence) lockWrite() {
-	held := false
+// then mu; held tells whether it got the gate. Without it the apply of the
+// writer is not made (noGate, which stays set while that writer holds mu:
+// apply returns at once and does not release it).
+func (p *persistence) lockWrite() (held bool) {
 	select {
 	case p.gate <- struct{}{}:
 		held = true
@@ -311,12 +314,14 @@ func (p *persistence) lockWrite() {
 	}
 	p.mu.Lock()
 	p.noGate = !held
+	return held
 }
 
 // unlockWrite releases what lockWrite took.
-func (p *persistence) unlockWrite() {
-	held := !p.noGate
-	p.noGate = false
+func (p *persistence) unlockWrite(held bool) {
+	if !held {
+		p.noGate = false
+	}
 	p.mu.Unlock()
 	if held {
 		<-p.gate
@@ -980,8 +985,8 @@ func (p *persistence) retain(id RunID, k string) {
 
 // write is apply under lockWrite.
 func (p *persistence) write(b fxstore.Batch, gen uint64) (fxstore.Outcome, error) {
-	p.lockWrite()
-	defer p.unlockWrite()
+	held := p.lockWrite()
+	defer p.unlockWrite(held)
 	return p.apply(b, gen)
 }
 
@@ -991,9 +996,9 @@ func (p *persistence) write(b fxstore.Batch, gen uint64) (fxstore.Outcome, error
 // order. It returns the unlock.
 func (p *persistence) lockJournal(s *set) func() {
 	s.mu.Lock()
-	p.lockWrite()
+	held := p.lockWrite()
 	return func() {
-		p.unlockWrite()
+		p.unlockWrite(held)
 		s.mu.Unlock()
 	}
 }
@@ -1544,8 +1549,8 @@ func (p *persistence) heldName(key SetKey, addr ServerAddress, name string) bool
 // generation. It returns the generation and the fingerprint, or the
 // storeError of the write.
 func (p *persistence) putConfig(cfg *Config) (uint64, []byte, error) {
-	p.lockWrite()
-	defer p.unlockWrite()
+	held := p.lockWrite()
+	defer p.unlockWrite(held)
 	gen := p.gen + 1
 	var b fxstore.Batch
 	fp, err := putSet(&b, cfg, gen)
@@ -1577,8 +1582,8 @@ type setChange struct {
 // returns the generation and fingerprint of each next Config, in the order
 // of cs.
 func (p *persistence) switchSets(cs []setChange, runs []RunID) ([]uint64, [][]byte, error) {
-	p.lockWrite()
-	defer p.unlockWrite()
+	held := p.lockWrite()
+	defer p.unlockWrite(held)
 	var b fxstore.Batch
 	gens := make([]uint64, len(cs))
 	fps := make([][]byte, len(cs))
@@ -1617,8 +1622,8 @@ func (p *persistence) switchSets(cs []setChange, runs []RunID) ([]uint64, [][]by
 // with the completion of the intents of runs that are not active whose
 // places the verdict decides the last (design §6.3). The caller holds s.mu.
 func (p *persistence) settleRecord(s *set, rec *record, v Verdict) error {
-	p.lockWrite()
-	defer p.unlockWrite()
+	held := p.lockWrite()
+	defer p.unlockWrite(held)
 	var b fxstore.Batch
 	k := epKeyOf(s.cfg.key, rec)
 	l := decodeState(p.d.State())
