@@ -20,6 +20,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/internal/reqhandle"
 	"github.com/otfabric/go-opcua/internal/trustlist"
@@ -122,12 +123,11 @@ type SecureChannel struct {
 	renewing       bool
 	expiryDeferred *channelInstance
 
-	// sendGate keeps requests and token renewal apart: every request holds
-	// the read side while it is written to the connection and a renewal
-	// holds the write side. A renewal therefore starts only when no request
-	// is half-way out, and no request picks a channel instance while the
-	// token is being replaced.
-	sendGate sync.RWMutex
+	// sendGate keeps requests and token renewal apart (send_gate.go).
+	sendGate sendGate
+
+	// signing is set while a custom signer runs (signAsymmetric).
+	signing atomic.Bool
 
 	// openWaitCh is closed by the open() call that sent request openWaitID
 	// when it returns. The dispatcher waits for it after forwarding the
@@ -1189,7 +1189,11 @@ func (s *SecureChannel) open(ctx context.Context, instance *channelInstance, req
 	s.openWaitID, s.openWaitCh = reqID, done
 	s.openWaitMu.Unlock()
 
+	ctx = reqhandle.Without(ctx)
+	hdr := s.requestHeader(reqID, nil, s.cfg.RequestTimeout, nil)
+	hdr.RequestHandle = reqhandle.Of(ctx, reqID)
 	req := &ua.OpenSecureChannelRequest{
+		RequestHeader:         hdr,
 		ClientProtocolVersion: 0,
 		RequestType:           requestType,
 		SecurityMode:          s.cfg.SecurityMode,
@@ -1198,7 +1202,7 @@ func (s *SecureChannel) open(ctx context.Context, instance *channelInstance, req
 	}
 
 	opening.requestedAt = time.Now()
-	return s.sendRequestWithTimeout(reqhandle.Without(ctx), req, reqID, opening, nil, s.cfg.RequestTimeout, func(v ua.Response) error {
+	return s.sendRequestWithTimeout(ctx, req, id.OpenSecureChannelRequestEncodingDefaultBinary, reqID, opening, nil, s.cfg.RequestTimeout, func(v ua.Response) error {
 		s.log.Debug("handling OpenSecureChannelResponse")
 		resp, ok := v.(*ua.OpenSecureChannelResponse)
 		if !ok {
@@ -1577,7 +1581,8 @@ func (s *SecureChannel) renew(instance *channelInstance) error {
 
 	// The write side of sendGate ensures that no one else renews at the same
 	// time and that no request is in the middle of being sent.
-	s.sendGate.Lock()
+	// Requests are written under a write deadline: they leave the gate.
+	_ = s.sendGate.Lock(context.Background())
 	defer s.sendGate.Unlock()
 
 	// A token that was replaced in the meantime (Renew before its scheduled
@@ -1599,6 +1604,7 @@ func (s *SecureChannel) renew(instance *channelInstance) error {
 func (s *SecureChannel) sendRequestWithTimeout(
 	ctx context.Context,
 	req ua.Request,
+	typeID uint16,
 	reqID uint32,
 	instance *channelInstance,
 	authToken *ua.NodeID,
@@ -1607,7 +1613,7 @@ func (s *SecureChannel) sendRequestWithTimeout(
 
 	respRequired := h != nil
 
-	ch, err := s.sendAsyncWithTimeout(ctx, req, reqID, instance, authToken, respRequired, timeout)
+	ch, err := s.sendAsyncWithTimeout(ctx, req, typeID, reqID, instance, authToken, respRequired, timeout)
 	if err != nil {
 		return err
 	}
@@ -1732,14 +1738,20 @@ func (s *SecureChannel) SendRequestWithTimeout(ctx context.Context, req ua.Reque
 	}
 	// Only the transmission is done under the gate; waiting for the response
 	// must not hold up a token renewal.
-	s.sendGate.RLock()
+	reqID := s.nextRequestID()
+	typeID, err := s.prepareRequest(ctx, req, reqID, authToken, timeout)
+	if err != nil {
+		return err
+	}
+	if err := s.sendGate.RLock(ctx); err != nil {
+		return err
+	}
 	active, err := s.getActiveChannelInstance()
 	if err != nil {
 		s.sendGate.RUnlock()
 		return err
 	}
-	reqID := s.nextRequestID()
-	ch, err := s.sendAsyncWithTimeout(ctx, req, reqID, active, authToken, h != nil, timeout)
+	ch, err := s.sendAsyncWithTimeout(ctx, req, typeID, reqID, active, authToken, h != nil, timeout)
 	s.sendGate.RUnlock()
 	if err != nil {
 		return err
@@ -1750,9 +1762,23 @@ func (s *SecureChannel) SendRequestWithTimeout(ctx context.Context, req ua.Reque
 	return s.awaitResponse(ctx, reqID, ch, timeout, h)
 }
 
+// prepareRequest gives req its RequestHeader, before any lock is taken
+// (setRequestHeader), and returns its type id.
+func (s *SecureChannel) prepareRequest(ctx context.Context, req ua.Request, reqID uint32, authToken *ua.NodeID, timeout time.Duration) (uint16, error) {
+	typeID, err := s.setRequestHeader(req, reqID, authToken, timeout)
+	if err != nil {
+		return 0, err
+	}
+	req.Header().RequestHandle = reqhandle.Of(ctx, reqID)
+	return typeID, nil
+}
+
+// sendAsyncWithTimeout sends req, whose RequestHeader is set
+// (prepareRequest), of type typeID.
 func (s *SecureChannel) sendAsyncWithTimeout(
 	ctx context.Context,
 	req ua.Request,
+	typeID uint16,
 	reqID uint32,
 	instance *channelInstance,
 	authToken *ua.NodeID,
@@ -1792,11 +1818,7 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 		return nil, err
 	}
 
-	m, err := instance.newRequestMessage(req, reqID, authToken, timeout)
-	if err != nil {
-		return fail(err)
-	}
-	req.Header().RequestHandle = reqhandle.Of(ctx, reqID)
+	m := instance.newMessage(req, typeID, reqID)
 
 	// A request the server cannot take is not sent: the client aborts it
 	// with Bad_RequestTooLarge (Part 6 §7.1.2.4).
@@ -2092,7 +2114,9 @@ func (s *SecureChannel) close() error {
 		stop := time.AfterFunc(closeErrorTimeout, func() { _ = s.c.Close() })
 		defer stop.Stop()
 		if active, err := s.getActiveChannelInstance(); err == nil {
-			_, _ = s.sendAsyncWithTimeout(context.Background(), &ua.CloseSecureChannelRequest{}, s.nextRequestID(), active, nil, false, s.cfg.RequestTimeout)
+			reqID := s.nextRequestID()
+			req := &ua.CloseSecureChannelRequest{RequestHeader: s.requestHeader(reqID, nil, s.cfg.RequestTimeout, nil)}
+			_, _ = s.sendAsyncWithTimeout(context.Background(), req, id.CloseSecureChannelRequestEncodingDefaultBinary, reqID, active, nil, false, s.cfg.RequestTimeout)
 		}
 		s.sendGate.RUnlock()
 	}

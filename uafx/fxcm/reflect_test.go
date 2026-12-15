@@ -244,6 +244,7 @@ func TestManagerObservers(t *testing.T) {
 	_, err = m.Replace(context.Background(), reflectConf())
 	require.NoError(t, err)
 	require.NoError(t, m.Remove(context.Background(), key))
+	require.NoError(t, m.FlushObservers(context.Background()))
 	remove()
 	_, err = m.Add(reflectConf())
 	require.NoError(t, err)

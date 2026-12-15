@@ -334,6 +334,7 @@ func process(t *testing.T, m *fxcm.Manager, action uafx.FxProcess, k fxcm.SetKey
 	defer cancel()
 	res, err := st[0].Run.Wait(ctx)
 	require.NoError(t, err)
+	require.NoError(t, m.FlushObservers(ctx))
 	return res
 }
 

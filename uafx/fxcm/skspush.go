@@ -443,8 +443,10 @@ func (x *run) pushKeys(ctx context.Context) {
 // addPush adds the SecurityGroups of the set to its SKS, then the
 // PubSubKeyPushTargets, and connects their SecurityGroups.
 func (x *run) addPush(ctx context.Context, conf *uafx.SecurityKeyServerAddressConf) error {
-	x.m.sksStep.Lock()
-	defer x.m.sksStep.Unlock()
+	if err := x.m.sksStep.acquire(ctx); err != nil {
+		return fmt.Errorf("fxcm: waiting for the SKS step of another run: %w", err)
+	}
+	defer x.m.sksStep.release()
 	if _, err := x.addGroups(ctx, conf); err != nil {
 		return err
 	}

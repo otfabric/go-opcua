@@ -50,6 +50,7 @@ func TestLogsE2E(t *testing.T) {
 	res := process(t, m, uafx.ActionEstablishConnectionsEnabled, cfg.Key())
 	require.Equal(t, fxcm.StateReady, res.State, "%+v", res.Failures)
 	require.NoError(t, m.Remove(ctx, cfg.Key()))
+	require.NoError(t, m.FlushObservers(ctx))
 
 	// The Events: every call has a span of the run; the Connection of
 	// the endpoints it carried; the CommandMask of an establish.

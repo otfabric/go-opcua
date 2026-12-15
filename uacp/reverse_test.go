@@ -861,29 +861,44 @@ func TestReverseListenerDispatch(t *testing.T) {
 	require.Zero(t, l.Pending())
 }
 
-// A waiter that gives up at the moment a connection is handed to it passes
-// the connection on instead of leaking it.
+// A waiter whose match refuses the connection, and that gives up, leaves it
+// pending for the next client; a connection another client took is not
+// taken twice.
 func TestReverseListenerAbandonedConnectionIsKept(t *testing.T) {
 	l, addr := testReverseListener(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	refused := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := l.Accept(ctx, func(*ReverseHello) error {
+			select {
+			case refused <- struct{}{}:
+			default:
+			}
+			return io.EOF
+		})
+		done <- err
+	}()
+	waitFor(t, func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.waiters) == 1
+	}, "client waiting")
 	c := announce(t, addr, "urn:server", "")
-	waitFor(t, func() bool { return l.Pending() == 1 }, "pending")
-
-	// Take the connection the way a waiter that was just served and then
-	// cancelled holds it.
-	l.mu.Lock()
-	p := l.pending[0]
-	l.pending = nil
-	l.mu.Unlock()
-	require.True(t, l.claim(p))
-	w := &reverseWaiter{ch: make(chan *reverseConn, 1)}
-	w.ch <- p
-	l.abandon(w)
+	<-refused
+	cancel()
+	require.ErrorIs(t, <-done, context.Canceled)
 	require.Equal(t, 1, l.Pending())
+	l.mu.Lock()
+	require.Empty(t, l.waiters)
+	p := l.pending[0]
+	l.mu.Unlock()
 
 	got, _, err := l.Accept(context.Background(), nil)
 	require.NoError(t, err)
 	defer func() { _ = got.Close() }()
 	require.Equal(t, c.LocalAddr().String(), got.RemoteAddr().String())
+	require.False(t, l.take(p), "taken")
 }
 
 // A pending connection that broke without the listener noticing in time is

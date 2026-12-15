@@ -678,6 +678,13 @@ func (c *ConnectionManager) loop() {
 // that keep coming during a Method do not hold the Method up; the loop
 // takes those after a wake.
 func (c *ConnectionManager) drain() {
+	// The Events the Manager reported so far reach the queue first; a
+	// slow Observer of the application delays this at most CallTimeout.
+	ctx, cancel := context.WithTimeout(context.Background(), c.m.Options().CallTimeout)
+	if err := c.m.FlushObservers(ctx); err != nil {
+		c.log.Warn("fxserver: the events of the Manager were not all delivered in time", "error", err)
+	}
+	cancel()
 	c.amu.Lock()
 	defer c.amu.Unlock()
 	c.qmu.Lock()

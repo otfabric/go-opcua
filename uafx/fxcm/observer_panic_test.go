@@ -4,6 +4,7 @@ package fxcm
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"sync"
 	"testing"
@@ -50,6 +51,7 @@ func TestObserverPanics(t *testing.T) {
 	require.NoError(t, err)
 	res := process(t, m, uafx.ActionEstablishConnectionsEnabled, cfg.Key())
 	require.Equal(t, StateError, res.State)
+	require.NoError(t, m.FlushObservers(context.Background()))
 	require.NotEmpty(t, events.of(EventSetAdded))
 	require.Eventually(t, func() bool { return len(events.transitions()) >= 1 }, 5*time.Second, time.Millisecond)
 	require.Contains(t, logs.String(), "fxcm: an Observer panicked")

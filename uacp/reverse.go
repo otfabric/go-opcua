@@ -169,7 +169,7 @@ func (d *ReverseDialer) Dial(ctx context.Context, clientURL string, rhe *Reverse
 		defer cancel()
 	}
 
-	c, err := dl.DialContext(ctx, "tcp", raddr.Host)
+	c, err := dialTCP(ctx, dl, raddr.Host)
 	if err != nil {
 		return nil, err
 	}
@@ -321,9 +321,11 @@ type reverseConn struct {
 }
 
 // reverseWaiter is a client waiting in Accept.
+// reverseWaiter is a caller of Accept waiting for a connection: offer wakes
+// it, and it looks at the pending connections with its match on its own
+// goroutine, without the lock of the listener.
 type reverseWaiter struct {
-	match func(*ReverseHello) error
-	ch    chan *reverseConn
+	wake chan struct{} // buffered: a wake is never lost
 }
 
 // ListenReverse opens a listener for reverse connections on addr, which is
@@ -578,8 +580,8 @@ func sendError(c net.Conn, code ua.StatusCode) {
 	_, _ = c.Write(append(hdr, body...))
 }
 
-// offer hands p to the first waiting client that wants it and keeps it as
-// pending otherwise.
+// offer keeps p as pending and wakes the waiting clients, which look at it
+// with their match functions on their own goroutines (AcceptSince).
 func (l *ReverseListener) offer(p *reverseConn) {
 	l.mu.Lock()
 	if l.isClosed() {
@@ -587,17 +589,9 @@ func (l *ReverseListener) offer(p *reverseConn) {
 		_ = p.c.Close()
 		return
 	}
-	for i, w := range l.waiters {
-		if w.match == nil || w.match(p.rhe) == nil {
-			l.waiters = append(l.waiters[:i], l.waiters[i+1:]...)
-			w.ch <- p // buffered
-			l.mu.Unlock()
-			return
-		}
-	}
 
-	// Nobody is waiting for it. A newer connection of the same server
-	// displaces an older one: the older one is the more likely to be stale.
+	// A newer connection of the same server displaces an older one: the
+	// older one is the more likely to be stale.
 	var evict []*reverseConn
 	kept := l.pending[:0]
 	for _, q := range l.pending {
@@ -617,6 +611,12 @@ func (l *ReverseListener) offer(p *reverseConn) {
 	p.dead = false
 	l.pending = append(l.pending, p)
 	l.wg.Add(1)
+	for _, w := range l.waiters {
+		select {
+		case w.wake <- struct{}{}:
+		default: // already woken
+		}
+	}
 	l.mu.Unlock()
 
 	go l.watch(p)
@@ -677,7 +677,9 @@ func (l *ReverseListener) claim(p *reverseConn) bool {
 // ReverseHello message was exchanged. Most callers want Dialer.AcceptReverse
 // instead, which also performs the HEL/ACK handshake.
 //
-// match must not block and must not call methods of the listener.
+// match runs on the caller's goroutine, without a lock of the listener; when
+// several callers want the same connection, the first to look at it takes
+// it.
 func (l *ReverseListener) Accept(ctx context.Context, match func(*ReverseHello) error) (*net.TCPConn, *ReverseHello, error) {
 	return l.AcceptSince(ctx, match, l.Rejected())
 }
@@ -697,61 +699,68 @@ func (l *ReverseListener) Rejected() uint64 {
 // still setting up (opening the listener, a failed handshake on an earlier
 // connection) is not lost.
 func (l *ReverseListener) AcceptSince(ctx context.Context, match func(*ReverseHello) error, rejected uint64) (*net.TCPConn, *ReverseHello, error) {
+	w := &reverseWaiter{wake: make(chan struct{}, 1)}
+	l.mu.Lock()
+	l.waiters = append(l.waiters, w)
+	l.mu.Unlock()
+	defer l.abandon(w)
 	for {
 		l.mu.Lock()
 		if l.isClosed() {
 			l.mu.Unlock()
 			return nil, nil, l.closedError()
 		}
+		pending := slices.Clone(l.pending)
+		l.mu.Unlock()
+
+		// match is the caller's: it runs on its goroutine, without the
+		// lock of the listener (design callback-isolation §4.1).
 		var p *reverseConn
-		for i := len(l.pending) - 1; i >= 0; i-- {
-			if q := l.pending[i]; match == nil || match(q.rhe) == nil {
-				p = q
-				l.pending = append(l.pending[:i], l.pending[i+1:]...)
+		for i := len(pending) - 1; i >= 0; i-- {
+			if match == nil || match(pending[i].rhe) == nil {
+				p = pending[i]
 				break
 			}
 		}
 		if p != nil {
-			l.mu.Unlock()
-			if l.claim(p) {
+			if l.take(p) && l.claim(p) {
 				return p.c, p.rhe, nil
 			}
-			continue // it died while it was pending
+			continue // another client took it, or it died while it was pending
 		}
-		w := &reverseWaiter{match: match, ch: make(chan *reverseConn, 1)}
-		l.waiters = append(l.waiters, w)
-		l.mu.Unlock()
 
 		select {
-		case p := <-w.ch:
-			return p.c, p.rhe, nil
+		case <-w.wake:
 		case <-ctx.Done():
-			l.abandon(w)
 			return nil, nil, l.waitError(ctx.Err(), rejected)
 		case <-l.closed:
-			l.abandon(w)
 			return nil, nil, l.closedError()
 		}
 	}
 }
 
-// abandon removes a waiter that gave up. A connection that was handed to it
-// in the meantime is offered to the other clients.
+// take removes p from the pending connections, if it is still there.
+func (l *ReverseListener) take(p *reverseConn) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i, q := range l.pending {
+		if q == p {
+			l.pending = append(l.pending[:i], l.pending[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+// abandon removes a waiter that returned.
 func (l *ReverseListener) abandon(w *reverseWaiter) {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	for i, q := range l.waiters {
 		if q == w {
 			l.waiters = append(l.waiters[:i], l.waiters[i+1:]...)
-			break
+			return
 		}
-	}
-	l.mu.Unlock()
-	// Connections are handed over with the lock held, so nothing can arrive
-	// on the channel any more.
-	select {
-	case p := <-w.ch:
-		l.offer(p)
-	default:
 	}
 }
 

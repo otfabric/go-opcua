@@ -5,9 +5,12 @@ package fxcm
 import (
 	"context"
 	"fmt"
+	"maps"
 	"runtime/debug"
+	"slices"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/goid"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 )
@@ -192,6 +195,10 @@ type Event struct {
 	// (the Connection of the Record) and on an EventTransition (every
 	// Connection). Each change is in one Event (Part 81 §6.8.2).
 	StateChanges []ConnectionStateChange
+
+	// flush is closed when the Event is delivered: a marker of
+	// FlushObservers, given to no Observer.
+	flush chan struct{}
 }
 
 // ConnectionStateChange is a change of the ConnectionState of a Connection.
@@ -203,10 +210,14 @@ type ConnectionStateChange struct {
 
 // Observer receives the Events of a Manager: transitions, calls, endpoints,
 // settles, retries and monitor findings (design §4.3; the facts a
-// ConnectionManagerLog of fxserver records, CM-8). It must not block, and
-// it is called from several goroutines at once. A panic of Observe is
-// recovered and logged at Error level: it changes nothing the Manager does,
-// and the other Observers get the Event.
+// ConnectionManagerLog of fxserver records, CM-8). The Observers are called
+// on one goroutine of the Manager, in the order of the Events, with no lock
+// of the Manager held; the Events wait in a queue of observerQueue, and one
+// that does not fit is dropped and counted (ObserverStats). A slow Observer
+// delays only the others. A panic of Observe is recovered and logged at
+// Error level with the type of its value: it changes nothing the Manager
+// does, and the other Observers get the Event. Close delivers the queued
+// Events, waiting at most the CallTimeout.
 type Observer interface {
 	Observe(Event)
 }
@@ -217,9 +228,14 @@ type ObserverFunc func(Event)
 // Observe implements Observer.
 func (f ObserverFunc) Observe(e Event) { f(e) }
 
+// observerQueue is the number of Events that wait for the Observers.
+const observerQueue = 256
+
 // AddObserver adds an Observer besides Options.Observer, for example the
-// address space of a server that exposes the Manager. remove removes it;
-// after remove returns it receives no more Events.
+// address space of a server that exposes the Manager. remove removes it: it
+// waits for a call of the Observer in progress, at most the CallTimeout,
+// and the Observer receives no Event after that call. Called by an
+// Observer, remove returns at once.
 func (m *Manager) AddObserver(o Observer) (remove func()) {
 	m.obs.mu.Lock()
 	defer m.obs.mu.Unlock()
@@ -231,39 +247,142 @@ func (m *Manager) AddObserver(o Observer) (remove func()) {
 	m.obs.list[n] = o
 	return func() {
 		m.obs.mu.Lock()
-		defer m.obs.mu.Unlock()
 		delete(m.obs.list, n)
+		var wait chan struct{}
+		if m.obs.calling == n && goid.ID() != m.obs.laneID.Load() {
+			wait = m.obs.callDone
+		}
+		m.obs.mu.Unlock()
+		if wait == nil {
+			return
+		}
+		t := time.NewTimer(m.opts.CallTimeout)
+		defer t.Stop()
+		select {
+		case <-wait:
+		case <-t.C:
+			m.log.Warn("fxcm: remove of an Observer stopped waiting for its call in progress", "timeout", m.opts.CallTimeout)
+		}
 	}
+}
+
+// ObserverStats are the counters of the queue of the Observers.
+type ObserverStats struct {
+	Delivered uint64 // Events handed to the Observers
+	Dropped   uint64 // Events that did not fit in the queue, or came after Close
+}
+
+// ObserverStats returns the counters of the queue of the Observers.
+func (m *Manager) ObserverStats() ObserverStats {
+	st := m.obs.lane.Stats()
+	return ObserverStats{Delivered: st.Delivered - m.obs.flushes.Load(), Dropped: st.Dropped}
 }
 
 func (m *Manager) observe(e Event) {
 	e.StateChanges = m.stateChanges(e)
+	m.log.Debug("fxcm", "kind", e.Kind, "set", e.Set.String(), "run", e.Run, "transition", e.Transition,
+		"method", e.Method, "address", e.Address, "status", e.Status, "error", e.Err)
+	if m.opts.Observer == nil && !m.hasObservers() {
+		return
+	}
+	if !m.obs.lane.Push(e, 0) {
+		m.log.Warn("fxcm: an Event did not fit in the queue of the Observers and is dropped", "kind", e.Kind)
+	}
+}
+
+// hasObservers reports whether an Observer was added.
+func (m *Manager) hasObservers() bool {
+	m.obs.mu.Lock()
+	defer m.obs.mu.Unlock()
+	return len(m.obs.list) > 0
+}
+
+// FlushObservers waits until the Observers have received the Events the
+// Manager reported before it was called, at most until ctx ends. Called by
+// an Observer, or after Close, it returns at once.
+func (m *Manager) FlushObservers(ctx context.Context) error {
+	if goid.ID() == m.obs.laneID.Load() {
+		return nil
+	}
+	done := make(chan struct{})
+	for !m.obs.lane.Push(Event{flush: done}, 0) {
+		if m.obs.closed.Load() {
+			return nil
+		}
+		t := time.NewTimer(time.Millisecond) // the queue is full
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+	m.obs.flushes.Add(1)
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// deliverEvent calls the Observers with e, on the lane, without a lock.
+func (m *Manager) deliverEvent(e Event) {
+	m.obs.laneID.Store(goid.ID())
+	if e.flush != nil {
+		close(e.flush)
+		return
+	}
 	if m.opts.Observer != nil {
 		m.callObserver(m.opts.Observer, e)
 	}
-	m.observeAdded(e)
-	m.log.Debug("fxcm", "kind", e.Kind, "set", e.Set.String(), "run", e.Run, "transition", e.Transition,
-		"method", e.Method, "address", e.Address, "status", e.Status, "error", e.Err)
+	m.obs.mu.Lock()
+	keys := slices.Sorted(maps.Keys(m.obs.list))
+	m.obs.mu.Unlock()
+	for _, n := range keys {
+		m.obs.mu.Lock()
+		o, ok := m.obs.list[n]
+		if ok {
+			m.obs.calling, m.obs.callDone = n, make(chan struct{})
+		}
+		m.obs.mu.Unlock()
+		if !ok {
+			continue // removed meanwhile
+		}
+		m.callAdded(o, e)
+	}
 }
 
-// observeAdded calls the Observers of AddObserver, under a read lock, so that
-// remove waits for a call in progress. The lock is released with defer.
-func (m *Manager) observeAdded(e Event) {
-	m.obs.mu.RLock()
-	defer m.obs.mu.RUnlock()
-	for _, o := range m.obs.list {
-		m.callObserver(o, e)
+// callAdded calls o, an Observer of AddObserver, and then lets a remove of
+// it that waits go on.
+func (m *Manager) callAdded(o Observer, e Event) {
+	defer func() {
+		m.obs.mu.Lock()
+		close(m.obs.callDone)
+		m.obs.calling, m.obs.callDone = 0, nil
+		m.obs.mu.Unlock()
+	}()
+	m.callObserver(o, e)
+}
+
+// closeObservers delivers the queued Events, waiting at most the
+// CallTimeout.
+func (m *Manager) closeObservers() {
+	m.obs.closed.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), m.opts.CallTimeout)
+	defer cancel()
+	if err := m.obs.lane.Close(ctx); err != nil {
+		m.log.Error("fxcm: the Observers did not take the queued Events before Close gave up", "error", err)
 	}
 }
 
 // callObserver calls o with e and recovers a panic of it. One that ends the
-// goroutine (runtime.Goexit) is logged; the deferred calls of the caller
-// release what it held.
+// goroutine (runtime.Goexit) is logged; the lane goes on on another.
 func (m *Manager) callObserver(o Observer, e Event) {
 	returned := false
 	defer func() {
 		if r := recover(); r != nil {
-			m.log.Error("fxcm: an Observer panicked", "kind", e.Kind, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			m.log.Error("fxcm: an Observer panicked", "kind", e.Kind, "panic_type", fmt.Sprintf("%T", r), "stack", string(debug.Stack()))
 		} else if !returned {
 			m.log.Error("fxcm: an Observer ended its goroutine (runtime.Goexit)", "kind", e.Kind)
 		}

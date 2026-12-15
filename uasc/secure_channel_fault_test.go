@@ -1046,9 +1046,9 @@ func TestRequest_SendFailures(t *testing.T) {
 			reqID := p.client.nextRequestID()
 			hold := make(chan struct{})
 			gate.Store(&hold)
-			ch, err := p.client.sendAsyncWithTimeout(context.Background(), covReadRequest(1), reqID, act, nil, true, time.Minute)
+			ch, err := p.client.sendAsyncWithTimeout(context.Background(), readReq(t, p.client, reqID), id.ReadRequestEncodingDefaultBinary, reqID, act, nil, true, time.Minute)
 			require.NoError(t, err)
-			_, err = p.client.sendAsyncWithTimeout(context.Background(), covReadRequest(1), reqID, act, nil, true, time.Minute)
+			_, err = p.client.sendAsyncWithTimeout(context.Background(), readReq(t, p.client, reqID), id.ReadRequestEncodingDefaultBinary, reqID, act, nil, true, time.Minute)
 			gate.Store(nil)
 			close(hold)
 			require.ErrorIs(t, err, errors.ErrDuplicateHandler)
@@ -1262,4 +1262,13 @@ func TestClose_ClientSendsCloseRequest(t *testing.T) {
 	b, err := p.serverConn.Receive()
 	require.NoError(t, err)
 	require.Equal(t, MessageTypeCloseSecureChannel, string(b[:3]))
+}
+
+// readReq is a ReadRequest with its RequestHeader for request reqID.
+func readReq(t *testing.T, s *SecureChannel, reqID uint32) *ua.ReadRequest {
+	t.Helper()
+	req := covReadRequest(1)
+	_, err := s.prepareRequest(context.Background(), req, reqID, nil, time.Minute)
+	require.NoError(t, err)
+	return req
 }

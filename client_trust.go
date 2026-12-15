@@ -656,10 +656,15 @@ func (c *Client) checkCandidate(der []byte) error {
 	if c.cfg.certValidator.applicationURI() == "" {
 		return fmt.Errorf("the ApplicationUri of the server is unknown, see SecurityFromEndpoint: %w", ua.StatusBadCertificateURIInvalid)
 	}
-	c.trustMu.RLock()
-	defer c.trustMu.RUnlock()
-	var untrusted *untrustedCertificateError
-	if err := c.cfg.validateServerCertificate(der, c.cfg.sechan.SecurityMode); err != nil && !errors.As(err, &untrusted) {
+	// Validated without trustMu, against a trust list that was current.
+	err := c.withTrustList(func() error {
+		var untrusted *untrustedCertificateError
+		if err := c.cfg.validateServerCertificate(der, c.cfg.sechan.SecurityMode); err != nil && !errors.As(err, &untrusted) {
+			return err
+		}
+		return nil
+	}, func() {})
+	if err != nil {
 		return err
 	}
 	return checkHostName(der, c.endpoint())

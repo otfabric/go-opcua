@@ -101,39 +101,42 @@ func (c *channelInstance) newRequestMessage(req ua.Request, reqID uint32, authTo
 }
 
 // setRequestHeader gives req the RequestHeader for request reqID and returns
-// the type id of the request.
+// the type id of the request. It calls the methods of req, so no lock of
+// the channel is held (§11.2 of the callback-isolation design).
 func (s *SecureChannel) setRequestHeader(req ua.Request, reqID uint32, authToken *ua.NodeID, timeout time.Duration) (uint16, error) {
 	typeID := ua.ServiceTypeID(req)
 	if typeID == 0 {
 		return 0, fmt.Errorf("%w: %T", errors.ErrUnknownService, req)
 	}
+	req.SetHeader(s.requestHeader(reqID, authToken, timeout, req.Header()))
+	return typeID, nil
+}
+
+// requestHeader returns the RequestHeader for request reqID. prev is the
+// header the caller set, if any: it may hold fields that belong to the
+// request rather than to the channel, the ReturnDiagnostics mask and the
+// AuditEntryId (Part 4 §7.32), and the AdditionalHeader CreateSession and
+// ActivateSession use to ask for the ephemeral key of an ECC security
+// policy.
+func (s *SecureChannel) requestHeader(reqID uint32, authToken *ua.NodeID, timeout time.Duration, prev *ua.RequestHeader) *ua.RequestHeader {
 	if authToken == nil {
 		authToken = ua.NewTwoByteNodeID(0)
 	}
-
 	reqHdr := &ua.RequestHeader{
 		AuthenticationToken: authToken,
 		Timestamp:           s.timeNow(),
 		RequestHandle:       reqID, // client-assigned; reusing reqID for simple correlation
 	}
-
-	// The header is created here, but the caller may have set fields of it
-	// that belong to the request rather than to the channel: the
-	// ReturnDiagnostics mask and the AuditEntryId (Part 4 §7.32), and the
-	// AdditionalHeader CreateSession and ActivateSession use to ask for the
-	// ephemeral key of an ECC security policy.
-	if prev := req.Header(); prev != nil {
+	if prev != nil {
 		reqHdr.ReturnDiagnostics = prev.ReturnDiagnostics
 		reqHdr.AuditEntryID = prev.AuditEntryID
 		reqHdr.AdditionalHeader = prev.AdditionalHeader
 	}
-
 	if timeout > 0 && timeout < s.cfg.RequestTimeout {
 		timeout = s.cfg.RequestTimeout
 	}
 	reqHdr.TimeoutHint = timeoutHint(timeout)
-	req.SetHeader(reqHdr)
-	return typeID, nil
+	return reqHdr
 }
 
 // timeoutHint returns the TimeoutHint of a RequestHeader, a UInt32 of
@@ -301,13 +304,15 @@ func (c *channelInstance) signAndEncrypt(m *Message, b []byte) ([]byte, error) {
 	binary.LittleEndian.PutUint32(b[4:], uint32(headerLength+encryptedLength))
 	m.MessageSize = uint32(headerLength + encryptedLength)
 
-	signed := b
+	var signature []byte
+	var err error
 	if isAsymmetric {
-		signed = c.sc.binding.signedData(c.sc, b)
+		signature, err = c.sc.signAsymmetric(c.algo, c.sc.binding.signedData(c.sc, b))
+	} else {
+		signature, err = c.algo.Signature(b)
 	}
-	signature, err := c.algo.Signature(signed)
 	if err != nil {
-		return nil, ua.StatusBadSecurityChecksFailed
+		return nil, fmt.Errorf("%w: %w", ua.StatusBadSecurityChecksFailed, err)
 	}
 	if isAsymmetric {
 		c.sc.binding.sent(c.sc, signature)

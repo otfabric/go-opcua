@@ -86,5 +86,6 @@ func process(t *testing.T, m *Manager, action uafx.FxProcess, k SetKey) *RunResu
 	defer cancel()
 	res, err := st[0].Run.Wait(ctx)
 	require.NoError(t, err)
+	require.NoError(t, m.FlushObservers(ctx))
 	return res
 }

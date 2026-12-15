@@ -234,8 +234,13 @@ func TestSecurity_ClientUntrustedCertificate(t *testing.T) {
 		require.Equal(t, opcua.Connected, c.State())
 		require.EqualValues(t, 2, calls.Load(), "the SecureChannel and the CreateSession response")
 
+		// A handler that decides too slowly refuses the connection.
+		_, err := dialClient(t, u, trustClientOpts(t, ep, opcua.UntrustedCertificateWait(20*time.Millisecond),
+			opcua.OnUntrustedCertificate(func([]*x509.Certificate) error { time.Sleep(time.Second); return nil }))...)
+		require.ErrorIs(t, err, ua.StatusBadTimeout)
+
 		refused := errors.New("refused by the administrator")
-		_, err := dialClient(t, u, trustClientOpts(t, ep, opcua.OnUntrustedCertificate(func([]*x509.Certificate) error { return refused }))...)
+		_, err = dialClient(t, u, trustClientOpts(t, ep, opcua.OnUntrustedCertificate(func([]*x509.Certificate) error { return refused }))...)
 		require.ErrorIs(t, err, refused)
 		require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
 	})

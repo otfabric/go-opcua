@@ -705,11 +705,9 @@ type SecureChannel struct {
 	// lifetime ran out meanwhile; see scheduleServerTokenExpiry. Both are
 	// guarded by instancesMu.
 
-	// sendGate keeps requests and token renewal apart: every request holds
-	// the read side while it is written to the connection and a renewal
-	// holds the write side. A renewal therefore starts only when no request
-	// is half-way out, and no request picks a channel instance while the
-	// token is being replaced.
+	// sendGate keeps requests and token renewal apart (send_gate.go).
+
+	// signing is set while a custom signer runs (signAsymmetric).
 
 	// openWaitCh is closed by the open() call that sent request openWaitID
 	// when it returns. The dispatcher waits for it after forwarding the

@@ -142,7 +142,7 @@ func (d *Dialer) Dial(ctx context.Context, endpoint string) (*Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		c, err := dl.DialContext(ctx, "tcp", raddr.Host)
+		c, err := dialTCP(ctx, dl, raddr.Host)
 		if err != nil {
 			return nil, err
 		}

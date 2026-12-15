@@ -530,6 +530,10 @@ type Event struct {
 	// (the Connection of the Record) and on an EventTransition (every
 	// Connection). Each change is in one Event (Part 81 §6.8.2).
 	StateChanges []ConnectionStateChange
+
+	// flush is closed when the Event is delivered: a marker of
+	// FlushObservers, given to no Observer.
+
 }
 ```
 
@@ -748,6 +752,13 @@ type Manager struct {
 	// beforeCommit, set by tests only, runs in updateComplete right before
 	// the batch is applied.
 
+	// obs are the Observers of AddObserver, called on lane (observe):
+	// calling is the key of the one being called, callDone is closed when
+	// that call returns, and laneID is the goroutine of the lane.
+
+	// closeObservers began
+	// markers of FlushObservers delivered
+
 	// monitored are the servers the monitor reads the endpoints of now, under
 	// monitorMu.
 
@@ -793,7 +804,7 @@ Add adds a set (F.3.3.2 ElementAdd): validated, Version 1, state Ready, not in e
 func (m *Manager) AddObserver(o Observer) (remove func())
 ```
 
-AddObserver adds an Observer besides Options.Observer, for example the address space of a server that exposes the Manager. remove removes it; after remove returns it receives no more Events.
+AddObserver adds an Observer besides Options.Observer, for example the address space of a server that exposes the Manager. remove removes it: it waits for a call of the Observer in progress, at most the CallTimeout, and the Observer receives no Event after that call. Called by an Observer, remove returns at once.
 
 #### func (Manager) Close
 
@@ -843,6 +854,14 @@ func (m *Manager) EditLockLost(key SetKey) bool
 
 EditLockLost ends the edit of a set whose Lock went (the owner's session ended, the Lock expired): DiscardUpdates (§6.7.4).
 
+#### func (Manager) FlushObservers
+
+```go
+func (m *Manager) FlushObservers(ctx context.Context) error
+```
+
+FlushObservers waits until the Observers have received the Events the Manager reported before it was called, at most until ctx ends. Called by an Observer, or after Close, it returns at once.
+
 #### func (Manager) Keys
 
 ```go
@@ -850,6 +869,14 @@ func (m *Manager) Keys() []SetKey
 ```
 
 Keys returns the keys of the sets, sorted by Folder and Name.
+
+#### func (Manager) ObserverStats
+
+```go
+func (m *Manager) ObserverStats() ObserverStats
+```
+
+ObserverStats returns the counters of the queue of the Observers.
 
 #### func (Manager) Options
 
@@ -993,7 +1020,7 @@ type Observer interface {
 }
 ```
 
-Observer receives the Events of a Manager: transitions, calls, endpoints, settles, retries and monitor findings (design §4.3; the facts a ConnectionManagerLog of fxserver records, CM-8). It must not block, and it is called from several goroutines at once. A panic of Observe is recovered and logged at Error level: it changes nothing the Manager does, and the other Observers get the Event.
+Observer receives the Events of a Manager: transitions, calls, endpoints, settles, retries and monitor findings (design §4.3; the facts a ConnectionManagerLog of fxserver records, CM-8). The Observers are called on one goroutine of the Manager, in the order of the Events, with no lock of the Manager held; the Events wait in a queue of observerQueue, and one that does not fit is dropped and counted (ObserverStats). A slow Observer delays only the others. A panic of Observe is recovered and logged at Error level with the type of its value: it changes nothing the Manager does, and the other Observers get the Event. Close delivers the queued Events, waiting at most the CallTimeout.
 
 ### type ObserverFunc
 
@@ -1010,6 +1037,17 @@ func (f ObserverFunc) Observe(e Event)
 ```
 
 Observe implements Observer.
+
+### type ObserverStats
+
+```go
+type ObserverStats struct {
+	Delivered uint64 // Events handed to the Observers
+	Dropped   uint64 // Events that did not fit in the queue, or came after Close
+}
+```
+
+ObserverStats are the counters of the queue of the Observers.
 
 ### type Operation
 
@@ -1060,7 +1098,8 @@ type Options struct {
 	// Connections (§4.7.2, §10.20). Nil: ConnectionState is
 	// ConnectionNotMonitored.
 	Monitor *MonitorOptions
-	// Observer receives what the Manager does. It must not block.
+	// Observer receives what the Manager does, on a goroutine of the
+	// Manager (see Observer).
 	Observer Observer
 	// Logger logs at Debug what the Observer receives, and failures. Nil:
 	// slog.Default().

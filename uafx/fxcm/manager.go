@@ -66,7 +66,8 @@ type Options struct {
 	// Connections (§4.7.2, §10.20). Nil: ConnectionState is
 	// ConnectionNotMonitored.
 	Monitor *MonitorOptions
-	// Observer receives what the Manager does. It must not block.
+	// Observer receives what the Manager does, on a goroutine of the
+	// Manager (see Observer).
 	Observer Observer
 	// Logger logs at Debug what the Observer receives, and failures. Nil:
 	// slog.Default().
@@ -170,10 +171,19 @@ type Manager struct {
 
 	places placeLocks
 
+	// obs are the Observers of AddObserver, called on lane (observe):
+	// calling is the key of the one being called, callDone is closed when
+	// that call returns, and laneID is the goroutine of the lane.
 	obs struct {
-		mu   sync.RWMutex
-		next int
-		list map[int]Observer
+		mu       sync.Mutex
+		next     int
+		list     map[int]Observer
+		calling  int
+		callDone chan struct{}
+		lane     *callback.Lane[Event]
+		laneID   atomic.Uint64
+		closed   atomic.Bool   // closeObservers began
+		flushes  atomic.Uint64 // markers of FlushObservers delivered
 	}
 
 	counters struct {
@@ -195,7 +205,7 @@ type Manager struct {
 	// SecurityGroups and pushTargets the push targets the Manager added, by
 	// their store key (sksKey, pushKey), under sksMu, which is taken after
 	// every other lock.
-	sksStep     sync.Mutex
+	sksStep     stepGate
 	sksMu       sync.Mutex
 	sks         map[string]SecurityGroupRecord
 	pushTargets map[string]PushTargetRecord
@@ -375,10 +385,12 @@ func New(opts Options) (*Manager, error) {
 		sets: map[string]*set{}, sks: map[string]SecurityGroupRecord{}, pushTargets: map[string]PushTargetRecord{},
 	}
 	m.places.m = map[string]chan struct{}{}
+	m.obs.lane = callback.NewLane(observerQueue, 0, m.deliverEvent)
 	if opts.Store != nil {
 		p, err := openPersistence(m, opts)
 		if err != nil {
 			cancel()
+			m.closeObservers()
 			return nil, fmt.Errorf("fxcm: the store: %w", err)
 		}
 		m.p = p
@@ -425,6 +437,7 @@ func (m *Manager) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), m.opts.CallTimeout)
 	defer cancel()
 	m.pool.close(ctx)
+	m.closeObservers()
 	return nil
 }
 
@@ -1633,3 +1646,29 @@ func (p *placeLocks) lock(ctx context.Context, keys []string) (release func(), e
 	}
 	return release, nil
 }
+
+// stepGate serializes steps that call peers: a capacity-1 channel held for
+// the step, waited for only as long as the context of the caller allows
+// (design callback-isolation §4.1, R2). The zero value is ready to use.
+type stepGate struct {
+	once sync.Once
+	ch   chan struct{}
+}
+
+func (g *stepGate) channel() chan struct{} {
+	g.once.Do(func() { g.ch = make(chan struct{}, 1) })
+	return g.ch
+}
+
+// acquire takes the gate, or returns the error of ctx when it ends first.
+func (g *stepGate) acquire(ctx context.Context) error {
+	select {
+	case g.channel() <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// release gives the gate back.
+func (g *stepGate) release() { <-g.channel() }

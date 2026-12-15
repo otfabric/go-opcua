@@ -101,6 +101,44 @@
   read the items under the lock (a data race before).
 - gds: `PullClient.Namespace` no longer holds the client's lock while it
   looks the namespace index up; concurrent first calls each look it up.
+- uasc: a request waits for a token renewal in progress only as long as
+  its context allows (before: until the renewal ended). The RequestHeader
+  of a request is set before any lock of the channel is taken.
+- uasc: a custom `crypto.Signer` of the application instance key (one
+  that is not a key of the standard library or of the library's Ed448, an
+  HSM for example; the ECC policies only) signs the OpenSecureChannel
+  messages on a goroutine of its own, one call at a time per channel,
+  waited for at most the RequestTimeout (10 s without one). A panic or
+  `runtime.Goexit` of the signer fails the opening, a signer that does not
+  return fails it with Bad_Timeout and the next opening with
+  Bad_ResourceUnavailable until it returns, and a signature that the
+  certificate does not verify fails it too. The errors of a signature now
+  wrap their cause besides Bad_SecurityChecksFailed.
+- uafx: the Observers of an `fxcm.Manager` (`Options.Observer` and
+  `AddObserver`) are called on one goroutine of the Manager, in the order
+  of the Events, with no lock of the Manager held (before: on the
+  goroutine that reported the Event, under the Manager's locks). The
+  Events wait in a queue of 256; one that does not fit is dropped,
+  counted (`Manager.ObserverStats`) and logged. A `runtime.Goexit` of an
+  Observer no longer ends a goroutine of the Manager. New:
+  `Manager.FlushObservers` waits until the Events reported so far are
+  delivered; `fxserver.ConnectionManager` calls it before it applies
+  them, so that its nodes show a change when its Method returns. `Close`
+  delivers the queued Events, waiting at most the CallTimeout. The log
+  of a panic of an Observer has the type of its value, not the value.
+- uacp: a `net.Dialer` with a `Control` or `ControlContext` function (in
+  `Dialer`, `ReverseDialer` and the client's `Dialer` option) dials on a
+  goroutine of its own, waited for as long as the context and the
+  dialer's `Timeout` allow; a connection that it returns after the caller
+  gave up is closed. At most 4 such dials of one `net.Dialer` run at a
+  time, those given up included: a fifth fails with
+  Bad_ResourceUnavailable. A panic or `runtime.Goexit` of the function
+  fails the dial with Bad_InternalError.
+- uacp: the match function of `ReverseListener.Accept` and `AcceptSince`
+  runs on the caller's goroutine, without the lock of the listener: a
+  connection that arrives is kept as pending and every waiting caller
+  looks at it. When several callers want the same connection, the first
+  to look takes it, not the first to have started waiting.
 
 ---
 

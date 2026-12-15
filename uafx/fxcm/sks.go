@@ -552,8 +552,11 @@ func (x *run) configureSKS(ctx context.Context) bool {
 	if conf.UsePushModel {
 		return true
 	}
-	x.m.sksStep.Lock()
-	defer x.m.sksStep.Unlock()
+	if err := x.m.sksStep.acquire(ctx); err != nil {
+		x.failAll(fmt.Errorf("fxcm: waiting for the SKS step of another run: %w", err))
+		return false
+	}
+	defer x.m.sksStep.release()
 	created, err := x.addGroups(ctx, conf)
 	if err != nil {
 		x.failAll(err)
@@ -629,8 +632,12 @@ func (x *run) removeSKS(ctx context.Context) {
 	if x.m.opts.SecurityKeyServer == nil {
 		return
 	}
-	x.m.sksStep.Lock()
-	defer x.m.sksStep.Unlock()
+	if err := x.m.sksStep.acquire(ctx); err != nil {
+		// The records stay: a later remove run tries again.
+		x.m.log.Warn("fxcm: the SecurityGroups and push targets are not removed: waiting for the SKS step of another run", "error", err)
+		return
+	}
+	defer x.m.sksStep.release()
 	owned, targets := x.m.SecurityGroups(), x.m.PushTargets()
 	if len(owned) == 0 && len(targets) == 0 {
 		return

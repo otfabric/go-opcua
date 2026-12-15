@@ -524,6 +524,7 @@ func TestAdaptPublisherID(t *testing.T) {
 	remove := func() {
 		t.Helper()
 		require.NoError(t, m.Remove(context.Background(), fxcm.KeyOf(conf)))
+		require.NoError(t, m.FlushObservers(context.Background()))
 		assert.Empty(t, a.endpoints())
 		assert.Empty(t, b.endpoints())
 	}

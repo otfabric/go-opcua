@@ -136,7 +136,7 @@ func (d *Dialer) dialWebSocket(ctx context.Context, dl *net.Dialer, endpoint, su
 	if err != nil {
 		return nil, err
 	}
-	raw, err := dl.DialContext(ctx, "tcp", u.Host)
+	raw, err := dialTCP(ctx, dl, u.Host)
 	if err != nil {
 		return nil, err
 	}

@@ -106,6 +106,7 @@ var subscriptionCoverage = map[string]string{
 	"ResendData":           "TestServerMethods_Subscription",
 	"SetDurable":           "TestServerMethods_Subscription",
 	"DeliveryStats":        "TestSubscription_DeliveryQueue",
+	"DeliveryState":        "TestSubscription_DeliverySuspends",
 }
 
 // builderCoverage does the same for *opcua.SubscriptionBuilder.

@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -209,7 +210,7 @@ func TestMonitorObserverExits(t *testing.T) {
 	m.monitorOnce(ctx)
 	<-found
 	require.Eventually(t, idle, 10*time.Second, time.Millisecond)
-	require.Contains(t, logs.String(), "fxcm: an Observer ended its goroutine")
+	require.Eventually(t, func() bool { return strings.Contains(logs.String(), "fxcm: an Observer ended its goroutine") }, 10*time.Second, time.Millisecond)
 	exits.Store(false)
 	m.monitorOnce(ctx)
 	<-found
