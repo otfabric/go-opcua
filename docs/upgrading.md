@@ -7,13 +7,6 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
-## To v1.93.0
-
-| Change | What to do |
-|---|---|
-| uafx/fxstore: a `Domain` no longer waits for `Store.Apply` or `Store.Load` after the context of the call ended: the write has an unknown outcome (the domain is fenced) and the call keeps running; the next writes and `Settle` wait for it at most `DomainOptions.Wait` (`ErrBusy`); a call whose context already ended is not made (not committed). The Batch an `Apply` takes is copied | A Store that honours its context behaves as before; settle the domain as after any unknown outcome |
-| uafx/fxcm: a write of the store waits for another one at most `StoreTimeout`, then is not made (`fxstore.ErrBusy`, not committed); `Manager.StoreStatus` and the checks of a set no longer wait for the store | Repeat the operation |
-
 ## To v1.92.0
 
 | Change | What to do |
@@ -21,6 +14,8 @@ in minor releases, and most have no option to restore the behaviour before.
 | uafx/fxstore: a `Domain` write that waits for another one whose `Store.Apply` runs ends its wait with its context, and after `DomainOptions.Wait` (default 10 s) with `ErrBusy` (not committed) instead of waiting without bound; a `Require` that ends its wait is owed (`ErrFenced`) | Repeat an `Apply`; run `Settle` after a `Require` that returns `ErrFenced`, as before |
 | uafx/fxserver: a connection Method (EstablishConnections, CloseConnections, the storage, Lock and ControlGroup Methods) waits for another one at most the new `ConnectionOptions.CallWait` (default 10 s): `Bad_ServerTooBusy`, or `Bad_Timeout` when its context ends; `RetryRestore` and `Discard` return `ErrBusy` or the context's error; `Connections.Close` waits `CallWait`, then returns `ErrBusy` | Repeat the call; after a `Close` that returns `ErrBusy`, close the Store only once the call in progress returned |
 | uafx/fxserver: a write of the store waits for another one at most `StoreTimeout`, then is not made (`Bad_ResourceUnavailable`); the readers (`Persistence`, the reservation of PubSub identifiers) no longer wait for the store | Repeat the call |
+| uafx/fxstore: a `Domain` no longer waits for `Store.Apply` or `Store.Load` after the context of the call ended: the write has an unknown outcome (the domain is fenced) and the call keeps running; the next writes and `Settle` wait for it at most `DomainOptions.Wait` (`ErrBusy`); a call whose context already ended is not made (not committed). The Batch an `Apply` takes is copied | A Store that honours its context behaves as before; settle the domain as after any unknown outcome |
+| uafx/fxcm: a write of the store waits for another one at most `StoreTimeout`, then is not made (`fxstore.ErrBusy`, not committed); `Manager.StoreStatus` and the checks of a set no longer wait for the store | Repeat the operation |
 
 ## To v1.91.0
 

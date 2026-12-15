@@ -1737,7 +1737,7 @@ nothing holding the gate changes the PubSub configuration. A hook queued
 behind a slow write may therefore refuse a change that a longer wait
 would have recorded.
 
-v1.93.0 (WS6b, UAFX part 2) completes UAFX. `fxstore.Domain` calls the
+v1.92.0 also completes UAFX. `fxstore.Domain` calls the
 Store on a goroutine of its own (`storeCall`) and waits only until the
 context of the call ends: an `Apply` that has not returned has an unknown
 outcome and fences the domain, and the gate stays with the call until it
