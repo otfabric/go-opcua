@@ -201,7 +201,7 @@ State returns the records of the domain as the domain knows them committed, by k
 func (d *Domain) Status() DomainStatus
 ```
 
-Status returns the state of the domain. It does not wait for a write in progress: it is the state before it.
+Status returns the state of the domain. It does not wait for a write in progress: it is the state before it, fenced also while a Require that ended its wait is owed.
 
 ### type DomainOptions
 

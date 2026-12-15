@@ -17,8 +17,11 @@
     `ErrBusy` (not committed). Before, they waited without bound and
     ignored the context.
   - A `Require` that ends its wait is owed all the same and returns
-    `ErrFenced`: the next write or `Settle` writes it first, so a removal
-    the runtime made is not lost.
+    `ErrFenced`; `Status().Fenced` reports it, and the next write or
+    `Settle` writes it first, so a removal the runtime made is not lost. It
+    is checked against the Limits when it is written.
+  - A Store that writes its own domain from its `Apply` gets `ErrBusy`
+    after `DomainOptions.Wait`; before, it deadlocked.
   - `State`, `Status` and `Schema` read the snapshot, as before.
 
   See [upgrading](docs/upgrading.md#to-v1920).

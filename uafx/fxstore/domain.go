@@ -635,10 +635,16 @@ type UnresolvedWrite struct {
 }
 
 // Status returns the state of the domain. It does not wait for a write in
-// progress: it is the state before it.
+// progress: it is the state before it, fenced also while a Require that
+// ended its wait is owed.
 func (d *Domain) Status() DomainStatus {
 	sn := d.snap.Load()
 	st := sn.status
+	d.oweMu.Lock()
+	if len(d.owed) > 0 {
+		st.Fenced = true
+	}
+	d.oweMu.Unlock()
 	if st.Unresolved != nil {
 		u := sn.unresolved
 		st.Unresolved = &u

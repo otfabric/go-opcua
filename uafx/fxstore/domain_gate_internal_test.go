@@ -66,9 +66,15 @@ func TestDomainWriteWithoutLock(t *testing.T) {
 	if o, err := d.Require(ctx, Batch{Deletes: []string{"a"}}); o != NotCommitted || !errors.Is(err, ErrFenced) || !errors.Is(err, ErrBusy) {
 		t.Fatalf("Require = %v, %v", o, err)
 	}
+	if !d.Status().Fenced {
+		t.Fatal("not fenced while a Require is owed")
+	}
 	close(s.proceed)
 	if o := <-done; o != Committed {
 		t.Fatalf("Apply = %v", o)
+	}
+	if !d.Status().Fenced {
+		t.Fatal("not fenced after the write that the Require waited for")
 	}
 	// The owed deletion fences the domain until Settle wrote it.
 	if o, err := d.Apply(ctx, put("c", "1")); o != NotCommitted || !errors.Is(err, ErrFenced) {
