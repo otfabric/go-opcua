@@ -1,5 +1,44 @@
 # go-opcua Releases
 
+## v1.93.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.92.0
+
+### Breaking
+
+- client: no request is sent while a lock of the client is held, the first
+  part of WS7 ([design](docs/design/callback-isolation.md) §11.2). A call
+  that waited without bound for another one's request now waits only for
+  in-memory work, or as long as its context allows.
+  - `Client.LoadDataTypes`, `Client.DecodeExtensionObjects` and the
+    decoding of responses wait for a DataType resolution in progress until
+    their context ends, with the error of the context; before, they waited
+    without bound. A decoding that does not resolve (the publish loop
+    during a recovery) uses the DataTypes resolved so far instead of
+    failing with `Bad_ResourceUnavailable`, and `Client.DynamicTypes`
+    no longer waits for a resolution.
+  - An ActivateSession (a change of identity, a token renewal, the
+    reconnect) waits for another one of the session until its context
+    ends, with the error of the context, and sends nothing; before, it
+    waited without bound.
+  - `Subscription.Cancel` while the client recreates the subscription
+    returns at once: the recreation deletes the subscription it made on
+    the server and fails. `Client.Subscribe` and the publish loop no
+    longer wait for the recreation of another subscription.
+  - The recovery's Republish requests no longer hold up the publish loop;
+    a message the publish loop delivered meanwhile (filling a gap) is not
+    delivered again.
+- monitor: `Subscription` no longer holds its lock across
+  CreateMonitoredItems, ModifyMonitoredItems, DeleteMonitoredItems and
+  SetMonitoringMode: its other methods answer while one is under way.
+  `RemoveNodeIDs` and `SetMonitoringModeForNodeIDs` read the items under
+  the lock (a data race before).
+- gds: `PullClient.Namespace` no longer holds the client's lock while it
+  looks the namespace index up; concurrent first calls each look it up.
+
+---
+
 ## v1.92.0
 
 **Date:** 2026-12-15

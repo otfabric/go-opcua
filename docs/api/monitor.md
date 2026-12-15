@@ -189,6 +189,8 @@ func (s *Subscription) AddMonitorItems(ctx context.Context, nodes ...Request) ([
 
 AddMonitorItems adds nodes with monitoring parameters to the subscription.
 
+The lock of the subscription is not held across the round trip: the handles are registered before it, so that notifications that arrive before the answer find their node, and the items are recorded after it.
+
 #### func (Subscription) AddNodeIDs
 
 ```go
@@ -235,7 +237,7 @@ Modify modifies the subscription settings.
 func (s *Subscription) ModifyMonitorItems(ctx context.Context, nodes ...Request) error
 ```
 
-ModifyMonitorItems modifies nodes with monitoring parameters to the subscription.
+ModifyMonitorItems modifies nodes with monitoring parameters to the subscription. The lock of the subscription is not held across the round trip.
 
 #### func (Subscription) RemoveMonitorItems
 
@@ -243,7 +245,7 @@ ModifyMonitorItems modifies nodes with monitoring parameters to the subscription
 func (s *Subscription) RemoveMonitorItems(ctx context.Context, items ...Item) error
 ```
 
-RemoveMonitorItems removes nodes.
+RemoveMonitorItems removes nodes. The lock of the subscription is not held across the round trip.
 
 #### func (Subscription) RemoveNodeIDs
 

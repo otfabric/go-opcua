@@ -756,7 +756,7 @@ GetTrustList returns the NodeId of the TrustList object of the group (nil: the D
 func (p *PullClient) Namespace(ctx context.Context) (uint16, error)
 ```
 
-Namespace returns the index of the GDS namespace on the server.
+Namespace returns the index of the GDS namespace on the server. The lookup is a round trip made without the lock of the PullClient: calls that start before the first one returned look it up as well, and get the same index.
 
 #### func (PullClient) QueryApplications
 

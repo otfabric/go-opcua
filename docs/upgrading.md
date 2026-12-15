@@ -7,6 +7,14 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.93.0
+
+| Change | What to do |
+|---|---|
+| client: `LoadDataTypes`, `DecodeExtensionObjects` and an ActivateSession (change of identity, token renewal) wait for another one in progress only until their context ends, with the error of the context | Give the call a context with the time it may wait; repeat it |
+| client: a decoding without resolution (the publish loop during a recovery) keeps the values of DataTypes not resolved yet undecoded (`Bad_DataTypeIdUnknown`) instead of failing with `Bad_ResourceUnavailable` | Decode them later with `DecodeExtensionObjects`, as before |
+| client: `Subscription.Cancel` during a recreation of the subscription returns at once; the recreation deletes the subscription it made and fails | Nothing |
+
 ## To v1.92.0
 
 | Change | What to do |

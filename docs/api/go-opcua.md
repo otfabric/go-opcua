@@ -465,6 +465,9 @@ type Client struct {
 	// that failed without telling whether the server created the
 	// subscription. See createSubscription.
 
+	// beforeRegister, set by a test, runs in recreateCreate with subMux
+	// held, before the recreated subscription is registered.
+
 	// namespacesOf is the session the cached NamespaceArray was read in.
 
 	// registered are the NodeIds RegisterNodes returned in place of others,
@@ -3591,10 +3594,14 @@ type Session struct {
 	// obsID identifies the session in the security events
 	// (ClientSecurityKeys.Session).
 
-	// activateMu serializes the ActivateSession calls of the session: the
+	// activation serializes the ActivateSession calls of the session: the
 	// reconnect logic and the application can activate it at the same time,
 	// and each activation uses the nonce and the ephemeral key the previous
-	// one brought.
+	// one brought. It is held across the request, and waited for only as
+	// long as the context of the activation allows.
+
+	// keyMu guards serverEphemeralKey and ephemeralKeyPolicy, which are
+	// read outside an activation (lacksEphemeralKey).
 
 	// resp is the response to the CreateSession request which contains all
 	// necessary parameters to activate the session.
@@ -3692,6 +3699,10 @@ type Subscription struct {
 	// needsRecreate is set when recreating the subscription after a
 	// reconnect failed. The next recovery then recreates it instead of
 	// trying to transfer and republish it. Guarded by Client.subMux.
+
+	// outForRecreate is set, under the client's subMux, while
+	// recreateSubscription has the subscription out of the client: a Cancel
+	// meanwhile leaves the deletion to the recreation.
 
 	// recreated is when the subscription, which had ended on the server, was
 	// recreated last. Guarded by the subMux of the client.

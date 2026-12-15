@@ -449,11 +449,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 898 |
-| Under an internal lock (static or dispatch path) | 176 |
+| Under an internal lock (static or dispatch path) | 167 |
 | On an essential worker (static or dispatch path) | 280 |
-| Violating R1 | 143 |
+| Violating R1 | 135 |
 | Violating R2 | 324 |
-| R1? (lock only on a function-value path, or reach possible; review) | 380 |
+| R1? (lock only on a function-value path, or reach possible; review) | 387 |
 | R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 898 |
@@ -464,7 +464,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 2 | 26 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 417 | 110 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 417 | 102 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 0 | 17 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 6 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -474,10 +474,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | Remediation | Sites |
 |---|---:|
-| isolated decision + revalidation | 101 |
-| isolated execution with deadline | 299 |
-| move out of lock; isolated decision + revalidation | 13 |
-| move out of lock; isolated execution with deadline | 118 |
+| isolated decision + revalidation | 102 |
+| isolated execution with deadline | 307 |
+| move out of lock; isolated decision + revalidation | 12 |
+| move out of lock; isolated execution with deadline | 110 |
 | move out of lock; observational lane | 6 |
 | move out of lock; staged persistence | 4 |
 | move out of lock; transport deadlines | 31 |
@@ -496,7 +496,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 4 | 313 | 21 | 56 |
 | 5 | 134 | 7 | 64 |
 | 6 | 105 | 25 | 36 |
-| 7 | 314 | 84 | 160 |
+| 7 | 314 | 76 | 160 |
 
 <!-- END generated -->
 
@@ -1926,6 +1926,19 @@ subscription on the server instead of blocking the client.
   trips. The round trip moves out, with a generation check after it. The
   recovery Republish loop no longer holds `deliverMu` across the network
   (`client_sub.go:396`).
+
+  v1.93.0 does this. `subMux`, `monitor.Subscription.mu`,
+  `gds.PullClient.mu` and `deliverMu` in the Republish loop are taken
+  for the in-memory steps only. A recreation takes the subscription out
+  of the client, counts it as being created, and checks for a `Cancel`
+  when it registers the new id. The Republish loop delivers a message
+  only if the subscription still expects it. Two serializations stay,
+  as gates (§4.1) waited for as long as the caller's context allows: the
+  ActivateSession calls of a session (`Session.activation`) and the
+  DataType resolutions (`dynamicTypes.gate`, which replaced holding
+  `dynamicTypes.mu` across Browse and Read). The resolution that
+  `notifySubscription` starts while `deliverMu` is held moves to the
+  per-subscription delivery of §11.1.
 
 ## 12. Compatibility, gates and migration
 
