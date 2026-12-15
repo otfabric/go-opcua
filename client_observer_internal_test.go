@@ -113,3 +113,47 @@ func TestObserverStateChan(t *testing.T) {
 	close(c.observerStop)
 	c.obs.drain(context.Background())
 }
+
+// TestObserverNeverDropsState: a state change that arrives while the queue
+// is full of other events takes the place of the oldest one; after the
+// observer is stopped, a ConnStateChan with room still gets the state.
+func TestObserverNeverDropsState(t *testing.T) {
+	t.Parallel()
+	entered, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	var states []ConnState
+	var recovered int
+	ch := make(chan ConnState, 1)
+	c := &Client{cfg: &Config{}, observerStop: make(chan struct{}), stateCh: ch}
+	c.stateFunc = func(s ConnState) {
+		mu.Lock()
+		states = append(states, s)
+		mu.Unlock()
+	}
+	c.recoveryFunc = func(SubscriptionRecoveryEvent) {
+		if recovered == 0 {
+			close(entered)
+			<-release
+		}
+		mu.Lock()
+		recovered++
+		mu.Unlock()
+	}
+	c.obs = newObserver(c)
+	c.obs.push(observerEvent{recovery: &SubscriptionRecoveryEvent{}})
+	<-entered
+	for range maxObserverEvents {
+		c.obs.push(observerEvent{recovery: &SubscriptionRecoveryEvent{}})
+	}
+	close(c.observerStop) // the state still fits in the channel
+	s := Closed
+	c.obs.push(observerEvent{state: &s})
+	require.Equal(t, uint64(1), c.obs.dropped.Load())
+	close(release)
+	c.obs.drain(context.Background())
+	mu.Lock()
+	require.Equal(t, []ConnState{Closed}, states)
+	require.Equal(t, maxObserverEvents, recovered)
+	mu.Unlock()
+	require.Equal(t, Closed, <-ch)
+}

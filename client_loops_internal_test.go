@@ -205,9 +205,9 @@ func TestCheckSessionPeerOfAnotherChannel(t *testing.T) {
 	old, now := channel(), channel()
 	c.recordPeer(now, errs, false)
 	p := c.peer.Load()
-	require.NoError(t, c.checkSessionPeer(old, nil))
+	require.NoError(t, c.checkSessionPeer(context.Background(), old, nil))
 	require.Same(t, p, c.peer.Load())
-	require.NoError(t, c.checkSessionPeer(now, nil))
+	require.NoError(t, c.checkSessionPeer(context.Background(), now, nil))
 	require.NotSame(t, p, c.peer.Load())
 	require.Same(t, now, c.peer.Load().sc)
 }

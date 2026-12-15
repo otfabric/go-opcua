@@ -3012,7 +3012,7 @@ OnUntrustedCertificate makes h decide about the server certificates the trust li
 
 The client logs an accepted certificate at Warn, and its [PeerCertificate](#type-peercertificate) is not Verified. A refusal wraps the error of h and Bad\_CertificateUntrusted. h must be safe for concurrent use and must not call the Client. While it decides about a renewal the connection goes on with the SecurityToken in use, which has a quarter of its lifetime left.
 
-h runs on a goroutine of the client, without a lock of the client held, and is waited for at most [UntrustedCertificateWait](#func-untrustedcertificatewait) (default DefaultUntrustedCertificateWait): a handler that has not decided then refuses the certificate (Bad\_Timeout); it keeps running and its answer is discarded. At most 4 run at a time; another certificate is refused meanwhile (Bad\_ResourceUnavailable). A handler that panics refuses the certificate; the panic is recovered and logged, and the error wraps errors.ErrCallbackPanicked. A handler that ends its goroutine (runtime.Goexit) refuses it too, with errors.ErrCallbackExited.
+h runs on a goroutine of the client, without a lock of the client held, and is waited for at most [UntrustedCertificateWait](#func-untrustedcertificatewait) (default DefaultUntrustedCertificateWait) and as long as the context of Connect allows: a handler that has not decided then refuses the certificate (Bad\_Timeout); it keeps running and its answer is discarded. At most 4 run at a time and another certificate is refused meanwhile (Bad\_ResourceUnavailable): a handler that does not return holds its slot until it does, and four of them refuse every certificate, on a reconnect too. When [Client.SetTrustList](#func-client-settrustlist) changes the list while h decides, the certificate is checked again with the new list, and h may be asked again about it; after 3 changes the certificate is refused. A handler that panics refuses the certificate; the panic is recovered and logged, and the error wraps errors.ErrCallbackPanicked. A handler that ends its goroutine (runtime.Goexit) refuses it too, with errors.ErrCallbackExited.
 
 #### func PrivateKey
 
@@ -3337,7 +3337,7 @@ Without an EstimatedReturnTime, a null one or one in the past, the client reconn
 func WithConnStateChan(ch chan<- ConnState) Option
 ```
 
-WithConnStateChan sets a channel for receiving client connection state changes. The states are sent from the goroutine that runs the handlers of the application (see [WithConnStateHandler](#func-withconnstatehandler)): a channel that is not received from holds up those handlers, not the client. A send that is still waiting when Close returns ends then.
+WithConnStateChan sets a channel for receiving client connection state changes. The states are sent from the goroutine that runs the handlers of the application (see [WithConnStateHandler](#func-withconnstatehandler)): a channel that is not received from holds up those handlers, not the client. A send that is still waiting when Close returns ends then. Connect and Close wait until the channel took the states queued before they return, as long as their context allows and at most 10 s: a goroutine that receives from the channel and itself calls Connect or Close, with an unbuffered channel, waits that long.
 
 #### func WithConnStateHandler
 

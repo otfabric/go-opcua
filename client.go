@@ -137,8 +137,9 @@ type Client struct {
 
 	// decide runs the decisions of the UntrustedCertificateHandler, see
 	// askUntrusted; created on first use.
-	decide     atomic.Pointer[callback.Executor]
-	decideOnce sync.Once
+	decideMu     sync.Mutex
+	decide       *callback.Executor
+	decideClosed bool
 
 	// sechanErr receives the errors of the current secure channel. Every
 	// secure channel gets its own channel (see Dial) so that an error of a
@@ -397,7 +398,7 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 	c.obs = newObserver(&c)
 	// The certificate of the server is validated again whenever the
 	// SecurityToken is renewed (OPC 10000-4 §6.1.7).
-	cfg.sechan.RenewalCertificateValidator = c.recheckPeer
+	cfg.sechan.RenewalCertificateValidator = func(der []byte) error { return c.recheckPeer(c.mctx, der) }
 	cfg.sechan.JSONEncodings = jsonEncodings{&c}
 	if cfg.dynamicTypes {
 		cfg.sechan.JSONTypes = c.jsonTypes
@@ -1102,9 +1103,9 @@ func (c *Client) Dial(ctx context.Context) error {
 		// reverse connect: wait for the server to connect to us
 		conn, endpoint, err = c.acceptReverse(ctx)
 	case ua.IsJSONTransportProfile(c.cfg.transportProfile):
-		return c.dialJSON()
+		return c.dialJSON(ctx)
 	case uasc.IsHTTPSEndpoint(c.endpointURL):
-		return c.dialHTTPS()
+		return c.dialHTTPS(ctx)
 	default:
 		d := c.cfg.dialer
 		if uacp.IsWebSocketEndpoint(c.endpointURL) && d.TLSConfig == nil && c.cfg.tlsConfig != nil {
@@ -1142,7 +1143,7 @@ func (c *Client) Dial(ctx context.Context) error {
 		_ = conn.Close()
 		return err
 	}
-	if err := c.installOpenedChannel(sc, conn, errCh); err != nil {
+	if err := c.installChannel(ctx, sc, errCh); err != nil {
 		_ = sc.Close()
 		_ = conn.Close()
 		c.setSecureChannel(nil)
@@ -1151,31 +1152,15 @@ func (c *Client) Dial(ctx context.Context) error {
 	return nil
 }
 
-// installOpenedChannel is installChannel for sc, opened on conn. When the
-// UntrustedCertificateHandler ends the goroutine (runtime.Goexit), sc and conn
-// are closed: the certificate was not accepted.
-func (c *Client) installOpenedChannel(sc *uasc.SecureChannel, conn *uacp.Conn, errCh chan error) error {
-	returned := false
-	defer func() {
-		if !returned {
-			_ = sc.Close()
-			_ = conn.Close()
-		}
-	}()
-	err := c.installChannel(sc, errCh)
-	returned = true
-	return err
-}
-
 // installChannel validates the server certificate configured with
 // SecurityFromEndpoint or RemoteCertificate and makes sc the channel of the
 // client. No request is sent on a channel whose server is not accepted: a
 // client that reconnects still has its session. SetTrustList either changes the
 // list before the check or finds sc to be the channel of the client.
-func (c *Client) installChannel(sc *uasc.SecureChannel, errCh chan error) error {
+func (c *Client) installChannel(ctx context.Context, sc *uasc.SecureChannel, errCh chan error) error {
 	var verified bool
 	return c.withTrustList(func() (err error) {
-		verified, err = c.checkPeer()
+		verified, err = c.checkPeer(ctx)
 		return err
 	}, func() {
 		c.recordPeer(sc, errCh, verified)
@@ -1189,13 +1174,13 @@ func (c *Client) installChannel(sc *uasc.SecureChannel, errCh chan error) error 
 // dialHTTPS sets up the channel to an opc.https endpoint (Part 6 §7.4).
 // Nothing goes over the network: HTTPS has no connection or secure
 // conversation to establish, each request is posted on its own.
-func (c *Client) dialHTTPS() error {
+func (c *Client) dialHTTPS(ctx context.Context) error {
 	errCh := make(chan error, 1)
 	sc, err := uasc.NewHTTPSChannel(c.endpointURL, c.httpsClient(), c.cfg.sechan, errCh)
 	if err != nil {
 		return err
 	}
-	return c.useDirectChannel(sc, errCh)
+	return c.useDirectChannel(ctx, sc, errCh)
 }
 
 // httpsClient returns the HTTP client of opc.https endpoints.
@@ -1210,7 +1195,7 @@ func (c *Client) httpsClient() *http.Client {
 // https-uajson (Part 6 §7.4.5) or wss-uajson (Part 6 §7.5.2). As for HTTPS
 // nothing goes over the network yet: the WebSockets of wss-uajson are
 // opened by the requests that need them.
-func (c *Client) dialJSON() error {
+func (c *Client) dialJSON(ctx context.Context) error {
 	profile := c.cfg.transportProfile
 	scheme, _, _ := strings.Cut(c.endpointURL, "://")
 	want := ua.TransportProfileScheme(profile)
@@ -1240,23 +1225,13 @@ func (c *Client) dialJSON() error {
 	// The NamespaceArray read on an earlier connection, until the session
 	// reads it again.
 	sc.SetNamespaces(c.Namespaces())
-	return c.useDirectChannel(sc, errCh)
+	return c.useDirectChannel(ctx, sc, errCh)
 }
 
 // useDirectChannel makes sc, a channel without UACP connection and secure
 // conversation, the channel of the client.
-func (c *Client) useDirectChannel(sc *uasc.SecureChannel, errCh chan error) error {
-	// A handler that ends the goroutine (runtime.Goexit) did not accept the
-	// certificate.
-	returned := false
-	defer func() {
-		if !returned {
-			_ = sc.Close()
-		}
-	}()
-	err := c.installDirectChannel(sc, errCh)
-	returned = true
-	if err != nil {
+func (c *Client) useDirectChannel(ctx context.Context, sc *uasc.SecureChannel, errCh chan error) error {
+	if err := c.installDirectChannel(ctx, sc, errCh); err != nil {
 		_ = sc.Close()
 		return err
 	}
@@ -1267,14 +1242,14 @@ func (c *Client) useDirectChannel(sc *uasc.SecureChannel, errCh chan error) erro
 // installDirectChannel checks the server certificates of sc and makes it the
 // channel of the client. SetTrustList either changes the list before the
 // checks or finds sc to be the channel of the client.
-func (c *Client) installDirectChannel(sc *uasc.SecureChannel, errCh chan error) error {
+func (c *Client) installDirectChannel(ctx context.Context, sc *uasc.SecureChannel, errCh chan error) error {
 	var verified bool
 	var session sessionCheck
 	return c.withTrustList(func() (err error) {
-		if verified, err = c.checkPeer(); err != nil {
+		if verified, err = c.checkPeer(ctx); err != nil {
 			return err
 		}
-		session = c.checkSession()
+		session = c.checkSession(ctx)
 		return nil
 	}, func() {
 		c.recordPeer(sc, errCh, verified)
@@ -1432,10 +1407,7 @@ func (c *Client) Close(ctx context.Context) error {
 	// The handlers have seen Closed when Close returns, unless ctx ended
 	// first; a send to the ConnStateChan that nobody receives ends then.
 	c.drainObserver(ctx)
-	if e := c.decide.Load(); e != nil {
-		// Waits for a handler still deciding at most its shutdown bound.
-		_ = e.Close(ctx)
-	}
+	c.closeDecisions(ctx)
 	if c.observerStop != nil {
 		c.stopObserver.Do(func() { close(c.observerStop) })
 	}
@@ -1830,7 +1802,7 @@ func (c *Client) CreateSession(ctx context.Context, cfg *uasc.SessionConfig) (*S
 		}
 
 		// Validate the server certificate from the CreateSession response.
-		if err := c.checkSessionPeer(sc, res.ServerCertificate); err != nil {
+		if err := c.checkSessionPeer(ctx, sc, res.ServerCertificate); err != nil {
 			mismatch = res.AuthenticationToken
 			return err
 		}

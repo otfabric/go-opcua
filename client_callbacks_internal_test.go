@@ -220,15 +220,45 @@ func TestUntrustedDecisionsBounded(t *testing.T) {
 	}
 	errs := make(chan error, maxUntrustedDecisions)
 	for range maxUntrustedDecisions {
-		go func() { errs <- c.askUntrusted(nil) }()
+		go func() { errs <- c.askUntrusted(context.Background(), nil) }()
 	}
 	for range maxUntrustedDecisions {
 		<-entered
 	}
-	require.ErrorIs(t, c.askUntrusted(nil), ua.StatusBadResourceUnavailable)
+	require.ErrorIs(t, c.askUntrusted(context.Background(), nil), ua.StatusBadResourceUnavailable)
 	close(release)
 	for range maxUntrustedDecisions {
 		require.NoError(t, <-errs)
 	}
-	require.NoError(t, c.decide.Load().Close(context.Background()))
+	c.closeDecisions(context.Background())
+	require.ErrorIs(t, c.askUntrusted(context.Background(), nil), ua.StatusBadCertificateUntrusted)
+}
+
+// A caller that stops waiting refuses the certificate.
+func TestUntrustedDecisionCancelled(t *testing.T) {
+	c, _ := callbackClient(t)
+	release := make(chan struct{})
+	c.cfg.certValidator.onUntrusted = func([]*x509.Certificate) error {
+		<-release
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := c.askUntrusted(ctx, nil)
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, err, ua.StatusBadCertificateUntrusted)
+	close(release)
+	c.closeDecisions(context.Background())
+}
+
+// A refused session check drops the session it checked, not one that
+// replaced it meanwhile.
+func TestApplySessionCheckStale(t *testing.T) {
+	c, _ := callbackClient(t)
+	now := &Session{}
+	c.setSession(now)
+	c.applySessionCheck(sessionCheck{s: &Session{}, err: ua.StatusBadCertificateUntrusted}, nil, nil)
+	require.Same(t, now, c.Session())
+	c.applySessionCheck(sessionCheck{s: now, err: ua.StatusBadCertificateUntrusted}, nil, nil)
+	require.Nil(t, c.Session())
 }

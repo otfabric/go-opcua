@@ -40,9 +40,10 @@
     `WithSubscriptionRecoveryHandler` and the handler of
     `MonitorServerState` run in order on a goroutine of the client that
     nothing waits for; before, the connection monitor ran them and waited.
-    The queue holds 64 events: when it is full a state change replaces the
-    one queued last (the latest state wins) and other events are dropped,
-    counted in the expvars `StateChangesCoalesced` and
+    The queue holds 64 events. A state change is never dropped: when the
+    queue is full it takes the place of the state change queued last (the
+    latest state wins) or of the oldest event; other events that do not fit
+    are dropped. Both are counted in the expvars `StateChangesCoalesced` and
     `ObserverEventsDropped`. `Connect` and `Close` wait until the handlers
     saw the state they leave the client in, as long as their context
     allows and at most 10 s. A handler that ends its goroutine
@@ -54,11 +55,12 @@
     `UntrustedCertificateWait` (default `DefaultUntrustedCertificateWait`,
     30 s), then refuses the certificate with `Bad_Timeout`; at most 4 run
     at a time (another certificate is refused with
-    `Bad_ResourceUnavailable`). A handler that ends its goroutine refuses
+    `Bad_ResourceUnavailable`), and a cancelled context of `Connect` ends
+    the wait. A handler that ends its goroutine refuses
     the certificate with `errors.ErrCallbackExited` instead of ending the
     caller's goroutine. `SetTrustList` no longer waits for a handler: a
-    check made with the list it replaced runs again, at most 3 times
-    (then the certificate is refused).
+    check made with the list it replaced runs again, and may ask the
+    handler again, at most 3 times (then the certificate is refused).
   - A `RetryPolicy` whose `ShouldRetry` panics retries nothing; the panic
     is logged.
 - monitor: `Subscription` no longer holds its lock across

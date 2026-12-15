@@ -4,6 +4,7 @@ package opcua
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,9 +30,10 @@ type observerEvent struct {
 // observer runs the handlers of the application that tell it what the
 // client did (design callback-isolation §11.2) on a goroutine of its own,
 // in order. Nothing the client does waits for them: an event is queued and
-// never blocks. When the queue is full a state change replaces the state
-// change queued last (the latest state wins), and other events are dropped;
-// both are counted. A panic of a handler is recovered and logged; a handler
+// never blocks. A state change is never dropped: when the queue is full it
+// takes the place of the state change queued last (the latest state wins,
+// counted as coalesced), or, with none queued, of the oldest event. Other
+// events that do not fit are dropped and counted. A panic of a handler is recovered and logged; a handler
 // that ends the goroutine (runtime.Goexit) is logged and the goroutine is
 // started again.
 type observer struct {
@@ -77,15 +79,22 @@ func (o *observer) push(ev observerEvent) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if len(o.q) >= maxObserverEvents {
-		if last := len(o.q) - 1; ev.state != nil && o.q[last].state != nil {
-			o.q[last] = ev
-			o.coalesced.Add(1)
-			stats.Client().Add("StateChangesCoalesced", 1)
+		if ev.state == nil {
+			o.dropped.Add(1)
+			stats.Client().Add("ObserverEventsDropped", 1)
 			return
 		}
-		o.dropped.Add(1)
-		stats.Client().Add("ObserverEventsDropped", 1)
-		return
+		// Make room: the state change queued last goes, or else the
+		// oldest event.
+		if i := lastState(o.q); i >= 0 {
+			o.q = slices.Delete(o.q, i, i+1)
+			o.coalesced.Add(1)
+			stats.Client().Add("StateChangesCoalesced", 1)
+		} else {
+			o.q = slices.Delete(o.q, 0, 1)
+			o.dropped.Add(1)
+			stats.Client().Add("ObserverEventsDropped", 1)
+		}
 	}
 	o.q = append(o.q, ev)
 	if !o.running {
@@ -93,6 +102,17 @@ func (o *observer) push(ev observerEvent) {
 		o.idle = make(chan struct{})
 		go o.run()
 	}
+}
+
+// lastState returns the index of the state change queued last, -1 without
+// one.
+func lastState(q []observerEvent) int {
+	for i := len(q) - 1; i >= 0; i-- {
+		if q[i].state != nil {
+			return i
+		}
+	}
+	return -1
 }
 
 // run delivers the queue until it is empty.
@@ -133,9 +153,14 @@ func (o *observer) deliver(ev observerEvent) {
 	switch {
 	case ev.state != nil:
 		if c.stateCh != nil {
+			// A channel with room takes the state even after Close.
 			select {
 			case c.stateCh <- *ev.state:
-			case <-c.observerStop:
+			default:
+				select {
+				case c.stateCh <- *ev.state:
+				case <-c.observerStop:
+				}
 			}
 		}
 		if c.stateFunc != nil {

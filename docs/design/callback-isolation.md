@@ -1942,8 +1942,9 @@ subscription on the server instead of blocking the client.
 
   v1.93.0 also moves the handlers. The state handler, the ConnStateChan,
   the recovery handler and the handler of `MonitorServerState` run on an
-  observer: one goroutine, in order, a queue of 64 where the latest state
-  wins and other events are dropped and counted; `Connect` and `Close`
+  observer: one goroutine, in order, a queue of 64 where a state change is
+  never dropped (the latest state wins) and other events are dropped and
+  counted; `Connect` and `Close`
   wait for it at most their context and 10 s. `RetryPolicy.ShouldRetry`
   is contained (a panic retries nothing). The UntrustedCertificateHandler
   runs outside `trustMu` (the check runs without it, and its result is

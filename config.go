@@ -1161,11 +1161,15 @@ func WithConnStateHandler(h func(ConnState)) Option {
 	}
 }
 
-// WithConnStateChan sets a channel for receiving client connection state changes.
-// The states are sent from the goroutine that runs the handlers of the
-// application (see [WithConnStateHandler]): a channel that is not received
-// from holds up those handlers, not the client. A send that is still
-// waiting when Close returns ends then.
+// WithConnStateChan sets a channel for receiving client connection state
+// changes. The states are sent from the goroutine that runs the handlers of
+// the application (see [WithConnStateHandler]): a channel that is not
+// received from holds up those handlers, not the client. A send that is
+// still waiting when Close returns ends then. Connect and Close wait until
+// the channel took the states queued before they return, as long as their
+// context allows and at most 10 s: a goroutine that receives from the
+// channel and itself calls Connect or Close, with an unbuffered channel,
+// waits that long.
 func WithConnStateChan(ch chan<- ConnState) Option {
 	return func(cfg *Config) error {
 		cfg.stateCh = ch
@@ -1179,9 +1183,10 @@ func WithConnStateChan(ch chan<- ConnState) Option {
 // The handler runs on the goroutine that runs the handlers of the
 // application, as for [WithConnStateHandler]; the recovery does not wait
 // for it. A panic of the handler is recovered and logged; a handler that
-// ends its goroutine (runtime.Goexit) stops nothing. It receives a [SubscriptionRecoveryEvent] describing the outcome
-// for each subscription: whether it was transferred, republished, recreated,
-// partially recovered, or lost due to an unrecoverable gap.
+// ends its goroutine (runtime.Goexit) stops nothing. It receives a
+// [SubscriptionRecoveryEvent] describing the outcome for each subscription:
+// whether it was transferred, republished, recreated, partially recovered,
+// or lost due to an unrecoverable gap.
 //
 // This mirrors the [WithConnStateHandler] pattern and is the recommended way
 // to implement observability for subscription recovery without polling.

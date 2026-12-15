@@ -217,12 +217,17 @@ type UntrustedCertificateHandler func(chain []*x509.Certificate) error
 //
 // h runs on a goroutine of the client, without a lock of the client held,
 // and is waited for at most [UntrustedCertificateWait] (default
-// [DefaultUntrustedCertificateWait]): a handler that has not decided then
-// refuses the certificate (Bad_Timeout); it keeps running and its answer is
-// discarded. At most 4 run at a time; another certificate is refused
-// meanwhile (Bad_ResourceUnavailable). A handler that panics refuses the
-// certificate; the panic is recovered and logged, and the error wraps
-// errors.ErrCallbackPanicked. A handler that ends its goroutine
+// [DefaultUntrustedCertificateWait]) and as long as the context of Connect
+// allows: a handler that has not decided then refuses the certificate
+// (Bad_Timeout); it keeps running and its answer is discarded. At most 4 run
+// at a time and another certificate is refused meanwhile
+// (Bad_ResourceUnavailable): a handler that does not return holds its slot
+// until it does, and four of them refuse every certificate, on a reconnect
+// too. When [Client.SetTrustList] changes the list while h decides, the
+// certificate is checked again with the new list, and h may be asked again
+// about it; after 3 changes the certificate is refused. A handler that
+// panics refuses the certificate; the panic is recovered and logged, and the
+// error wraps errors.ErrCallbackPanicked. A handler that ends its goroutine
 // (runtime.Goexit) refuses it too, with errors.ErrCallbackExited.
 func OnUntrustedCertificate(h UntrustedCertificateHandler) Option {
 	return func(cfg *Config) error {
@@ -292,23 +297,14 @@ func (c *Client) SetTrustList(tl *ua.TrustListDataType) error {
 	if p == nil || p.sc != c.SecureChannel() {
 		return nil // not connected
 	}
-	c.recheckOrClose(p.sc, p.pc.Certificate)
+	c.recheckOrClose(c.mctx, p.sc, p.pc.Certificate)
 	return nil
 }
 
 // recheckOrClose validates der, the server certificate of sc, again, and
-// closes sc when it is refused. An UntrustedCertificateHandler that ends the
-// goroutine (runtime.Goexit) refuses it too. It reports whether sc stays.
-func (c *Client) recheckOrClose(sc *uasc.SecureChannel, der []byte) bool {
-	returned := false
-	defer func() {
-		if !returned {
-			c.closeRefused(sc, errors.ErrCallbackExited)
-		}
-	}()
-	err := c.recheckPeer(der)
-	returned = true
-	if err != nil {
+// closes sc when it is refused. It reports whether sc stays.
+func (c *Client) recheckOrClose(ctx context.Context, sc *uasc.SecureChannel, der []byte) bool {
+	if err := c.recheckPeer(ctx, der); err != nil {
 		c.closeRefused(sc, err)
 		return false
 	}
@@ -359,7 +355,7 @@ func (c *Client) watchPeer(sc *uasc.SecureChannel) {
 			case <-t.C:
 			}
 			if p := c.peer.Load(); p != nil && p.sc == sc && c.SecureChannel() == sc {
-				if !c.recheckOrClose(sc, p.pc.Certificate) {
+				if !c.recheckOrClose(c.mctx, sc, p.pc.Certificate) {
 					return
 				}
 			}
@@ -381,10 +377,10 @@ func sentChannelCertificate(sc *uasc.SecureChannel, der []byte) bool {
 // not necessarily that of the endpoint ("The Client and Server SecureChannel
 // Certificates may be different", OPC 10000-4 §6.1.8): it is recorded as that
 // of the peer, which is validated again.
-func (c *Client) checkSessionPeer(sc *uasc.SecureChannel, der []byte) error {
+func (c *Client) checkSessionPeer(ctx context.Context, sc *uasc.SecureChannel, der []byte) error {
 	var verified bool
 	return c.withTrustList(func() (err error) {
-		verified, err = c.checkServerCertificate(der)
+		verified, err = c.checkServerCertificate(ctx, der)
 		return err
 	}, func() {
 		if !sc.IsHTTPS() {
@@ -432,17 +428,17 @@ func (c *Client) withTrustList(check func() error, apply func()) error {
 }
 
 // checkPeer validates the server certificate of sc, a channel being opened.
-func (c *Client) checkPeer() (verified bool, err error) {
-	return c.checkServerCertificate(c.cfg.sechan.RemoteCertificate)
+func (c *Client) checkPeer(ctx context.Context) (verified bool, err error) {
+	return c.checkServerCertificate(ctx, c.cfg.sechan.RemoteCertificate)
 }
 
 // recheckPeer validates der, the server certificate of a connection, again:
 // with a new trust list, or because its SecurityToken is renewed (OPC 10000-4
 // §6.1.7). It is the validation of a new connection.
-func (c *Client) recheckPeer(der []byte) error {
+func (c *Client) recheckPeer(ctx context.Context, der []byte) error {
 	var verified bool
 	return c.withTrustList(func() (err error) {
-		verified, err = c.checkServerCertificate(der)
+		verified, err = c.checkServerCertificate(ctx, der)
 		return err
 	}, func() {
 		// The trust list may have lost, or gained, a certificate an
@@ -463,12 +459,12 @@ type sessionCheck struct {
 }
 
 // checkSession makes the sessionCheck of the session of the client.
-func (c *Client) checkSession() sessionCheck {
+func (c *Client) checkSession(ctx context.Context) sessionCheck {
 	s := c.Session()
 	if s == nil || bytes.Equal(c.cfg.sechan.RemoteCertificate, s.serverCertificate) {
 		return sessionCheck{}
 	}
-	verified, err := c.checkServerCertificate(s.serverCertificate)
+	verified, err := c.checkServerCertificate(ctx, s.serverCertificate)
 	return sessionCheck{s: s, verified: verified, err: err}
 }
 
@@ -480,7 +476,15 @@ func (c *Client) applySessionCheck(r sessionCheck, sc *uasc.SecureChannel, errs 
 	case r.s == nil:
 	case r.err != nil:
 		c.cfg.logger.Warn("the server certificate of the session is no longer accepted", "error", r.err)
-		c.dropSession(r.s)
+		// The check ran without a lock: drop the session only if it is
+		// still the one of the client.
+		if c.Session() == r.s {
+			// The check ran without a lock: drop the session only if it is
+			// still the one of the client.
+			if c.Session() == r.s {
+				c.dropSession(r.s)
+			}
+		}
 	default:
 		c.peer.Store(&channelPeer{sc: sc, errs: errs, pc: c.peerCertificate(r.s.serverCertificate, r.verified)})
 	}
@@ -709,14 +713,14 @@ func (v *serverCertValidator) applicationURI() string {
 // checkServerCertificate validates a server certificate, and asks the
 // handler about one that is valid but not trusted. It reports whether the
 // certificate was verified against the trust list.
-func (c *Client) checkServerCertificate(der []byte) (bool, error) {
-	verified, err := c.validateServer(der)
+func (c *Client) checkServerCertificate(ctx context.Context, der []byte) (bool, error) {
+	verified, err := c.validateServer(ctx, der)
 	c.observeCertificate(der, verified, err)
 	return verified, err
 }
 
 // validateServer is checkServerCertificate without the security event.
-func (c *Client) validateServer(der []byte) (bool, error) {
+func (c *Client) validateServer(ctx context.Context, der []byte) (bool, error) {
 	mode := c.cfg.sechan.SecurityMode
 	warnings, err := c.cfg.checkServerCertificate(der, mode)
 	var untrusted *untrustedCertificateError
@@ -736,7 +740,7 @@ func (c *Client) validateServer(der []byte) (bool, error) {
 	if endpoint := c.endpoint(); !hasHostName(leaf, endpoint) {
 		return false, fmt.Errorf("%w; it cannot be accepted: it is not for the host of %s: %w", err, endpoint, ua.StatusBadCertificateHostNameInvalid)
 	}
-	if herr := c.askUntrusted(slices.Clone(untrusted.chain)); herr != nil {
+	if herr := c.askUntrusted(ctx, slices.Clone(untrusted.chain)); herr != nil {
 		return false, fmt.Errorf("%w: %w", err, herr)
 	}
 	c.cfg.logger.Warn("accepting a server certificate that is not trusted", "subject", leaf.Subject.String())
@@ -766,26 +770,49 @@ func (c *Client) warnCertificate(der []byte, warnings []error) {
 const maxUntrustedDecisions = 4
 
 // decisions returns the executor of the UntrustedCertificateHandler, created
-// on first use.
+// on first use, nil after Close.
 func (c *Client) decisions() *callback.Executor {
-	c.decideOnce.Do(func() {
+	c.decideMu.Lock()
+	defer c.decideMu.Unlock()
+	if c.decideClosed {
+		return nil
+	}
+	if c.decide == nil {
 		wait := c.cfg.certValidator.untrustedWait
 		if wait <= 0 {
 			wait = DefaultUntrustedCertificateWait
 		}
-		c.decide.Store(callback.New(callback.NewAccount(map[callback.Category]callback.Budget{
+		c.decide = callback.New(callback.NewAccount(map[callback.Category]callback.Budget{
 			callback.Authorization: {Workers: maxUntrustedDecisions, Limit: wait},
-		}), callback.Config{}))
-	})
-	return c.decide.Load()
+		}), callback.Config{})
+	}
+	return c.decide
+}
+
+// closeDecisions closes the executor of the UntrustedCertificateHandler and
+// keeps a new one from being created. It waits for a handler that still
+// decides at most as long as ctx allows and the shutdown bound of the
+// executor.
+func (c *Client) closeDecisions(ctx context.Context) {
+	c.decideMu.Lock()
+	e := c.decide
+	c.decideClosed = true
+	c.decideMu.Unlock()
+	if e != nil {
+		_ = e.Close(ctx)
+	}
 }
 
 // askUntrusted asks the UntrustedCertificateHandler about chain, on a
 // goroutine of the executor, at most UntrustedCertificateWait. Anything but
 // an answer refuses the certificate.
-func (c *Client) askUntrusted(chain []*x509.Certificate) error {
+func (c *Client) askUntrusted(ctx context.Context, chain []*x509.Certificate) error {
+	e := c.decisions()
+	if e == nil {
+		return fmt.Errorf("opcua: the client is closed: %w", ua.StatusBadCertificateUntrusted)
+	}
 	var panicked any
-	o := c.decisions().Do(context.Background(), callback.Authorization, "UntrustedCertificateHandler", "", func(context.Context) (err error) {
+	o := e.Do(ctx, callback.Authorization, "UntrustedCertificateHandler", "", func(context.Context) (err error) {
 		defer func() {
 			if r := recover(); r != nil {
 				panicked = r
@@ -804,8 +831,12 @@ func (c *Client) askUntrusted(chain []*x509.Certificate) error {
 		c.cfg.logger.Error("the UntrustedCertificateHandler ended its goroutine, refusing the certificate", "error", errors.ErrCallbackExited)
 		return errors.ErrCallbackExited
 	case callback.TimedOut:
+		c.cfg.logger.Error("the UntrustedCertificateHandler did not decide in time, refusing the certificate; it keeps a decision slot until it returns",
+			"slots", maxUntrustedDecisions)
 		return fmt.Errorf("opcua: the UntrustedCertificateHandler did not decide in time: %w", ua.StatusBadTimeout)
-	default: // Rejected, Closed, Cancelled
+	case callback.Cancelled:
+		return fmt.Errorf("opcua: stopped waiting for the UntrustedCertificateHandler: %w: %w", o.Err, ua.StatusBadCertificateUntrusted)
+	default: // Rejected, Closed
 		return fmt.Errorf("opcua: the UntrustedCertificateHandler is busy: %w: %w", o.Err, ua.StatusBadResourceUnavailable)
 	}
 }

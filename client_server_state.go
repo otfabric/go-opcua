@@ -53,8 +53,9 @@ type ServerStateEvent struct {
 }
 
 // MonitorServerState has a connected client read the ServerStatus (i=2256)
-// and the EstimatedReturnTime (i=12885) every interval, from Connect to Close, and act on its State. An interval of
-// 0 is [DefaultServerStateInterval], a negative one is an error. Without the
+// and the EstimatedReturnTime (i=12885) every interval, from Connect to
+// Close, and act on its State. An interval of 0 is
+// [DefaultServerStateInterval], a negative one is an error. Without the
 // option the client does not act on the state of the server.
 //
 // The handler h, which may be nil, is called when the state differs from the
@@ -62,9 +63,10 @@ type ServerStateEvent struct {
 // the handlers of the application, as for [WithConnStateHandler]; the
 // connection monitor does not wait for it. It may call [Client.Close].
 //
-// A client that reads the state Shutdown disconnects: "This ServerState is intended as an indication to Clients
-// connected to the Server to orderly disconnect from the Server before the
-// Server completes the shut down" (OPC 10000-5 §12.6). It goes to
+// A client that reads the state Shutdown disconnects: "This ServerState is
+// intended as an indication to Clients connected to the Server to orderly
+// disconnect from the Server before the Server completes the shut down"
+// (OPC 10000-5 §12.6). It goes to
 // Disconnected, closes its session and its secure channel and, without
 // [AutoReconnect], goes to Closed. With AutoReconnect it reconnects after
 // SecondsTillShutdown (five minutes at most, the [ReconnectInterval] at
