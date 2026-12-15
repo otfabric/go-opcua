@@ -32,8 +32,10 @@ type memBus struct {
 	mu   sync.Mutex
 	subs map[string][]*memSub
 	// runtimes are those whose delivery lanes settled waits for, by URL
-	// (watch).
+	// (watch); all those of newRuntime and startReal, by the URLs of their
+	// connections.
 	runtimes map[string][]*PubSub
+	all      []*PubSub
 	retained map[string]map[string][]byte
 	sent     map[string][]memSent
 	maxSize  map[string]int
@@ -164,7 +166,13 @@ func (b *memBus) settled(url string) bool {
 	b.mu.Lock()
 	subs := append([]*memSub(nil), b.subs[url]...)
 	rts := append([]*PubSub(nil), b.runtimes[url]...)
+	all := append([]*PubSub(nil), b.all...)
 	b.mu.Unlock()
+	for _, p := range all {
+		if p.hasURL(url) {
+			rts = append(rts, p)
+		}
+	}
 	for _, s := range subs {
 		if s.handled.Load() != s.queued.Load() {
 			return false
@@ -191,6 +199,31 @@ func (b *memBus) watch(t *testing.T, url string, p *PubSub) {
 		defer b.mu.Unlock()
 		delete(b.runtimes, url)
 	})
+}
+
+// register makes settled wait for the lanes of p on the URLs of its
+// connections.
+func (b *memBus) register(t *testing.T, p *PubSub) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.all = append(b.all, p)
+	cleanup.Register(t, func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.all = slices.DeleteFunc(b.all, func(x *PubSub) bool { return x == p })
+	})
+}
+
+// hasURL reports whether a connection of p has the address url.
+func (p *PubSub) hasURL(url string) bool {
+	p.lock()
+	defer p.unlock()
+	for _, c := range p.conns {
+		if c.url == url {
+			return true
+		}
+	}
+	return false
 }
 
 // lanesIdle reports whether no delivery lane of p has DataSets that wait or

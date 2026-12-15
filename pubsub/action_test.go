@@ -46,6 +46,7 @@ func startReal(t *testing.T, cfg *ua.PubSubConfigurationDataType, opts ...Option
 	require.NoError(t, err)
 	require.NoError(t, p.Start(context.Background()))
 	cleanup.Register(t, func() { _ = p.Close() })
+	bus.register(t, p)
 	return p
 }
 
