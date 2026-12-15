@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -156,4 +157,19 @@ func TestObserverNeverDropsState(t *testing.T) {
 	require.Equal(t, maxObserverEvents, recovered)
 	mu.Unlock()
 	require.Equal(t, Closed, <-ch)
+}
+
+// TestObserverStateChanWaits: a state for a ConnStateChan without room
+// waits until the application receives it.
+func TestObserverStateChanWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ch := make(chan ConnState)
+		c := &Client{cfg: &Config{}, observerStop: make(chan struct{}), stateCh: ch}
+		c.obs = newObserver(c)
+		s := Reconnecting
+		c.obs.push(observerEvent{state: &s})
+		synctest.Wait() // the observer waits in the send
+		require.Equal(t, Reconnecting, <-ch)
+		c.obs.drain(context.Background())
+	})
 }
