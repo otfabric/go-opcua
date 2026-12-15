@@ -270,7 +270,7 @@ func TestKeyService_ChangeReservationRefused(t *testing.T) {
 	ks, err := OpenKeyService(ctx, st, WithClock(clk.Now), WithReservedTokenIDs(1))
 	require.NoError(t, err)
 	require.NoError(t, ks.AddSecurityGroup(storeGroup("a", 0))) // key 1, reserved 2
-	clk.Advance(20 * time.Minute)                                // key 3 is after the reservation
+	clk.Advance(20 * time.Minute)                               // key 3 is after the reservation
 	st.set(errStore)
 	require.ErrorIs(t, ks.ForceKeyRotation("a"), errStore)
 	st.set(nil)
