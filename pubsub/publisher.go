@@ -419,10 +419,10 @@ func (p *PubSub) groupKeys(g *writerGroup, gen uint64) (ks security.KeySource, m
 
 // sample reads the values of published variables and applies their
 // SubstituteValues.
-func (p *PubSub) sample(ctx context.Context, g *writerGroup, items []*ua.PublishedVariableDataType) []*ua.DataValue {
+func (p *PubSub) sample(ctx context.Context, g *writerGroup, items []*ua.PublishedVariableDataType) (_ []*ua.DataValue, late bool) {
 	var vals []*ua.DataValue
 	if p.opts.dataSource != nil {
-		vals = p.readSource(ctx, g, items)
+		vals, late = p.readSource(ctx, g, items)
 	}
 	out := make([]*ua.DataValue, len(items))
 	now := time.Now()
@@ -448,7 +448,7 @@ func (p *PubSub) sample(ctx context.Context, g *writerGroup, items []*ua.Publish
 		}
 		out[i] = dv
 	}
-	return out
+	return out, late
 }
 
 func isBad(s ua.StatusCode) bool { return uint32(s)&0x80000000 != 0 }

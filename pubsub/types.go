@@ -158,9 +158,10 @@ type Counters struct {
 	// DataSetHandlers because those of their reader fell too far behind
 	// (WithDataSetHandler).
 	DataSetsDropped uint64
-	// DataSourceTimeouts counts reads of the DataSource that did not return
-	// within WithDataSourceTimeout, and publish cycles that found one still
-	// running: their fields are Bad or have their SubstituteValues.
+	// DataSourceTimeouts counts publish cycles with a read of the DataSource
+	// that did not end within WithDataSourceTimeout, its own or one still
+	// running that it waited for: its fields are Bad or have their
+	// SubstituteValues.
 	DataSourceTimeouts uint64
 	// StateChanges counts state transitions.
 	StateChanges uint64

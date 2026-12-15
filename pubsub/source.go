@@ -26,12 +26,15 @@ type sampled struct {
 
 // presample reads the values of the writers of a group that publish
 // PublishedDataItems, before the cycle takes pubMu: a slow DataSource does
-// not hold up the cycles serialised with it.
+// not hold up the cycles serialised with it. The reads of a cycle share one
+// deadline (WithDataSourceTimeout); a cycle with a read that did not return
+// in time, or that found one still running, is counted once in
+// Counters.DataSourceTimeouts.
 func (p *PubSub) presample(ctx context.Context, g *writerGroup, gen uint64) map[*dataSetWriter]sampled {
 	var ws []*dataSetWriter
 	var items [][]*ua.PublishedVariableDataType
 	p.withLock(func() {
-		if g.gen != gen {
+		if g.gen != gen || g.held {
 			return
 		}
 		for _, w := range g.writers {
@@ -41,8 +44,27 @@ func (p *PubSub) presample(ctx context.Context, g *writerGroup, gen uint64) map[
 		}
 	})
 	out := make(map[*dataSetWriter]sampled, len(ws))
+	if len(ws) == 0 {
+		return out
+	}
+	ctx, cancel := context.WithTimeoutCause(ctx, p.dataSourceTimeout(), errSourceDeadline)
+	defer cancel()
+	late := false
 	for i, w := range ws {
-		out[w] = sampled{items: items[i], vals: p.sample(ctx, g, items[i])}
+		vals, l := p.sample(ctx, g, items[i])
+		late = late || l
+		out[w] = sampled{items: items[i], vals: vals}
+	}
+	warn := false
+	p.withLock(func() {
+		if late {
+			g.ctr.DataSourceTimeouts++
+		}
+		warn = late && !g.sourceLate
+		g.sourceLate = late
+	})
+	if warn {
+		p.log.Warn("pubsub: DataSource did not return in time, the fields are Bad", "group", g.name, "timeout", p.dataSourceTimeout())
 	}
 	return out
 }
@@ -61,36 +83,40 @@ func sameItems(a, b []*ua.PublishedVariableDataType) bool {
 	return len(a) == len(b) && &a[0] == &b[0]
 }
 
-// readSource reads items from the DataSource on a goroutine of its own, with
-// a deadline (WithDataSourceTimeout). A read that does not return in time,
-// or that a previous one of the group is still running, yields no values:
-// the fields are Bad (BadNoData) or have their SubstituteValues. Both are
-// counted in Counters.DataSourceTimeouts.
-func (p *PubSub) readSource(ctx context.Context, g *writerGroup, items []*ua.PublishedVariableDataType) []*ua.DataValue {
+// readSource reads items from the DataSource on a goroutine of its own,
+// until ctx (with the deadline of the cycle) ends; a read of the group that
+// still runs (of a cycle that ended) is waited for first. A read that does
+// not end in time yields no values and late: the fields are Bad (BadNoData)
+// or have their SubstituteValues. The goroutine of a read that ignores its
+// context is not waited for by Close; it ends when the read returns.
+func (p *PubSub) readSource(ctx context.Context, g *writerGroup, items []*ua.PublishedVariableDataType) (vals []*ua.DataValue, late bool) {
 	ds := p.opts.dataSource
-	start := false
-	p.withLock(func() {
-		switch {
-		case p.closed:
-		case g.sourceBusy:
-			g.ctr.DataSourceTimeouts++
-		default:
-			g.sourceBusy, start = true, true
-			p.wg.Add(1)
+	for {
+		var running chan struct{}
+		p.withLock(func() {
+			running = g.sourceRead
+			if running == nil {
+				g.sourceRead = make(chan struct{})
+			}
+		})
+		if running == nil {
+			break
 		}
-	})
-	if !start {
-		return nil
+		select {
+		case <-running:
+		case <-ctx.Done():
+			return nil, context.Cause(ctx) == errSourceDeadline //nolint:errorlint // the cause is ours
+		}
 	}
-	ctx, cancel := context.WithTimeoutCause(ctx, p.dataSourceTimeout(), errSourceDeadline)
 	done := make(chan []*ua.DataValue, 1)
 	go func() {
-		defer p.wg.Done()
-		defer cancel()
 		var vals []*ua.DataValue
 		defer func() {
 			// Before the result: a cycle that has it finds the group free.
-			p.withLock(func() { g.sourceBusy = false })
+			p.withLock(func() {
+				close(g.sourceRead)
+				g.sourceRead = nil
+			})
 			done <- vals
 		}()
 		// A DataSource that panics or ends this goroutine yields no values.
@@ -98,27 +124,10 @@ func (p *PubSub) readSource(ctx context.Context, g *writerGroup, items []*ua.Pub
 	}()
 	select {
 	case vals := <-done:
-		p.withLock(func() { g.sourceLate = false })
-		return vals
+		return vals, false
 	case <-ctx.Done():
+		return nil, context.Cause(ctx) == errSourceDeadline //nolint:errorlint // the cause is ours
 	}
-	select {
-	case vals := <-done:
-		p.withLock(func() { g.sourceLate = false })
-		return vals
-	default:
-	}
-	if context.Cause(ctx) == errSourceDeadline { //nolint:errorlint // the cause is ours
-		warn := false
-		p.withLock(func() {
-			g.ctr.DataSourceTimeouts++
-			warn, g.sourceLate = !g.sourceLate, true
-		})
-		if warn {
-			p.log.Warn("pubsub: DataSource did not return in time, the fields are Bad", "group", g.name, "timeout", p.dataSourceTimeout())
-		}
-	}
-	return nil
 }
 
 func (p *PubSub) dataSourceTimeout() time.Duration {

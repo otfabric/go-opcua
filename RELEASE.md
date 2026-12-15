@@ -11,12 +11,15 @@
   that serialises the cycles of a writer group, on a goroutine of its own
   with a deadline ([design](docs/design/callback-isolation.md) §10, WS5).
   - The new `WithDataSourceTimeout` (default `DefaultDataSourceTimeout`,
-    10 s) bounds a read: one that does not return in time gives its cycle Bad
-    fields (BadNoData, or their SubstituteValues), the behaviour of a source
-    that fails. Until it returns, the cycles of its group do not read again
-    and have Bad fields too; Close waits for it.
-  - Both are counted in the new `Counters.DataSourceTimeouts` and reported
-    once by a warning until a read returns in time.
+    10 s) bounds the reads of a cycle together: one that does not return in
+    time gives its fields Bad values (BadNoData, or their SubstituteValues),
+    the behaviour of a source that fails. The next cycles of its group wait
+    for it, within their own deadline, before they read again. Close does
+    not wait for a read that ignores its context.
+  - The cycles with such a read are counted in the new
+    `Counters.DataSourceTimeouts` and reported once by a warning until a
+    cycle reads in time. A group with a schedule keeps the timeout below its
+    PublishingInterval.
   - A DataSource that ends its goroutine (`runtime.Goexit`) gives Bad fields
     for its cycle and no longer puts the writer group in Error
     (`ErrCallbackExited`).
@@ -25,7 +28,8 @@
 
 ### Tests
 
-- `TestReadSourceTimeout`, `TestReadSourceCanceled` (`pubsub`).
+- `TestPresampleTimeout`, `TestPresampleCanceled`,
+  `TestPublishLayoutResamples` (`pubsub`).
 - `TestDataSourceGoexit` expects the group to go on publishing;
   `TestPublishLayoutEnds` holds the cycle lock itself, as the source is no
   longer read under it.

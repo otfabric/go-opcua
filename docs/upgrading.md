@@ -11,7 +11,7 @@ in minor releases, and most have no option to restore the behaviour before.
 
 | Change | What to do |
 |---|---|
-| pubsub: the DataSource is read on a goroutine of its own with a deadline (`WithDataSourceTimeout`, 10 s): a read that does not return in time, or that a cycle finds still running, gives Bad fields (`Counters.DataSourceTimeouts`); one that ends its goroutine no longer puts its writer group in Error | A DataSource that may take longer than 10 s sets `WithDataSourceTimeout`; it returns when its context ends |
+| pubsub: the DataSource is read on a goroutine of its own with a deadline (`WithDataSourceTimeout`, 10 s): a read that does not return in time, or that a cycle finds still running, gives Bad fields (`Counters.DataSourceTimeouts`); one that ends its goroutine no longer puts its writer group in Error | A DataSource that may take longer than 10 s sets `WithDataSourceTimeout`, one with a schedule a timeout below its PublishingInterval; it returns when its context ends |
 
 ## To v1.80.0
 

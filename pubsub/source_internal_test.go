@@ -30,61 +30,95 @@ func (s *stuckSource) ReadPublishedData(_ context.Context, items []*ua.Published
 	return out
 }
 
-func sourceGroup(t *testing.T, ds DataSource) (*PubSub, *writerGroup) {
+func sourceGroup(t *testing.T, ds DataSource) (*PubSub, *writerGroup, *dataSetWriter) {
 	t.Helper()
 	p, err := New(nil, WithDataSource(ds), WithDataSourceTimeout(20*time.Millisecond))
 	require.NoError(t, err)
 	require.NoError(t, p.Start(context.Background()))
 	cleanup.Register(t, func() { _ = p.Close() })
-	return p, &writerGroup{base: base{name: "wg"}}
+	w := &dataSetWriter{running: true, pds: &publishedDataSet{items: []*ua.PublishedVariableDataType{{}}}}
+	w.state = ua.PubSubStateOperational
+	g := &writerGroup{base: base{name: "wg"}, gen: 1, writers: []*dataSetWriter{w, {}}}
+	return p, g, w
 }
 
-func sourceTimeouts(p *PubSub, g *writerGroup) uint64 {
+func sourceTimeouts(p *PubSub, g *writerGroup) (uint64, bool, bool) {
 	p.lock()
 	defer p.unlock()
-	return g.ctr.DataSourceTimeouts
+	return g.ctr.DataSourceTimeouts, g.sourceLate, g.sourceRead != nil
 }
 
-var sourceItems = []*ua.PublishedVariableDataType{{}}
-
-// A read that does not return in time yields no values; until it returns,
-// the group does not read again. One that returns in time has its values.
-func TestReadSourceTimeout(t *testing.T) {
+// A read that does not return in time gives no values; until it returns,
+// the group does not read again. A cycle is counted once; one that reads in
+// time has the values.
+func TestPresampleTimeout(t *testing.T) {
 	t.Parallel()
 	s := &stuckSource{entered: make(chan struct{}, 1), release: make(chan struct{})}
-	p, g := sourceGroup(t, s)
-	require.Nil(t, p.readSource(context.Background(), g, sourceItems))
+	p, g, w := sourceGroup(t, s)
+	out := p.presample(context.Background(), g, 1)
 	<-s.entered
-	require.Equal(t, uint64(1), sourceTimeouts(p, g))
-	require.Nil(t, p.readSource(context.Background(), g, sourceItems), "the first still runs")
-	require.Equal(t, uint64(2), sourceTimeouts(p, g))
+	require.Len(t, out, 1)
+	require.Equal(t, ua.StatusBadNoData, out[w].vals[0].Status)
+	n, late, _ := sourceTimeouts(p, g)
+	require.Equal(t, uint64(1), n)
+	require.True(t, late)
+	out = p.presample(context.Background(), g, 1)
+	require.Equal(t, ua.StatusBadNoData, out[w].vals[0].Status, "the first still runs")
+	n, late, _ = sourceTimeouts(p, g)
+	require.Equal(t, uint64(2), n)
+	require.True(t, late)
 	close(s.release)
-	require.Eventually(t, func() bool {
-		p.lock()
-		defer p.unlock()
-		return !g.sourceBusy
-	}, 5*time.Second, time.Millisecond)
-	vals := p.readSource(context.Background(), g, sourceItems)
+	require.Eventually(t, func() bool { _, _, busy := sourceTimeouts(p, g); return !busy }, 5*time.Second, time.Millisecond)
+	out = p.presample(context.Background(), g, 1)
 	<-s.entered
-	require.Len(t, vals, 1)
-	p.lock()
-	defer p.unlock()
-	require.False(t, g.sourceLate)
-	require.Equal(t, uint64(2), g.ctr.DataSourceTimeouts)
+	require.Equal(t, ua.StatusOK, out[w].vals[0].Status)
+	n, late, _ = sourceTimeouts(p, g)
+	require.Equal(t, uint64(2), n)
+	require.False(t, late)
 }
 
 // A cycle whose context ends for another reason than the deadline counts no
-// timeout; after Close, nothing is read.
-func TestReadSourceCanceled(t *testing.T) {
+// timeout; a group that changed or is held back reads nothing.
+func TestPresampleCanceled(t *testing.T) {
 	t.Parallel()
 	s := &stuckSource{entered: make(chan struct{}, 1), release: make(chan struct{})}
-	p, g := sourceGroup(t, s)
+	p, g, w := sourceGroup(t, s)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { <-s.entered; cancel() }()
-	require.Nil(t, p.readSource(ctx, g, sourceItems))
-	require.Zero(t, sourceTimeouts(p, g))
+	out := p.presample(ctx, g, 1)
+	require.Equal(t, ua.StatusBadNoData, out[w].vals[0].Status)
+	n, late, _ := sourceTimeouts(p, g)
+	require.Zero(t, n)
+	require.False(t, late)
+	// The next read waits for the one of the cycle that ended.
+	got := make(chan []*ua.DataValue)
+	go func() {
+		vals, _ := p.readSource(context.Background(), g, w.pds.items)
+		got <- vals
+	}()
+	require.Never(t, func() bool { return len(s.entered) > 0 }, 20*time.Millisecond, time.Millisecond)
 	close(s.release)
-	require.NoError(t, p.Close())
-	require.Nil(t, p.readSource(context.Background(), g, sourceItems))
-	require.Zero(t, sourceTimeouts(p, g))
+	<-s.entered
+	require.Len(t, <-got, 1)
+	require.Empty(t, p.presample(context.Background(), g, 2))
+	g.held = true
+	require.Empty(t, p.presample(context.Background(), g, 1))
+}
+
+// A cycle whose writers changed since their values were read begins again.
+func TestPublishLayoutResamples(t *testing.T) {
+	t.Parallel()
+	ds, pds := e2eData(t)
+	p := newRuntime(t, NewConfiguration([]*ua.PublishedDataSetDataType{pds}, AttachWriterGroups(memConnection("pub", memURL(t), uint16(5)), vGroup(10, 1))), WithDataSource(ds))
+	id := wgID(t, p)
+	waitState(t, p, id, ua.PubSubStateOperational)
+	p.lock()
+	g := p.comps[id].(*writerGroup)
+	gen := g.gen
+	p.unlock()
+	require.Eventually(t, func() bool {
+		return !p.publishLayout(t.Context(), g, gen, 0, map[*dataSetWriter]sampled{})
+	}, 5*time.Second, time.Millisecond)
+	require.False(t, sameItems([]*ua.PublishedVariableDataType{{}}, []*ua.PublishedVariableDataType{{}}))
+	require.False(t, sameItems([]*ua.PublishedVariableDataType{{}}, nil))
 }

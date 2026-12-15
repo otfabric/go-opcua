@@ -839,9 +839,10 @@ type Counters struct {
 	// DataSetHandlers because those of their reader fell too far behind
 	// (WithDataSetHandler).
 	DataSetsDropped uint64
-	// DataSourceTimeouts counts reads of the DataSource that did not return
-	// within WithDataSourceTimeout, and publish cycles that found one still
-	// running: their fields are Bad or have their SubstituteValues.
+	// DataSourceTimeouts counts publish cycles with a read of the DataSource
+	// that did not end within WithDataSourceTimeout, its own or one still
+	// running that it waited for: its fields are Bad or have their
+	// SubstituteValues.
 	DataSourceTimeouts uint64
 	// StateChanges counts state transitions.
 	StateChanges uint64
@@ -944,7 +945,7 @@ DataSource reads the values of PublishedDataItems for the publisher.
 
 ReadPublishedData returns one DataValue per variable, in order. It honours the AttributeId and the IndexRange of the PublishedVariableDataType; the runtime applies the SubstituteValue to Bad values itself. A missing value is reported with a Bad status, not by leaving the slot nil.
 
-It is called on a goroutine of its own, before the publish cycle takes its lock, one read at a time per writer group, with a deadline ([WithDataSourceTimeout](#func-withdatasourcetimeout)): a read that does not return in time, or that a cycle finds still running, yields Bad fields (BadNoData, or their SubstituteValues), counted in Counters.DataSourceTimeouts. One that panics or ends its goroutine yields Bad fields for its cycle.
+It is called on a goroutine of its own, before the publish cycle takes its lock, one read at a time per writer group; the reads of a cycle share a deadline ([WithDataSourceTimeout](#func-withdatasourcetimeout)); a cycle that finds a read still running waits for it first. A read that does not end in time yields Bad fields (BadNoData, or their SubstituteValues), counted in Counters.DataSourceTimeouts. One that panics or ends its goroutine yields Bad fields for its cycle. It returns when its context ends: Close does not wait for a read that does not.
 
 ### type DataSourceFunc
 
@@ -1548,7 +1549,7 @@ WithDataSource sets the source of the values of PublishedDataItems.
 func WithDataSourceTimeout(d time.Duration) Option
 ```
 
-WithDataSourceTimeout sets how long a read of the DataSource may take: its context ends then, and the fields of the read are Bad (BadNoData) or have their SubstituteValues. Until a late read returns, the cycles of its writer group do not read again and their fields are Bad as well; Close waits for it. 0 is DefaultDataSourceTimeout.
+WithDataSourceTimeout sets how long the reads of the DataSource of a publish cycle may take together: their context ends then, and the fields of a read that did not return are Bad (BadNoData) or have their SubstituteValues. The next cycles of its writer group wait for a late read, within their own deadline, before they read again. The cycle waits for the reads, also past the offsets of a group with a schedule; a timeout longer than the PublishingInterval delays the cycles of a slow source. 0 is DefaultDataSourceTimeout.
 
 #### func WithDataTypeEncodings
 

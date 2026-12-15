@@ -74,12 +74,14 @@ _ = values.Set(counter, uint32(42)) // published with the next interval
 
 `DataSource` is an interface; implement it to publish values from anywhere.
 It is read on a goroutine of its own, before the publish cycle takes its lock,
-one read at a time per writer group, with a deadline
-(`WithDataSourceTimeout`, 10 s by default). A read that does not return in
-time, or that a cycle finds still running, gives that cycle Bad fields
-(BadNoData, or their SubstituteValues), counted in
-`Counters.DataSourceTimeouts` and reported once by a warning until a read
-returns in time.
+one read at a time per writer group; the reads of a cycle share a deadline
+(`WithDataSourceTimeout`, 10 s by default), which a group with a schedule
+should keep below its PublishingInterval; a cycle that finds a read still
+running waits for it first. A read that does not end in time gives the
+cycle Bad fields
+(BadNoData, or their SubstituteValues), counted per cycle in
+`Counters.DataSourceTimeouts` and reported once by a warning until a cycle
+reads in time. `Close` does not wait for a read that ignores its context.
 A connection with WriterGroups and no PublisherId (nil) has the default one of the
 runtime, as "the default PublisherId is used if it is not assigned by a configuration
 tool" (§6.2.7.1): `ps.DefaultPublisherID(profile)`, a UInt64, or a String for the

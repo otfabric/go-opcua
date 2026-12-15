@@ -751,7 +751,7 @@ func TestPublishLayoutEnds(t *testing.T) {
 	require.Eventually(t, func() bool {
 		p.lock()
 		defer p.unlock()
-		return !g.sourceBusy
+		return g.sourceRead == nil
 	}, 5*time.Second, time.Millisecond)
 	require.Never(t, func() bool { return len(bus.sentTo(url)) > 0 }, 50*time.Millisecond, time.Millisecond, "the group is gone")
 
