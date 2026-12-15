@@ -449,12 +449,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 897 |
-| Under an internal lock (static or dispatch path) | 226 |
+| Under an internal lock (static or dispatch path) | 222 |
 | On an essential worker (static or dispatch path) | 283 |
-| Violating R1 | 191 |
-| Violating R2 | 361 |
-| R1? (lock only on a function-value path, or reach possible; review) | 335 |
-| R2? (reach possible; review) | 52 |
+| Violating R1 | 188 |
+| Violating R2 | 358 |
+| R1? (lock only on a function-value path, or reach possible; review) | 337 |
+| R2? (reach possible; review) | 51 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
 | Category hand classified (kinds.go) | 897 |
 
@@ -464,10 +464,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 12 | 33 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 417 | 117 | 173 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 417 | 116 | 172 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 6 | 19 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 5 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
-| persistence | 64 | 30 | 31 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
+| persistence | 64 | 28 | 29 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
@@ -475,18 +475,18 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 91 |
-| isolated execution with deadline | 292 |
+| isolated execution with deadline | 293 |
 | move out of lock; isolated decision + revalidation | 23 |
-| move out of lock; isolated execution with deadline | 125 |
+| move out of lock; isolated execution with deadline | 124 |
 | move out of lock; observational lane | 5 |
 | move out of lock; post-commit dispatch | 6 |
-| move out of lock; staged persistence | 30 |
-| move out of lock; transport deadlines | 33 |
+| move out of lock; staged persistence | 28 |
+| move out of lock; transport deadlines | 32 |
 | none (construction time) | 1 |
 | observational lane | 31 |
 | post-commit dispatch | 40 |
-| staged persistence | 34 |
-| transport deadlines | 186 |
+| staged persistence | 36 |
+| transport deadlines | 187 |
 
 ### By workstream
 
@@ -496,7 +496,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 3 | 5 | 0 | 0 |
 | 4 | 313 | 45 | 72 |
 | 5 | 134 | 7 | 64 |
-| 6 | 104 | 49 | 57 |
+| 6 | 104 | 46 | 54 |
 | 7 | 314 | 84 | 160 |
 
 <!-- END generated -->
@@ -1522,6 +1522,21 @@ reservation before it commits (it may have copied others). The KeyPusher
 lock is released during the group write only when the change has no push
 targets: KeyPusher changes are not gated, so a planned target change must
 not interleave with them.
+
+v1.87.0 gives the push-target domain its gate (`KeyPusher.gate`). Every
+change of the push targets takes it before `p.mu`, and `storeLocked` calls
+the `PushTargetStore` without `p.mu` (`KeyPusher.unlocked`). A change of
+both domains (`UpdateConfiguration`, its undo, `SettleUpdate`) takes the
+KeyPusher gate, then the KeyService gate (`acquireWith`), and calls both
+stores without both locks (`lockGated`: `heldP`, `withKS`), the push targets
+after the groups commit. `ConnectSecurityGroup` settles the groups without
+`p.mu`. `NewKeyPusher` holds the gate while it loads. Pushes already ran
+outside `p.mu` on the goroutine of each target. The removal of a group is
+told after the KeyService gate is released; `groupRemoved` waits for the
+KeyPusher gate at most `WithStoreWait` and then disconnects in memory only
+(`p.behind`, and `p.stale`, so that the write in flight does not settle the
+store); a connection written meanwhile is checked again against the group's
+instance after its write. Close during a write starts no target goroutine.
 
 v1.86.0 withdraws keys (`sksGroup.withdrawn`): `InvalidateKeys` and
 `RemoveSecurityGroup` set it on the live group before the write, so it is set

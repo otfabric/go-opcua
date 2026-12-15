@@ -20,6 +20,8 @@ type heldStore struct {
 	memStore
 	mu      sync.Mutex
 	hold    bool
+	targets bool // hold the next write of the push targets
+	duringT func()
 	entered chan struct{}
 	proceed chan struct{}
 	during  func()
@@ -34,6 +36,29 @@ func (h *heldStore) holdNext(during func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.hold, h.during = true, during
+}
+
+// holdTargets makes the next write of the push targets wait, running during
+// first.
+func (h *heldStore) holdTargets(during func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.targets, h.duringT = true, during
+}
+
+func (h *heldStore) StorePushTargets(ctx context.Context, targets []StoredTarget, folders [][]string) error {
+	h.mu.Lock()
+	hold, during := h.targets, h.duringT
+	h.targets, h.duringT = false, nil
+	h.mu.Unlock()
+	if hold {
+		if during != nil {
+			during()
+		}
+		h.entered <- struct{}{}
+		<-h.proceed
+	}
+	return h.memStore.StorePushTargets(ctx, targets, folders)
 }
 
 func (h *heldStore) StoreSecurityGroups(ctx context.Context, groups []StoredGroup) error {
@@ -231,8 +256,9 @@ func TestKeyService_ChangeWritesReservation(t *testing.T) {
 }
 
 // TestUpdateConfiguration_TargetsKeepLock: an update with push targets
-// keeps the KeyPusher locked while it writes the SecurityGroups, so that a
-// change of the KeyPusher meanwhile is made after it, not lost.
+// holds the gate of the KeyPusher while it writes the SecurityGroups, so that
+// a change of the KeyPusher meanwhile waits for it and is made after it, not
+// lost.
 func TestUpdateConfiguration_TargetsKeepLock(t *testing.T) {
 	ctx := context.Background()
 	clk := fakeclock.New(pushStart)

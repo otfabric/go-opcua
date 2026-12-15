@@ -10,20 +10,86 @@ import (
 // acquire takes the gate of the changes that may write a store, waiting at
 // most WithStoreWait for the change that has it (ErrStoreBusy). It is
 // called without ks.mu and the mu of a KeyPusher; release gives it back.
-func (ks *KeyService) acquire() error {
+func (ks *KeyService) acquire() error { return acquireGate(ks.gate, ks.storeWait) }
+
+// acquireGate takes gate, waiting at most wait (ErrStoreBusy).
+func acquireGate(gate chan struct{}, wait time.Duration) error {
 	select {
-	case ks.gate <- struct{}{}:
+	case gate <- struct{}{}:
 		return nil
 	default:
 	}
-	t := time.NewTimer(ks.storeWait)
+	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
-	case ks.gate <- struct{}{}:
+	case gate <- struct{}{}:
 		return nil
 	case <-t.C:
 		return ErrStoreBusy
 	}
+}
+
+// acquireWith takes the gate of p, unless it is nil, and that of ks, in
+// this order: a change of both domains. The push targets stay fenced until
+// the SecurityGroups are written.
+func (ks *KeyService) acquireWith(p *KeyPusher) (release func(), err error) {
+	if p != nil {
+		if err := p.acquire(); err != nil {
+			return nil, err
+		}
+	}
+	if err := ks.acquire(); err != nil {
+		if p != nil {
+			p.release()
+		}
+		return nil, err
+	}
+	return func() {
+		ks.release()
+		if p != nil {
+			p.release()
+		}
+	}, nil
+}
+
+// acquire takes the gate of the changes of the push targets of p, waiting
+// at most the WithStoreWait of its KeyService (ErrStoreBusy).
+func (p *KeyPusher) acquire() error { return acquireGate(p.gate, p.ks.storeWait) }
+
+func (p *KeyPusher) release() { <-p.gate }
+
+// locked runs f with the gate of p and p.mu: a change of the push targets.
+// The lock is released with defer: f calls the store (KeyPusherConfig.Store),
+// application code that may panic or end the goroutine (runtime.Goexit), which
+// storeLocked calls without p.mu. The changes of f follow a store that
+// returned, so that one that does not return changes nothing.
+func (p *KeyPusher) locked(f func() error) error {
+	if err := p.acquire(); err != nil {
+		return err
+	}
+	defer p.release()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return f()
+}
+
+// unlocked runs call, the store of p, without p.mu, and without ks.mu as
+// well inside a change of both domains (withKS). The caller has the gate of
+// p: no other change of the push targets runs meanwhile.
+func (p *KeyPusher) unlocked(call func() error) error {
+	if p.withKS {
+		return p.ks.unlocked(call)
+	}
+	p.mu.Unlock()
+	defer p.mu.Lock()
+	return call()
+}
+
+// without runs f, which is no store, without p.mu.
+func (p *KeyPusher) without(f func() error) error {
+	p.mu.Unlock()
+	defer p.mu.Lock()
+	return f()
 }
 
 // tryAcquire takes the gate if no change has it.

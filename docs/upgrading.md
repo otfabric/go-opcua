@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.87.0
+
+| Change | What to do |
+|---|---|
+| pubsub/security: KeyPusher changes wait at most `WithStoreWait` of the KeyService for a change whose `PushTargetStore` write is in flight, then fail with `ErrStoreBusy` (Bad_ServerTooBusy); before they waited for the lock | Repeat the change; set `WithStoreWait` for slow stores. A `PushTargetStore` must not call the KeyPusher |
+| pubsub/security: a SecurityGroup removed while a change of the push targets is written is disconnected after `WithStoreWait`; the store holds the connection until the next write | Call `SettleUpdate` with the KeyPusher, or make the next change |
+
 ## To v1.86.0
 
 | Change | What to do |

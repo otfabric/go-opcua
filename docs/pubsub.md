@@ -1451,9 +1451,15 @@ rotate (its current key is served within its KeyLifetime, none after it). A
 change waits at most `security.WithStoreWait` (default 10 s) for the write of
 another and then fails with `security.ErrStoreBusy` (Bad_ServerTooBusy); so
 does a change the store makes itself. A store that does not return keeps the
-writes fenced: no timeout releases them. The KeyPusher still calls its
-`PushTargetStore` with its lock held; staged writes of the push targets
-follow with the callback-isolation work (engineering ADR-0020).
+writes fenced: no timeout releases them. The KeyPusher writes its
+`PushTargetStore` the same way, one change at a time without its lock: push
+targets are shown and keys pushed meanwhile, and its other changes wait at
+most `WithStoreWait` of its KeyService (`ErrStoreBusy`). An
+`UpdateConfiguration` with push targets holds both gates, the KeyPusher's
+first, and writes the push targets after the SecurityGroups. A SecurityGroup
+removed while a change of the push targets is written is disconnected after
+`WithStoreWait` at the latest; the store holds the connection until the next
+write (`SettleUpdate`).
 
 ## TransportSettings
 

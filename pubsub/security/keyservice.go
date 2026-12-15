@@ -76,9 +76,9 @@ type Limits struct {
 // (OPC 10000-4 §7.38.2).
 var ErrSecurityGroupLimit = fmt.Errorf("pubsub/security: the SecurityGroups of the KeyService are at its limit: %w", ua.StatusBadResourceUnavailable)
 
-// ErrStoreBusy refuses a change of the SecurityGroups or push targets of a
-// KeyService while another change writes a store for longer than
-// WithStoreWait, or a change the store makes while it writes, and a key the
+// ErrStoreBusy refuses a change of the SecurityGroups of a KeyService, or of
+// the push targets of a KeyPusher, while another change writes the store of
+// the same for longer than WithStoreWait, or a change the store makes while it writes, and a key the
 // KeyService cannot hand out until a write of its store returns (the current
 // key is past its KeyLifetime, or no SecurityTokenId is reserved for the
 // next). It wraps Bad_ServerTooBusy: the change may be repeated.

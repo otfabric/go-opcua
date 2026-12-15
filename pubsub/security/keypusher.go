@@ -97,9 +97,18 @@ type KeyPusher struct {
 	detach []func() // from the KeyService
 	wg     sync.WaitGroup
 
-	mu        sync.Mutex
-	closed    bool
-	behind    bool // a write of the store did not return nil: it may not hold the targets and folders
+	// gate is held by the change of the push targets that may write the
+	// store, which is called without mu (unlocked).
+	gate chan struct{}
+
+	mu     sync.Mutex
+	closed bool
+	behind bool // a write of the store did not return nil: it may not hold the targets and folders
+	// stale counts the changes made without the gate (groupRemoved when it
+	// is busy): a write that started before one does not settle the store.
+	stale uint64
+	// withKS: a change of both domains has p.mu and ks.mu (lockGated).
+	withKS    bool
 	targets   map[string]*pushTarget
 	folders   [][]string
 	listeners map[int]func(string)
@@ -144,10 +153,13 @@ func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error) {
 		ks:        ks,
 		cfg:       cfg,
 		after:     func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop },
+		gate:      make(chan struct{}, 1),
 		targets:   make(map[string]*pushTarget),
 		listeners: make(map[int]func(string)),
 	}
 	p.ctx, p.cancel = context.WithCancel(context.Background())
+	p.gate <- struct{}{} // until restored
+	defer p.release()
 	p.detach = []func(){
 		ks.OnChange(func(ev GroupEvent) {
 			switch {
@@ -278,16 +290,6 @@ func (p *KeyPusher) admitLocked(targets, folders int) error {
 	return nil
 }
 
-// locked runs f with p.mu held. The lock is released with defer: f calls
-// the store (KeyPusherConfig.Store), application code that may panic or end
-// the goroutine (runtime.Goexit). The changes of f follow a store that
-// returned, so that one that does not return changes nothing.
-func (p *KeyPusher) locked(f func() error) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return f()
-}
-
 // newPushTarget returns a target without SecurityGroups.
 func newPushTarget(t *PushTarget) *pushTarget {
 	cfg := t.clone()
@@ -297,8 +299,13 @@ func newPushTarget(t *PushTarget) *pushTarget {
 	return &pushTarget{cfg: cfg, wake: make(chan struct{}, 1), groups: make(map[string]*pushGroup)}
 }
 
-// startLocked starts the goroutine of a target.
+// startLocked starts the goroutine of a target, unless p was closed while
+// the store ran.
 func (p *KeyPusher) startLocked(t *pushTarget) {
+	if p.closed {
+		t.cancel = p.cancel // cancelled by Close already
+		return
+	}
 	var ctx context.Context
 	ctx, t.cancel = context.WithCancel(p.ctx)
 	p.wg.Add(1)
@@ -471,32 +478,51 @@ func (t *pushTarget) state() PushTargetState {
 // Bad_InternalError when the store of the KeyService may not hold its
 // SecurityGroups (see OpenKeyService) and refuses to write them again.
 func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string) (replaced bool, err error) {
+	notFound := fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
 	if err := p.locked(func() error {
 		t, err := p.targetLocked(applicationURI)
-		var instance string
-		if err == nil {
-			// Under p.mu: the removal of a group takes it after this, and
-			// disconnects the group.
-			var ok bool
-			if instance, ok, err = p.ks.settledInstanceOf(securityGroupID); err == nil && !ok {
-				err = fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
-			}
-		}
 		if err != nil {
 			return err
 		}
 		var g *pushGroup
-		g, replaced = t.groups[securityGroupID]
-		if !replaced {
-			if err := p.storeLocked(p.folders, func(m map[string]*StoredTarget) {
-				m[applicationURI].SecurityGroups = append(m[applicationURI].SecurityGroups, securityGroupID)
-				m[applicationURI].Instances[securityGroupID] = instance
-			}); err != nil {
-				return err
-			}
-			g = &pushGroup{instance: instance}
-			t.groups[securityGroupID] = g
+		if g, replaced = t.groups[securityGroupID]; replaced {
+			p.askLocked(t, g)
+			return nil
 		}
+		// Without p.mu: it may write the SecurityGroups. The gate of p is
+		// held: the removal of the group disconnects it after this.
+		var instance string
+		var ok bool
+		if err := p.without(func() (err error) {
+			instance, ok, err = p.ks.settledInstanceOf(securityGroupID)
+			return err
+		}); err != nil {
+			return err
+		}
+		if p.closed {
+			return ErrPusherClosed
+		}
+		if !ok {
+			return notFound
+		}
+		if err := p.storeLocked(p.folders, func(m map[string]*StoredTarget) {
+			m[applicationURI].SecurityGroups = append(m[applicationURI].SecurityGroups, securityGroupID)
+			m[applicationURI].Instances[securityGroupID] = instance
+		}); err != nil {
+			return err
+		}
+		if p.closed {
+			return nil
+		}
+		// A removal that did not wait for the gate (groupRemoved) may have
+		// removed it while the store ran: the store holds a connection the
+		// KeyPusher does not have.
+		if cur, ok := p.ks.instanceOf(securityGroupID); !ok || cur != instance {
+			p.behind = true
+			return notFound
+		}
+		g = &pushGroup{instance: instance}
+		t.groups[securityGroupID] = g
 		p.askLocked(t, g)
 		return nil
 	}); err != nil {
@@ -561,9 +587,19 @@ func (p *KeyPusher) TriggerKeyUpdate(applicationURI string) error {
 
 // groupRemoved disconnects a SecurityGroup that was removed from the
 // KeyService.
+// No key of it is pushed after the gate of p, or the WithStoreWait of the
+// KeyService, whichever is first: a change of the push targets whose store
+// does not return does not keep the connection. Without the gate the store is
+// written by the next change (p.behind, p.stale).
 func (p *KeyPusher) groupRemoved(securityGroupID string) {
 	var changed []string
-	err := p.locked(func() error {
+	gated := p.acquire()
+	if gated == nil {
+		defer p.release()
+	}
+	err := func() error {
+		p.mu.Lock()
+		defer p.mu.Unlock()
 		for uri, t := range p.targets {
 			if _, ok := t.groups[securityGroupID]; ok {
 				delete(t.groups, securityGroupID)
@@ -573,10 +609,15 @@ func (p *KeyPusher) groupRemoved(securityGroupID string) {
 		if len(changed) == 0 {
 			return nil
 		}
+		if gated != nil {
+			p.behind = true
+			p.stale++
+			return gated
+		}
 		// A store that fails, or does not return, keeps the connection
 		// until the next change (p.behind).
 		return p.storeLocked(p.folders, nil)
-	})
+	}()
 	p.storeRefused(securityGroupID, err)
 	for _, uri := range changed {
 		p.notify(uri)
@@ -587,6 +628,12 @@ func (p *KeyPusher) groupRemoved(securityGroupID string) {
 // has a connection of a SecurityGroup with the same id, which was removed,
 // would connect the new one at the next start.
 func (p *KeyPusher) groupAdded(securityGroupID string) {
+	p.mu.Lock()
+	behind := p.behind
+	p.mu.Unlock()
+	if !behind {
+		return
+	}
 	err := p.locked(func() error {
 		if !p.behind {
 			return nil

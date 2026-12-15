@@ -448,12 +448,14 @@ func (p *KeyPusher) restore() error {
 	if p.cfg.Store == nil {
 		return nil
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	// NewKeyPusher has the gate, not p.mu, while the store loads: a
+	// SecurityGroup removed meanwhile is disconnected after it (groupRemoved).
 	targets, folders, err := p.cfg.Store.LoadPushTargets(p.ctx)
 	if err != nil {
 		return fmt.Errorf("pubsub/security: load the push targets: %w", err)
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	for _, f := range folders {
 		if err := checkFolder(f); err != nil || len(f) == 0 {
 			return fmt.Errorf("pubsub/security: the stored folder %q: %w", f, ua.StatusBadInvalidArgument)
@@ -496,9 +498,10 @@ func (p *KeyPusher) restore() error {
 // store. change gets them by ApplicationUri. p.behind is set while the store
 // runs and cleared when it returns nil: a store that refuses the write,
 // panics or ends the goroutine (runtime.Goexit) may hold it or what it held
-// before, and the next write of all push targets settles it. As
-// KeyService.storeLocked, the store is called with p.mu held until the
-// staged persistence of a later release.
+// before, and the next write of all push targets settles it. The caller has
+// the gate of p; the store is called without p.mu (and without ks.mu in a
+// change of both domains): readers see the push targets as they were, and
+// the changes follow a store that returned nil.
 func (p *KeyPusher) storeLocked(folders [][]string, change func(targets map[string]*StoredTarget)) error {
 	if p.cfg.Store == nil {
 		return nil
@@ -516,10 +519,13 @@ func (p *KeyPusher) storeLocked(folders [][]string, change func(targets map[stri
 		targets = append(targets, *t)
 	}
 	slices.SortFunc(targets, func(a, b StoredTarget) int { return cmp.Compare(a.ApplicationURI, b.ApplicationURI) })
-	if err := p.cfg.Store.StorePushTargets(context.Background(), targets, folders); err != nil {
+	stale := p.stale
+	if err := p.unlocked(func() error {
+		return p.cfg.Store.StorePushTargets(context.Background(), targets, folders)
+	}); err != nil {
 		return storeFailure(err)
 	}
-	p.behind = false
+	p.behind = p.stale != stale
 	return nil
 }
 

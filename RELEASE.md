@@ -1,5 +1,48 @@
 # go-opcua Releases
 
+## v1.87.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.86.0
+
+### Breaking
+
+- pubsub/security: the KeyPusher writes its `PushTargetStore` without its
+  lock, one change at a time, the fifth part of WS6a
+  ([design](docs/design/callback-isolation.md) §9.2, §9.3 domains).
+  - While a change of the push targets is written, `PushTargets`,
+    `PushTarget`, `TriggerKeyUpdate` and the pushes go on, and the
+    KeyService changes its SecurityGroups. Another change of the push
+    targets (`AddPushTarget`, `RemovePushTarget`, `AddFolder`,
+    `RemoveFolder`, `ConnectSecurityGroup`, `DisconnectSecurityGroup`, an
+    `UpdateConfiguration` or `SettleUpdate` with the KeyPusher) waits at
+    most `WithStoreWait` of the KeyService and then fails with
+    `ErrStoreBusy` (Bad_ServerTooBusy). Before, it waited for the lock
+    without a bound; a `PushTargetStore` that calls back into the KeyPusher
+    fails with `ErrStoreBusy` instead of a deadlock.
+  - `UpdateConfiguration`, its undo and `SettleUpdate` with a KeyPusher
+    hold the gate of the KeyPusher, then that of the KeyService, and call
+    both stores without the locks: the push targets stay fenced until the
+    SecurityGroups are written.
+  - A SecurityGroup removed while a change of the push targets is written is
+    disconnected after `WithStoreWait` at the latest (its keys are no longer
+    pushed), and `OnError` gets `ErrStoreBusy`; the store holds the
+    connection until the next write of the push targets or `SettleUpdate`.
+    A connection to a SecurityGroup removed while it is written fails with
+    Bad_NotFound.
+  - A KeyPusher closed while a change is written starts no push afterwards.
+
+  See [upgrading](docs/upgrading.md#to-v1870).
+
+### Tests
+
+- `TestKeyPusher_WriteWithoutLock`, `TestKeyPusher_RemovedWhileWriting`,
+  `TestKeyPusher_ConnectWhileRemoved`, `TestKeyPusher_ClosedWhileWriting`,
+  `TestUpdateConfiguration_WritesWithoutLocks`,
+  `TestUpdateConfiguration_GroupsBusy` (`pubsub/security`).
+
+---
+
 ## v1.86.0
 
 **Date:** 2026-12-15
