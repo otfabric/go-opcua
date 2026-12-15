@@ -309,3 +309,23 @@ func TestDeliveryReconcileEndsOnClose(t *testing.T) {
 	defer m.sub.paramsMu.Unlock()
 	require.False(t, m.sub.modeAppliedLocked())
 }
+
+// A SetPublishingMode waits for the one in progress for the subscription as
+// long as its context allows, and holds no gate when it gives up.
+func TestSetPublishingModeWaitsForGate(t *testing.T) {
+	t.Parallel()
+	m := newModeServer(t)
+	other := &Subscription{SubscriptionID: 7, c: m.c, cancelled: make(chan struct{})}
+	m.c.subs = map[uint32]*Subscription{5: m.sub, 7: other}
+	require.NoError(t, other.modeGate.acquire(context.Background()))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err := m.c.SetPublishingMode(ctx, false, 7, 5, 5)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	_, err = other.SetPublishingMode(ctx, false)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NoError(t, m.sub.modeGate.acquire(context.Background()), "released")
+	m.sub.modeGate.release()
+	other.modeGate.release()
+}
