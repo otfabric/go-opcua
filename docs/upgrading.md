@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.91.0
+
+| Change | What to do |
+|---|---|
+| gds/gdsserver: while a change writes the Store, another change waits at most `Config.StoreWait` (default 10 s) and then fails with Bad_ServerTooBusy (`ErrStoreBusy` from `ApproveRequest`) instead of waiting without bound; the Store is called without the locks of the GDS and of the server | Repeat the change, or raise `Config.StoreWait` for a Store that writes for longer |
+| gds/gdsserver: FinishRequest succeeds once the application with the certificate is stored, also when the deletion of the request fails (it is made again later); `IssuedCertificate.RequestID` records the request | A custom Store keeps the new field |
+
 ## To v1.90.0
 
 | Change | What to do |

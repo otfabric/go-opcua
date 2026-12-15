@@ -8,7 +8,7 @@ import "github.com/otfabric/go-opcua/gds/gdsserver"
 
 Package gdsserver makes a server.Server a Global Discovery Server (GDS) by the pull model of OPC UA Part 12 (v1.05): the Directory object with the application directory (§6: RegisterApplication, UpdateApplication, UnregisterApplication, FindApplications, GetApplication, QueryApplications, QueryServers) and certificate management (§7.9: StartSigningRequest, StartNewKeyPairRequest, FinishRequest, RevokeCertificate, GetCertificateGroups, GetCertificates, GetTrustList, GetCertificateStatus, CheckRevocationStatus) with the TrustLists of its certificate groups.
 
-Attach imports the GDS information model (namespace [http://opcfoundation.org/UA/GDS/](http://opcfoundation.org/UA/GDS/), node ids of package gdsid) into a server before it starts. The GDS signs certificates with its own certificate authorities, one per key type (RSA, NIST P-256, NIST P-384, brainpoolP256r1, brainpoolP384r1, Ed25519, Ed448), issues their CRLs and publishes them in the trust lists. The CAs are generated on first use or configured with Config.Issuers. The state lives in a Store: MemoryStore by default, or NewFileStore for a directory (one JSON file per record, written atomically, private files).
+Attach imports the GDS information model (namespace [http://opcfoundation.org/UA/GDS/](http://opcfoundation.org/UA/GDS/), node ids of package gdsid) into a server before it starts. The GDS signs certificates with its own certificate authorities, one per key type (RSA, NIST P-256, NIST P-384, brainpoolP256r1, brainpoolP384r1, Ed25519, Ed448), issues their CRLs and publishes them in the trust lists. The CAs are generated on first use or configured with Config.Issuers. The state lives in a Store: MemoryStore by default, or NewFileStore for a directory (one JSON file per record, written atomically, private files). The Store is called without a lock of the GDS or of the requests of the server: the state is read as it was while a change writes it, and another change waits for it at most Config.StoreWait, then fails with Bad\_ServerTooBusy (ErrStoreBusy). The application with the certificate is the commit of FinishRequest: a deletion of the completed request that fails is made again later (IssuedCertificate.RequestID), also after a restart.
 
 #### Certificate groups {#hdr-Certificate_groups}
 
@@ -58,6 +58,7 @@ const (
 	DefaultCertificateLifetime = 365 * 24 * time.Hour
 	DefaultCRLLifetime         = 30 * 24 * time.Hour
 	DefaultRequestLifetime     = 24 * time.Hour
+	DefaultStoreWait           = 10 * time.Second
 	DefaultMaxRequests         = 8
 	DefaultMaxApplications     = 10_000
 	DefaultMaxCertificates     = 64
@@ -98,6 +99,12 @@ var ErrClosed = errors.New("gdsserver: the GDS is closed")
 ```
 
 ErrClosed is the error of ApproveRequest after Close.
+
+```go
+var ErrStoreBusy = fmt.Errorf("gdsserver: a write of the store is in progress: %w", ua.StatusBadServerTooBusy)
+```
+
+ErrStoreBusy is the error of a change that waited Config.StoreWait for another one that writes the Store. Nothing is changed. It wraps ua.StatusBadServerTooBusy, which the methods of the GDS return.
 
 ```go
 var ErrUnknownRequest = errors.New("gdsserver: unknown certificate request")
@@ -222,6 +229,12 @@ type Config struct {
 	// RequestLifetime is how long a request that FinishRequest did not
 	// complete is kept (default 24 h).
 	RequestLifetime time.Duration
+
+	// StoreWait is how long a change waits for another one that writes the
+	// Store, which is called without a lock of the GDS (default 10 s,
+	// DefaultStoreWait). After it the change fails with Bad_ServerTooBusy
+	// ([ErrStoreBusy] from ApproveRequest) and changes nothing.
+	StoreWait time.Duration
 
 	// MaxRequests bounds the open requests of one application (default
 	// 8), MaxApplications the registered applications (default 10000).
@@ -353,10 +366,16 @@ type GDS struct {
 	// ID → normal form of an ApplicationURI that is not
 
 	// requests FinishRequest is issuing
+	// done are the requests FinishRequest completed whose deletion from the
+	// Store failed: pruneRequestsLocked deletes them again.
+
+	// gate is held by a change of the state, which writes the Store
+	// without mu (lockChange, unlocked).
 
 	// Close was called
 	// the method calls in progress
 	// runs in a method call that begins, for the tests
+	// runs when FinishRequest issued, before its change, for the tests
 
 }
 ```
@@ -498,6 +517,11 @@ type IssuedCertificate struct {
 	// for a certificate an earlier version issued, which did not record it,
 	// authorizes no request of Config.AutoApprove.
 	Approval Approval
+	// RequestID is the RequestId of the request it was issued for (empty
+	// for one an earlier version issued). A request whose application has
+	// it is completed: the GDS deletes it from the Store again when that
+	// failed after the application was stored.
+	RequestID string `json:",omitempty"`
 }
 ```
 

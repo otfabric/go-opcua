@@ -127,11 +127,39 @@ func TestStore_Failures(t *testing.T) {
 	failOn(e.store, "PutApplication")
 	_, err = self.FinishRequest(ctx, appID, reqID)
 	require.ErrorIs(t, err, ua.StatusBadInternalError)
+	// The application with the certificate is the commit: a deletion of the
+	// request that fails is made again with the next change of the requests.
 	failOn(e.store, "DeleteRequest")
-	_, err = self.FinishRequest(ctx, appID, reqID)
-	require.ErrorIs(t, err, ua.StatusBadInternalError)
-	e.store.failWith(nil)
 	res, err := self.FinishRequest(ctx, appID, reqID)
+	require.NoError(t, err)
+	require.Empty(t, e.gds.Requests())
+	rid := e.gds.RequestID(reqID)
+	require.Contains(t, e.store.reqs, rid)
+	require.True(t, e.gds.done[rid])
+	_, err = self.FinishRequest(ctx, appID, reqID)
+	require.Error(t, err, "completed")
+	// A restart does not take it for an open request.
+	g2 := &GDS{apps: map[string]*Application{}}
+	st, err := e.store.Load(ctx)
+	require.NoError(t, err)
+	for _, a := range st.Applications {
+		g2.apps[a.ID] = a
+	}
+	for _, r := range st.Requests {
+		require.True(t, g2.completed(r) == (r.ID == rid))
+	}
+	e.store.failWith(nil)
+	failOn(e.store, "DeleteRequest")
+	_, err = self.StartSigningRequest(ctx, appID, nil, nil, csrFor(t, key, testClientURI))
+	require.NoError(t, err)
+	require.True(t, e.gds.done[rid], "deleted again later")
+	e.store.failWith(nil)
+	next, err := self.StartSigningRequest(ctx, appID, nil, nil, csrFor(t, key, testClientURI))
+	require.NoError(t, err)
+	require.NotContains(t, e.store.reqs, rid)
+	require.Empty(t, e.gds.done)
+	require.NoError(t, e.gds.ApproveRequest(ctx, e.gds.RequestID(next), true))
+	_, err = self.FinishRequest(ctx, appID, next) // a certificate that UnregisterApplication revokes
 	require.NoError(t, err)
 
 	failOn(e.store, "PutIssuer")

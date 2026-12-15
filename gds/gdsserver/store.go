@@ -100,6 +100,11 @@ type IssuedCertificate struct {
 	// for a certificate an earlier version issued, which did not record it,
 	// authorizes no request of Config.AutoApprove.
 	Approval Approval
+	// RequestID is the RequestId of the request it was issued for (empty
+	// for one an earlier version issued). A request whose application has
+	// it is completed: the GDS deletes it from the Store again when that
+	// failed after the application was stored.
+	RequestID string `json:",omitempty"`
 }
 
 // Approval tells how a certificate request was approved, and so whether the

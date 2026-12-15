@@ -24,6 +24,13 @@ var Register func(srv any, objectID, methodID *ua.NodeID, h Handler)
 // audit events. The package server sets it.
 var RegisterFile func(file any, objectID, methodID *ua.NodeID, name string, h Handler)
 
+// Outside calls f without the lock of the requests that ctx, the context of
+// a handler of Register, holds: the requests of the other sessions are
+// handled meanwhile, and the lock is taken again when f returns. f gets a
+// context without the lock. Without one, f is just called. The package
+// server sets it.
+var Outside func(ctx context.Context, f func(ctx context.Context))
+
 // RegisterAudited is Register of server.RegisterAuditedMethod. The package
 // server sets it.
 var RegisterAudited func(srv any, objectID, methodID *ua.NodeID, h Handler, redact func(args []*ua.Variant) []*ua.Variant)

@@ -32,6 +32,7 @@ const (
 	DefaultCertificateLifetime = 365 * 24 * time.Hour
 	DefaultCRLLifetime         = 30 * 24 * time.Hour
 	DefaultRequestLifetime     = 24 * time.Hour
+	DefaultStoreWait           = 10 * time.Second
 	DefaultMaxRequests         = 8
 	DefaultMaxApplications     = 10_000
 	DefaultMaxCertificates     = 64
@@ -122,6 +123,12 @@ type Config struct {
 	// complete is kept (default 24 h).
 	RequestLifetime time.Duration
 
+	// StoreWait is how long a change waits for another one that writes the
+	// Store, which is called without a lock of the GDS (default 10 s,
+	// DefaultStoreWait). After it the change fails with Bad_ServerTooBusy
+	// ([ErrStoreBusy] from ApproveRequest) and changes nothing.
+	StoreWait time.Duration
+
 	// MaxRequests bounds the open requests of one application (default
 	// 8), MaxApplications the registered applications (default 10000).
 	MaxRequests     int
@@ -176,11 +183,18 @@ type GDS struct {
 	legacy  map[string]string // ID → normal form of an ApplicationURI that is not
 	reqs    map[string]*Request
 	issuing map[string]bool // requests FinishRequest is issuing
+	// done are the requests FinishRequest completed whose deletion from the
+	// Store failed: pruneRequestsLocked deletes them again.
+	done map[string]bool
+	// gate is held by a change of the state, which writes the Store
+	// without mu (lockChange, unlocked).
+	gate    chan struct{}
 	cas     map[string]*ca
 	meta    *Meta
 	closed  bool           // Close was called
 	calls   sync.WaitGroup // the method calls in progress
 	entered func()         // runs in a method call that begins, for the tests
+	issued  func()         // runs when FinishRequest issued, before its change, for the tests
 }
 
 // group is a certificate group of the Directory (Part 12 §7.8.3).
@@ -229,6 +243,8 @@ func Attach(srv *server.Server, cfg Config) (*GDS, error) {
 		legacy:  map[string]string{},
 		reqs:    map[string]*Request{},
 		issuing: map[string]bool{},
+		done:    map[string]bool{},
+		gate:    make(chan struct{}, 1),
 		cas:     map[string]*ca{},
 
 		queryWork: maxQueryWork,
@@ -298,6 +314,9 @@ func (g *GDS) setDefaults() {
 	if c.RequestLifetime <= 0 {
 		c.RequestLifetime = DefaultRequestLifetime
 	}
+	if c.StoreWait <= 0 {
+		c.StoreWait = DefaultStoreWait
+	}
 	if c.MaxRequests <= 0 {
 		c.MaxRequests = DefaultMaxRequests
 	}
@@ -341,6 +360,12 @@ func (g *GDS) load(ctx context.Context) error {
 			// the request, which an earlier version did not record.
 			g.log.Warn("gds: a certificate request of an earlier version records no client certificate: FinishRequest refuses it",
 				"application_id", r.ApplicationID, "request_id", r.ID)
+		}
+		if g.completed(r) {
+			// FinishRequest issued its certificate, and the deletion of
+			// the request failed: it is deleted again.
+			g.done[r.ID] = true
+			continue
 		}
 		g.reqs[r.ID] = r
 	}
@@ -633,7 +658,7 @@ func (g *GDS) TrustList() *ua.TrustListDataType { return g.trustList() }
 func (g *GDS) trustList() *ua.TrustListDataType {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.refreshCRLsLocked()
+	g.refreshCRLsLocked(context.Background())
 	return g.trustListLocked()
 }
 
@@ -645,7 +670,7 @@ func (g *GDS) trustListLocked() *ua.TrustListDataType {
 func (g *GDS) trustListOf(gr *group) *ua.TrustListDataType {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.refreshCRLsLocked()
+	g.refreshCRLsLocked(context.Background())
 	return g.groupTrustListLocked(gr)
 }
 
@@ -676,19 +701,31 @@ func (g *GDS) groupTrustListLocked(gr *group) *ua.TrustListDataType {
 
 // refreshCRLsLocked renews the CRLs that are due: with less than half of
 // CRLLifetime left, for example.
-func (g *GDS) refreshCRLsLocked() {
+func (g *GDS) refreshCRLsLocked(ctx context.Context) {
 	if g.closed {
 		return
 	}
 	now := g.now()
 	changed := false
+	// The renewal is a change (lockChange): it is left for a later call
+	// while another change holds the gate.
+	held := false
+	defer func() {
+		if held {
+			<-g.gate
+		}
+	}()
 	for _, name := range g.caNamesLocked() {
 		c := g.cas[name]
 		due, scheduled := c.due(now, g.cfg.CRLLifetime)
 		if !due {
 			continue
 		}
-		if err := g.newCRLLocked(context.Background(), c, scheduled); err != nil {
+		if !held && !g.tryGateLocked() {
+			return
+		}
+		held = true
+		if err := g.newCRLLocked(ctx, c, scheduled); err != nil {
 			g.log.Warn("gds: renewing the CRL failed", "issuer", name, "error", err)
 			continue
 		}
@@ -709,7 +746,7 @@ func (g *GDS) newCRLLocked(ctx context.Context, c *ca, scheduled bool, add ...*R
 	err := c.makeCRL(now, g.cfg.CRLLifetime, scheduled)
 	if err == nil {
 		c.forget(now.Add(-g.cfg.RevocationRetention), maxHistory)
-		err = g.store.PutIssuer(ctx, c.rec)
+		err = g.unlocked(ctx, func(ctx context.Context) error { return g.store.PutIssuer(ctx, c.rec) })
 	}
 	if err != nil {
 		c.rec, c.crl = oldRec, oldCRL
@@ -722,8 +759,10 @@ func (g *GDS) newCRLLocked(ctx context.Context, c *ca, scheduled bool, add ...*R
 // updateTrustList is the Update of the TrustList object of a group: the
 // certificates and CRLs besides those of the CAs are kept in the Meta.
 func (g *GDS) updateTrustList(ctx context.Context, gr *group, tl *ua.TrustListDataType) ua.StatusCode {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+		return sc
+	}
+	defer g.unlockChange()
 	if g.closed {
 		return ua.StatusBadShutdown
 	}
@@ -757,7 +796,7 @@ func (g *GDS) updateTrustList(ctx context.Context, gr *group, tl *ua.TrustListDa
 		}
 		meta.GroupTrustLists[gr.key] = extra
 	}
-	if err := g.store.PutMeta(ctx, meta); err != nil {
+	if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.PutMeta(ctx, meta) }); err != nil {
 		g.log.Warn("gds: storing the trust list failed", "error", err)
 		return ua.StatusBadInternalError
 	}

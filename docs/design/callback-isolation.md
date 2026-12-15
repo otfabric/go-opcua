@@ -448,15 +448,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 897 |
-| Under an internal lock (static or dispatch path) | 214 |
+| Application execution points | 898 |
+| Under an internal lock (static or dispatch path) | 204 |
 | On an essential worker (static or dispatch path) | 283 |
-| Violating R1 | 181 |
-| Violating R2 | 351 |
-| R1? (lock only on a function-value path, or reach possible; review) | 344 |
+| Violating R1 | 171 |
+| Violating R2 | 341 |
+| R1? (lock only on a function-value path, or reach possible; review) | 355 |
 | R2? (reach possible; review) | 50 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 102 |
-| Category hand classified (kinds.go) | 897 |
+| Category hand classified (kinds.go) | 898 |
 
 ### By category
 
@@ -467,7 +467,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | data provider | 417 | 116 | 172 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 6 | 19 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 6 | 15 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
-| persistence | 64 | 20 | 21 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
+| persistence | 65 | 10 | 11 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 219 | 21 | 91 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
@@ -480,12 +480,12 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | move out of lock; isolated execution with deadline | 124 |
 | move out of lock; observational lane | 6 |
 | move out of lock; post-commit dispatch | 6 |
-| move out of lock; staged persistence | 20 |
+| move out of lock; staged persistence | 10 |
 | move out of lock; transport deadlines | 31 |
 | none (construction time) | 1 |
 | observational lane | 30 |
 | post-commit dispatch | 40 |
-| staged persistence | 44 |
+| staged persistence | 55 |
 | transport deadlines | 188 |
 
 ### By workstream
@@ -494,9 +494,9 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
-| 4 | 313 | 45 | 72 |
+| 4 | 313 | 43 | 70 |
 | 5 | 134 | 7 | 64 |
-| 6 | 104 | 39 | 47 |
+| 6 | 105 | 31 | 39 |
 | 7 | 314 | 84 | 160 |
 
 <!-- END generated -->
@@ -1700,6 +1700,20 @@ and `SetPubSubComponentOwner`, set up before the server serves, which return
 no error. A note of the Security Key Service's Methods and the release of a
 hold that find the transaction busy for longer than `WithStoreWait` are made
 in the background.
+
+v1.91.0 (WS6b, GDS) calls the GDS `Store` without `GDS.mu` and without the
+lock of the requests (`serviceMu`, through `modulemethod.Outside`): a gate
+(`gds/gdsserver/gate.go`) is the fence of the state, held by every change
+from its checks to its last write, and a change waits for it at most
+`Config.StoreWait` (`ErrStoreBusy`, Bad_ServerTooBusy), outside `serviceMu`
+too. Reads take only `GDS.mu`; a CRL renewal that a read makes in passing
+takes the gate only when it is free, and is left for a later call otherwise.
+The two writes of FinishRequest are one prepared change reconciled: the
+application with the issued certificate, which records its RequestID, is the
+commit; the deletion of the request that follows is made again by the next
+change of the requests when it fails, and a restart that finds a request
+whose application has its certificate treats it as completed and deletes it.
+FinishRequest therefore succeeds once the certificate is durable.
 
 Decision Q10: UAFX is in scope in full. No confirmed violation is deferred
 while the release claims policy 1.8.

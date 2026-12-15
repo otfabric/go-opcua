@@ -204,13 +204,13 @@ func (a *Application) assignRecordIDs(meta *Meta) {
 // them the state.
 func (g *GDS) putApplicationLocked(ctx context.Context, app *Application, meta *Meta) ua.StatusCode {
 	if meta != nil {
-		if err := g.store.PutMeta(ctx, meta); err != nil {
+		if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.PutMeta(ctx, meta) }); err != nil {
 			g.log.Warn("gds: storing the counters failed", "error", err)
 			return ua.StatusBadInternalError
 		}
 		g.meta = meta
 	}
-	if err := g.store.PutApplication(ctx, app); err != nil {
+	if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.PutApplication(ctx, app) }); err != nil {
 		g.log.Warn("gds: storing the application failed", "error", err)
 		return ua.StatusBadInternalError
 	}
@@ -268,8 +268,10 @@ func (g *GDS) registerApplication(ctx context.Context, c *caller, args []*ua.Var
 	if sc := methodargs.OutOfRange(ctx, sc, gdsmethod.DirectoryTypeRegisterApplication, "Application"); sc != ua.StatusOK {
 		return nil, sc
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer g.unlockChange()
 	if len(g.findLocked(rec.ApplicationURI)) > 0 {
 		return nil, ua.StatusBadEntryExists
 	}
@@ -305,8 +307,10 @@ func (g *GDS) updateApplication(ctx context.Context, c *caller, args []*ua.Varia
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer g.unlockChange()
 	admin := g.isDiscoveryAdmin(c)
 	old, sc := g.authorizeAppLocked(c, g.guidOf(rec.ApplicationID), admin)
 	if sc != ua.StatusOK {
@@ -356,8 +360,10 @@ func (g *GDS) unregisterApplication(ctx context.Context, c *caller, args []*ua.V
 	if sc := methodargs.Unpack(ctx, gdsmethod.DirectoryTypeUnregisterApplication, args, &in); sc != ua.StatusOK {
 		return nil, sc
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer g.unlockChange()
 	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isDiscoveryAdmin(c))
 	if sc != ua.StatusOK {
 		return nil, sc
@@ -368,7 +374,7 @@ func (g *GDS) unregisterApplication(ctx context.Context, c *caller, args []*ua.V
 	if sc := g.dropRequestsLocked(ctx, app.ID); sc != ua.StatusOK {
 		return nil, sc
 	}
-	if err := g.store.DeleteApplication(ctx, app.ID); err != nil {
+	if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.DeleteApplication(ctx, app.ID) }); err != nil {
 		g.log.Warn("gds: deleting the application failed", "error", err)
 		return nil, ua.StatusBadInternalError
 	}
@@ -383,7 +389,7 @@ func (g *GDS) dropRequestsLocked(ctx context.Context, appID string) ua.StatusCod
 		if r.ApplicationID != appID {
 			continue
 		}
-		if err := g.store.DeleteRequest(ctx, rid); err != nil {
+		if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.DeleteRequest(ctx, rid) }); err != nil {
 			g.log.Warn("gds: deleting a request failed", "error", err)
 			return ua.StatusBadInternalError
 		}

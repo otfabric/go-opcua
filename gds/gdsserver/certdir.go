@@ -81,11 +81,18 @@ func (g *GDS) pruneRequestsLocked(ctx context.Context) {
 		if g.issuing[id] || !r.Created.Before(limit) {
 			continue
 		}
-		if err := g.store.DeleteRequest(ctx, id); err != nil {
+		if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.DeleteRequest(ctx, id) }); err != nil {
 			g.log.Warn("gds: deleting an expired request failed", "error", err)
 			continue
 		}
 		delete(g.reqs, id)
+	}
+	for id := range g.done {
+		if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.DeleteRequest(ctx, id) }); err != nil {
+			g.log.Warn("gds: deleting a completed request failed", "error", err)
+			continue
+		}
+		delete(g.done, id)
 	}
 }
 
@@ -119,7 +126,7 @@ func (g *GDS) addRequestLocked(ctx context.Context, c *caller, app *Application,
 	if g.cfg.AutoApprove && g.authorizedLocked(app, req) {
 		req.State, req.Approval = RequestApproved, ApprovalRenewal
 	}
-	if err := g.store.PutRequest(ctx, req); err != nil {
+	if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.PutRequest(ctx, req) }); err != nil {
 		g.log.Warn("gds: storing the request failed", "error", err)
 		return nil, ua.StatusBadInternalError
 	}
@@ -201,8 +208,10 @@ func (g *GDS) startSigningRequest(ctx context.Context, c *caller, args []*ua.Var
 		return nil, sc
 	}
 	der := in.CertificateRequest
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer g.unlockChange()
 	gr, ct, sc := g.target(ctx, c, gdsmethod.CertificateDirectoryTypeStartSigningRequest, in.CertificateGroupID, in.CertificateTypeID)
 	if sc != ua.StatusOK {
 		return nil, sc
@@ -287,8 +296,10 @@ func (g *GDS) startNewKeyPairRequest(ctx context.Context, c *caller, args []*ua.
 		return nil, sc
 	}
 	subject, domains, format, password := in.SubjectName, in.DomainNames, in.PrivateKeyFormat, in.PrivateKeyPassword
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer g.unlockChange()
 	gr, ct, sc := g.target(ctx, c, gdsmethod.CertificateDirectoryTypeStartNewKeyPairRequest, in.CertificateGroupID, in.CertificateTypeID)
 	if sc != ua.StatusOK {
 		return nil, sc
@@ -388,17 +399,24 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 	defer func() {
 		if !locked {
 			g.mu.Lock()
+			defer g.mu.Unlock()
+		} else {
+			defer g.unlockChange()
 		}
 		delete(g.issuing, rid)
-		g.mu.Unlock()
 	}()
 	certDER, keyPEM, issuer, sc := g.issue(req)
-
-	g.mu.Lock()
-	locked = true
 	if sc != ua.StatusOK {
 		return nil, sc
 	}
+	if g.issued != nil {
+		g.issued()
+	}
+
+	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+		return nil, sc
+	}
+	locked = true
 	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
 	if sc != ua.StatusOK {
 		// Unregistered meanwhile, or the certificate of the caller was revoked.
@@ -410,15 +428,18 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 	}
 	app = cloneApplication(app)
 	app.Certificates = append(g.unexpiredLocked(app), &IssuedCertificate{CertificateType: req.CertificateType, Certificate: certDER,
-		CertificateGroup: req.CertificateGroup, Approval: req.Approval})
+		CertificateGroup: req.CertificateGroup, Approval: req.Approval, RequestID: rid})
+	// The application with the certificate is the commit: the request is
+	// completed with it (IssuedCertificate.RequestID). A deletion of the
+	// request that fails is made again later (done), also after a restart.
 	if sc := g.putApplicationLocked(ctx, app, nil); sc != ua.StatusOK {
 		return nil, sc
 	}
-	if err := g.store.DeleteRequest(ctx, rid); err != nil {
-		g.log.Warn("gds: deleting the completed request failed", "error", err)
-		return nil, ua.StatusBadInternalError
-	}
 	delete(g.reqs, rid)
+	if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.DeleteRequest(ctx, rid) }); err != nil {
+		g.log.Warn("gds: deleting the completed request failed; it is deleted again later", "error", err)
+		g.done[rid] = true
+	}
 	g.log.Info("gds: certificate issued", "application_uri", app.Record.ApplicationURI, "request_id", rid)
 	out := gdsmethod.CertificateDirectoryTypeFinishRequestOutput{
 		Certificate:        certDER,
@@ -434,8 +455,10 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 // defer: the checks call Config.SelfAdmin, which may panic or end the
 // goroutine.
 func (g *GDS) startIssuing(ctx context.Context, c *caller, appID *ua.NodeID, rid string) (*Request, ua.StatusCode) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer g.unlockChange()
 	app, sc := g.authorizeAppLocked(c, g.guidOf(appID), g.isCAAdmin(c))
 	if sc != ua.StatusOK {
 		return nil, sc
@@ -629,8 +652,10 @@ func (g *GDS) revokeCertificate(ctx context.Context, c *caller, args []*ua.Varia
 	if !g.isCAAdmin(c) {
 		return nil, ua.StatusBadUserAccessDenied
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+		return nil, sc
+	}
+	defer g.unlockChange()
 	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), true)
 	if sc != ua.StatusOK {
 		return nil, sc
@@ -829,7 +854,7 @@ func (g *GDS) checkRevocationStatus(ctx context.Context, c *caller, args []*ua.V
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.refreshCRLsLocked()
+	g.refreshCRLsLocked(ctx)
 	for _, name := range g.caNamesLocked() {
 		ca := g.cas[name]
 		if !ca.issues(cert) {
@@ -932,8 +957,10 @@ var ErrUnknownRequest = errors.New("gdsserver: unknown certificate request")
 // approved authorizes Config.AutoApprove to approve its renewals
 // (ApprovalAdministrator).
 func (g *GDS) ApproveRequest(ctx context.Context, requestID string, approve bool) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+		return ErrStoreBusy
+	}
+	defer g.unlockChange()
 	if g.closed {
 		return ErrClosed
 	}
@@ -954,7 +981,7 @@ func (g *GDS) ApproveRequest(ctx context.Context, requestID string, approve bool
 			r.ApplicationURI, r.ApplicationName = app.Record.ApplicationURI, firstName(app.Record)
 		}
 	}
-	if err := g.store.PutRequest(ctx, r); err != nil {
+	if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.PutRequest(ctx, r) }); err != nil {
 		return err
 	}
 	g.reqs[r.ID] = r
