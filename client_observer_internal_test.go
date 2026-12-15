@@ -90,14 +90,10 @@ func TestObserver(t *testing.T) {
 	require.Equal(t, 1, servers)
 	mu.Unlock()
 
-	// Without a handler nothing is queued; after close every event is
-	// dropped.
+	// Without a handler nothing is queued.
 	c.recoveryFunc = nil
 	c.obs.push(observerEvent{recovery: &SubscriptionRecoveryEvent{}})
 	require.Equal(t, uint64(1), c.obs.dropped.Load())
-	c.obs.close()
-	c.obs.push(state(Closed))
-	require.Equal(t, uint64(2), c.obs.dropped.Load())
 	var nilObs *observer
 	nilObs.push(state(Closed))
 	nilObs.drain(context.Background())

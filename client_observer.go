@@ -40,7 +40,6 @@ type observer struct {
 	mu      sync.Mutex
 	q       []observerEvent
 	running bool // a goroutine delivers the queue
-	closed  bool // no goroutine is started any more
 	idle    chan struct{}
 
 	// goroutine is the id of the goroutine that delivers the queue, 0
@@ -77,11 +76,6 @@ func (o *observer) push(ev observerEvent) {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.closed {
-		o.dropped.Add(1)
-		stats.Client().Add("ObserverEventsDropped", 1)
-		return
-	}
 	if len(o.q) >= maxObserverEvents {
 		if last := len(o.q) - 1; ev.state != nil && o.q[last].state != nil {
 			o.q[last] = ev
@@ -152,17 +146,6 @@ func (o *observer) deliver(ev observerEvent) {
 	default:
 		c.callServerStateFunc(*ev.server)
 	}
-}
-
-// close drops every event pushed from now on. The queued ones are still
-// delivered.
-func (o *observer) close() {
-	if o == nil {
-		return
-	}
-	o.mu.Lock()
-	o.closed = true
-	o.mu.Unlock()
 }
 
 // observerWait bounds the wait of Connect and Close for the handlers, a
