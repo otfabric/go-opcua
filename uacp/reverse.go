@@ -682,9 +682,11 @@ func (l *ReverseListener) claim(p *reverseConn) bool {
 // ReverseHello message was exchanged. Most callers want Dialer.AcceptReverse
 // instead, which also performs the HEL/ACK handshake.
 //
-// match runs on the caller's goroutine, without a lock of the listener; when
-// several callers want the same connection, the first to look at it takes
-// it.
+// match runs on the caller's goroutine, without a lock of the listener. It
+// may be called more than once for a connection, and by several callers at
+// a time; when several callers want the same connection, the first to look
+// at it takes it. Until then the connection is pending: it counts against
+// MaxPending, and a later connection of the same server replaces it.
 func (l *ReverseListener) Accept(ctx context.Context, match func(*ReverseHello) error) (*net.TCPConn, *ReverseHello, error) {
 	return l.AcceptSince(ctx, match, l.Rejected())
 }

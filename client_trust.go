@@ -651,7 +651,9 @@ func (c *Client) useRefetched(eps []*ua.EndpointDescription) {
 // application the client knows, by its configuration or by a connection that
 // was authenticated, and for the host of the endpoint, and to pass the
 // validation of every connection. A certificate that is only not trusted is
-// left to the handler the connection asks (OnUntrustedCertificate).
+// left to the handler the connection asks (OnUntrustedCertificate). It
+// holds no lock while it validates: a trust list set meanwhile has it check
+// again (withTrustList).
 func (c *Client) checkCandidate(der []byte) error {
 	if c.cfg.certValidator.applicationURI() == "" {
 		return fmt.Errorf("the ApplicationUri of the server is unknown, see SecurityFromEndpoint: %w", ua.StatusBadCertificateURIInvalid)

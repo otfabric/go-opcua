@@ -70,12 +70,24 @@ func NewLane[T any](items int, bytes int64, deliver func(T)) *Lane[T] {
 // and counts a drop, when v does not fit or the Lane is closed. A nil Lane
 // drops nothing and delivers nothing.
 func (l *Lane[T]) Push(v T, size int64) bool {
+	return l.push(v, size, true)
+}
+
+// Offer is Push without counting a value that does not fit: for a value the
+// caller tries again, such as a marker.
+func (l *Lane[T]) Offer(v T, size int64) bool {
+	return l.push(v, size, false)
+}
+
+func (l *Lane[T]) push(v T, size int64, count bool) bool {
 	if l == nil {
 		return false
 	}
 	l.mu.Lock()
 	if l.closed || len(l.q) >= l.maxItems || (l.maxBytes > 0 && l.bytes+size > l.maxBytes) {
-		l.dropped++
+		if count {
+			l.dropped++
+		}
 		l.mu.Unlock()
 		return false
 	}

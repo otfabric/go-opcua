@@ -103,23 +103,30 @@
   looks the namespace index up; concurrent first calls each look it up.
 - uasc: a request waits for a token renewal in progress only as long as
   its context allows (before: until the renewal ended). The RequestHeader
-  of a request is set before any lock of the channel is taken.
+  of a request is set before any lock of the channel is taken; its
+  Timestamp is taken again when the request no longer waits.
 - uasc: a custom `crypto.Signer` of the application instance key (one
   that is not a key of the standard library or of the library's Ed448, an
-  HSM for example; the ECC policies only) signs the OpenSecureChannel
+  HSM for example; the RSA policies need an `*rsa.PrivateKey`, as before)
+  signs the OpenSecureChannel
   messages on a goroutine of its own, one call at a time per channel,
   waited for at most the RequestTimeout (10 s without one). A panic or
   `runtime.Goexit` of the signer fails the opening, a signer that does not
   return fails it with Bad_Timeout and the next opening with
   Bad_ResourceUnavailable until it returns, and a signature that the
   certificate does not verify fails it too. The errors of a signature now
-  wrap their cause besides Bad_SecurityChecksFailed.
+  wrap their cause besides Bad_SecurityChecksFailed: test them with
+  `errors.Is`, which also matches the cause (Bad_Timeout of a signer that
+  does not return).
 - uafx: the Observers of an `fxcm.Manager` (`Options.Observer` and
   `AddObserver`) are called on one goroutine of the Manager, in the order
   of the Events, with no lock of the Manager held (before: on the
   goroutine that reported the Event, under the Manager's locks). The
   Events wait in a queue of 256; one that does not fit is dropped,
-  counted (`Manager.ObserverStats`) and logged. A `runtime.Goexit` of an
+  counted (`Manager.ObserverStats`) and logged: a slow Observer makes all
+  of them lose it, and `fxserver.ConnectionManager` then synchronizes its
+  sets again (the events of the transitions dropped are not reported).
+  `Close` called by an Observer does not wait for it. A `runtime.Goexit` of an
   Observer no longer ends a goroutine of the Manager. New:
   `Manager.FlushObservers` waits until the Events reported so far are
   delivered; `fxserver.ConnectionManager` calls it before it applies
@@ -129,16 +136,25 @@
 - uacp: a `net.Dialer` with a `Control` or `ControlContext` function (in
   `Dialer`, `ReverseDialer` and the client's `Dialer` option) dials on a
   goroutine of its own, waited for as long as the context and the
-  dialer's `Timeout` allow; a connection that it returns after the caller
-  gave up is closed. At most 4 such dials of one `net.Dialer` run at a
-  time, those given up included: a fifth fails with
-  Bad_ResourceUnavailable. A panic or `runtime.Goexit` of the function
+  dialer's `Timeout` and `Deadline` allow (an error whose `Timeout`
+  reports true for a deadline); a connection that it returns after the
+  caller gave up is closed. While 4 dials of one `net.Dialer` that their
+  callers gave up still wait for its function, a further dial fails with
+  Bad_ResourceUnavailable; dials whose callers wait are not limited. A panic or `runtime.Goexit` of the function
   fails the dial with Bad_InternalError.
 - uacp: the match function of `ReverseListener.Accept` and `AcceptSince`
   runs on the caller's goroutine, without the lock of the listener: a
   connection that arrives is kept as pending and every waiting caller
   looks at it. When several callers want the same connection, the first
-  to look takes it, not the first to have started waiting.
+  to look takes it, not the first to have started waiting. The function
+  may be called more than once for a connection, and by several callers
+  at a time. A connection a caller wants waits as pending until it takes
+  it, so it counts against `MaxPending` meanwhile and a later connection
+  of the same server replaces it.
+- client: the check of a server certificate from `GetEndpoints` without
+  security no longer holds the lock of the trust list; when
+  `SetTrustList` changes it meanwhile, the certificate is checked again
+  with the new list, at most 3 times, then the connection fails.
 
 ---
 

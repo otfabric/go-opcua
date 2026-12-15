@@ -448,15 +448,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 897 |
+| Application execution points | 898 |
 | Under an internal lock (static or dispatch path) | 134 |
-| On an essential worker (static or dispatch path) | 272 |
+| On an essential worker (static or dispatch path) | 273 |
 | Violating R1 | 102 |
-| Violating R2 | 313 |
-| R1? (lock only on a function-value path, or reach possible; review) | 415 |
+| Violating R2 | 314 |
+| R1? (lock only on a function-value path, or reach possible; review) | 416 |
 | R2? (reach possible; review) | 48 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 897 |
+| Category hand classified (kinds.go) | 898 |
 
 ### By category
 
@@ -464,7 +464,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 1 | 25 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 417 | 85 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 418 | 85 | 168 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 46 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 1 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -477,7 +477,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|
 |  | 1 |
 | isolated decision + revalidation | 103 |
-| isolated execution with deadline | 324 |
+| isolated execution with deadline | 325 |
 | move out of lock; isolated decision + revalidation | 11 |
 | move out of lock; isolated execution with deadline | 93 |
 | move out of lock; observational lane | 1 |
@@ -498,7 +498,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 4 | 313 | 21 | 56 |
 | 5 | 134 | 6 | 64 |
 | 6 | 105 | 25 | 36 |
-| 7 | 313 | 44 | 149 |
+| 7 | 314 | 44 | 150 |
 
 <!-- END generated -->
 
@@ -1969,15 +1969,20 @@ subscription on the server instead of blocking the client.
   renewal still signs while it holds `openingMu` and the channel-instance
   lock; no other goroutine waits for those as a mutex: the requests stop
   at `sendGate`, now a gate whose waits end with the request's context,
-  and the RequestHeader is set before any lock (`prepareRequest`). The
-  A `net.Dialer` with a `Control` function dials as §4.1 says for a
-  custom dialer (`uacp.dialTCP`: admission of 4 per `net.Dialer`, the
-  late connection closed by the goroutine of the dial). The
+  and the RequestHeader is set before any lock (`prepareRequest`), its
+  Timestamp taken again when the request no longer waits. A `net.Dialer`
+  with a `Control` function dials as §4.1 says for a custom dialer
+  (`uacp.dialTCP`, the late connection closed by the goroutine of the
+  dial). Deviation from §4.1: the admission of 4 per `net.Dialer` counts
+  the dials whose callers gave up, not all of them, because a dial whose
+  caller waits is bounded by that caller, and a fast `Control` function
+  (`SO_BINDTODEVICE`, `SO_MARK`) shared by many concurrent dials is the
+  common case; the goroutines left behind stay bounded. The
   `match` of `uacp.ReverseListener.Accept` runs on the caller's goroutine
   without the listener's lock. `checkCandidate` validates without
   `trustMu`. The Observers of `fxcm` run on a lane of the Manager (one
-  goroutine, in order, 256 Events, the overflow dropped and counted),
-  never under its locks; `FlushObservers` gives `fxserver` the
+  goroutine, in order, 256 Events, the overflow dropped and counted, after
+  which `fxserver` synchronizes its sets again), never under its locks; `FlushObservers` gives `fxserver` the
   reflection of a change before its Method returns.
 
   The other R1 sites of the WS7 files reach no application code, the

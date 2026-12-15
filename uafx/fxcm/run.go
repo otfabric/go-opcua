@@ -214,7 +214,8 @@ type ConnectionStateChange struct {
 // on one goroutine of the Manager, in the order of the Events, with no lock
 // of the Manager held; the Events wait in a queue of observerQueue, and one
 // that does not fit is dropped and counted (ObserverStats). A slow Observer
-// delays only the others. A panic of Observe is recovered and logged at
+// delays the others, and makes all of them lose the Events that do not fit
+// (a ConnectionManager of fxserver then synchronizes its sets again). A panic of Observe is recovered and logged at
 // Error level with the type of its value: it changes nothing the Manager
 // does, and the other Observers get the Event. Close delivers the queued
 // Events, waiting at most the CallTimeout.
@@ -227,6 +228,13 @@ type ObserverFunc func(Event)
 
 // Observe implements Observer.
 func (f ObserverFunc) Observe(e Event) { f(e) }
+
+// canceled is a context that is done.
+var canceled = func() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}()
 
 // observerQueue is the number of Events that wait for the Observers.
 const observerQueue = 256
@@ -274,8 +282,11 @@ type ObserverStats struct {
 
 // ObserverStats returns the counters of the queue of the Observers.
 func (m *Manager) ObserverStats() ObserverStats {
+	// The lane counts a marker once delivered, after flushes counted it:
+	// read the lane first, and never go below zero in between.
 	st := m.obs.lane.Stats()
-	return ObserverStats{Delivered: st.Delivered - m.obs.flushes.Load(), Dropped: st.Dropped}
+	delivered := st.Delivered - min(st.Delivered, m.obs.flushes.Load())
+	return ObserverStats{Delivered: delivered, Dropped: st.Dropped}
 }
 
 func (m *Manager) observe(e Event) {
@@ -305,7 +316,7 @@ func (m *Manager) FlushObservers(ctx context.Context) error {
 		return nil
 	}
 	done := make(chan struct{})
-	for !m.obs.lane.Push(Event{flush: done}, 0) {
+	for !m.obs.lane.Offer(Event{flush: done}, 0) {
 		if m.obs.closed.Load() {
 			return nil
 		}
@@ -317,7 +328,6 @@ func (m *Manager) FlushObservers(ctx context.Context) error {
 		case <-t.C:
 		}
 	}
-	m.obs.flushes.Add(1)
 	select {
 	case <-done:
 		return nil
@@ -330,6 +340,7 @@ func (m *Manager) FlushObservers(ctx context.Context) error {
 func (m *Manager) deliverEvent(e Event) {
 	m.obs.laneID.Store(goid.ID())
 	if e.flush != nil {
+		m.obs.flushes.Add(1)
 		close(e.flush)
 		return
 	}
@@ -369,6 +380,11 @@ func (m *Manager) callAdded(o Observer, e Event) {
 // CallTimeout.
 func (m *Manager) closeObservers() {
 	m.obs.closed.Store(true)
+	if goid.ID() == m.obs.laneID.Load() {
+		// Close of an Observer: the lane delivers the rest when it returns.
+		_ = m.obs.lane.Close(canceled)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), m.opts.CallTimeout)
 	defer cancel()
 	if err := m.obs.lane.Close(ctx); err != nil {

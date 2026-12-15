@@ -39,6 +39,9 @@ func customSigner(key crypto.PrivateKey) bool {
 // wait for it. Its panic and runtime.Goexit are contained, and its
 // signature is verified with the public key of the certificate before it
 // is used.
+//
+// signAndEncrypt signs nothing with MessageSecurityModeNone, so a custom key
+// configured with the None policy never comes here.
 func (s *SecureChannel) signAsymmetric(algo *uapolicy.EncryptionAlgorithm, data []byte) ([]byte, error) {
 	if !customSigner(s.cfg.localKey()) {
 		return algo.Signature(data)
@@ -52,13 +55,14 @@ func (s *SecureChannel) signAsymmetric(algo *uapolicy.EncryptionAlgorithm, data 
 	}
 	done := make(chan result, 1)
 	go func() {
-		defer s.signing.Store(false)
 		r := result{err: fmt.Errorf("sechan: the signer exited its goroutine: %w", errors.ErrInvalidSecurityConfig)}
 		defer func() {
 			if v := recover(); v != nil {
 				s.log.Error("the signer of the channel panicked", "channel_id", s.c.ID(), "panic_type", fmt.Sprintf("%T", v))
 				r = result{err: fmt.Errorf("sechan: the signer panicked (%T): %w", v, errors.ErrInvalidSecurityConfig)}
 			}
+			// Free before the result is seen: the next chunk signs at once.
+			s.signing.Store(false)
 			done <- r
 		}()
 		sig, err := algo.Signature(data)

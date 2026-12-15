@@ -171,6 +171,9 @@ type ConnectionManager struct {
 	amu   sync.Mutex
 	qmu   sync.Mutex
 	queue []fxcm.Event
+	// dropped is the count of Events the Manager dropped for its Observers
+	// that drain saw last, guarded by amu: a drop resyncs every set.
+	dropped uint64
 	// reported are the endpoints whose close failed in a call of a run in
 	// progress (followEvent), guarded by amu.
 	reported map[closeKey]bool
@@ -693,6 +696,28 @@ func (c *ConnectionManager) drain() {
 	for _, e := range q {
 		c.apply(e)
 	}
+	if d := c.m.ObserverStats().Dropped; d != c.dropped {
+		c.dropped = d
+		c.resync()
+	}
+}
+
+// resync shows every set as the Manager has it now, after the Manager
+// dropped Events for its Observers: the states and the counters are right
+// again; the events of the transitions dropped are not reported.
+func (c *ConnectionManager) resync() {
+	c.log.Warn("fxserver: the Manager dropped events for its Observers; the sets are synchronized again")
+	c.mu.Lock()
+	keys := c.m.Keys()
+	for _, s := range c.sets {
+		keys = append(keys, s.key)
+	}
+	for _, k := range keys {
+		c.syncSetLocked(k)
+	}
+	c.mu.Unlock()
+	c.refreshAggregated()
+	c.refreshCounters()
 }
 
 // Flush applies the events the Manager reported so far to the address

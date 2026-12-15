@@ -137,3 +137,41 @@ func (c closeNotify) Close() error {
 	close(c.closed)
 	return c.Conn.Close()
 }
+
+// Dials whose Control function returns are not limited; a dial given up for
+// the dialer's Deadline is a timeout; the count of a net.Dialer goes away
+// when its abandoned dials end.
+func TestDialControlConcurrentAndDeadline(t *testing.T) {
+	addr := controlListener(t)
+	fast := &net.Dialer{Control: func(string, string, syscall.RawConn) error { return nil }}
+	errs := make(chan error, 10)
+	for range 10 {
+		go func() {
+			c, err := dialTCP(context.Background(), fast, addr)
+			if err == nil {
+				_ = c.Close()
+			}
+			errs <- err
+		}()
+	}
+	for range 10 {
+		require.NoError(t, <-errs)
+	}
+
+	release := make(chan struct{})
+	slow := &net.Dialer{Deadline: time.Now().Add(20 * time.Millisecond), Control: func(string, string, syscall.RawConn) error {
+		<-release
+		return nil
+	}}
+	_, err := dialTCP(context.Background(), slow, addr)
+	var nerr net.Error
+	require.ErrorAs(t, err, &nerr)
+	require.True(t, nerr.Timeout())
+	require.Contains(t, err.Error(), "deadline exceeded")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	close(release)
+	require.Eventually(t, func() bool {
+		_, ok := controlDials.Load(slow)
+		return !ok
+	}, 5*time.Second, time.Millisecond)
+}

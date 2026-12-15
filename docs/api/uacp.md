@@ -868,7 +868,7 @@ Accept returns a reverse connection whose ReverseHello message satisfies match, 
 
 The returned connection is a plain TCP connection on which nothing but the ReverseHello message was exchanged. Most callers want Dialer.AcceptReverse instead, which also performs the HEL/ACK handshake.
 
-match runs on the caller's goroutine, without a lock of the listener; when several callers want the same connection, the first to look at it takes it.
+match runs on the caller's goroutine, without a lock of the listener. It may be called more than once for a connection, and by several callers at a time; when several callers want the same connection, the first to look at it takes it. Until then the connection is pending: it counts against MaxPending, and a later connection of the same server replaces it.
 
 #### func (ReverseListener) AcceptSince
 

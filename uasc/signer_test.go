@@ -113,9 +113,13 @@ func TestCustomSignerDefaultLimit(t *testing.T) {
 	p.client.cfg.RequestTimeout = 0
 	algo, err := uapolicy.AsymmetricKeys(covECC.uri, h, nil)
 	require.NoError(t, err)
-	sig, err := p.client.signAsymmetric(algo, []byte("chunk"))
-	require.NoError(t, err)
-	require.NotEmpty(t, sig)
+	// The chunks of one message are signed back to back: the channel is
+	// free for the next as soon as a signature is returned.
+	for range 50 {
+		sig, err := p.client.signAsymmetric(algo, []byte("chunk"))
+		require.NoError(t, err)
+		require.NotEmpty(t, sig)
+	}
 }
 
 // A custom signer's signature is checked with the certificate: one by

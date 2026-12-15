@@ -202,6 +202,9 @@ type ConnectionManager struct {
 	// while events are applied, so that a drain of a Method handler or of
 	// Flush and the one of loop apply them in the order they came.
 
+	// dropped is the count of Events the Manager dropped for its Observers
+	// that drain saw last, guarded by amu: a drop resyncs every set.
+
 	// reported are the endpoints whose close failed in a call of a run in
 	// progress (followEvent), guarded by amu.
 

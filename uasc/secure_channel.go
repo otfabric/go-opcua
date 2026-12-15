@@ -1746,6 +1746,8 @@ func (s *SecureChannel) SendRequestWithTimeout(ctx context.Context, req ua.Reque
 	if err := s.sendGate.RLock(ctx); err != nil {
 		return err
 	}
+	// The request may have waited for a renewal: it is sent now.
+	req.Header().Timestamp = s.timeNow()
 	active, err := s.getActiveChannelInstance()
 	if err != nil {
 		s.sendGate.RUnlock()

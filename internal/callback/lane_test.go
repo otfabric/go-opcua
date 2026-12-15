@@ -60,6 +60,9 @@ func TestLaneBounds(t *testing.T) {
 		if st := l.Stats(); st.Queued != 2 || st.Bytes != 10 || st.Dropped != 2 {
 			t.Fatalf("stats %+v", st)
 		}
+		if l.Offer(5, 0) || l.Stats().Dropped != 2 {
+			t.Fatalf("an Offer that does not fit is not counted: %+v", l.Stats())
+		}
 		close(gate)
 		if err := l.Close(context.Background()); err != nil {
 			t.Fatal(err)

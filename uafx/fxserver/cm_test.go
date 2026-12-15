@@ -929,3 +929,29 @@ func TestConnectionManagerFileHandles(t *testing.T) {
 	_, sc = call("Open", uint8(0x01))
 	require.Equal(t, ua.StatusOK, sc)
 }
+
+// Events the Manager dropped for a slow Observer are made up for: the next
+// drain synchronizes every set again.
+func TestConnectionManagerResyncsAfterDrop(t *testing.T) {
+	t.Parallel()
+	f := newCMFX(t, fxserver.ConnectionManagerOptions{})
+	stuck := make(chan struct{})
+	f.m.AddObserver(fxcm.ObserverFunc(func(fxcm.Event) { <-stuck }))
+	ctx := context.Background()
+	for i := range 200 {
+		cfg, err := f.m.Add(cmConf(fmt.Sprintf("Drop%d", i)))
+		require.NoError(t, err)
+		require.NoError(t, f.m.Remove(ctx, cfg.Key()))
+	}
+	_, err := f.m.Add(cmConf("Last"))
+	require.NoError(t, err)
+	require.NotZero(t, f.m.ObserverStats().Dropped)
+	close(stuck)
+	f.cm.Flush()
+	n, _ := f.cm.SetNode(fxcm.SetKey{Folder: []string{"Plant"}, Name: "Last"})
+	require.NotNil(t, n, "the set added after the drop")
+	for i := range 200 {
+		n, _ := f.cm.SetNode(fxcm.SetKey{Folder: []string{"Plant"}, Name: fmt.Sprintf("Drop%d", i)})
+		require.Nil(t, n, "set %d was removed", i)
+	}
+}

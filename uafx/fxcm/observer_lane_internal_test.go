@@ -111,3 +111,18 @@ func TestObserverRemovedDuringDelivery(t *testing.T) {
 	m.observe(Event{Kind: EventSetAdded})
 	require.NoError(t, m.Close())
 }
+
+// Close called by an Observer does not wait for itself.
+func TestObserverCloses(t *testing.T) {
+	t.Parallel()
+	m := offlineManager(t, Options{CallTimeout: 10 * time.Second})
+	closed := make(chan error, 1)
+	m.AddObserver(ObserverFunc(func(Event) { closed <- m.Close() }))
+	m.observe(Event{Kind: EventSetAdded})
+	select {
+	case err := <-closed:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close waited for the Observer that called it")
+	}
+}
