@@ -1350,12 +1350,8 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 	if r.mirror != nil {
 		if mw, ok := p.opts.targetWriter.(MirrorWriter); ok {
 			m := &MirrorWrite{Reader: r.id, ReaderName: r.name, Mirror: r.mirror, MetaData: r.md, Fields: ds.Fields, Changed: ds.Changed}
-			ctx := p.ctx
-			p.process(r, n, func() {
-				if err := mw.WriteMirror(ctx, m); err != nil {
-					p.targetErrors(r, []error{err})
-				}
-			})
+			l, it := p.itemLocked(r, 1, false, func(ctx context.Context) []error { return []error{mw.WriteMirror(ctx, m)} })
+			p.process(r, n, func() { p.submit(l, it) })
 		}
 	}
 }
@@ -1496,7 +1492,7 @@ func (p *PubSub) writeTargets(r *dataSetReader, ds *ReceivedDataSet) {
 		}
 		writes = append(writes, TargetWrite{Reader: r.id, Target: t, Value: dv})
 	}
-	if f := p.writesOf(r, writes); f != nil {
+	if f := p.writesOf(r, writes, false); f != nil {
 		p.process(r, len(writes), f)
 	}
 }
@@ -1534,24 +1530,21 @@ func (p *PubSub) applyOverrides(r *dataSetReader) {
 		case ua.OverrideValueHandlingDisabled:
 		}
 	}
-	if f := p.writesOf(r, writes); f != nil {
+	if f := p.writesOf(r, writes, true); f != nil {
 		// What was received before is processed before.
 		p.processNow(r, f)
 	}
 }
 
-// writesOf returns what submits the writes of a reader, nil for none. p.mu is
-// held.
-func (p *PubSub) writesOf(r *dataSetReader, writes []TargetWrite) func() {
+// writesOf returns what submits the writes of a reader, nil for none;
+// override for its override values. p.mu is held.
+func (p *PubSub) writesOf(r *dataSetReader, writes []TargetWrite, override bool) func() {
 	if len(writes) == 0 {
 		return nil
 	}
 	tw := p.opts.targetWriter
-	ctx := p.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return func() { p.targetErrors(r, tw.WriteTargets(ctx, writes)) }
+	l, it := p.itemLocked(r, len(writes), override, func(ctx context.Context) []error { return tw.WriteTargets(ctx, writes) })
+	return func() { p.submit(l, it) }
 }
 
 func (p *PubSub) targetErrors(r *dataSetReader, errs []error) {

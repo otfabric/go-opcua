@@ -226,8 +226,8 @@ func (p *PubSub) hasURL(url string) bool {
 	return false
 }
 
-// lanesIdle reports whether no delivery lane of p has DataSets that wait or
-// are being delivered.
+// lanesIdle reports whether no delivery or write lane of p has DataSets or
+// writes that wait or run.
 func (p *PubSub) lanesIdle() bool {
 	p.lock()
 	defer p.unlock()
@@ -235,6 +235,14 @@ func (p *PubSub) lanesIdle() bool {
 		for _, rg := range c.rgs {
 			for _, r := range rg.readers {
 				if l := r.lane; l != nil {
+					l.mu.Lock()
+					busy := l.running || len(l.queue) > 0
+					l.mu.Unlock()
+					if busy {
+						return false
+					}
+				}
+				if l := r.writes; l != nil {
 					l.mu.Lock()
 					busy := l.running || len(l.queue) > 0
 					l.mu.Unlock()

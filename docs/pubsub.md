@@ -622,8 +622,22 @@ an estimated 16 MiB, wait for them; beyond, the oldest are dropped, counted in
 `Counters.DataSetsDropped` and reported once by a warning until the reader
 caught up; the next DataSet delivered carries their number in
 `ReceivedDataSet.Gap`, which tells a reader of events how many it lost before
-this one. Reception (decoding, security, sequence numbers, delta frames,
-target writes) does not wait for them.
+this one. Reception (decoding, security, sequence numbers, delta frames) does
+not wait for them.
+
+The TargetWriter (and MirrorWriter) of a reader is called on its write lane, a
+goroutine of the reader, in the order of its DataSets, one call at a time; the
+calls of different readers run concurrently. A call has a deadline
+(`WithTargetWriteTimeout`, 10 s by default): the writes it reports failed after
+it are `pubsub.ErrTargetWriteTimeout`, and the next writes of the reader wait
+for it rather than overtake it. When 64 calls of a reader wait, the next fail
+with `pubsub.ErrTargetWritesBehind`, except the override values of a reader
+that stops; those that wait when the runtime closes fail with
+`context.Canceled`, and the call that runs then gets a context that ended. A
+TargetWriter that panics or ends its goroutine fails the writes of its call
+(`Counters.Panics`, `CallbackExits`). No write is dropped without a count in
+`Counters.TargetWriteErrors` and the LastError of the reader. A call that
+never returns holds up the writes of its reader and `Close`.
 
 ### Security observations
 

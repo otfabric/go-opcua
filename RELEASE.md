@@ -1,5 +1,48 @@
 # go-opcua Releases
 
+## v1.80.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.79.0
+
+### Breaking
+
+- pubsub: the TargetWriter (and MirrorWriter) of a DataSetReader runs on a
+  write lane of its own, a goroutine of the reader, instead of the receiving
+  goroutine of the transport ([design](docs/design/callback-isolation.md)
+  §10, WS5): a slow writer no longer holds up reception and the other
+  readers, and no write is dropped silently.
+  - The calls of a reader are made in order, one at a time; those of
+    different readers concurrently.
+  - A call has a deadline, the new `WithTargetWriteTimeout` (default
+    `DefaultTargetWriteTimeout`, 10 s): the writes it reports failed after
+    the deadline wrap the new `ErrTargetWriteTimeout`. The next writes of the
+    reader wait for it, never overtake it; a call that never returns holds
+    up the writes of its reader and `Close`.
+  - When 64 calls of a reader wait, the next fail with the new
+    `ErrTargetWritesBehind`; the override values of a reader that stops are
+    queued all the same. Those that wait when the runtime closes fail with
+    `context.Canceled`, and the call that runs then gets a context that
+    ended. A writer that panics or ends its goroutine fails the writes of its
+    call (counted in `Panics` or `CallbackExits` as well); a Goexit no longer
+    restarts the connection (`ErrCallbackExited`).
+  - The calls of a reader keep the order in which the runtime made them, also
+    when the goroutines that submit them run in another order.
+  - All of them are counted in `Counters.TargetWriteErrors` and are the
+    LastError of the reader.
+
+  See [upgrading](docs/upgrading.md#to-v1800).
+
+### Tests
+
+- `TestWriteLaneTimeout`, `TestWriteLaneBehind`, `TestWriteLaneFailures`,
+  `TestWriteLaneClose` (`pubsub`).
+- The settle helper of the tests waits for the write lanes too;
+  `TestCallbackFailureDelivery` expects a TargetWriter that ends its goroutine
+  to leave the connection running.
+
+---
+
 ## v1.79.0
 
 **Date:** 2026-12-15

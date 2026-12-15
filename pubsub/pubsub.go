@@ -256,8 +256,8 @@ func (p *PubSub) protect(what string, f func()) (panicked bool) {
 
 // ErrCallbackExited is the error ([Status.LastError], [Event.Err]) of a
 // connection or a writer group whose goroutine application code ended with
-// runtime.Goexit, which recover does not see: a TargetWriter, an event handler, a DataSource, a KeySource, a transport or
-// a hook of the options. The component is in Error for the RetryInterval
+// runtime.Goexit, which recover does not see: an event handler, a
+// DataSource, a KeySource, a transport or a hook of the options. The component is in Error for the RetryInterval
 // ([WithRetryInterval]) and then starts again, with a new transport; what it
 // held (pending Action responses, chunks being reassembled) is dropped.
 // Counters.CallbackExits counts these ends.

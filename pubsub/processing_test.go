@@ -237,6 +237,7 @@ func TestProcessingOffsetStop(t *testing.T) {
 	require.NoError(t, f.p.Disable(f.rid))
 	f.now.Store(30 * int64(time.Millisecond))
 	f.p.processingTimer(f.r, ref)
+	require.Eventually(t, f.p.lanesIdle, 5*time.Second, time.Millisecond)
 	require.Empty(t, f.rec.dataSets())
 	w := f.rec.writes()
 	require.Len(t, w, 1)

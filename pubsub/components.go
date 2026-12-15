@@ -279,8 +279,10 @@ func (g *readerGroup) config() *ua.ReaderGroupDataType {
 
 type dataSetReader struct {
 	base
-	// lane delivers its DataSets to the DataSetHandlers.
+	// lane delivers its DataSets to the DataSetHandlers, writes makes the
+	// calls of the TargetWriter.
 	lane     *deliveryLane
+	writes   *writeLane
 	group    *readerGroup
 	cfg      *ua.DataSetReaderDataType
 	pub      message.PublisherID

@@ -107,7 +107,10 @@ replay check (`nonceTracker`) without its lock. The inventory still lists paths 
 (`uadp.rawTypes.mu`) to the DataTypeEncodings that only dynamic dispatch
 reaches. v1.79.0 delivers the DataSets to the `DataSetHandler`s on a bounded
 lane per reader (`pubsub/delivery.go`), with the number dropped before a
-DataSet in `ReceivedDataSet.Gap` (the gap marker of events).
+DataSet in `ReceivedDataSet.Gap` (the gap marker of events). v1.80.0 calls the
+`TargetWriter` on a write lane per reader with a deadline
+(`pubsub/target_lane.go`): a late or saturated write fails explicitly, and
+none overtakes one still running for its reader.
 The rest of WS4b (application NameSpaces in the modules of the server, the
 server's own serial modules, data providers and Close), the rest of WS5 and
 workstreams 6b to 8 are not implemented yet.

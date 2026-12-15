@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.80.0
+
+| Change | What to do |
+|---|---|
+| pubsub: the TargetWriter (and MirrorWriter) runs on a goroutine of each DataSetReader, with a deadline (`WithTargetWriteTimeout`, 10 s): calls of different readers run concurrently; a call that returns after its deadline fails with `ErrTargetWriteTimeout`; writes that find 64 calls of their reader waiting fail with `ErrTargetWritesBehind`; a TargetWriter that ends its goroutine no longer restarts the connection | A TargetWriter given several readers protects its own state for concurrent calls and returns when its context ends; one that takes longer than 10 s sets `WithTargetWriteTimeout`; a test that checks a write right after a message waits for it |
+
 ## To v1.79.0
 
 | Change | What to do |

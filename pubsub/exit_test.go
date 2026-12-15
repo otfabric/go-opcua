@@ -57,8 +57,8 @@ func exitEvent(evs []Event, name string) bool {
 // A callback of the delivery of a DataSet that panics is counted, one that
 // ends the goroutine of the transport too, and its connection starts again
 // with a new transport: the next message is delivered either way. A
-// DataSetHandler runs on the lane of its reader: one that ends that goroutine
-// leaves the connection running.
+// DataSetHandler and a TargetWriter run on lanes of their reader: one that
+// ends that goroutine leaves the connection running.
 func TestCallbackFailureDelivery(t *testing.T) {
 	t.Parallel()
 	for _, f := range []failure{failPanic, failGoexit} {
@@ -90,7 +90,7 @@ func TestCallbackFailureDelivery(t *testing.T) {
 				fx.send(msg(message.DataSetMessageKeyFrame, 1, 1, 2, 3))
 				if f == failGoexit {
 					require.Eventually(t, func() bool { return counters(t, fx.p).CallbackExits == 1 }, 5*time.Second, time.Millisecond)
-					if class != "DataSetHandler" {
+					if class == "event handler" {
 						require.Eventually(t, func() bool { return exitEvent(fx.rec.events(), "sub") }, 5*time.Second, time.Millisecond)
 					}
 					require.Zero(t, counters(t, fx.p).Panics)
@@ -114,7 +114,7 @@ func TestCallbackFailureDelivery(t *testing.T) {
 				}, 5*time.Second, 20*time.Millisecond)
 				if f == failGoexit {
 					require.Equal(t, uint64(1), counters(t, fx.p).CallbackExits)
-					require.Equal(t, class != "DataSetHandler", exitEvent(fx.rec.events(), "sub"))
+					require.Equal(t, class == "event handler", exitEvent(fx.rec.events(), "sub"))
 				}
 			})
 		}

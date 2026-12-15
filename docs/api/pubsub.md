@@ -96,12 +96,34 @@ const DefaultSecurityFlushInterval = 10 * time.Second
 DefaultSecurityFlushInterval is how often the dropped messages and refused ActionRequests are reported when SecurityObserverOptions.FlushInterval is not set.
 
 ```go
+const DefaultTargetWriteTimeout = 10 * time.Second
+```
+
+DefaultTargetWriteTimeout is how long a call of the TargetWriter may take unless WithTargetWriteTimeout sets it.
+
+```go
 const LastGroupVersion = math.MaxUint32 - 256
 ```
 
 LastGroupVersion is the greatest GroupVersion a change of the layout of a WriterGroup gets. The UInt32 VersionTimes above it are kept for the changes that bring an earlier configuration back ([PubSub.BeginUndo](#func-pubsub-beginundo)): these get a greater version too, and must not fail for want of one. A WriterGroup whose GroupVersion was not used may be configured with one of them.
 
 ## Variables
+
+```go
+var (
+	// ErrTargetWriteTimeout wraps the error of a write of a call of the
+	// TargetWriter that failed after its deadline ([WithTargetWriteTimeout]);
+	// a write it reports as done is not an error.
+	ErrTargetWriteTimeout = errors.New("pubsub: the TargetWriter did not return within its timeout")
+	// ErrTargetWritesBehind is the error of writes that were not made
+	// because those of their reader before them had not finished: the
+	// TargetWriter does not keep up.
+	ErrTargetWritesBehind = errors.New("pubsub: the target writes of the reader are too far behind")
+	// errTargetWriterFailed is the error of the writes of a call of the
+	// TargetWriter that panicked or ended its goroutine.
+
+)
+```
 
 ```go
 var ErrActionTimeout = fmt.Errorf("pubsub: no response to the Action request: %w", ua.StatusBadTimeout)
@@ -113,7 +135,7 @@ ErrActionTimeout is wrapped by the error of a call that got no Done response wit
 var ErrCallbackExited = errors.New("pubsub: application code ended a goroutine of the runtime (runtime.Goexit)")
 ```
 
-ErrCallbackExited is the error ([Status.LastError](#func-status-lasterror), [Event.Err](#func-event-err)) of a connection or a writer group whose goroutine application code ended with runtime.Goexit, which recover does not see: a TargetWriter, an event handler, a DataSource, a KeySource, a transport or a hook of the options. The component is in Error for the RetryInterval ([WithRetryInterval](#func-withretryinterval)) and then starts again, with a new transport; what it held (pending Action responses, chunks being reassembled) is dropped. Counters.CallbackExits counts these ends.
+ErrCallbackExited is the error ([Status.LastError](#func-status-lasterror), [Event.Err](#func-event-err)) of a connection or a writer group whose goroutine application code ended with runtime.Goexit, which recover does not see: an event handler, a DataSource, a KeySource, a transport or a hook of the options. The component is in Error for the RetryInterval ([WithRetryInterval](#func-withretryinterval)) and then starts again, with a new transport; what it held (pending Action responses, chunks being reassembled) is dropped. Counters.CallbackExits counts these ends.
 
 ```go
 var ErrClosed = errors.New("pubsub: runtime closed")
@@ -1638,6 +1660,14 @@ func WithSecurityObserver(o SecurityObserver, opts SecurityObserverOptions) Opti
 
 WithSecurityObserver sets the observer of the security events of the runtime (nil: none, the default). Without one the runtime counts nothing for it and allocates nothing for it. With one, the runtime has a goroutine that reports the counts until [PubSub.Close](#func-pubsub-close).
 
+#### func WithTargetWriteTimeout
+
+```go
+func WithTargetWriteTimeout(d time.Duration) Option
+```
+
+WithTargetWriteTimeout sets how long a call of the TargetWriter (or its MirrorWriter) may take: its context ends then, and the writes the call reports failed after it are ErrTargetWriteTimeout. The next writes of the reader wait for the call, and Close for one that does not return; 0 is DefaultTargetWriteTimeout.
+
 #### func WithTargetWriter
 
 ```go
@@ -2475,6 +2505,8 @@ type TargetWriter interface {
 ```
 
 TargetWriter writes the fields of DataSetReaders configured with TargetVariables to their target variables. It returns one error (nil for success) per write.
+
+It is called on a goroutine of the reader (its write lane), outside the runtime's lock, in the order of the reader's DataSets, one call at a time per reader and concurrently for different readers. The context of a call ends after the timeout ([WithTargetWriteTimeout](#func-withtargetwritetimeout)); the writes a call reports failed after it are ErrTargetWriteTimeout, and the next writes of its reader wait for it. When 64 calls of a reader wait, the next fail with ErrTargetWritesBehind (not the override values of a reader that stops); those that wait when the runtime closes fail with context.Canceled, and the call that runs then gets a context that ended. A call that does not return holds up the writes of its reader and [PubSub.Close](#func-pubsub-close). Failed writes are counted (Counters.TargetWriteErrors) and are the LastError of the reader.
 
 ### type TargetWriterFunc
 
