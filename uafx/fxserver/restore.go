@@ -918,7 +918,7 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 		return fmt.Errorf("%w: %w", ErrQuarantine, err)
 	}
 	held := p.lockOwed()
-	defer p.unlockOwed(held)
+	defer func() { p.unlockOwed(held) }()
 	b := fxstore.Batch{Puts: map[string][]byte{key: q.value}}
 	if id != key {
 		b.Deletes = []string{id}
@@ -933,9 +933,11 @@ func (c *Connections) RetryRestore(ctx context.Context, id string) error {
 		p.quar[id] = q
 		// Of the state before it: the store may be settled meanwhile.
 		undo := p.undo(b)
-		p.mu.Unlock()
+		// The undo changes the PubSub configuration, whose hook takes
+		// the gate: it is released meanwhile.
+		p.unlockOwed(held)
 		c.undoRestore(e)
-		p.mu.Lock()
+		held = p.lockOwed()
 		if o == fxstore.Unknown {
 			// The record goes back to quarantine once the outcome is
 			// known; until then the store is fenced.

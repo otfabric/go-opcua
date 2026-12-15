@@ -667,7 +667,9 @@ func (g lockGuard) SessionEnded(sess *server.Session) {
 	}
 	if !c.tryCall() {
 		// The end of the session does not wait for the call: its Locks
-		// go once the call returned.
+		// go once the call returned. One such goroutine per ended
+		// session at most; Close ends those that still wait. One that
+		// gets call after Close releases the Locks as before.
 		go func() {
 			select {
 			case c.call <- struct{}{}:

@@ -213,8 +213,10 @@ type Connections struct {
 	// store runs.
 	call chan struct{}
 	// closed: Close ran; the Methods that write the store are refused.
-	// Set with call held.
+	// Set with call held, or after CallWait without it (closeErr).
 	closed atomic.Bool
+	// closeErr is what Close returns, every time.
+	closeErr error
 
 	mu        sync.Mutex
 	acs       []*automationComponent
@@ -546,7 +548,6 @@ const fxRootID = 71
 // call may still write the Store until it returns. The application owns
 // the Store and closes it after Close returns.
 func (c *Connections) Close() error {
-	var err error
 	c.once.Do(func() {
 		close(c.stop)
 		<-c.done
@@ -557,7 +558,7 @@ func (c *Connections) Close() error {
 		if held {
 			c.unlockCall()
 		} else {
-			err = fmt.Errorf("%w: Close did not wait for it", ErrBusy)
+			c.closeErr = fmt.Errorf("%w: Close did not wait for it", ErrBusy)
 			c.log.Warn("uafx: Close: a call of the connection Methods is still in progress", "wait", c.opts.CallWait)
 		}
 		if c.pers != nil {
@@ -569,7 +570,7 @@ func (c *Connections) Close() error {
 		c.logs.close()
 	})
 	<-c.done
-	return err
+	return c.closeErr
 }
 
 // defaultCallWait is the ConnectionOptions.CallWait of 0.

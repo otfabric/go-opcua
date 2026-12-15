@@ -708,7 +708,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uafx/fxserver/cm.go:868 | `(*uafx/fxserver.ConnectionManager).deleteNode` | `server.NameSpace.DeleteNode` | data provider | R1 R2 | `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s | server session reaper |
 | uafx/fxserver/cmlock.go:170 | `(*uafx/fxserver.ConnectionManager).browse` | `server.NameSpace.Browse` | data provider | R1 R2 | `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s* | server session reaper |
 | uafx/fxserver/cmnodes.go:101 | `(*uafx/fxserver.nodeBuilder).add` | `server.NameSpace.AddNode` | data provider | R1 R2 | `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s* | server session reaper |
-| uafx/fxserver/connections.go:693 | `(*uafx/fxserver.Connections).browse` | `server.NameSpace.Browse` | data provider | R1 R2 | `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s*, `uafx/fxserver.persistence.mu` s* | UAFX connection monitor |
+| uafx/fxserver/connections.go:694 | `(*uafx/fxserver.Connections).browse` | `server.NameSpace.Browse` | data provider | R1 R2 | `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s*, `uafx/fxserver.persistence.mu` s* | UAFX connection monitor |
 | uafx/fxserver/endpoint.go:674 | `(*uafx/fxserver.Connections).dropNodes` | `server.NameSpace.DeleteNode` | data provider | R1? R2 |  | UAFX connection monitor |
 | uafx/fxserver/logstore.go:432 | `(*uafx/fxserver.logStore).fail` | `uafx/fxserver.LogOptions.OnStoreError` | observational | R2 |  | UAFX log store writer |
 

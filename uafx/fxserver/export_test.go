@@ -350,3 +350,14 @@ func SetBatchFault(c *Connections, err error) {
 	c.pers.batchFault = err
 	c.pers.mu.Unlock()
 }
+
+// SetCallWait sets ConnectionOptions.CallWait; call it while no call waits.
+func SetCallWait(c *Connections, d time.Duration) { c.opts.CallWait = d }
+
+// SetStoreTimeout sets ConnectionOptions.StoreTimeout of the store writes;
+// call it while the test holds the gate (HoldStoreWrite).
+func SetStoreTimeout(c *Connections, d time.Duration) {
+	c.pers.mu.Lock()
+	c.pers.timeout = d
+	c.pers.mu.Unlock()
+}

@@ -36,12 +36,14 @@
     releases its Locks once the call in progress returned, without holding
     up the server.
   - `Connections.Close` waits for a call in progress at most `CallWait`,
-    then goes on and returns `ErrBusy`: that call may write the Store
-    until it returns.
+    then goes on and returns `ErrBusy` (also from a later `Close`): that
+    call may write the Store until it returns.
   - The writes of the store are ordered by a gate whose wait is bounded by
     `StoreTimeout`: a write that waits longer is not made
     (`Bad_ResourceUnavailable`), and what the store owes (a rollback, a
-    deletion, a PubSub change that stands) is still kept as owed. The lock
+    deletion, a PubSub change that stands) is still kept as owed. A PubSub
+    change of another mechanism to a persisted component that waits
+    `StoreTimeout` for a write in progress is refused. The lock
     the readers take (`Persistence`, the PubSub identifier reservation,
     the reserved NodeIds) is not held while the store runs.
   - `Persistence` calls `Durability` of the Store with no lock held.
@@ -52,7 +54,8 @@
 ### Tests
 
 - `TestDomainWriteWithoutLock` (`uafx/fxstore`); `TestCallWait`,
-  `TestCallWaitMonitor`, `TestStoreWriteWait` (`uafx/fxserver`).
+  `TestCallWaitMonitor`, `TestStoreWriteWait`,
+  `TestRetryRestoreNotCommittedNoStall` (`uafx/fxserver`).
 
 ---
 

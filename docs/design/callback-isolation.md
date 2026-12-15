@@ -1731,7 +1731,11 @@ readers take only `mu`. A write that must stand (a rollback, a deletion, a
 PubSub change in the safe direction) goes to `Domain.Require` without the
 gate when it is busy, so it is owed rather than lost. The PubSub
 configuration hook keeps the server's transaction held across its write,
-as in §9.4 for PubSub. The locks of `fxcm` and its calls to peers follow
+as in §9.4 for PubSub, and waits up to `StoreTimeout` for the gate (not
+for a change of a call of this package, which writes nothing there);
+nothing holding the gate changes the PubSub configuration. A hook queued
+behind a slow write may therefore refuse a change that a longer wait
+would have recorded. The locks of `fxcm` and its calls to peers follow
 in the next part.
 
 Decision Q10: UAFX is in scope in full. No confirmed violation is deferred

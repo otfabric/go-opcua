@@ -463,7 +463,9 @@ type Connections struct {
 	// store runs.
 
 	// closed: Close ran; the Methods that write the store are refused.
-	// Set with call held.
+	// Set with call held, or after CallWait without it (closeErr).
+
+	// closeErr is what Close returns, every time.
 
 	// by NodeId
 

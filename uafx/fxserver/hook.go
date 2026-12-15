@@ -46,7 +46,15 @@ func (p *persistence) PubSubConfigurationChanged(ch *server.PubSubChange) (err e
 		}
 	}()
 	added := addedComponents(ch.Before, ch.After)
-	held := p.lockOwed()
+	// A change of a call of this package writes nothing here: it does not
+	// wait for the gate.
+	own := ownCall(ch.Context)
+	held := false
+	if own {
+		p.mu.Lock()
+	} else {
+		held = p.lockOwed()
+	}
 	defer p.unlockOwed(held)
 	if !ch.Revert {
 		if sc := p.checkAdditionsLocked(added); sc != ua.StatusOK {
@@ -56,7 +64,7 @@ func (p *persistence) PubSubConfigurationChanged(ch *server.PubSubChange) (err e
 			return sc
 		}
 	}
-	if ownCall(ch.Context) {
+	if own {
 		return nil
 	}
 	s := p.begin()

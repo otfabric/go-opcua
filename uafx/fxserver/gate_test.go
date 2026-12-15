@@ -12,11 +12,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/testutil/fxtest"
 	"github.com/otfabric/go-opcua/pubsub"
+	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uafx"
 	"github.com/otfabric/go-opcua/uafx/fxserver"
 	"github.com/otfabric/go-opcua/uafx/fxstore"
+	"github.com/otfabric/go-opcua/uafx/fxstore/storetest"
 )
 
 // TestCallWait: a call of the connection Methods waits for another one at
@@ -52,6 +55,7 @@ func TestCallWait(t *testing.T) {
 	locked, _, _ := f.lockProps(t, l)
 	require.True(t, locked, "released before the call returned")
 	// A waiter gets the lock when the call returns.
+	fxserver.SetCallWait(f.conns, 5*time.Second)
 	done := make(chan error, 1)
 	go func() { done <- f.conns.Discard(context.Background(), "q/x") }()
 	time.Sleep(20 * time.Millisecond)
@@ -60,12 +64,14 @@ func TestCallWait(t *testing.T) {
 	require.Eventually(t, func() bool { locked, _, _ := f.lockProps(t, l); return !locked }, 5*time.Second, 5*time.Millisecond)
 
 	// Close does not wait for a call that does not return.
+	fxserver.SetCallWait(f.conns, 50*time.Millisecond)
 	c := f.client(t, appB)
 	require.Equal(t, int32(0), f.lockStatus(t, c, l, l+lockInit, ""))
 	release = fxserver.HoldCall(f.conns)
 	defer release()
 	require.NoError(t, c.Close(context.Background()))
 	require.ErrorIs(t, f.conns.Close(), fxserver.ErrBusy)
+	require.ErrorIs(t, f.conns.Close(), fxserver.ErrBusy, "every time")
 }
 
 // TestCallWaitMonitor: the monitor does not wait for a call in progress;
@@ -111,7 +117,14 @@ func TestStoreWriteWait(t *testing.T) {
 	_, _, err = f.clearVars(t, motionCfgID, gainID)
 	require.ErrorIs(t, err, ua.StatusBadResourceUnavailable)
 	require.ErrorIs(t, f.conns.Discard(context.Background(), "q/x"), fxstore.ErrBusy)
+	// A PubSub change of another mechanism to a persisted component is
+	// refused: its record cannot be written.
+	w := f.lookup(t, pubsub.KindDataSetWriter, pubConn, wgName, writerName)
+	err = f.srv.ChangePubSubConfiguration(func(rt *pubsub.PubSub) error { return rt.RemoveDataSetWriter(w) })
+	require.ErrorIs(t, err, ua.StatusBadResourceUnavailable)
+	time.Sleep(300 * time.Millisecond) // monitor rounds: settle does not wait
 	// A write gets the gate when the one in progress ends.
+	fxserver.SetStoreTimeout(f.conns, 5*time.Second)
 	done := make(chan error, 1)
 	go func() { done <- f.conns.Discard(context.Background(), "q/x") }()
 	time.Sleep(20 * time.Millisecond)
@@ -128,4 +141,36 @@ func TestStoreWriteWait(t *testing.T) {
 	fxserver.SetBatchFault(f.conns, nil)
 	sc, res := f.close(t, true, ep)
 	require.Equal(t, ua.StatusOK, sc, "%v", res)
+}
+
+// TestRetryRestoreNotCommittedNoStall: a RetryRestore whose write does not
+// commit undoes the restore without the gate of the writes held: the hook
+// of the PubSub change of the undo does not wait StoreTimeout for it.
+func TestRetryRestoreNotCommittedNoStall(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	mem := &fxstore.MemoryStore{}
+	f := newFX(t, fxserver.ConnectionOptions{Store: mem})
+	f.persistent(t, "P")
+	udp := f.udp
+	f.stop(t)
+	conflict := func(srv *server.Server) (fxserver.Namespaces, uint16, error) {
+		ns, idx, err := fxtest.PrepareConnections(srv)
+		if err == nil {
+			_, err = srv.PubSub().AddConnection(pubsub.UDPConnection(pubConn, udp, uint16(99)))
+		}
+		return ns, idx, err
+	}
+	store := storetest.NewFaulty(mem)
+	f = newFXWith(t, conflict, fxserver.ConnectionOptions{Store: store, StoreTimeout: 5 * time.Second})
+	q := f.conns.Quarantined()
+	require.Len(t, q, 1)
+	conn, ok := f.srv.PubSub().Lookup(pubsub.KindConnection, pubsub.Root, pubConn)
+	require.True(t, ok)
+	require.NoError(t, f.srv.PubSub().RemoveConnection(conn))
+	store.FailApply(storetest.FailNotCommitted)
+	start := time.Now()
+	require.ErrorContains(t, f.conns.RetryRestore(ctx, q[0].ID), "not committed")
+	require.Less(t, time.Since(start), 2*time.Second, "the undo waited for the gate")
+	require.Len(t, f.conns.Quarantined(), 1)
 }
