@@ -178,8 +178,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.SecurityKeyService.mu` | server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode | 5 | 4 |
 | `server.Server.histSetMu` | server/historian.go:200 locked in (*server.Server).SetHistorian | 5 | 4 |
 | `server.pubsubState.mu` | server/pubsub_model.go:159 locked in (*server.Server).buildPubSubModel | 5 | 4 5 |
-| `server.pushManager.mu` | server/push_file.go:273 locked in (*server.pushManager).addCertificate | 5 | 7 |
-| `server.pushManager.mu` | server/push_methods.go:975 locked in (*server.pushManager).resetDefaults | 5 | 7 |
+| `server.pushManager.mu` | server/push_file.go:279 locked in (*server.pushManager).addCertificate | 5 | 7 |
+| `server.pushManager.mu` | server/push_methods.go:976 locked in (*server.pushManager).resetDefaults | 5 | 7 |
 | `uafx/fxserver.Connections.mu` | uafx/fxserver/txn.go:132 locked in (*uafx/fxserver.Connections).followMoved | 5 | 4 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:397 locked in (*gds/gdsserver.GDS).finishRequest | 4 | 6 |
 | `monitor.Subscription.mu` | monitor/subscription.go:374 locked in (*monitor.Subscription).AddMonitorItems | 4 | 4 5 7 |
@@ -256,7 +256,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.Node.mu` | server/node.go:571 locked in (*server.Node).setAttribute | 1 | 4 |
 | `server.configFile.mu` | server/pubsub_config_file.go:375 locked in (*server.configFile).reservedElsewhere | 1 | 5 |
 | `server.pubsubState.mu` | server/pubsub_model.go:1056 locked in (*server.pubsubModel).refusedNode | 1 | 4 |
-| `server.pushManager.mu` | server/push_file.go:195 locked in (*server.pushManager).fileCloseAndUpdate | 1 | 7 |
+| `server.pushManager.mu` | server/push_file.go:201 locked in (*server.pushManager).fileCloseAndUpdate | 1 | 7 |
 | `server.pushManager.mu` | server/push_methods.go:352 locked in (*server.pushManager).updateCertificate | 1 | 7 |
 | `server/pubsubstore.Store.mu` | server/pubsubstore/pubsubstore.go:157 locked in (*server/pubsubstore.Store).Close | 1 | 6 |
 | `server/pushstore.Store.mu` | server/pushstore/pushstore.go:159 locked in (*server/pushstore.Store).Close | 1 | 6 |
@@ -858,7 +858,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/pubsub_store.go:312 | `(*server.Server).storePubSubLocked` | `server.PubSubConfigurationStore.StorePubSubConfiguration` | persistence | R1 R2 | `server.pubsubState.background` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
 | server/pubsub_store.go:332 | `(*server.Server).persistedConfig$1` | `server.PubSubComponentOwner.OwnsPubSubComponent` | authorization | R1 R2 | `server.pubsubState.background` s, `uafx/fxserver.Connections.call` s | UAFX connection monitor |
 | server/pubsubstore/pubsubstore.go:164 | `(*server/pubsubstore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/pubsubstore.Store.mu` s |  |
-| server/push.go:1129 | `server.runAll` | `pubsub.EventSource.SubscribeEvents result 0` | notification | R1? R2 |  | server session reaper |
+| server/push.go:1130 | `server.runAll` | `pubsub.EventSource.SubscribeEvents result 0` | notification | R1? R2 |  | server session reaper |
 | server/pushstore/pushstore.go:166 | `(*server/pushstore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/pushstore.Store.mu` s |  |
 | server/rolestore/rolestore.go:147 | `(*server/rolestore.Store).Close` | `uafx/fxstore.Store.Close` | persistence | R1 R2 | `server/rolestore.Store.mu` s |  |
 | uafx/fxserver/persist.go:1121 | `(*uafx/fxserver.Connections).Persistence` | `interface{Durability() uafx/fxstore.Durability}.Durability` | persistence | R1 R2 | `uafx/fxserver.persistence.mu` s |  |
