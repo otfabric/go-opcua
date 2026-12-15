@@ -36,7 +36,8 @@
 
 ### Tests
 
-- `TestPubSubStoreBusy`, `TestPubSubCloseStoreBusy` (`server`).
+- `TestPubSubStoreBusy`, `TestPubSubCloseStoreBusy`,
+  `TestPubSubCloseWaitsForWrite` (`server`).
 
 ---
 

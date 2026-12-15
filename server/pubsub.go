@@ -319,14 +319,19 @@ func (s *Server) closePubSub() {
 	}
 	s.ps.closed.Store(true)
 	// What is in progress ends before, or within WithStoreWait.
-	t := time.NewTimer(s.cfg.storeWait)
 	select {
 	case s.ps.background <- struct{}{}:
 		<-s.ps.background
-	case <-t.C:
-		s.cfg.logger.Warn("pubsub: a write of the configuration store did not end before the close")
+	default:
+		t := time.NewTimer(s.cfg.storeWait)
+		select {
+		case s.ps.background <- struct{}{}:
+			<-s.ps.background
+		case <-t.C:
+			s.cfg.logger.Warn("pubsub: a write of the configuration store did not end before the close")
+		}
+		t.Stop()
 	}
-	t.Stop()
 	if stop := s.ps.settling.Load(); stop != nil {
 		(*stop)()
 	}

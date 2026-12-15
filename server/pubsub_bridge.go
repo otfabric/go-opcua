@@ -93,7 +93,8 @@ var ErrPubSubChanged = errors.New("server: the PubSub configuration changed afte
 //
 // Revert is safe for concurrent use: calls run one after the other in the
 // PubSub transaction, and those after the first that restored the
-// configuration do nothing.
+// configuration do nothing. A change in progress is waited for at most
+// [WithStoreWait]: then it returns [ErrStoreBusy] and reverts nothing.
 func (u *PubSubConfigurationUpdate) Revert() error {
 	_, err := u.RevertMoves()
 	return err
@@ -186,7 +187,9 @@ func (s *Server) topChanged(top *pubsubTop, ch *PubSubChange, ids map[string]com
 // through it are never lost to a CloseAndUpdate that read the
 // configuration before them, nor resurrected by one. fn must not call
 // those functions or Methods itself. A server without PubSub ([WithPubSub])
-// returns ua.StatusBadNotSupported without calling fn.
+// returns ua.StatusBadNotSupported without calling fn. A change in progress,
+// writing the [PubSubConfigurationStore] or in its hook, is waited for at
+// most [WithStoreWait]: then it returns [ErrStoreBusy] without calling fn.
 func (s *Server) ChangePubSubConfiguration(fn func(rt *pubsub.PubSub) error) error {
 	return s.ChangePubSubConfigurationThen(fn, nil)
 }
@@ -197,7 +200,8 @@ func (s *Server) ChangePubSubConfiguration(fn func(rt *pubsub.PubSub) error) err
 // [PubSubConfigurationHook], and, when the hook refused the change, after
 // the runtime was reconciled back to the configuration before it. then
 // sees the runtime as the change left it, before any other change of the
-// configuration; it is not called when fn is not (no PubSub). Like fn, it
+// configuration; it is not called when fn is not (no PubSub, or
+// [ErrStoreBusy] after [WithStoreWait]). Like fn, it
 // must not call the functions and Methods that change the configuration.
 func (s *Server) ChangePubSubConfigurationThen(fn func(rt *pubsub.PubSub) error, then func(rt *pubsub.PubSub, err error)) error {
 	return s.changePubSub(fn, then, false)
@@ -603,7 +607,9 @@ func (s *Server) ReservePubSubIDs(ctx context.Context, writerGroups, dataSetWrit
 //
 // It returns Bad_NotSupported when the server has no PubSub information
 // model ([WithPubSub]), Bad_NothingToDo without refs, and Bad_TypeMismatch
-// without cfg.
+// without cfg. It waits for a change in progress until ctx ends
+// (Bad_Timeout) and at most [WithStoreWait] (Bad_ServerTooBusy); nothing is
+// changed then.
 func (s *Server) UpdatePubSubConfiguration(ctx context.Context, cfg *ua.PubSubConfiguration2DataType, requireCompleteUpdate bool, refs []*ua.PubSubConfigurationRefDataType) (*PubSubConfigurationUpdate, ua.StatusCode) {
 	f, done, sc := s.pubsubBridge(ctx, id.PublishSubscribePubSubConfigurationCloseAndUpdate, "CloseAndUpdate")
 	defer done()

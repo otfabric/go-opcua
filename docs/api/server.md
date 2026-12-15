@@ -5551,7 +5551,7 @@ func (u *PubSubConfigurationUpdate) Revert() error
 
 Revert restores the configuration the update replaced, provided the configuration is still the one the update applied: else it changes nothing and returns ErrPubSubChanged. It does nothing for an update that applied no changes. The ids the update used stay released. A SecurityGroup the update removed comes back with new keys (pubsub/security.KeyService.UpdateConfiguration).
 
-Revert is safe for concurrent use: calls run one after the other in the PubSub transaction, and those after the first that restored the configuration do nothing.
+Revert is safe for concurrent use: calls run one after the other in the PubSub transaction, and those after the first that restored the configuration do nothing. A change in progress is waited for at most [WithStoreWait](#func-withstorewait): then it returns ErrStoreBusy and reverts nothing.
 
 #### func (PubSubConfigurationUpdate) RevertMoves
 
@@ -7146,7 +7146,7 @@ For a Property with the SemanticChange bit of its AccessLevel the server also co
 func (s *Server) ChangePubSubConfiguration(fn func(rt *pubsub.PubSub) error) error
 ```
 
-ChangePubSubConfiguration calls fn with the PubSub runtime of the server inside the transaction that CloseAndUpdate, UpdatePubSubConfiguration, PubSubConfigurationUpdate.Revert and the PubSub Methods that change the configuration (AddConnection, AddWriterGroup, RemoveGroup, Enable and the others of Part 14 §9.1.3) hold, and returns its error. Changes made through it are never lost to a CloseAndUpdate that read the configuration before them, nor resurrected by one. fn must not call those functions or Methods itself. A server without PubSub ([WithPubSub](#func-withpubsub)) returns ua.StatusBadNotSupported without calling fn.
+ChangePubSubConfiguration calls fn with the PubSub runtime of the server inside the transaction that CloseAndUpdate, UpdatePubSubConfiguration, PubSubConfigurationUpdate.Revert and the PubSub Methods that change the configuration (AddConnection, AddWriterGroup, RemoveGroup, Enable and the others of Part 14 §9.1.3) hold, and returns its error. Changes made through it are never lost to a CloseAndUpdate that read the configuration before them, nor resurrected by one. fn must not call those functions or Methods itself. A server without PubSub ([WithPubSub](#func-withpubsub)) returns ua.StatusBadNotSupported without calling fn. A change in progress, writing the [PubSubConfigurationStore](#type-pubsubconfigurationstore) or in its hook, is waited for at most [WithStoreWait](#func-withstorewait): then it returns ErrStoreBusy without calling fn.
 
 #### func (Server) ChangePubSubConfigurationThen
 
@@ -7154,7 +7154,7 @@ ChangePubSubConfiguration calls fn with the PubSub runtime of the server inside 
 func (s *Server) ChangePubSubConfigurationThen(fn func(rt *pubsub.PubSub) error, then func(rt *pubsub.PubSub, err error)) error
 ```
 
-ChangePubSubConfigurationThen is [Server.ChangePubSubConfiguration](#func-server-changepubsubconfiguration) with then, which it calls with the runtime and the result in the same transaction once the change is complete: after the [PubSubConfigurationHook](#type-pubsubconfigurationhook), and, when the hook refused the change, after the runtime was reconciled back to the configuration before it. then sees the runtime as the change left it, before any other change of the configuration; it is not called when fn is not (no PubSub). Like fn, it must not call the functions and Methods that change the configuration.
+ChangePubSubConfigurationThen is [Server.ChangePubSubConfiguration](#func-server-changepubsubconfiguration) with then, which it calls with the runtime and the result in the same transaction once the change is complete: after the [PubSubConfigurationHook](#type-pubsubconfigurationhook), and, when the hook refused the change, after the runtime was reconciled back to the configuration before it. then sees the runtime as the change left it, before any other change of the configuration; it is not called when fn is not (no PubSub, or ErrStoreBusy after [WithStoreWait](#func-withstorewait)). Like fn, it must not call the functions and Methods that change the configuration.
 
 #### func (Server) CheckPubSubConfigurationChange
 
@@ -7162,7 +7162,7 @@ ChangePubSubConfigurationThen is [Server.ChangePubSubConfiguration](#func-server
 func (s *Server) CheckPubSubConfigurationChange() error
 ```
 
-CheckPubSubConfigurationChange reports whether the PubSub configuration can be changed, in several steps and back again, for a caller that must know before it begins: the error wraps ErrPubSubVersionExhausted and ua.StatusBadConfigurationError. It is ua.StatusBadNotSupported without PubSub.
+CheckPubSubConfigurationChange reports whether the PubSub configuration can be changed, in several steps and back again, for a caller that must know before it begins: the error wraps ErrPubSubVersionExhausted and ua.StatusBadConfigurationError. It is ua.StatusBadNotSupported without PubSub, and ErrStoreBusy when a change in progress takes longer than [WithStoreWait](#func-withstorewait).
 
 #### func (Server) CheckPubSubDisable
 
@@ -7363,7 +7363,7 @@ HTTPSCertificate returns the certificate of the DefaultHttpsGroup, the TLS certi
 func (s *Server) HoldPubSubConfiguration() (release func(settled func() bool), err error)
 ```
 
-HoldPubSubConfiguration keeps the WriterGroups that changes add, or whose DataSetWriters they change, from publishing, and the DataSetReaders they add from receiving, until release is called, for a change of several steps whose durable records are written at its end: the GroupVersions of the steps between are not used, and that of the end is durable before it is published. With a settled function they publish once it returns true, as with [PubSubChange.Unsettled](#func-pubsubchange-unsettled). The other components go on. It restores the configuration of [WithPubSubStore](#func-withpubsubstore) first, and returns the error of that; ua.StatusBadNotSupported without PubSub. release must be called outside of the PubSub transaction.
+HoldPubSubConfiguration keeps the WriterGroups that changes add, or whose DataSetWriters they change, from publishing, and the DataSetReaders they add from receiving, until release is called, for a change of several steps whose durable records are written at its end: the GroupVersions of the steps between are not used, and that of the end is durable before it is published. With a settled function they publish once it returns true, as with [PubSubChange.Unsettled](#func-pubsubchange-unsettled). The other components go on. It restores the configuration of [WithPubSubStore](#func-withpubsubstore) first, and returns the error of that; ua.StatusBadNotSupported without PubSub, and ErrStoreBusy when a change in progress takes longer than [WithStoreWait](#func-withstorewait). release must be called outside of the PubSub transaction: it waits for a change in progress at most WithStoreWait and then releases in the background, once that ended (one called in the transaction stalls that long).
 
 #### func (Server) ImportNodeSetXML
 
@@ -7453,7 +7453,7 @@ ObserveRefusedCalls makes report learn of the calls [Server.AuditRefusedCalls](#
 func (s *Server) PersistPubSubConfiguration(ctx context.Context) error
 ```
 
-PersistPubSubConfiguration writes the PubSub configuration of the runtime to the store of [WithPubSubStore](#func-withpubsubstore) now, in the PubSub transaction: for changes made on the runtime directly ([Server.PubSub](#func-server-pubsub)), and for components a [PubSubComponentOwner](#type-pubsubcomponentowner) no longer keeps. It restores the store first when that has not happened yet. It does nothing without a store, and returns ua.StatusBadNotSupported without PubSub. An error changes nothing in the runtime: the store follows it with the next write, which the server tries for what it has not shown a ConfigurationVersion of.
+PersistPubSubConfiguration writes the PubSub configuration of the runtime to the store of [WithPubSubStore](#func-withpubsubstore) now, in the PubSub transaction: for changes made on the runtime directly ([Server.PubSub](#func-server-pubsub)), and for components a [PubSubComponentOwner](#type-pubsubcomponentowner) no longer keeps. It restores the store first when that has not happened yet. It does nothing without a store, and returns ua.StatusBadNotSupported without PubSub. An error changes nothing in the runtime: the store follows it with the next write, which the server tries for what it has not shown a ConfigurationVersion of. A change in progress is waited for until ctx ends, with its error, and at most [WithStoreWait](#func-withstorewait), with ErrStoreBusy.
 
 #### func (Server) Port
 
@@ -7869,7 +7869,7 @@ The opc.tcp endpoints come first, then the opc.wss and the opc.https ones.
 func (s *Server) UndoPubSubConfiguration(fn func(rt *pubsub.PubSub) error, then func(rt *pubsub.PubSub, err error)) error
 ```
 
-UndoPubSubConfiguration is [Server.ChangePubSubConfigurationThen](#func-server-changepubsubconfigurationthen) for fn that undoes a change made before, whose caller failed later: it is made also when the ConfigurationVersions and GroupVersions of other changes are exhausted (ErrPubSubVersionExhausted, [pubsub.PubSub.BeginUndo](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#PubSub.BeginUndo)).
+UndoPubSubConfiguration is [Server.ChangePubSubConfigurationThen](#func-server-changepubsubconfigurationthen) for fn that undoes a change made before, whose caller failed later: it is made also when the ConfigurationVersions and GroupVersions of other changes are exhausted (ErrPubSubVersionExhausted, [pubsub.PubSub.BeginUndo](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub#PubSub.BeginUndo)). Like it, it returns ErrStoreBusy when a change in progress takes longer than [WithStoreWait](#func-withstorewait).
 
 #### func (Server) UpdatePubSubConfiguration
 
@@ -7879,7 +7879,7 @@ func (s *Server) UpdatePubSubConfiguration(ctx context.Context, cfg *ua.PubSubCo
 
 UpdatePubSubConfiguration applies cfg to the PubSub configuration of the server for the session of the Method call in ctx, as the CloseAndUpdate Method of PublishSubscribe.PubSubConfiguration (Part 14 §9.1.3.7.6) does with a file holding cfg: requireCompleteUpdate and refs have the meaning of its arguments of the same name. The SecurityKeyServices of cfg are not checked as those of a file are.
 
-It returns Bad\_NotSupported when the server has no PubSub information model ([WithPubSub](#func-withpubsub)), Bad\_NothingToDo without refs, and Bad\_TypeMismatch without cfg.
+It returns Bad\_NotSupported when the server has no PubSub information model ([WithPubSub](#func-withpubsub)), Bad\_NothingToDo without refs, and Bad\_TypeMismatch without cfg. It waits for a change in progress until ctx ends (Bad\_Timeout) and at most [WithStoreWait](#func-withstorewait) (Bad\_ServerTooBusy); nothing is changed then.
 
 #### func (Server) UpdateValue
 

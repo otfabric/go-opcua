@@ -80,8 +80,11 @@ func (s *Server) owePubSub(settled func() bool) { s.ps.owed = append(s.ps.owed, 
 // durable before it is published. With a settled function they publish once
 // it returns true, as with [PubSubChange.Unsettled]. The other components go
 // on. It restores the configuration of [WithPubSubStore] first, and returns the
-// error of that; ua.StatusBadNotSupported without PubSub. release must be called
-// outside of the PubSub transaction.
+// error of that; ua.StatusBadNotSupported without PubSub, and [ErrStoreBusy]
+// when a change in progress takes longer than [WithStoreWait]. release must be
+// called outside of the PubSub transaction: it waits for a change in progress at
+// most WithStoreWait and then releases in the background, once that ended
+// (one called in the transaction stalls that long).
 func (s *Server) HoldPubSubConfiguration() (release func(settled func() bool), err error) {
 	if s.PubSub() == nil {
 		return nil, ua.StatusBadNotSupported

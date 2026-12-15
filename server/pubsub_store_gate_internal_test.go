@@ -90,3 +90,26 @@ func TestPubSubCloseStoreBusy(t *testing.T) {
 	s.closePubSub()
 	require.True(t, s.ps.closed.Load())
 }
+
+// TestPubSubCloseWaitsForWrite: Close waits for a write of the store in the
+// background that ends within WithStoreWait.
+func TestPubSubCloseWaitsForWrite(t *testing.T) {
+	t.Parallel()
+	s := versionedServer(t, versionedConfig("opc.udp://127.0.0.1:4856", 10, 1), &fakeStore{}, WithStoreWait(time.Minute))
+	done := s.ps.backgroundWrite()
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		s.closePubSub()
+	}()
+	require.Never(t, func() bool {
+		select {
+		case <-closed:
+			return true
+		default:
+			return false
+		}
+	}, 50*time.Millisecond, time.Millisecond)
+	done()
+	<-closed
+}

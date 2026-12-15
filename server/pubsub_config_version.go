@@ -73,7 +73,8 @@ func nextPubSubVersion(last uint32) uint32 {
 // CheckPubSubConfigurationChange reports whether the PubSub configuration can be
 // changed, in several steps and back again, for a caller that must know before it
 // begins: the error wraps [ErrPubSubVersionExhausted] and
-// ua.StatusBadConfigurationError. It is ua.StatusBadNotSupported without PubSub.
+// ua.StatusBadConfigurationError. It is ua.StatusBadNotSupported without PubSub,
+// and [ErrStoreBusy] when a change in progress takes longer than [WithStoreWait].
 func (s *Server) CheckPubSubConfigurationChange() error {
 	if s.PubSub() == nil {
 		return ua.StatusBadNotSupported
@@ -88,7 +89,8 @@ func (s *Server) CheckPubSubConfigurationChange() error {
 // UndoPubSubConfiguration is [Server.ChangePubSubConfigurationThen] for fn that
 // undoes a change made before, whose caller failed later: it is made also when
 // the ConfigurationVersions and GroupVersions of other changes are exhausted
-// ([ErrPubSubVersionExhausted], [pubsub.PubSub.BeginUndo]).
+// ([ErrPubSubVersionExhausted], [pubsub.PubSub.BeginUndo]). Like it, it returns
+// [ErrStoreBusy] when a change in progress takes longer than [WithStoreWait].
 func (s *Server) UndoPubSubConfiguration(fn func(rt *pubsub.PubSub) error, then func(rt *pubsub.PubSub, err error)) error {
 	return s.changePubSub(fn, then, true)
 }

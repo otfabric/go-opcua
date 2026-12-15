@@ -156,7 +156,8 @@ func (s *Server) pubsubOwner() PubSubComponentOwner {
 // a store, and returns ua.StatusBadNotSupported without PubSub. An error
 // changes nothing in the runtime: the store follows it with the next
 // write, which the server tries for what it has not shown a
-// ConfigurationVersion of.
+// ConfigurationVersion of. A change in progress is waited for until ctx
+// ends, with its error, and at most [WithStoreWait], with [ErrStoreBusy].
 func (s *Server) PersistPubSubConfiguration(ctx context.Context) error {
 	rt := s.PubSub()
 	if rt == nil {
