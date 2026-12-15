@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/testutil"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/monitor"
@@ -104,5 +105,33 @@ func TestSubscriptionRoundTripsWithoutLock(t *testing.T) {
 		close(h.release)
 		require.NoError(t, <-done, step.service)
 	}
+	require.Equal(t, 0, sub.Subscribed())
+
+	// SetMonitoringMode holds no lock either.
+	require.NoError(t, sub.AddNodeIDs(ctx, f.Double))
+	h.arm("SetMonitoringMode")
+	done := make(chan error, 1)
+	go func() { done <- sub.SetMonitoringModeForNodeIDs(ctx, ua.MonitoringModeSampling, f.Double) }()
+	<-h.entered
+	answers(t, "Subscribed during SetMonitoringMode", func() { _ = sub.Subscribed() })
+	close(h.release)
+	require.NoError(t, <-done)
+
+	// While an item is being removed, the other methods do not find it.
+	h.arm("DeleteMonitoredItems")
+	go func() { done <- sub.RemoveNodeIDs(ctx, f.Double) }()
+	<-h.entered
+	answers(t, "a second removal", func() {
+		require.ErrorIs(t, sub.RemoveNodeIDs(ctx, f.Double), errors.ErrMonitoredItemNotFound)
+	})
+	answers(t, "a modification", func() {
+		err := sub.ModifyMonitorItems(ctx, monitor.Request{NodeID: f.Double, MonitoringParameters: &ua.MonitoringParameters{SamplingInterval: 50, QueueSize: 1}})
+		require.ErrorIs(t, err, errors.ErrMonitoredItemNotFound)
+	})
+	answers(t, "a change of the monitoring mode", func() {
+		require.NoError(t, sub.SetMonitoringModeForNodeIDs(ctx, ua.MonitoringModeReporting, f.Double))
+	})
+	close(h.release)
+	require.NoError(t, <-done)
 	require.Equal(t, 0, sub.Subscribed())
 }

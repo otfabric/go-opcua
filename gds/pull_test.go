@@ -591,16 +591,17 @@ func trustGDS(t *testing.T, srv *server.Server, g *gdsserver.GDS) {
 	require.NoError(t, srv.SetClientTrustList(tl))
 }
 
-// holdFirstRequest holds the first request of the client after armed is
-// set, in OnRequest, until release is closed.
+// holdFirstRequest holds the first Read of the client (the lookup of the
+// NamespaceArray) after armed is set, in OnRequest, until release is
+// closed. Other requests are not held.
 type holdFirstRequest struct {
 	armed, first atomic.Bool
 	entered      chan struct{}
 	release      chan struct{}
 }
 
-func (h *holdFirstRequest) OnRequest(string) {
-	if h.armed.Load() && h.first.CompareAndSwap(false, true) {
+func (h *holdFirstRequest) OnRequest(service string) {
+	if service == "Read" && h.armed.Load() && h.first.CompareAndSwap(false, true) {
 		close(h.entered)
 		<-h.release
 	}

@@ -80,10 +80,13 @@ type Subscription struct {
 	// trying to transfer and republish it. Guarded by Client.subMux.
 	needsRecreate bool
 
-	// outForRecreate is set, under the client's subMux, while
-	// recreateSubscription has the subscription out of the client: a Cancel
-	// meanwhile leaves the deletion to the recreation.
-	outForRecreate bool
+	// outForRecreate is set while recreateSubscription has the subscription
+	// out of the client: a Cancel meanwhile leaves the deletion to the
+	// recreation. cancelRequested is set by Cancel. Both are guarded by the
+	// client's subMux, which makes the decision of Cancel and that of the
+	// recreation one.
+	outForRecreate  bool
+	cancelRequested bool
 	// recreated is when the subscription, which had ended on the server, was
 	// recreated last. Guarded by the subMux of the client.
 	recreated time.Time
@@ -287,19 +290,6 @@ type PublishNotificationData struct {
 func (s *Subscription) ID() uint32 { return s.id() }
 
 // id returns the current subscription id.
-// isCancelled reports whether Cancel was called.
-func (s *Subscription) isCancelled() bool {
-	if s.cancelled == nil {
-		return false
-	}
-	select {
-	case <-s.cancelled:
-		return true
-	default:
-		return false
-	}
-}
-
 func (s *Subscription) id() uint32 {
 	s.idMu.RLock()
 	defer s.idMu.RUnlock()
@@ -315,6 +305,10 @@ func (s *Subscription) setID(id uint32) {
 
 // Cancel stops the subscription and removes it
 // from the client and the server.
+//
+// While the client recreates the subscription (after a reconnect, or when
+// the server lost it), Cancel returns at once: the recreation deletes the
+// subscription it made on the server, within the RequestTimeout.
 //
 // With a delivery queue, Cancel ends its goroutine and waits for it (or for
 // ctx); the notifications still queued are discarded.
@@ -338,6 +332,10 @@ func (s *Subscription) Cancel(ctx context.Context) error {
 	}
 	return s.delete(ctx, id)
 }
+
+// errRecreationCancelled is the error of a recreation of a subscription that
+// was cancelled meanwhile.
+var errRecreationCancelled = fmt.Errorf("opcua: subscription cancelled while it was recreated: %w", ua.StatusBadSubscriptionIDInvalid)
 
 // delete removes the subscription with the given id from the server.
 func (s *Subscription) delete(ctx context.Context, id uint32) error {
@@ -954,12 +952,15 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 		f()
 	}
 	s.outForRecreate = false
-	if s.isCancelled() {
+	if s.cancelRequested {
 		// Cancel ran meanwhile: it found nothing to forget, so the new
-		// subscription is deleted here.
+		// subscription is deleted here, also when the recreation itself
+		// is being given up.
 		s.c.subMux.Unlock()
-		_ = s.delete(ctx, res.SubscriptionID)
-		return fmt.Errorf("%w: cancelled while it was recreated", ua.StatusBadSubscriptionIDInvalid)
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.c.cfg.sechan.RequestTimeout)
+		defer cancel()
+		_ = s.delete(dctx, res.SubscriptionID)
+		return errRecreationCancelled
 	}
 	err = s.c.registerSubscriptionNeedsSubMuxLock(s, in)
 	if err == nil {
@@ -971,6 +972,17 @@ func (s *Subscription) recreateCreate(ctx context.Context) error {
 		return err
 	}
 	s.c.cfg.logger.Debug("recreateCreate: subscription registered", "sub_id", s.id())
+
+	// SetPublishingMode may have changed the mode while the request was
+	// under way: the recreated subscription gets the mode last set.
+	s.paramsMu.Lock()
+	now := !s.publishingDisabled
+	s.paramsMu.Unlock()
+	if now != publishingEnabled {
+		if _, err := s.c.SetPublishingMode(ctx, now, s.id()); err != nil {
+			s.c.cfg.logger.Warn("recreateCreate: setting the publishing mode failed", "sub_id", s.id(), "error", err)
+		}
+	}
 
 	s.itemsMu.Lock()
 	previous := s.items

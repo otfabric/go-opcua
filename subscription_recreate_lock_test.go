@@ -88,24 +88,70 @@ func TestRecreateWithoutSubMux(t *testing.T) {
 	require.NoError(t, <-done)
 	require.Len(t, c.SubscriptionIDs(), 2)
 
-	// Cancelled while it is recreated: the new subscription is deleted.
+	// Cancelled while it is recreated: Cancel returns at once, the new
+	// subscription is deleted, and nothing is left on the server.
+	old := sub.SubscriptionID
 	h.arm()
-	go func() { done <- c.TestingRecreateSubscription(ctx, sub.SubscriptionID) }()
+	go func() { done <- c.TestingRecreateSubscription(ctx, old) }()
 	<-h.entered
 	require.NoError(t, sub.Cancel(ctx))
 	close(h.release)
 	require.ErrorIs(t, <-done, ua.StatusBadSubscriptionIDInvalid)
 	require.Len(t, c.SubscriptionIDs(), 1)
+	requireGone(t, c, old, sub.SubscriptionID)
+
+	// Cancelled while the recreated subscription is being registered:
+	// Cancel finds it registered, and deletes it.
+	sub3, err := c.Subscribe(ctx, params, make(chan *opcua.PublishNotificationData, 16))
+	require.NoError(t, err)
+	cancelled := make(chan error, 1)
+	c.TestingBeforeRegister(func() {
+		go func() { cancelled <- sub3.Cancel(ctx) }()
+		time.Sleep(20 * time.Millisecond) // Cancel waits for the registration
+	})
+	old = sub3.SubscriptionID
+	require.NoError(t, c.TestingRecreateSubscription(ctx, old))
+	c.TestingBeforeRegister(nil)
+	require.NoError(t, <-cancelled)
+	requireGone(t, c, old, sub3.SubscriptionID)
+
+	// The publishing mode set while the recreation was under way is the
+	// mode of the recreated subscription.
+	sub4, err := c.Subscribe(ctx, params, make(chan *opcua.PublishNotificationData, 16))
+	require.NoError(t, err)
+	c.TestingBeforeRegister(func() { sub4.TestingSetPublishingEnabled(false) })
+	require.NoError(t, c.TestingRecreateSubscription(ctx, sub4.SubscriptionID))
+	c.TestingBeforeRegister(nil)
+	require.False(t, sub4.TestingPublishingEnabled())
+	res, err := c.SetPublishingMode(ctx, false, sub4.SubscriptionID)
+	require.NoError(t, err)
+	require.Equal(t, []ua.StatusCode{ua.StatusOK}, res.Results, "the server has the recreated subscription")
+	require.NoError(t, sub4.Cancel(ctx))
 
 	// Cancelled while it is recreated, and the recreation fails: it is not
 	// put back, and nothing is left on the server.
 	rctx, rcancel := context.WithCancel(ctx)
 	h.arm()
-	go func() { done <- c.TestingRecreateSubscription(rctx, sub2.SubscriptionID) }()
+	old = sub2.SubscriptionID
+	go func() { done <- c.TestingRecreateSubscription(rctx, old) }()
 	<-h.entered
 	require.NoError(t, sub2.Cancel(ctx))
 	rcancel()
 	close(h.release)
 	require.Error(t, <-done)
 	require.Empty(t, c.SubscriptionIDs())
+	requireGone(t, c, old, sub2.SubscriptionID)
+}
+
+// requireGone fails unless the server has none of the subscriptions ids.
+func requireGone(t *testing.T, c *opcua.Client, ids ...uint32) {
+	t.Helper()
+	for _, id := range ids {
+		var res *ua.DeleteSubscriptionsResponse
+		require.NoError(t, c.Send(context.Background(), &ua.DeleteSubscriptionsRequest{SubscriptionIDs: []uint32{id}}, func(v ua.Response) error {
+			res, _ = v.(*ua.DeleteSubscriptionsResponse)
+			return nil
+		}))
+		require.Equal(t, []ua.StatusCode{ua.StatusBadSubscriptionIDInvalid}, res.Results, "subscription %d", id)
+	}
 }

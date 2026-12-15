@@ -174,6 +174,9 @@ Request is a struct to manage a request to monitor a node or modify a monitored 
 ```go
 type Subscription struct {
 
+	// removing are the items whose removal is under way: the other
+	// methods do not find them any more.
+
 	// calls of the ErrHandler running
 
 }

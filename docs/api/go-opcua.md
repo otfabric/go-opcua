@@ -3700,9 +3700,11 @@ type Subscription struct {
 	// reconnect failed. The next recovery then recreates it instead of
 	// trying to transfer and republish it. Guarded by Client.subMux.
 
-	// outForRecreate is set, under the client's subMux, while
-	// recreateSubscription has the subscription out of the client: a Cancel
-	// meanwhile leaves the deletion to the recreation.
+	// outForRecreate is set while recreateSubscription has the subscription
+	// out of the client: a Cancel meanwhile leaves the deletion to the
+	// recreation. cancelRequested is set by Cancel. Both are guarded by the
+	// client's subMux, which makes the decision of Cancel and that of the
+	// recreation one.
 
 	// recreated is when the subscription, which had ended on the server, was
 	// recreated last. Guarded by the subMux of the client.
@@ -3758,6 +3760,8 @@ func (s *Subscription) Cancel(ctx context.Context) error
 ```
 
 Cancel stops the subscription and removes it from the client and the server.
+
+While the client recreates the subscription (after a reconnect, or when the server lost it), Cancel returns at once: the recreation deletes the subscription it made on the server, within the RequestTimeout.
 
 With a delivery queue, Cancel ends its goroutine and waits for it (or for ctx); the notifications still queued are discarded.
 

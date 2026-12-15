@@ -271,6 +271,26 @@ func (c *Client) TestingDistrust() {
 	c.cfg.certValidator.trustedCerts, c.cfg.certValidator.trustedCertsList = nil, nil
 }
 
+// TestingBeforeRegister runs f when a recreated subscription is about to be
+// registered.
+func (c *Client) TestingBeforeRegister(f func()) {
+	c.subMux.Lock()
+	c.beforeRegister = f
+	c.subMux.Unlock()
+}
+
+// TestingPublishingEnabled reports the publishing mode the subscription is
+// recreated with.
+func (s *Subscription) TestingPublishingEnabled() bool {
+	s.paramsMu.Lock()
+	defer s.paramsMu.Unlock()
+	return !s.publishingDisabled
+}
+
+// TestingSetPublishingEnabled records the publishing mode as
+// SetPublishingMode does.
+func (s *Subscription) TestingSetPublishingEnabled(enabled bool) { s.setPublishingEnabled(enabled) }
+
 // TestingOccupyID makes the client know a subscription by id, until free is
 // called.
 //

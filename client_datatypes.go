@@ -476,15 +476,35 @@ func (c *Client) decodeDynamic(ctx context.Context, v any, resolve bool) error {
 		}
 		d.mu.Unlock()
 		rounds++
-		err := d.acquire(ctx)
-		if err == nil {
-			err = c.resolveEncodings(ctx, d, ns, missing)
-			d.release()
-		}
-		if err != nil && firstErr == nil {
-			firstErr = err
+		if err := c.resolveMissing(ctx, d, ns, missing); err != nil {
+			if ctx.Err() != nil {
+				return err // the next rounds would not get the gate either
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
 		}
 	}
+}
+
+// resolveMissing resolves the encodings missing, but those that another
+// resolution resolved, or found unknown, while this one waited for the
+// gate.
+func (c *Client) resolveMissing(ctx context.Context, d *dynamicTypes, ns []string, missing []*ua.NodeID) error {
+	if err := d.acquire(ctx); err != nil {
+		return err
+	}
+	defer d.release()
+	d.mu.Lock()
+	view := d.viewLocked(ns)
+	missing = slices.DeleteFunc(missing, func(e *ua.NodeID) bool {
+		return view.TypeByEncoding(e) != nil || d.isUnknown(e.String())
+	})
+	d.mu.Unlock()
+	if len(missing) == 0 {
+		return nil
+	}
+	return c.resolveEncodings(ctx, d, ns, missing)
 }
 
 // collectExtensionObjects appends the ExtensionObjects of v that a set
@@ -748,6 +768,13 @@ func (c *Client) loadDataTypes(ctx context.Context, d *dynamicTypes, ns []string
 			continue
 		}
 		d.cache[t.dataType] = t
+		// The namespace table changed while the requests were under way:
+		// the view of the new one gets the type as well.
+		if d.view != nil && d.view != view {
+			if dt, ok := t.dynamicType(d.ns); ok {
+				_ = d.view.Add(dt)
+			}
+		}
 	}
 	return firstErr
 }

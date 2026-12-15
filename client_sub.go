@@ -270,7 +270,7 @@ func (c *Client) recreateSubscription(ctx context.Context, id uint32) (missing, 
 		// itself once the server has assigned a new id; if it failed before
 		// that, put it back under the id it is known by. A cancelled
 		// subscription stays gone.
-		if _, ok := c.subs[sub.id()]; !ok && !sub.isCancelled() {
+		if _, ok := c.subs[sub.id()]; !ok && !sub.cancelRequested {
 			c.subs[sub.id()] = sub
 			c.subGen++
 			stats.Subscription().Add("Count", 1)
@@ -279,14 +279,15 @@ func (c *Client) recreateSubscription(ctx context.Context, id uint32) (missing, 
 		// Whatever exists on the server now is incomplete (for example a
 		// subscription without its monitored items).
 		sub.needsRecreate = true
-		cancelled := sub.isCancelled()
+		cancelled := sub.cancelRequested
 		c.subMux.Unlock()
-		if cancelled {
-			// Cancel left the deletion to the recreation: delete what the
-			// server may still have under the id the subscription has now.
-			_ = sub.delete(ctx, sub.id())
+		// A cancelled subscription has nothing left on the server:
+		// recreateDelete deleted the old one, and recreateCreate the new
+		// one it registered or found cancelled. Its consumer is told
+		// nothing more.
+		if !cancelled {
+			sub.notifyNotRecreated(ctx, err)
 		}
-		sub.notifyNotRecreated(ctx, err)
 		return nil, err
 	}
 	c.subMux.Lock()
@@ -647,6 +648,7 @@ func (c *Client) forgetSubscriptionOf(ctx context.Context, sub *Subscription) (i
 	if c.subs[id] == sub {
 		c.forgetSubscriptionNeedsSubMuxLock(ctx, id)
 	}
+	sub.cancelRequested = true
 	return id, sub.outForRecreate
 }
 

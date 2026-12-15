@@ -30,6 +30,8 @@ type fakeTypes struct {
 	// fail (0: none); reads counts them.
 	faultFrom, reads                    int
 	readShort, browseFault, browseShort bool
+	// onRead runs before each Read is answered.
+	onRead func()
 }
 
 var fakeNamespaces = []string{"http://opcfoundation.org/UA/", "urn:test:server", "urn:test:fake", "urn:test:other"}
@@ -47,6 +49,9 @@ func (f *fakeTypes) header(req ua.Request) *ua.ResponseHeader {
 func (f *fakeTypes) read(_ context.Context, _ *uasc.SecureChannel, r ua.Request, _ uint32) (ua.Response, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onRead != nil {
+		f.onRead()
+	}
 	req := r.(*ua.ReadRequest)
 	res := &ua.ReadResponse{ResponseHeader: f.header(req)}
 	types := false
@@ -479,4 +484,37 @@ func TestDynamicTypes_Collect(t *testing.T) {
 	} {
 		require.Empty(t, collectExtensionObjects(v, nil), "%T", v)
 	}
+}
+
+// TestDynamicTypes_ResolvedMeanwhile: what another resolution resolved
+// while a decoding waited for the gate is not asked for again, and a type
+// resolved while the namespace table changed is in the view of the new
+// table.
+func TestDynamicTypes_ResolvedMeanwhile(t *testing.T) {
+	f := newFakeTypes()
+	c := newFakeClient(t, f)
+	ctx := context.Background()
+	f.set(func(f *fakeTypes) {
+		f.structure(fakeID(2, 1), fakeID(2, 101), field("A", ua.NewNumericNodeID(0, id.Int32)))
+		f.structure(fakeID(2, 2), fakeID(2, 102), field("B", ua.NewNumericNodeID(0, id.Int32)))
+	})
+	require.NoError(t, c.LoadDataTypes(ctx, fakeID(2, 1)))
+	f.set(func(f *fakeTypes) { f.reads = 0 })
+	d := c.dynamic()
+	require.NoError(t, c.resolveMissing(ctx, d, c.Namespaces(), []*ua.NodeID{fakeID(2, 101)}))
+	f.set(func(f *fakeTypes) { require.Zero(t, f.reads) })
+
+	// The table gets a namespace before the fake one while DataType 2 is
+	// read: index 2 becomes 3.
+	moved := append(append([]string{}, fakeNamespaces[:2]...), append([]string{"urn:test:new"}, fakeNamespaces[2:]...)...)
+	f.set(func(f *fakeTypes) {
+		f.onRead = func() {
+			f.onRead = nil
+			c.atomicNamespaces.Store(moved)
+			require.NotNil(t, c.DynamicTypes())
+		}
+	})
+	require.NoError(t, c.LoadDataTypes(ctx, fakeID(2, 2)))
+	require.NotNil(t, c.DynamicTypes().Type(fakeID(3, 2)))
+	require.NotNil(t, c.DynamicTypes().Type(fakeID(3, 1)))
 }

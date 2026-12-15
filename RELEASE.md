@@ -21,19 +21,28 @@
   - An ActivateSession (a change of identity, a token renewal, the
     reconnect) waits for another one of the session until its context
     ends, with the error of the context, and sends nothing; before, it
-    waited without bound.
+    waited without bound. A change of identity that needs an ephemeral
+    key of the server waits for an activation in progress the same way.
   - `Subscription.Cancel` while the client recreates the subscription
-    returns at once: the recreation deletes the subscription it made on
-    the server and fails. `Client.Subscribe` and the publish loop no
-    longer wait for the recreation of another subscription.
+    returns nil at once: the recreation deletes the subscription it made
+    on the server (within the RequestTimeout, also when the recreation
+    is given up), tells the consumer nothing more, and fails with
+    `Bad_SubscriptionIdInvalid`. `Client.Subscribe` and the publish loop
+    no longer wait for the recreation of another subscription. A
+    publishing mode set while a subscription is recreated is applied to
+    the recreated one.
   - The recovery's Republish requests no longer hold up the publish loop;
     a message the publish loop delivered meanwhile (filling a gap) is not
     delivered again.
 - monitor: `Subscription` no longer holds its lock across
   CreateMonitoredItems, ModifyMonitoredItems, DeleteMonitoredItems and
   SetMonitoringMode: its other methods answer while one is under way.
-  `RemoveNodeIDs` and `SetMonitoringModeForNodeIDs` read the items under
-  the lock (a data race before).
+  An item whose removal is under way is not found any more
+  (`errors.ErrMonitoredItemNotFound` from a second removal and from
+  `ModifyMonitorItems`; skipped by `SetMonitoringModeForNodeIDs`); a
+  modification sent before the removal began gets the server's result
+  for a removed item. `RemoveNodeIDs` and `SetMonitoringModeForNodeIDs`
+  read the items under the lock (a data race before).
 - gds: `PullClient.Namespace` no longer holds the client's lock while it
   looks the namespace index up; concurrent first calls each look it up.
 

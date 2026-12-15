@@ -38,3 +38,27 @@ func TestActivationWaitsBounded(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Equal(t, activationNotSent, outcome)
 }
+
+// TestLacksEphemeralKeyWaits: the check waits for an activation in
+// progress, which brings the next key, as long as its context allows.
+func TestLacksEphemeralKeyWaits(t *testing.T) {
+	t.Parallel()
+	s := &Session{}
+	ctx := context.Background()
+	lacks, err := s.lacksEphemeralKey(ctx, "")
+	require.NoError(t, err)
+	require.False(t, lacks)
+	require.NoError(t, s.activation.acquire(ctx))
+	short, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	_, err = s.lacksEphemeralKey(short, "p")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	s.setServerEphemeralKey([]byte{1}, "p")
+	s.activation.release()
+	lacks, err = s.lacksEphemeralKey(ctx, "p")
+	require.NoError(t, err)
+	require.False(t, lacks)
+	lacks, err = s.lacksEphemeralKey(ctx, "q")
+	require.NoError(t, err)
+	require.True(t, lacks)
+}

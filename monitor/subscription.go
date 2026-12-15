@@ -112,7 +112,10 @@ type Subscription struct {
 	mu               sync.RWMutex
 	handles          map[uint32]*ua.NodeID
 	itemLookup       map[uint32]Item
-	errHandlers      atomic.Int32 // calls of the ErrHandler running
+	// removing are the items whose removal is under way: the other
+	// methods do not find them any more.
+	removing    map[uint32]bool
+	errHandlers atomic.Int32 // calls of the ErrHandler running
 }
 
 // NewNodeMonitor creates a new NodeMonitor.
@@ -495,20 +498,31 @@ func (s *Subscription) RemoveMonitorItems(ctx context.Context, items ...Item) er
 	}
 
 	var toRemove []uint32
-	s.mu.RLock()
+	s.mu.Lock()
 	for _, item := range items {
-		if _, ok := s.itemLookup[item.id]; !ok {
-			s.mu.RUnlock()
+		if _, ok := s.itemLookup[item.id]; !ok || s.removing[item.id] {
+			s.mu.Unlock()
 			return fmt.Errorf("%w: item %v", errors.ErrMonitoredItemNotFound, item.id)
 		}
 		toRemove = append(toRemove, item.id)
 	}
-	s.mu.RUnlock()
+	if s.removing == nil {
+		s.removing = map[uint32]bool{}
+	}
+	for _, id := range toRemove {
+		s.removing[id] = true
+	}
+	s.mu.Unlock()
 
 	// The items are forgotten only once the server has answered: if the
 	// call fails they are still monitored there and must stay known here
 	// (their notifications keep arriving and can be removed again).
 	resp, err := s.sub.Unmonitor(ctx, toRemove...)
+	s.mu.Lock()
+	for _, id := range toRemove {
+		delete(s.removing, id)
+	}
+	s.mu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -551,7 +565,7 @@ func (s *Subscription) ModifyMonitorItems(ctx context.Context, nodes ...Request)
 	for _, node := range nodes {
 		found := false
 		for _, item := range s.itemLookup {
-			if item.nodeID.String() != node.NodeID.String() {
+			if item.nodeID.String() != node.NodeID.String() || s.removing[item.id] {
 				continue
 			}
 			found = true
@@ -617,7 +631,7 @@ func (s *Subscription) SetMonitoringModeForNodeIDs(ctx context.Context, monitori
 	s.mu.RLock()
 	for _, node := range nodes {
 		for _, item := range s.itemLookup {
-			if item.nodeID.String() == node.String() {
+			if item.nodeID.String() == node.String() && !s.removing[item.id] {
 				toSet = append(toSet, item)
 				break
 			}

@@ -58,11 +58,20 @@ func (s *Session) source(user *sessionUser) *tokenSource {
 }
 
 // lacksEphemeralKey reports whether the session has no ephemeral key of the
-// server for the security policy policyURI, "" for none needed.
-func (s *Session) lacksEphemeralKey(policyURI string) bool {
+// server for the security policy policyURI, "" for none needed. It waits for
+// an activation in progress, which brings the next key, as long as ctx
+// allows.
+func (s *Session) lacksEphemeralKey(ctx context.Context, policyURI string) (bool, error) {
+	if policyURI == "" {
+		return false, nil
+	}
+	if err := s.activation.acquire(ctx); err != nil {
+		return false, err
+	}
+	defer s.activation.release()
 	s.keyMu.Lock()
 	defer s.keyMu.Unlock()
-	return policyURI != "" && (s.serverEphemeralKey == nil || s.ephemeralKeyPolicy != policyURI)
+	return s.serverEphemeralKey == nil || s.ephemeralKeyPolicy != policyURI, nil
 }
 
 // setUser gives the session s the identity user and reports whether it did:
@@ -204,7 +213,12 @@ func (c *Client) changeUser(ctx context.Context, sc *uasc.SecureChannel, s *Sess
 	// "If the Client provides a valid ECDHPolicyUri in the ActivateSession
 	// request then the Server returns a compatible EphemeralKey" (Part 6
 	// §6.8.2): activate the session once more as it is.
-	if policy := ecdhPolicyFor(sc, to.cfg); s.lacksEphemeralKey(policy) {
+	policy := ecdhPolicyFor(sc, to.cfg)
+	lacks, err := s.lacksEphemeralKey(ctx, policy)
+	if err != nil {
+		return err
+	}
+	if lacks {
 		current, err := c.sessionToken(ctx, s.source(from))
 		if err != nil {
 			return err
