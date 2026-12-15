@@ -8,7 +8,7 @@ import "github.com/otfabric/go-opcua/gds/gdsserver"
 
 Package gdsserver makes a server.Server a Global Discovery Server (GDS) by the pull model of OPC UA Part 12 (v1.05): the Directory object with the application directory (§6: RegisterApplication, UpdateApplication, UnregisterApplication, FindApplications, GetApplication, QueryApplications, QueryServers) and certificate management (§7.9: StartSigningRequest, StartNewKeyPairRequest, FinishRequest, RevokeCertificate, GetCertificateGroups, GetCertificates, GetTrustList, GetCertificateStatus, CheckRevocationStatus) with the TrustLists of its certificate groups.
 
-Attach imports the GDS information model (namespace [http://opcfoundation.org/UA/GDS/](http://opcfoundation.org/UA/GDS/), node ids of package gdsid) into a server before it starts. The GDS signs certificates with its own certificate authorities, one per key type (RSA, NIST P-256, NIST P-384, brainpoolP256r1, brainpoolP384r1, Ed25519, Ed448), issues their CRLs and publishes them in the trust lists. The CAs are generated on first use or configured with Config.Issuers. The state lives in a Store: MemoryStore by default, or NewFileStore for a directory (one JSON file per record, written atomically, private files). The Store is called without a lock of the GDS or of the requests of the server: the state is read as it was while a change writes it, and another change waits for it at most Config.StoreWait, then fails with Bad\_ServerTooBusy (ErrStoreBusy). The application with the certificate is the commit of FinishRequest: a deletion of the completed request that fails is made again later (IssuedCertificate.RequestID), also after a restart.
+Attach imports the GDS information model (namespace [http://opcfoundation.org/UA/GDS/](http://opcfoundation.org/UA/GDS/), node ids of package gdsid) into a server before it starts. The GDS signs certificates with its own certificate authorities, one per key type (RSA, NIST P-256, NIST P-384, brainpoolP256r1, brainpoolP384r1, Ed25519, Ed448), issues their CRLs and publishes them in the trust lists. The CAs are generated on first use or configured with Config.Issuers. The state lives in a Store: MemoryStore by default, or NewFileStore for a directory (one JSON file per record, written atomically, private files). The Store is called without a lock of the GDS or of the requests of the server: the state is read while a change writes it (a new CRL or revocation is seen then, and taken back when the write fails), and another change waits for it at most Config.StoreWait, then fails with Bad\_ServerTooBusy (ErrStoreBusy). The application with the certificate is the commit of FinishRequest: a deletion of the completed request that fails is made again later (IssuedCertificate.RequestID), also after a restart while the application still has the certificate; otherwise the request ends with Config.RequestLifetime.
 
 #### Certificate groups {#hdr-Certificate_groups}
 
@@ -233,7 +233,9 @@ type Config struct {
 	// StoreWait is how long a change waits for another one that writes the
 	// Store, which is called without a lock of the GDS (default 10 s,
 	// DefaultStoreWait). After it the change fails with Bad_ServerTooBusy
-	// ([ErrStoreBusy] from ApproveRequest) and changes nothing.
+	// ([ErrStoreBusy] from ApproveRequest) and changes nothing. A new CRL
+	// or revocation is seen by readers while it is written, and taken back
+	// when the write fails.
 	StoreWait time.Duration
 
 	// MaxRequests bounds the open requests of one application (default

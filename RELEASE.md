@@ -10,10 +10,12 @@
 - gds/gdsserver: the GDS calls its `Store` without its lock and without the
   lock of the requests of the server, the fourth part of WS6b
   ([design](docs/design/callback-isolation.md) §9.4).
-  - While a change writes the Store, the state is read as it was, and the
-    requests of the server go on. Another change waits for it at most
-    `Config.StoreWait` (new, default `DefaultStoreWait`, 10 s), then fails
-    with Bad_ServerTooBusy and changes nothing: RegisterApplication,
+  - While a change writes the Store, the state is read, and the requests of
+    the server go on; a new CRL or revocation is seen then, and taken back
+    when the write fails. Another change waits for it at most
+    `Config.StoreWait` (new, default `DefaultStoreWait`, 10 s), and until
+    its request ends (Bad_Timeout), then fails with Bad_ServerTooBusy and
+    changes nothing: RegisterApplication,
     UpdateApplication, UnregisterApplication, StartSigningRequest,
     StartNewKeyPairRequest, FinishRequest, RevokeCertificate, an update of a
     TrustList of a certificate group, and `GDS.ApproveRequest`, which
@@ -26,7 +28,8 @@
     `IssuedCertificate.RequestID`. When the deletion of the request fails
     after that, FinishRequest succeeds and the deletion is made again with
     the next change of the requests, or after a restart, which treats a
-    request whose application has its certificate as completed. Before,
+    request whose application still has its certificate as completed (one
+    whose certificate is gone ends with `RequestLifetime`). Before,
     FinishRequest failed with Bad_InternalError and a second call issued
     another certificate.
 
@@ -35,8 +38,9 @@
 ### Tests
 
 - `TestStoreWithoutLock`, `TestCRLRenewalLeftForLater`,
-  `TestLoadCompletedRequest` (`gds/gdsserver`); `TestStore_Failures`
-  checks the reconciliation.
+  `TestLoadCompletedRequest`, `TestLockChangeContext`,
+  `TestPruneDeleteFails` (`gds/gdsserver`); `TestStore_Failures` checks
+  the reconciliation.
 
 ---
 

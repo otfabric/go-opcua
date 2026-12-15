@@ -18,7 +18,8 @@ import (
 var ErrStoreBusy = fmt.Errorf("gdsserver: a write of the store is in progress: %w", ua.StatusBadServerTooBusy)
 
 // lockChange begins a change of the state: it takes the gate, waiting at
-// most Config.StoreWait (Bad_ServerTooBusy), then mu. The change writes the
+// most Config.StoreWait (Bad_ServerTooBusy) and until ctx ends
+// (Bad_Timeout), then mu. The change writes the
 // Store without mu (unlocked) and no other change is made meanwhile; the
 // state is read as it is. A Store that does not return keeps the gate: no
 // timeout ends a write.
@@ -38,6 +39,8 @@ func (g *GDS) lockChange(ctx context.Context) ua.StatusCode {
 			case g.gate <- struct{}{}:
 			case <-t.C:
 				sc = ua.StatusBadServerTooBusy
+			case <-ctx.Done():
+				sc = ua.StatusBadTimeout
 			}
 		})
 	}

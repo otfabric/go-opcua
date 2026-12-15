@@ -89,8 +89,10 @@ func (g *GDS) pruneRequestsLocked(ctx context.Context) {
 	}
 	for id := range g.done {
 		if err := g.unlocked(ctx, func(ctx context.Context) error { return g.store.DeleteRequest(ctx, id) }); err != nil {
+			// The others wait for the next time: a failing Store is not
+			// written once per completed request.
 			g.log.Warn("gds: deleting a completed request failed", "error", err)
-			continue
+			break
 		}
 		delete(g.done, id)
 	}
@@ -957,7 +959,11 @@ var ErrUnknownRequest = errors.New("gdsserver: unknown certificate request")
 // approved authorizes Config.AutoApprove to approve its renewals
 // (ApprovalAdministrator).
 func (g *GDS) ApproveRequest(ctx context.Context, requestID string, approve bool) error {
-	if sc := g.lockChange(ctx); sc != ua.StatusOK {
+	switch sc := g.lockChange(ctx); sc {
+	case ua.StatusOK:
+	case ua.StatusBadTimeout:
+		return ctx.Err()
+	default:
 		return ErrStoreBusy
 	}
 	defer g.unlockChange()

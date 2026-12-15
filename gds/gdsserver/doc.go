@@ -19,12 +19,15 @@
 // configured with Config.Issuers. The state lives in a Store: MemoryStore
 // by default, or NewFileStore for a directory (one JSON file per record,
 // written atomically, private files). The Store is called without a lock
-// of the GDS or of the requests of the server: the state is read as it was
-// while a change writes it, and another change waits for it at most
+// of the GDS or of the requests of the server: the state is read while a
+// change writes it (a new CRL or revocation is seen then, and taken back
+// when the write fails), and another change waits for it at most
 // Config.StoreWait, then fails with Bad_ServerTooBusy (ErrStoreBusy). The
 // application with the certificate is the commit of FinishRequest: a
 // deletion of the completed request that fails is made again later
-// (IssuedCertificate.RequestID), also after a restart.
+// (IssuedCertificate.RequestID), also after a restart while the
+// application still has the certificate; otherwise the request ends with
+// Config.RequestLifetime.
 //
 // # Certificate groups
 //

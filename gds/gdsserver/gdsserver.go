@@ -126,7 +126,9 @@ type Config struct {
 	// StoreWait is how long a change waits for another one that writes the
 	// Store, which is called without a lock of the GDS (default 10 s,
 	// DefaultStoreWait). After it the change fails with Bad_ServerTooBusy
-	// ([ErrStoreBusy] from ApproveRequest) and changes nothing.
+	// ([ErrStoreBusy] from ApproveRequest) and changes nothing. A new CRL
+	// or revocation is seen by readers while it is written, and taken back
+	// when the write fails.
 	StoreWait time.Duration
 
 	// MaxRequests bounds the open requests of one application (default
@@ -705,6 +707,9 @@ func (g *GDS) refreshCRLsLocked(ctx context.Context) {
 	if g.closed {
 		return
 	}
+	// ctx is that of the request of the read, whose lock the write of the
+	// Store releases; the TrustList objects and GroupTrustList read
+	// without it (context.Background()).
 	now := g.now()
 	changed := false
 	// The renewal is a change (lockChange): it is left for a later call

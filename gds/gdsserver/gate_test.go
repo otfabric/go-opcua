@@ -130,3 +130,49 @@ func TestLoadCompletedRequest(t *testing.T) {
 	require.Empty(t, e.gds.Requests())
 	require.True(t, e.gds.done["r"])
 }
+
+// TestLockChangeContext: a change waiting for the gate ends its wait with
+// its context.
+func TestLockChangeContext(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Config{})
+	e.gds.gate <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.ErrorIs(t, e.gds.ApproveRequest(ctx, "x", true), context.Canceled)
+	// A wait that the change in progress ends.
+	done := make(chan error, 1)
+	go func() { done <- e.gds.ApproveRequest(context.Background(), "x", true) }()
+	require.Never(t, func() bool { return len(done) > 0 }, 50*time.Millisecond, time.Millisecond)
+	<-e.gds.gate
+	require.ErrorIs(t, <-done, ErrUnknownRequest)
+}
+
+// TestPruneDeleteFails: an expired request whose deletion fails stays, and
+// is deleted with a later change.
+func TestPruneDeleteFails(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Config{SelfAdmin: selfAdminAll})
+	ctx := ctxT(t)
+	self := e.anonymous()
+	appID := e.registerClient()
+	key := newKey(t, testpki.CurveP256)
+	reqID, err := self.StartSigningRequest(ctx, appID, nil, nil, csrFor(t, key, testClientURI))
+	require.NoError(t, err)
+	rid := e.gds.RequestID(reqID)
+	e.gds.mu.Lock()
+	e.gds.reqs[rid].Created = time.Now().Add(-48 * time.Hour)
+	e.gds.mu.Unlock()
+	failOn(e.store, "DeleteRequest")
+	_, err = self.StartSigningRequest(ctx, appID, nil, nil, csrFor(t, key, testClientURI))
+	require.NoError(t, err)
+	e.gds.mu.Lock()
+	require.Contains(t, e.gds.reqs, rid)
+	e.gds.mu.Unlock()
+	e.store.failWith(nil)
+	_, err = self.StartSigningRequest(ctx, appID, nil, nil, csrFor(t, key, testClientURI))
+	require.NoError(t, err)
+	e.gds.mu.Lock()
+	require.NotContains(t, e.gds.reqs, rid)
+	e.gds.mu.Unlock()
+}
