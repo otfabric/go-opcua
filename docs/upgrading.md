@@ -7,6 +7,12 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.82.0
+
+| Change | What to do |
+|---|---|
+| pubsub: `Close` waits for the goroutines of the runtime at most `WithCloseTimeout` (10 s) and then returns `ErrCloseTimeout`; goroutines that application code holds up outlive it | A caller of `Close` handles `ErrCloseTimeout` (callbacks may still be running); one whose callbacks or transports take longer on purpose sets `WithCloseTimeout` |
+
 ## To v1.81.0
 
 | Change | What to do |

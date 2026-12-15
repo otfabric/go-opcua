@@ -648,7 +648,14 @@ that stops; those that wait when the runtime closes fail with
 TargetWriter that panics or ends its goroutine fails the writes of its call
 (`Counters.Panics`, `CallbackExits`). No write is dropped without a count in
 `Counters.TargetWriteErrors` and the LastError of the reader. A call that
-never returns holds up the writes of its reader and `Close`.
+never returns holds up the writes of its reader.
+
+`Close` waits for the goroutines of the runtime at most `WithCloseTimeout`
+(10 s by default). Those that application code holds up longer (a callback
+or a transport that does not return) outlive it, and `Close` returns
+`pubsub.ErrCloseTimeout`; they end when that code returns. Called from a
+callback of the runtime, `Close` returns `ErrCloseTimeout` instead of
+deadlocking.
 
 ### Security observations
 

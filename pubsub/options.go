@@ -86,8 +86,9 @@ type TargetWrite struct {
 // [ErrTargetWritesBehind] (not the override values of a reader that stops);
 // those that wait when the runtime closes fail with context.Canceled, and the
 // call that runs then gets a context that ended. A call that does not return
-// holds up the writes of its reader and [PubSub.Close]. Failed writes are counted (Counters.TargetWriteErrors)
-// and are the LastError of the reader.
+// holds up the writes of its reader, and [PubSub.Close] up to its timeout.
+// Failed writes are counted (Counters.TargetWriteErrors) and are the
+// LastError of the reader.
 type TargetWriter interface {
 	WriteTargets(ctx context.Context, writes []TargetWrite) []error
 }
@@ -159,6 +160,7 @@ type options struct {
 	retryInterval      time.Duration
 	targetWriteTimeout time.Duration
 	dataSourceTimeout  time.Duration
+	closeTimeout       time.Duration
 	codecs             func(encoding) codec
 	diagLevel          ua.DiagnosticsLevel
 	reassembly         *uadp.ReassemblerOptions
@@ -375,8 +377,8 @@ func WithRetryInterval(d time.Duration) Option {
 // WithTargetWriteTimeout sets how long a call of the TargetWriter (or its
 // MirrorWriter) may take: its context ends then, and the writes the call
 // reports failed after it are [ErrTargetWriteTimeout]. The next writes of the
-// reader wait for the call, and Close for one that does not return; 0 is
-// [DefaultTargetWriteTimeout].
+// reader wait for the call, and Close, up to its timeout, for one that does
+// not return; 0 is [DefaultTargetWriteTimeout].
 func WithTargetWriteTimeout(d time.Duration) Option {
 	return func(o *options) { o.targetWriteTimeout = d }
 }
@@ -391,6 +393,13 @@ func WithTargetWriteTimeout(d time.Duration) Option {
 // source. 0 is [DefaultDataSourceTimeout].
 func WithDataSourceTimeout(d time.Duration) Option {
 	return func(o *options) { o.dataSourceTimeout = d }
+}
+
+// WithCloseTimeout sets how long [PubSub.Close] waits for the goroutines of
+// the runtime; those that application code holds up longer outlive it, and
+// Close returns [ErrCloseTimeout]. 0 is [DefaultCloseTimeout].
+func WithCloseTimeout(d time.Duration) Option {
+	return func(o *options) { o.closeTimeout = d }
 }
 
 // WithJSONDecompressionLimit sets the largest JSON NetworkMessage a

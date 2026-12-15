@@ -17,6 +17,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/secobs"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
+	"github.com/otfabric/go-opcua/pubsub/transport"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -48,6 +49,9 @@ type PubSub struct {
 	enabled bool
 	running bool
 	closed  bool
+	// waiting is set before Close waits for wg: wg.Add is allowed only
+	// before (closeTransportLocked).
+	waiting bool
 	// closing is set with closed: the delivery lanes stop.
 	closing atomic.Bool
 	root    base
@@ -264,6 +268,55 @@ func (p *PubSub) protect(what string, f func()) (panicked bool) {
 // Counters.CallbackExits counts these ends.
 var ErrCallbackExited = errors.New("pubsub: application code ended a goroutine of the runtime (runtime.Goexit)")
 
+// ErrCloseTimeout is returned by [PubSub.Close] when goroutines of the
+// runtime did not end within the close timeout ([WithCloseTimeout]):
+// application code holds them up, and they end when it returns.
+var ErrCloseTimeout = errors.New("pubsub: goroutines of the runtime did not end within the close timeout")
+
+// DefaultCloseTimeout is how long [PubSub.Close] waits for the goroutines of
+// the runtime without [WithCloseTimeout].
+const DefaultCloseTimeout = 10 * time.Second
+
+// waitGoroutines waits for wg, at most d; it reports whether they ended.
+func (p *PubSub) waitGoroutines(d time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		p.wg.Wait()
+		close(done)
+	}()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-done:
+		return true
+	case <-t.C:
+		return false
+	}
+}
+
+func (p *PubSub) closeTimeout() time.Duration {
+	if d := p.opts.closeTimeout; d > 0 {
+		return d
+	}
+	return DefaultCloseTimeout
+}
+
+// closeTransportLocked closes tc on a goroutine of its own: a transport
+// whose Close blocks holds up nothing else. Close waits for it until it
+// waits for the goroutines. p.mu is held.
+func (p *PubSub) closeTransportLocked(tc transport.Connection) {
+	tracked := !p.waiting
+	if tracked {
+		p.wg.Add(1)
+	}
+	go func() {
+		if tracked {
+			defer p.wg.Done()
+		}
+		_ = tc.Close()
+	}()
+}
+
 // withLock runs f with p.mu held, released by a deferred unlock: f may call
 // application code that ends its goroutine.
 func (p *PubSub) withLock(f func()) {
@@ -420,20 +473,28 @@ func (p *PubSub) waitReady(ctx, run context.Context, ready []<-chan struct{}) er
 	return nil
 }
 
-// Close stops the runtime and waits for its goroutines. It closes all
-// transports. Close is idempotent; the runtime cannot be started again.
+// Close stops the runtime and waits for its goroutines, at most the close
+// timeout ([WithCloseTimeout]). It closes all transports. Close is
+// idempotent; the runtime cannot be started again.
 //
-// The callbacks of the runtime (DataSetHandler, TargetWriter, event
-// handlers, DataSource) run on its goroutines: calling Close from one of
-// them deadlocks. Start it in a goroutine of its own instead. The DataSets
+// Goroutines that application code holds up (a callback, a transport that
+// does not return) may outlive the timeout: Close then returns
+// [ErrCloseTimeout], and they end when that code returns. The callbacks of
+// the runtime (DataSetHandler, TargetWriter, event handlers, Action
+// handlers) run on its goroutines: Close called from one of them returns
+// ErrCloseTimeout; start it in a goroutine of its own instead. The DataSets
 // that wait for the DataSetHandlers are dropped.
-func (p *PubSub) Close() error {
+func (p *PubSub) Close() (err error) {
 	// The runtime stops even if application code that stopping calls
 	// (reconcileLocked) ends this goroutine.
 	first := false
 	defer func() {
 		if first {
-			p.wg.Wait()
+			p.withLock(func() { p.waiting = true })
+			if !p.waitGoroutines(p.closeTimeout()) {
+				p.log.Warn("pubsub: goroutines of the runtime did not end within the close timeout", "timeout", p.closeTimeout())
+				err = ErrCloseTimeout
+			}
 			p.stopSecurityObserver()
 			p.log.Settle()
 		}

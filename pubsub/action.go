@@ -454,7 +454,7 @@ func (p *PubSub) stopActions(c *connection) {
 		close(call.gone)
 	}
 	for _, tc := range c.act.senders {
-		p.later(func() { _ = tc.Close() })
+		p.closeTransportLocked(tc)
 	}
 	c.act = actionState{}
 }

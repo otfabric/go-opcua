@@ -84,6 +84,12 @@ const (
 Default content masks, used when a group or writer has no message settings.
 
 ```go
+const DefaultCloseTimeout = 10 * time.Second
+```
+
+DefaultCloseTimeout is how long [PubSub.Close](#func-pubsub-close) waits for the goroutines of the runtime without [WithCloseTimeout](#func-withclosetimeout).
+
+```go
 const DefaultDataSourceTimeout = 10 * time.Second
 ```
 
@@ -142,6 +148,12 @@ var ErrCallbackExited = errors.New("pubsub: application code ended a goroutine o
 ```
 
 ErrCallbackExited is the error ([Status.LastError](#func-status-lasterror), [Event.Err](#func-event-err)) of a connection or a writer group whose goroutine application code ended with runtime.Goexit, which recover does not see: an event handler, a KeySource, a transport or a hook of the options. The component is in Error for the RetryInterval ([WithRetryInterval](#func-withretryinterval)) and then starts again, with a new transport; what it held (pending Action responses, chunks being reassembled) is dropped. Counters.CallbackExits counts these ends.
+
+```go
+var ErrCloseTimeout = errors.New("pubsub: goroutines of the runtime did not end within the close timeout")
+```
+
+ErrCloseTimeout is returned by [PubSub.Close](#func-pubsub-close) when goroutines of the runtime did not end within the close timeout ([WithCloseTimeout](#func-withclosetimeout)): application code holds them up, and they end when it returns.
 
 ```go
 var ErrClosed = errors.New("pubsub: runtime closed")
@@ -1527,6 +1539,14 @@ func WithChunkReassembly(o uadp.ReassemblerOptions) Option
 
 WithChunkReassembly sets the limits of the reassembly of chunked UADP NetworkMessages: the largest message, the memory of the incomplete messages of each connection, overall and per PublisherId, and how long an incomplete message waits for its chunks. Zero fields keep the defaults of [uadp.ReassemblerOptions](https://pkg.go.dev/github.com/otfabric/go-opcua/pubsub/uadp#ReassemblerOptions).
 
+#### func WithCloseTimeout
+
+```go
+func WithCloseTimeout(d time.Duration) Option
+```
+
+WithCloseTimeout sets how long [PubSub.Close](#func-pubsub-close) waits for the goroutines of the runtime; those that application code holds up longer outlive it, and Close returns ErrCloseTimeout. 0 is DefaultCloseTimeout.
+
 #### func WithDataSetHandler
 
 ```go
@@ -1687,7 +1707,7 @@ WithSecurityObserver sets the observer of the security events of the runtime (ni
 func WithTargetWriteTimeout(d time.Duration) Option
 ```
 
-WithTargetWriteTimeout sets how long a call of the TargetWriter (or its MirrorWriter) may take: its context ends then, and the writes the call reports failed after it are ErrTargetWriteTimeout. The next writes of the reader wait for the call, and Close for one that does not return; 0 is DefaultTargetWriteTimeout.
+WithTargetWriteTimeout sets how long a call of the TargetWriter (or its MirrorWriter) may take: its context ends then, and the writes the call reports failed after it are ErrTargetWriteTimeout. The next writes of the reader wait for the call, and Close, up to its timeout, for one that does not return; 0 is DefaultTargetWriteTimeout.
 
 #### func WithTargetWriter
 
@@ -1719,6 +1739,9 @@ type PubSub struct {
 
 	// asked are the answers of the options the call that holds mu asked
 	// before it took mu: application code.
+
+	// waiting is set before Close waits for wg: wg.Add is allowed only
+	// before (closeTransportLocked).
 
 	// closing is set with closed: the delivery lanes stop.
 
@@ -1855,12 +1878,12 @@ CheckGroupVersions reports whether the WriterGroups of the runtime can have the 
 #### func (PubSub) Close
 
 ```go
-func (p *PubSub) Close() error
+func (p *PubSub) Close() (err error)
 ```
 
-Close stops the runtime and waits for its goroutines. It closes all transports. Close is idempotent; the runtime cannot be started again.
+Close stops the runtime and waits for its goroutines, at most the close timeout ([WithCloseTimeout](#func-withclosetimeout)). It closes all transports. Close is idempotent; the runtime cannot be started again.
 
-The callbacks of the runtime (DataSetHandler, TargetWriter, event handlers, DataSource) run on its goroutines: calling Close from one of them deadlocks. Start it in a goroutine of its own instead. The DataSets that wait for the DataSetHandlers are dropped.
+Goroutines that application code holds up (a callback, a transport that does not return) may outlive the timeout: Close then returns ErrCloseTimeout, and they end when that code returns. The callbacks of the runtime (DataSetHandler, TargetWriter, event handlers, Action handlers) run on its goroutines: Close called from one of them returns ErrCloseTimeout; start it in a goroutine of its own instead. The DataSets that wait for the DataSetHandlers are dropped.
 
 #### func (PubSub) Component
 
@@ -2527,7 +2550,7 @@ type TargetWriter interface {
 
 TargetWriter writes the fields of DataSetReaders configured with TargetVariables to their target variables. It returns one error (nil for success) per write.
 
-It is called on a goroutine of the reader (its write lane), outside the runtime's lock, in the order of the reader's DataSets, one call at a time per reader and concurrently for different readers. The context of a call ends after the timeout ([WithTargetWriteTimeout](#func-withtargetwritetimeout)); the writes a call reports failed after it are ErrTargetWriteTimeout, and the next writes of its reader wait for it. When 64 calls of a reader wait, the next fail with ErrTargetWritesBehind (not the override values of a reader that stops); those that wait when the runtime closes fail with context.Canceled, and the call that runs then gets a context that ended. A call that does not return holds up the writes of its reader and [PubSub.Close](#func-pubsub-close). Failed writes are counted (Counters.TargetWriteErrors) and are the LastError of the reader.
+It is called on a goroutine of the reader (its write lane), outside the runtime's lock, in the order of the reader's DataSets, one call at a time per reader and concurrently for different readers. The context of a call ends after the timeout ([WithTargetWriteTimeout](#func-withtargetwritetimeout)); the writes a call reports failed after it are ErrTargetWriteTimeout, and the next writes of its reader wait for it. When 64 calls of a reader wait, the next fail with ErrTargetWritesBehind (not the override values of a reader that stops); those that wait when the runtime closes fail with context.Canceled, and the call that runs then gets a context that ended. A call that does not return holds up the writes of its reader, and [PubSub.Close](#func-pubsub-close) up to its timeout. Failed writes are counted (Counters.TargetWriteErrors) and are the LastError of the reader.
 
 ### type TargetWriterFunc
 

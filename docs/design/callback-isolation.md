@@ -113,10 +113,17 @@ DataSet in `ReceivedDataSet.Gap` (the gap marker of events). v1.80.0 calls the
 none overtakes one still running for its reader. v1.81.0 reads the
 `DataSource` before the cycle takes `pubMu`, on a goroutine of its own with a
 deadline (`pubsub/source.go`): a late read gives Bad fields, as a failing
-source did.
+source did. v1.82.0 completes WS5: `PubSub.Close` waits for the goroutines
+of the runtime with a bound (`WithCloseTimeout`, `ErrCloseTimeout`), and the
+Action senders of a connection are closed on goroutines of their own. The
+transports of connections already close on their own goroutines, after
+`teardownTimeout` at the latest (`pubsub/lifecycle.go`), and the Action
+handler already had admission (MaxConcurrent, Bad_TooManyOperations; the
+rate bound is counted and observed), a deadline (TimeoutHint, Bad_Timeout)
+and a response status for a panic or Goexit (`pubsub/action.go`).
 The rest of WS4b (application NameSpaces in the modules of the server, the
-server's own serial modules, data providers and Close), the rest of WS5 and
-workstreams 6b to 8 are not implemented yet.
+server's own serial modules, data providers and Close) and workstreams 6b to
+8 are not implemented yet.
 
 Target release: **v1.55.0**, which this work gates (§15). v1.54.0 to
 v1.54.2 were released independently of it (§12.2). v1.53.0 shipped
