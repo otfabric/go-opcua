@@ -1,5 +1,40 @@
 # go-opcua Releases
 
+## v1.86.0
+
+**Date:** 2026-12-15
+**Previous release:** v1.85.0
+
+### Breaking
+
+- pubsub/security: `InvalidateKeys` and `RemoveSecurityGroup` withdraw the
+  keys of the SecurityGroup at once, before the store is written, the fourth
+  part of WS6a ([design](docs/design/callback-isolation.md) §9.3, key
+  validity).
+  - While the write runs, and after it failed, panicked, ended the
+    goroutine or returned an error, the group hands out no key:
+    `GetSecurityKeys`, `AuthorizedSecurityKeys` and a `KeySource` fail with
+    the new `ErrKeysWithdrawn` (wraps `ErrNoKeys`, Bad_InvalidState). Before,
+    a refused `InvalidateKeys` left the old keys current, and a refused
+    removal left them served.
+  - A repeated `InvalidateKeys` (new keys) or removal that is written ends
+    it. `ForceKeyRotation` does not withdraw ("The future keys of this
+    SecurityGroup remain valid", Part 14 §8.4.3) and keeps withdrawn keys
+    withdrawn. A restart gives the group new keys either way.
+  - `UpdateConfiguration` does not withdraw: its removals and key changes
+    are made when its writes return nil, as before.
+
+  See [upgrading](docs/upgrading.md#to-v1860).
+
+### Tests
+
+- `TestKeyService_Withdraw` (`pubsub/security`).
+- `TestKeyService_StoreFails`, `TestKeyService_StoreUncertain`,
+  `TestOpenKeyService` and the server's `TestSKS_Store` expect the keys
+  withdrawn after a removal or invalidation that was not written.
+
+---
+
 ## v1.85.0
 
 **Date:** 2026-12-15

@@ -84,6 +84,13 @@ var ErrSecurityGroupLimit = fmt.Errorf("pubsub/security: the SecurityGroups of t
 // next). It wraps Bad_ServerTooBusy: the change may be repeated.
 var ErrStoreBusy = fmt.Errorf("pubsub/security: a write of a store of the KeyService is in progress: %w", ua.StatusBadServerTooBusy)
 
+// ErrKeysWithdrawn is the error of the keys of a SecurityGroup that
+// InvalidateKeys or RemoveSecurityGroup withdrew before writing the store:
+// none is handed out until such a write returns nil, also after a write
+// that failed or whose outcome is not known (fail closed; repeat the
+// change). It wraps ErrNoKeys and Bad_InvalidState.
+var ErrKeysWithdrawn = fmt.Errorf("pubsub/security: the keys of the SecurityGroup are withdrawn: %w: %w", ErrNoKeys, ua.StatusBadInvalidState)
+
 // ErrPushTargetLimit refuses a push target, or a push target folder, above
 // the limits of a KeyPusher (WithMaxPushTargets, WithMaxPushTargetFolders of
 // its KeyService). It wraps Bad_ResourceUnavailable.
@@ -209,6 +216,10 @@ type sksGroup struct {
 	instance string    // StoredGroup.Instance
 	cfgBytes uint64    // configBytes of cfg
 	added    *bool     // tells the group from one added later with its id
+	// withdrawn: InvalidateKeys or RemoveSecurityGroup withdrew the keys
+	// before its write; none is handed out (ErrKeysWithdrawn) until a write
+	// of new keys, or of the removal, returns nil.
+	withdrawn bool
 	// reserved is the last SecurityTokenId the store holds as reserved
 	// (StoredGroup.LastTokenID): no key after it is handed out before a
 	// write reserves it. 0 without a store.
@@ -537,7 +548,11 @@ func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.T
 
 // RemoveSecurityGroup deletes a SecurityGroup and its keys
 // (Bad_NotFound if there is none, Bad_InternalError when the store of
-// OpenKeyService refuses it).
+// OpenKeyService refuses it). Its keys are withdrawn before the store is
+// written ("invalid immediately after a SecurityGroup is removed", Part 14
+// §8.3.2): when the write fails the SecurityGroup stays without keys
+// (ErrKeysWithdrawn) until the removal is repeated, or InvalidateKeys gives
+// it new ones. After a restart it has new keys.
 func (ks *KeyService) RemoveSecurityGroup(securityGroupID string) error {
 	var g *sksGroup
 	if err := ks.gated(func() error {
@@ -549,6 +564,7 @@ func (ks *KeyService) RemoveSecurityGroup(securityGroupID string) error {
 			if err := ks.admitRemovalsLocked(1); err != nil {
 				return err
 			}
+			g.withdrawn = true
 			return ks.putLocked(securityGroupID, nil)
 		})
 	}); err != nil {
@@ -615,6 +631,9 @@ func (ks *KeyService) GetSecurityKeys(securityGroupID string, startingTokenID, r
 }
 
 func (ks *KeyService) keysLocked(g *sksGroup, startingTokenID, requestedKeyCount uint32, now time.Time) (*SecurityKeys, error) {
+	if g.withdrawn {
+		return nil, fmt.Errorf("SecurityGroup %q: %w", g.cfg.SecurityGroupID, ErrKeysWithdrawn)
+	}
 	if err := ks.advanceLocked(g, now, false); err != nil {
 		return nil, err
 	}
@@ -656,15 +675,17 @@ func (ks *KeyService) keysLocked(g *sksGroup, startingTokenID, requestedKeyCount
 // dropped as well ("InvalidateKeys makes all keys invalid immediately",
 // §8.4.3). The KeyLifetime of the new current key starts now. A KeyPusher
 // pushes the new keys to the push targets of the group. An unknown group is
-// Bad_NotFound.
+// Bad_NotFound. The keys are withdrawn before the store is written: none is
+// handed out while it runs, nor after it failed (ErrKeysWithdrawn), until
+// InvalidateKeys, repeated, writes new ones.
 func (ks *KeyService) InvalidateKeys(securityGroupID string) error {
-	return ks.rekey(securityGroupID, func(g *sksGroup) error {
+	return ks.rekey(securityGroupID, true, func(g *sksGroup) error {
 		last := g.entries[len(g.entries)-1].id
 		keys, err := ks.generate(g.policy, NextTokenID(last), uint64(g.cfg.MaxFutureKeyCount)+1)
 		if err != nil {
 			return err
 		}
-		g.entries, g.cur = keys, 0
+		g.entries, g.cur, g.withdrawn = keys, 0, false
 		return nil
 	})
 }
@@ -677,7 +698,7 @@ func (ks *KeyService) InvalidateKeys(securityGroupID string) error {
 // pushes the keys to the push targets of the group. An unknown group is
 // Bad_NotFound.
 func (ks *KeyService) ForceKeyRotation(securityGroupID string) error {
-	return ks.rekey(securityGroupID, func(g *sksGroup) error {
+	return ks.rekey(securityGroupID, false, func(g *sksGroup) error {
 		last := g.entries[len(g.entries)-1].id
 		keys, err := ks.generate(g.policy, NextTokenID(last), g.toGenerate(1))
 		if err != nil {
@@ -690,7 +711,9 @@ func (ks *KeyService) ForceKeyRotation(securityGroupID string) error {
 
 // rekey changes the keys of a group with change, starts the KeyLifetime of
 // its new current key, and tells the listeners of onRekey.
-func (ks *KeyService) rekey(securityGroupID string, change func(g *sksGroup) error) error {
+//
+// With withdraw the keys of the group are withdrawn before the write.
+func (ks *KeyService) rekey(securityGroupID string, withdraw bool, change func(g *sksGroup) error) error {
 	if err := ks.gated(func() error {
 		return ks.locked(func() error {
 			now := ks.now()
@@ -708,6 +731,9 @@ func (ks *KeyService) rekey(securityGroupID string, change func(g *sksGroup) err
 				return err
 			}
 			n.curStart = now
+			if withdraw {
+				g.withdrawn = true
+			}
 			return ks.putLocked(securityGroupID, &n)
 		})
 	}); err != nil {
@@ -900,6 +926,9 @@ func (s *serviceSource) KeysForToken(tokenID uint32) (*Keys, error) {
 	g, ok := s.ks.groups[s.id]
 	if !ok {
 		return nil, fmt.Errorf("%w: security group %q removed", ErrNoKeys, s.id)
+	}
+	if g.withdrawn {
+		return nil, fmt.Errorf("SecurityGroup %q: %w", s.id, ErrKeysWithdrawn)
 	}
 	if err := s.ks.advanceLocked(g, now, false); err != nil {
 		return nil, err

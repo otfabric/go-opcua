@@ -218,7 +218,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:437 locked in (*gds/gdsserver.GDS).startIssuing | 2 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:632 locked in (*gds/gdsserver.GDS).revokeCertificate | 2 | 6 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:769 locked in (*gds/gdsserver.GDS).getCertificateStatus | 2 | 6 7 |
-| `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:724 locked in (*pubsub/security.KeyService).locked | 2 | 6 |
+| `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:750 locked in (*pubsub/security.KeyService).locked | 2 | 6 |
 | `pubsub/sksstore.Store.mu` | pubsub/sksstore/sksstore.go:175 locked in (*pubsub/sksstore.Store).Settle | 2 | 6 |
 | `server.Condition.emitMu` | server/alarms.go:1356 locked in (*server.Condition).shelveExpired | 2 | 2 |
 | `server.Condition.emitMu` | server/alarms_branches.go:105 locked in (*server.Condition).CreateBranch | 2 | 4 |
@@ -252,7 +252,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `pubsub/security.KeyPusher.mu` | pubsub/security/keypusher.go:768 locked in (*pubsub/security.KeyPusher).pushed | 1 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/update.go:126 locked in (*pubsub/security.KeyService).SettleUpdate | 1 | 6 |
 | `pubsub/security.KeyPusher.mu` | pubsub/security/update.go:594 locked in (*pubsub/security.KeyService).undoUpdate$1 | 1 | 6 |
-| `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:898 locked in (*pubsub/security.serviceSource).KeysForToken | 1 | 5 |
+| `pubsub/security.KeyService.mu` | pubsub/security/keyservice.go:924 locked in (*pubsub/security.serviceSource).KeysForToken | 1 | 5 |
 | `pubsub/security.KeyService.mu` | pubsub/security/update.go:146 locked in (*pubsub/security.KeyService).planUpdate | 1 | 6 |
 | `pubsub/security.KeyService.mu` | pubsub/security/update.go:594 locked in (*pubsub/security.KeyService).undoUpdate$1 | 1 | 6 |
 | `pubsub/sks.Puller.mu` | pubsub/sks/puller.go:166 locked in (*pubsub/sks.Puller).Sync | 1 | 5 |
@@ -852,8 +852,8 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/security/keypusher.go:758 | `(*pubsub/security.KeyPusher).push` | `pubsub/security.PushSession.SetSecurityKeys` | transport | R2 |  | SKS key push loop |
 | pubsub/security/keypusher.go:769 | `(*pubsub/security.KeyPusher).pushed` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s* | SKS key push loop |
 | pubsub/security/keypusher.go:788 | `(*pubsub/security.KeyPusher).pushed` | `pubsub/security.KeyPusherConfig.OnError` | observational | R2 |  | SKS key push loop |
-| pubsub/security/keyservice.go:607 | `(*pubsub/security.KeyService).GetSecurityKeys` | `pubsub/security.WithClock param 0` | data provider | R2 |  | SKS key push loop |
-| pubsub/security/keyservice.go:696 | `(*pubsub/security.KeyService).rekey$1$1` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyService.mu` s |  |
+| pubsub/security/keyservice.go:623 | `(*pubsub/security.KeyService).GetSecurityKeys` | `pubsub/security.WithClock param 0` | data provider | R2 |  | SKS key push loop |
+| pubsub/security/keyservice.go:719 | `(*pubsub/security.KeyService).rekey$1$1` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyService.mu` s |  |
 | pubsub/security/store.go:78 | `(*pubsub/security.KeyService).removedAfter` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s, `pubsub/security.KeyService.mu` s | SKS key push loop |
 | pubsub/security/store.go:101 | `(*pubsub/security.KeyService).tombstonedLocked` | `pubsub/security.WithClock param 0` | data provider | R1 R2 | `pubsub/security.KeyPusher.mu` s*, `pubsub/security.KeyService.mu` s |  |
 | pubsub/security/store.go:422 | `(*pubsub/security.KeyService).storeLocked$2` | `pubsub/security.SecurityGroupStore.StoreSecurityGroups` | persistence | R1? R2 |  | SKS key push loop |

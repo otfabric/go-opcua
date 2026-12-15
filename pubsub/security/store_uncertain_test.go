@@ -4,6 +4,7 @@ package security
 
 import (
 	"context"
+	"errors"
 	"math"
 	"runtime"
 	"slices"
@@ -67,6 +68,9 @@ func handedOut(t *testing.T, ks *KeyService) map[string]uint32 {
 	out := map[string]uint32{}
 	for _, g := range ks.SecurityGroups() {
 		k, err := ks.GetSecurityKeys(g.SecurityGroupID, 0, math.MaxUint32)
+		if errors.Is(err, ErrKeysWithdrawn) {
+			continue // none handed out
+		}
 		require.NoError(t, err)
 		out[g.SecurityGroupID] = k.FirstTokenID + uint32(len(k.Keys)) - 1
 	}
@@ -147,8 +151,13 @@ func TestKeyService_StoreUncertain(t *testing.T) {
 						failed(t, kind.name, func() error { return change(ks) })
 						require.Equal(t, groups, ks.SecurityGroups())
 						now, err := ks.CurrentTokenID("a")
-						require.NoError(t, err)
-						require.Equal(t, token, now)
+						if name == "remove" || name == "invalidate" {
+							// Withdrawn before the write, whatever its outcome.
+							require.ErrorIs(t, err, ErrKeysWithdrawn)
+						} else {
+							require.NoError(t, err)
+							require.Equal(t, token, now)
+						}
 						require.Zero(t, events)
 						require.True(t, ks.isBehind())
 						held := st.snapshot()

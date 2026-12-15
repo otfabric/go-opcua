@@ -45,6 +45,8 @@ func TestSKS_Store(t *testing.T) {
 	folder := call(t, alice, ns0(25440), addPushFolderID, "f").OutputArguments[0].Value().(*ua.NodeID)
 	target := addTarget(t, alice, folder, "urn:t")
 	require.Equal(t, []ua.StatusCode{ua.StatusOK}, results(t, call(t, alice, target, connectID, []*ua.NodeID{g})))
+	before, err := s.ks.GetSecurityKeys("g", 0, 10)
+	require.NoError(t, err)
 
 	refused := func(obj, method *ua.NodeID, args ...any) {
 		t.Helper()
@@ -62,8 +64,9 @@ func TestSKS_Store(t *testing.T) {
 	backend.FailApply(storetest.FailNotCommitted)
 	require.Equal(t, []ua.StatusCode{ua.StatusBadInternalError}, results(t, call(t, alice, target, disconnectID, []*ua.NodeID{g})))
 
-	before, err := s.ks.GetSecurityKeys("g", 0, 10)
-	require.NoError(t, err)
+	// The refused InvalidateKeys and removal withdrew the keys.
+	_, err = s.ks.GetSecurityKeys("g", 0, 10)
+	require.ErrorIs(t, err, pubsubsec.ErrKeysWithdrawn)
 	s = start()
 	alice = connect(t, s.url, basic256Sha256, signAndEncrypt, "alice")
 	for _, n := range []*ua.NodeID{plant, g, folder, target} {

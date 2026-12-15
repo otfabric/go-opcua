@@ -86,8 +86,12 @@ func TestKeyService_StoreFails(t *testing.T) {
 				require.False(t, returns(t, func() { _ = change(ks) }))
 				require.Equal(t, groups, ks.SecurityGroups())
 				now, err := ks.CurrentTokenID("a")
-				require.NoError(t, err)
-				require.Equal(t, token, now)
+				if name == "remove" || name == "invalidate" {
+					require.ErrorIs(t, err, ErrKeysWithdrawn, "withdrawn before the write")
+				} else {
+					require.NoError(t, err)
+					require.Equal(t, token, now)
+				}
 				require.Zero(t, events)
 
 				succeeds(t, func() error { return change(ks) })
