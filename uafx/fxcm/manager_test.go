@@ -211,6 +211,7 @@ func TestUpdateComplete(t *testing.T) {
 		}
 	}))()
 	took := func(n string) []Transition {
+		require.NoError(t, m.FlushObservers(context.Background()))
 		mu.Lock()
 		defer mu.Unlock()
 		return slices.Clone(transitions[n])

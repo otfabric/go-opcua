@@ -259,6 +259,7 @@ func TestStoreFollowObserverReentrant(t *testing.T) {
 	_, _, err = m.CommitEdit(k, "e")
 	require.Error(t, err)
 	waitUnfenced(t, m)
+	require.NoError(t, m.FlushObservers(context.Background()))
 	mu.Lock()
 	defer mu.Unlock()
 	require.False(t, blocked, "the Observer was called under the Manager lock")
