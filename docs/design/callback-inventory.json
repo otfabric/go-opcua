@@ -1046,9 +1046,11 @@
     {
       "kind": "opcua.WithDeliveryHandler param 0",
       "sites": 1,
-      "category": "unclassified",
-      "execution_model": "",
-      "workstream": 0
+      "category": "notification",
+      "execution_model": "post-commit delivery outside every lock, ordered by commit sequence",
+      "workstream": 0,
+      "ordering": "state order",
+      "notes": "state-change notification"
     },
     {
       "kind": "opcua.WithSubscriptionRecoveryHandler param 0",
@@ -6114,14 +6116,12 @@
       "authorization": 114,
       "configuration": 1,
       "data provider": 418,
-      "notification": 46,
+      "notification": 47,
       "observational": 36,
       "persistence": 65,
-      "transport": 217,
-      "unclassified": 1
+      "transport": 217
     },
     "by_remediation": {
-      "": 1,
       "isolated decision + revalidation": 103,
       "isolated execution with deadline": 325,
       "move out of lock; isolated decision + revalidation": 11,
@@ -6131,7 +6131,7 @@
       "move out of lock; transport deadlines": 21,
       "none (construction time)": 1,
       "observational lane": 35,
-      "post-commit dispatch": 46,
+      "post-commit dispatch": 47,
       "staged persistence": 61,
       "transport deadlines": 196
     },
@@ -6156,7 +6156,7 @@
     {"id":"client_alarms105.go:274:16","file":"client_alarms105.go","line":274,"function":"opcua.applyAuditEntryID","call":"ua.Request.SetHeader","reach":"direct","application_code":["ua.Request.SetHeader"],"category":"data provider","workstream":7,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":112,"goroutine_root_examples":["(*opcua.Client).goWorker$1","(*opcua.Client).monitor","(*opcua.Client).monitorSubscriptions$2"],"application_api_count":455,"application_api_examples":["(*opcua.Client).Acknowledge","(*opcua.Client).ActivateSession"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop"],"possible_essential_worker_count":21},"cancellation":"none: no context parameter","panic":"unrecovered on 45 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
     {"id":"client_callbacks.go:40:13","file":"client_callbacks.go","line":40,"function":"(*opcua.Client).callStateFunc","call":"func value opcua.Client.stateFunc","reach":"direct","application_code":["opcua.WithConnStateHandler param 0"],"category":"notification","workstream":7,"remediation":"post-commit dispatch","goroutines":{"goroutine_root_count":2,"goroutine_root_examples":["(*opcua.observer).run"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"client_callbacks.go:46:16","file":"client_callbacks.go","line":46,"function":"(*opcua.Client).callRecoveryFunc","call":"func value opcua.Client.recoveryFunc","reach":"direct","application_code":["opcua.WithSubscriptionRecoveryHandler param 0"],"category":"notification","workstream":7,"remediation":"post-commit dispatch","goroutines":{"goroutine_root_count":2,"goroutine_root_examples":["(*opcua.observer).run"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"client_callbacks.go:52:20","file":"client_callbacks.go","line":52,"function":"(*opcua.Client).callDeliveryFunc","call":"func value opcua.Config.deliveryFunc","reach":"direct","application_code":["opcua.WithDeliveryHandler param 0"],"category":"unclassified","workstream":7,"remediation":"","goroutines":{"goroutine_root_count":2,"goroutine_root_examples":["(*opcua.observer).run"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"client_callbacks.go:52:20","file":"client_callbacks.go","line":52,"function":"(*opcua.Client).callDeliveryFunc","call":"func value opcua.Config.deliveryFunc","reach":"direct","application_code":["opcua.WithDeliveryHandler param 0"],"category":"notification","workstream":7,"remediation":"post-commit dispatch","goroutines":{"goroutine_root_count":2,"goroutine_root_examples":["(*opcua.observer).run"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"client_callbacks.go:64:22","file":"client_callbacks.go","line":64,"function":"(*opcua.Client).callShouldRetry","call":"opcua.RetryPolicy.ShouldRetry","reach":"direct","application_code":["opcua.RetryPolicy.ShouldRetry"],"category":"data provider","workstream":7,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":112,"goroutine_root_examples":["(*opcua.Client).goWorker$1","(*opcua.Client).monitor","(*opcua.Client).monitorSubscriptions$2"],"application_api_count":455,"application_api_examples":["(*opcua.Client).Acknowledge","(*opcua.Client).ActivateSession"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop"],"possible_essential_worker_count":21},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},
     {"id":"client_callbacks.go:70:23","file":"client_callbacks.go","line":70,"function":"(*opcua.Client).callServerStateFunc","call":"func value opcua.Config.serverStateFunc","reach":"direct","application_code":["opcua.MonitorServerState param 1"],"category":"notification","workstream":7,"remediation":"post-commit dispatch","goroutines":{"goroutine_root_count":2,"goroutine_root_examples":["(*opcua.observer).run"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"client_callbacks.go:76:13","file":"client_callbacks.go","line":76,"function":"(*opcua.Client).metricRequest","call":"opcua.ClientMetrics.OnRequest","reach":"direct","application_code":["opcua.ClientMetrics.OnRequest"],"category":"observational","workstream":7,"remediation":"observational lane","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":112,"goroutine_root_examples":["(*opcua.Client).goWorker$1","(*opcua.Client).monitor","(*opcua.Client).monitorSubscriptions$2"],"application_api_count":455,"application_api_examples":["(*opcua.Client).Acknowledge","(*opcua.Client).ActivateSession"],"essential_workers":["SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop"],"possible_essential_worker_count":21},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["client delivery order (deliverMu, also needed by republish)"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames"},

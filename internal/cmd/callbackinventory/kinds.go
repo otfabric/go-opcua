@@ -79,7 +79,7 @@ var kindRules = []kindRule{
 	r(`^(opcua\.ClientMetrics|server\.ServerMetrics|server\.ResourceMetrics|server\.SessionObserver|uafx/fxcm\.Observer)\.`, catObservational, "per session or request", ""),
 	r(`^(\(\*server\.Server\)\.ObserveRefusedCalls|\(\*server\.Server\)\.AuditRefusedCalls) param`, catObservational, "", "refused-call observer"),
 	r(`^(pubsub/uadp\.DecodeOptions\.MessageError|pubsub/sks\.(Config|PullerOptions)\.OnError|pubsub/security\.KeyPusherConfig\.OnError|uafx/fxserver\.LogOptions\.OnStoreError|\(\*monitor\.NodeMonitor\)\.SetErrorHandler param|pubsub\.KeyCredential\.OnAttempt)`, catObservational, "", "error and attempt reports"),
-	r(`^opcua\.WithConnStateHandler param|^opcua\.WithSubscriptionRecoveryHandler param|^server\.WithServerStateChange param|^opcua\.MonitorServerState param|^opcua\.Watch(Endpoints|Servers) param`, catNotification, "state order", "state-change notification"),
+	r(`^opcua\.WithConnStateHandler param|^opcua\.WithDeliveryHandler param|^opcua\.WithSubscriptionRecoveryHandler param|^server\.WithServerStateChange param|^opcua\.MonitorServerState param|^opcua\.Watch(Endpoints|Servers) param`, catNotification, "state order", "state-change notification"),
 
 	// Model and data notifications.
 	r(`^server\.EventHistoryProvider\.RecordEvent`, catNotification, "event order (commit sequence)", "event history recording during event dispatch; a mandatory AuditEvent must not be dropped"),

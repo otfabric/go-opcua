@@ -8,8 +8,6 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
-
-	"github.com/otfabric/go-opcua/ua"
 )
 
 // DeliveryPolicy is how the client hands the notifications of a Subscription
@@ -457,7 +455,7 @@ func (q *deliveryQueue) run(ctx context.Context) {
 
 // deliver decodes d and hands it to the channel.
 func (q *deliveryQueue) deliver(ctx context.Context, d *PublishNotificationData) bool {
-	if n, ok := d.Value.(ua.Notification); ok {
+	if n := d.Value; n != nil {
 		// The types of new structures are resolved in a session that is
 		// up; during a recovery the resolved ones are used.
 		c := q.sub.c

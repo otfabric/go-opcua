@@ -33,7 +33,7 @@ func TestObserver(t *testing.T) {
 		mu.Lock()
 		states = append(states, s)
 		mu.Unlock()
-		switch s {
+		switch s { //nolint:exhaustive // the other states are delivered normally
 		case Disconnected:
 			panic("state handler")
 		case Reconnecting:

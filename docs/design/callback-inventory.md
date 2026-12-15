@@ -25,17 +25,15 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | authorization | 114 | 1 | 25 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 418 | 85 | 168 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
-| notification | 46 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
+| notification | 47 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 1 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 217 | 11 | 85 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
-| unclassified | 1 | 0 | 0 |  |
 
 ## By remediation
 
 | Remediation | Sites |
 |---|---:|
-|  | 1 |
 | isolated decision + revalidation | 103 |
 | isolated execution with deadline | 325 |
 | move out of lock; isolated decision + revalidation | 11 |
@@ -45,7 +43,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | move out of lock; transport deadlines | 21 |
 | none (construction time) | 1 |
 | observational lane | 35 |
-| post-commit dispatch | 46 |
+| post-commit dispatch | 47 |
 | staged persistence | 61 |
 | transport deadlines | 196 |
 
@@ -349,7 +347,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `opcua.WatchEndpoints param 3` | 2 | notification |
 | `opcua.WatchServers param 3` | 2 | notification |
 | `opcua.WithConnStateHandler param 0` | 1 | notification |
-| `opcua.WithDeliveryHandler param 0` | 1 | unclassified |
+| `opcua.WithDeliveryHandler param 0` | 1 | notification |
 | `opcua.WithSubscriptionRecoveryHandler param 0` | 1 | notification |
 | `pubsub.DataSource.ReadPublishedData` | 1 | data provider |
 | `pubsub.DiscoveryOptions.Application` | 1 | transport |
