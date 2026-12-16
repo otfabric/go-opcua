@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/signercache"
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/appcert"
@@ -593,7 +594,7 @@ func setLocalKey(cfg *Config, key crypto.Signer) {
 	case *rsa.PrivateKey:
 		cfg.sechan.LocalKey = k
 	default:
-		cfg.sechan.LocalPrivateKey = key
+		cfg.sechan.LocalPrivateKey = signercache.Wrap(key) // Public read once, here
 	}
 }
 

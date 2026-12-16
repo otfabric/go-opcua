@@ -287,9 +287,10 @@ type ReverseListenerConfig struct {
 // message only selects the client the connection is handed to; the server
 // proves its identity in the secure channel that is opened afterwards.
 type ReverseListener struct {
-	log *callback.Logger // of cfg.Logger
-	l   net.Listener
-	cfg ReverseListenerConfig
+	log  *callback.Logger // of cfg.Logger
+	l    net.Listener
+	addr net.Addr // l.Addr(), read once: l may be the application's
+	cfg  ReverseListenerConfig
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -363,6 +364,7 @@ func ListenReverse(ctx context.Context, addr string, cfg *ReverseListenerConfig)
 func NewReverseListener(l net.Listener, cfg *ReverseListenerConfig) *ReverseListener {
 	rl := &ReverseListener{
 		l:          l,
+		addr:       l.Addr(),
 		closed:     make(chan struct{}),
 		handshakes: make(map[*net.TCPConn]struct{}),
 	}
@@ -385,7 +387,7 @@ func NewReverseListener(l net.Listener, cfg *ReverseListenerConfig) *ReverseList
 }
 
 // Addr returns the listener's network address.
-func (l *ReverseListener) Addr() net.Addr { return l.l.Addr() }
+func (l *ReverseListener) Addr() net.Addr { return l.addr }
 
 // Pending returns the number of announced connections no client has asked
 // for yet.
@@ -434,7 +436,7 @@ func (l *ReverseListener) isClosed() bool {
 }
 
 func (l *ReverseListener) closedError() error {
-	return &net.OpError{Op: "accept", Net: "tcp", Addr: l.l.Addr(), Err: net.ErrClosed}
+	return &net.OpError{Op: "accept", Net: "tcp", Addr: l.addr, Err: net.ErrClosed}
 }
 
 func (l *ReverseListener) logDebug(msg string, args ...any) {

@@ -178,8 +178,8 @@ func TestReplaceSection(t *testing.T) {
 // and unreviewed) and the confirmed violations not yet resolved (open) only
 // go down. WS8 ends with both at zero.
 const (
-	maxPending = 487
-	maxOpen    = 62
+	maxPending = 131
+	maxOpen    = 131
 )
 
 func TestViolationsReviewed(t *testing.T) {
@@ -205,6 +205,9 @@ func TestViolationsReviewed(t *testing.T) {
 			t.Errorf("%s: a %s review without a reason", s.ID, s.Review.Verdict)
 		}
 		n[s.Review.Verdict]++
+	}
+	if n[verdictUnreviewed] > 0 {
+		t.Errorf("%d sites unreviewed: every violation has a verdict since WS8", n[verdictUnreviewed])
 	}
 	pending := n[verdictUnreviewed] + n[verdictOpen]
 	if pending > maxPending {

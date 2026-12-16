@@ -830,6 +830,8 @@ func (r *ReverseHello) Encode() ([]byte, error)
 type ReverseListener struct {
 	// of cfg.Logger
 
+	// l.Addr(), read once: l may be the application's
+
 	// rejected counts the connections refused by the filter and lastReject
 	// is the reason of the latest refusal.
 

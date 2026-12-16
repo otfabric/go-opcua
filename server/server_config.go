@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/signercache"
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/appcert"
@@ -64,6 +65,7 @@ func PrivateKey(key *rsa.PrivateKey) Option {
 // Certificates with Brainpool and Ed448 keys are parsed with
 // uapolicy.ParseCertificate.
 func ApplicationIdentity(cert []byte, key crypto.Signer) Option {
+	key = signercache.Wrap(key) // Public read once, here
 	return func(s *serverConfig) error {
 		x509cert, err := uapolicy.ParseCertificate(cert)
 		if err != nil {

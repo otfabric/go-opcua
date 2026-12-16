@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/signercache"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/channelsec"
@@ -309,6 +310,16 @@ type CertificateDeleteStore interface {
 // WithPushManagement enables certificate management by the push model of
 // Part 12 §7. See [PushManagement].
 func WithPushManagement(pm PushManagement) Option {
+	// The keys of the application: Public read once, here.
+	groups := slices.Clone(pm.CertificateGroups)
+	for i := range groups {
+		certs := slices.Clone(groups[i].Certificates)
+		for j := range certs {
+			certs[j].PrivateKey = signercache.Wrap(certs[j].PrivateKey)
+		}
+		groups[i].Certificates = certs
+	}
+	pm.CertificateGroups = groups
 	return func(s *serverConfig) error {
 		if pm.MaxTrustListSize == 0 {
 			pm.MaxTrustListSize = defaultMaxTrustListSize

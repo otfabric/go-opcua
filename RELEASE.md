@@ -33,13 +33,21 @@
     `OpenDomain` rather than a write. The stores of the library
     (sksstore, pubsubstore, pushstore, rolestore) close their backend
     after their lock.
+  - A `crypto.Signer` of the application (an HSM or agent key) given to
+    `PrivateKeySigner`, `server.ApplicationIdentity` or
+    `PushManagement.CertificateGroups` is asked for its public key once,
+    by the option; the library uses that key afterwards and never calls
+    `Public` again.
+  - uacp: a `ReverseListener` reads the address of its listener once, in
+    `NewReverseListener`.
 
 ### Changed
 
 - uapolicy: the error for an ECDSA key on a curve the policy does not
   permit no longer asks a curve of the application for its name.
 - The callback inventory records a review of every violating site
-  (`docs/design/callback-inventory.md`, "Reviews"), with a ratchet test.
+  (`docs/design/callback-inventory.md`, "Reviews"), with a ratchet test;
+  no site is left unreviewed.
 - LIMITATIONS.md states that the process-wide `crypto/rand.Reader` is
   outside the callback isolation.
 
