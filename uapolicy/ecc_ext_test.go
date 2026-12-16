@@ -288,6 +288,8 @@ func TestEd448_Errors(t *testing.T) {
 		require.ErrorIs(t, err, errors.ErrInvalidSecurityConfig, name)
 	}
 	require.Equal(t, "an Ed448 key", describeKey(key.Public()))
+	// A curve of the application is not asked for its name.
+	require.Equal(t, "an ECDSA key on another curve", describeKey(&ecdsa.PublicKey{Curve: appCurve{elliptic.P256()}}))
 }
 
 func TestX448_RFC7748(t *testing.T) {
@@ -329,3 +331,8 @@ func TestExtendedPolicies_KeyExchange(t *testing.T) {
 		})
 	}
 }
+
+// appCurve is a curve of the application: its Params must not be called.
+type appCurve struct{ elliptic.Curve }
+
+func (appCurve) Params() *elliptic.CurveParams { panic("Params of an application curve") }

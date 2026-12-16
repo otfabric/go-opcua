@@ -172,3 +172,46 @@ func TestReplaceSection(t *testing.T) {
 		t.Error("a document without the marks is accepted")
 	}
 }
+
+// The review ratchet (design callback-isolation §15 items 1 and 2): every
+// violating site has a recorded review, and the confirmed violations not
+// yet resolved only go down. WS8 ends with both at zero.
+const (
+	maxUnreviewed = 400
+	maxOpen       = 122
+)
+
+func TestViolationsReviewed(t *testing.T) {
+	var inv struct {
+		Sites []Site `json:"sites"`
+	}
+	if err := json.Unmarshal(generated(t)[outFile], &inv); err != nil {
+		t.Fatal(err)
+	}
+	n := map[string]int{}
+	for _, s := range inv.Sites {
+		if len(s.Violates) == 0 {
+			if s.Review != nil {
+				t.Errorf("%s: a review without a violation", s.ID)
+			}
+			continue
+		}
+		if s.Review == nil {
+			t.Errorf("%s: a violation without a review", s.ID)
+			continue
+		}
+		if s.Review.Verdict != verdictUnreviewed && s.Review.Reason == "" {
+			t.Errorf("%s: a %s review without a reason", s.ID, s.Review.Verdict)
+		}
+		n[s.Review.Verdict]++
+	}
+	if n[verdictUnreviewed] > maxUnreviewed {
+		t.Errorf("%d sites unreviewed, at most %d", n[verdictUnreviewed], maxUnreviewed)
+	}
+	if n[verdictOpen] > maxOpen {
+		t.Errorf("%d confirmed violations open, at most %d", n[verdictOpen], maxOpen)
+	}
+	if n[verdictUnreviewed] < maxUnreviewed || n[verdictOpen] < maxOpen {
+		t.Logf("lower the ratchet: unreviewed %d, open %d", n[verdictUnreviewed], n[verdictOpen])
+	}
+}

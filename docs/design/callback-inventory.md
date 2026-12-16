@@ -8,15 +8,24 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | | Sites |
 |---|---:|
-| Application execution points | 898 |
-| Under an internal lock (static or dispatch path) | 134 |
-| On an essential worker (static or dispatch path) | 273 |
-| Violating R1 | 102 |
-| Violating R2 | 314 |
+| Application execution points | 897 |
+| Under an internal lock (static or dispatch path) | 133 |
+| On an essential worker (static or dispatch path) | 272 |
+| Violating R1 | 101 |
+| Violating R2 | 313 |
 | R1? (lock only on a function-value path, or reach possible; review) | 416 |
 | R2? (reach possible; review) | 48 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 898 |
+| Category hand classified (kinds.go) | 897 |
+
+Reviews of the violating sites (review.go, §15 items 1 and 2):
+
+| Verdict | Sites |
+|---|---:|
+| infeasible | 35 |
+| bounded | 52 |
+| open | 122 |
+| unreviewed | 400 |
 
 ## By category
 
@@ -24,7 +33,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 |---|---:|---:|---:|---|
 | authorization | 114 | 1 | 25 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 418 | 85 | 168 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 417 | 84 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 47 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 1 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -37,7 +46,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | isolated decision + revalidation | 103 |
 | isolated execution with deadline | 325 |
 | move out of lock; isolated decision + revalidation | 11 |
-| move out of lock; isolated execution with deadline | 93 |
+| move out of lock; isolated execution with deadline | 92 |
 | move out of lock; observational lane | 1 |
 | move out of lock; staged persistence | 4 |
 | move out of lock; transport deadlines | 21 |
@@ -56,7 +65,7 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | 4 | 313 | 21 | 56 |
 | 5 | 134 | 6 | 64 |
 | 6 | 105 | 25 | 36 |
-| 7 | 314 | 44 | 150 |
+| 7 | 313 | 43 | 149 |
 
 ## Locks held at application execution points
 
@@ -64,7 +73,7 @@ Static or dispatch paths only.
 
 | Lock | Sites | Categories reached |
 |---|---:|---|
-| `gds/gdsserver.GDS.mu` | 38 | authorization, data provider, transport |
+| `gds/gdsserver.GDS.mu` | 37 | authorization, data provider, transport |
 | `uasc.SecureChannel.openingMu` | 29 | authorization, data provider, transport |
 | `uasc.channelInstance.Mutex` | 29 | authorization, data provider, transport |
 | `server.Server.serviceMu` | 25 | authorization, data provider, transport |
@@ -131,8 +140,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.certAlarms.evalMu` | server/push_alarms.go:212 locked in (*server.certAlarms).evaluate | 18 | 2 4 7 |
 | `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1906 locked in (*uasc.SecureChannel).SendMsgWithContext | 18 | 7 |
 | `uafx/fxserver.ConnectionManager.amu` | uafx/fxserver/cm.go:690 locked in (*uafx/fxserver.ConnectionManager).drain | 17 | 4 7 |
-| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:857 locked in (*gds/gdsserver.GDS).checkRevocationStatus | 15 | 4 6 7 |
 | `server.groupState.evalMu` | server/alarms_groups.go:256 locked in (*server.AlarmGroup).AddMember | 15 | 2 4 7 |
+| `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:857 locked in (*gds/gdsserver.GDS).checkRevocationStatus | 14 | 4 6 7 |
 | `internal/appcert.mu` | internal/appcert/appcert.go:76 locked in internal/appcert.Load | 11 | 7 |
 | `server.httpsServer.mu` | server/https.go:583 locked in (*server.httpsServer).start | 7 | 7 |
 | `gds/gdsserver.GDS.mu` | gds/gdsserver/certdir.go:912 locked in (*gds/gdsserver.GDS).Requests | 6 | 7 |
@@ -271,7 +280,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `crypto.Signer.Sign` | 43 | data provider |
 | `crypto/elliptic.Curve.Add` | 16 | data provider |
 | `crypto/elliptic.Curve.IsOnCurve` | 1 | data provider |
-| `crypto/elliptic.Curve.Params` | 48 | data provider |
+| `crypto/elliptic.Curve.Params` | 47 | data provider |
 | `crypto/elliptic.Curve.ScalarBaseMult` | 23 | data provider |
 | `crypto/elliptic.Curve.ScalarMult` | 17 | data provider |
 | `crypto/tls.ClientSessionCache.Get` | 44 | transport |
@@ -790,7 +799,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uafx/fxstore/domain.go:606 | `(*uafx/fxstore.Domain).confirmLocked` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `pubsub/sksstore.Store.mu` s, `server/pubsubstore.Store.mu` s, `server/pushstore.Store.mu` s, `server/rolestore.Store.mu` s | UAFX connection monitor; UAFX log store writer |
 | uafx/fxstore/file.go:249 | `(*uafx/fxstore.FileStore).read` | `io.ReadCloser.Read` | transport | R1 R2 | `uafx/fxstore.FileStore.mu` s |  |
 
-### Workstream 7 (150 sites)
+### Workstream 7 (149 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -897,7 +906,6 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uapolicy/crypto_rsapss.go:34 | `(*uapolicy.RSAPSS).Signature` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
 | uapolicy/ecc.go:291 | `(uapolicy.ecdsaSuite).signer` | `crypto.Signer.Public` | data provider | R1? R2 |  | client connection monitor (reconnect, recovery) |
 | uapolicy/ecc.go:293 | `(uapolicy.ecdsaSuite).signer` | `crypto.Signer.Public` | data provider | R1? R2 |  | client connection monitor (reconnect, recovery) |
-| uapolicy/ecc.go:311 | `uapolicy.describeKey` | `crypto/elliptic.Curve.Params` | data provider | R1 R2 | `gds/gdsserver.GDS.mu` s | client connection monitor (reconnect, recovery) |
 | uapolicy/ecc_brainpool.go:31 | `(uapolicy.brainpoolAgreement).generate` | `crypto/elliptic.Curve.Params`, `crypto/elliptic.Curve.ScalarBaseMult`, `io.Reader.Read` | data provider | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | client connection monitor (reconnect, recovery); client secure channel receive dispatcher; secure channel renewal; +2 |
 | uapolicy/ecc_brainpool.go:59 | `(uapolicy.brainpoolEphemeralKey).sharedSecret` | `crypto/elliptic.Curve.Params` | data provider | R1? R2 |  | client connection monitor (reconnect, recovery); client secure channel receive dispatcher; server connection receive loop |
 | uapolicy/ecc_brainpool.go:61 | `(uapolicy.brainpoolEphemeralKey).sharedSecret` | `crypto/elliptic.Curve.ScalarMult` | data provider | R1? R2 |  | client connection monitor (reconnect, recovery); client secure channel receive dispatcher; server connection receive loop |

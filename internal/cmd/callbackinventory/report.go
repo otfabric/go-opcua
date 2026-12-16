@@ -140,6 +140,11 @@ func (inv *Inventory) summaryTables(h string) []byte {
 	}
 	p("| Reach possible: application code only through an interface or function-value call inside the standard library | %d |\n", possible)
 	p("| Category hand classified (kinds.go) | %d |\n\n", s.HandClassified)
+	p("Reviews of the violating sites (review.go, §15 items 1 and 2):\n\n| Verdict | Sites |\n|---|---:|\n")
+	for _, v := range []string{verdictInfeasible, verdictBounded, verdictOpen, verdictUnreviewed} {
+		p("| %s | %d |\n", v, s.ByReview[v])
+	}
+	p("\n")
 
 	cats := sortedKeys(s.ByCategory)
 	p("%s By category\n\n| Category | Sites | R1 | R2 | Execution model |\n|---|---:|---:|---:|---|\n", h)

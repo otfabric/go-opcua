@@ -308,7 +308,14 @@ func describeKey(key crypto.PublicKey) string {
 	switch k := key.(type) {
 	case *ecdsa.PublicKey:
 		if k != nil && k.Curve != nil {
-			return "an ECDSA " + k.Curve.Params().Name + " key"
+			// Only the curves of the library are named: the Params of
+			// another curve would be code of the application.
+			for _, c := range []elliptic.Curve{elliptic.P224(), elliptic.P256(), elliptic.P384(), elliptic.P521(), brainpool.P256r1(), brainpool.P384r1()} {
+				if c == k.Curve {
+					return "an ECDSA " + c.Params().Name + " key"
+				}
+			}
+			return "an ECDSA key on another curve"
 		}
 	case *rsa.PublicKey:
 		return "an RSA key"

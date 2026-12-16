@@ -498,6 +498,14 @@ behaviour you may notice, and the deviations of peers are in
 
 ## Known deviations
 
+- The process-wide random source, `crypto/rand.Reader`, is outside the
+  callback isolation of the library ([design](docs/design/callback-isolation.md)
+  §4.2): nonces, keys, certificates and identifiers are drawn from it while
+  locks of the library may be held. Replacing it is process configuration;
+  a reader that blocks or panics stalls or fails those operations. The
+  random sources the library takes as options (`pubsub/security.WithRandom`,
+  `fxstore` DomainOptions.Rand) are isolated.
+
 - MaxStringLength and MaxByteStringLength of the ServerCapabilities (`server`)
   are the largest request message, `uacp.DefaultServerACK.MaxMessageSize`
   (2 MiB). The server imposes no other limit on a String or ByteString; a

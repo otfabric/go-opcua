@@ -1,5 +1,27 @@
 # go-opcua Releases
 
+## v1.94.0
+
+**Date:** 2026-12-16
+**Previous release:** v1.93.0
+
+### Breaking
+
+- WS8 of callback isolation ([design](docs/design/callback-isolation.md)
+  §15): the remaining application code that ran under internal locks
+  runs without them.
+
+### Changed
+
+- uapolicy: the error for an ECDSA key on a curve the policy does not
+  permit no longer asks a curve of the application for its name.
+- The callback inventory records a review of every violating site
+  (`docs/design/callback-inventory.md`, "Reviews"), with a ratchet test.
+- LIMITATIONS.md states that the process-wide `crypto/rand.Reader` is
+  outside the callback isolation.
+
+---
+
 ## v1.93.0
 
 **Date:** 2026-12-15

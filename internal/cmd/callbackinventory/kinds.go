@@ -296,6 +296,9 @@ func classify(s *Site) {
 		s.MoveOutOf = uniq(state)
 		s.Remediation = "move out of lock; " + s.Remediation
 	}
+	if len(s.Violates) > 0 {
+		s.Review = reviewOf(s)
+	}
 }
 
 // workstream assigns a site to the workstream that owns its file, so that

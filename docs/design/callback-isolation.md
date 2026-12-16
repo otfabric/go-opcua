@@ -448,15 +448,24 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 898 |
-| Under an internal lock (static or dispatch path) | 134 |
-| On an essential worker (static or dispatch path) | 273 |
-| Violating R1 | 102 |
-| Violating R2 | 314 |
+| Application execution points | 897 |
+| Under an internal lock (static or dispatch path) | 133 |
+| On an essential worker (static or dispatch path) | 272 |
+| Violating R1 | 101 |
+| Violating R2 | 313 |
 | R1? (lock only on a function-value path, or reach possible; review) | 416 |
 | R2? (reach possible; review) | 48 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 898 |
+| Category hand classified (kinds.go) | 897 |
+
+Reviews of the violating sites (review.go, §15 items 1 and 2):
+
+| Verdict | Sites |
+|---|---:|
+| infeasible | 35 |
+| bounded | 52 |
+| open | 122 |
+| unreviewed | 400 |
 
 ### By category
 
@@ -464,7 +473,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|---:|---:|---|
 | authorization | 114 | 1 | 25 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 418 | 85 | 168 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 417 | 84 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 47 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 1 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -477,7 +486,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | isolated decision + revalidation | 103 |
 | isolated execution with deadline | 325 |
 | move out of lock; isolated decision + revalidation | 11 |
-| move out of lock; isolated execution with deadline | 93 |
+| move out of lock; isolated execution with deadline | 92 |
 | move out of lock; observational lane | 1 |
 | move out of lock; staged persistence | 4 |
 | move out of lock; transport deadlines | 21 |
@@ -496,7 +505,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | 4 | 313 | 21 | 56 |
 | 5 | 134 | 6 | 64 |
 | 6 | 105 | 25 | 36 |
-| 7 | 314 | 44 | 150 |
+| 7 | 313 | 43 | 149 |
 
 <!-- END generated -->
 
@@ -2232,6 +2241,13 @@ the following hold:
 12. There is public API and downstream compatibility evidence: gorelease
     zero incompatible changes against the release before v1.55.0, and the
     downstream repositories (opcuactl, opcua-interop) build and pass.
+
+The reviews of items 1 and 2 are recorded in the inventory
+(`internal/cmd/callbackinventory/review.go`; the counts in
+`callback-inventory.md`, "Reviews"): every violating site has a verdict,
+infeasible or bounded with its reason, or open until it is resolved, and
+`TestViolationsReviewed` lets the unreviewed and open counts only go down.
+The gate holds when both are zero.
 
 **A confirmed callback-under-lock path documented in LIMITATIONS.md is
 never compliant.** Every confirmed isolation violation blocks v1.55.0.

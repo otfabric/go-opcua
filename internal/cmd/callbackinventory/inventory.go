@@ -43,6 +43,7 @@ type Summary struct {
 	Requirement1   int            `json:"violates_requirement_1"`
 	Requirement2   int            `json:"violates_requirement_2"`
 	HandClassified int            `json:"hand_classified_sites"`
+	ByReview       map[string]int `json:"by_review"`
 }
 
 // KindEntry is the classification of one kind of application code.
@@ -90,8 +91,9 @@ type Site struct {
 	Resources         []string   `json:"resources_held,omitempty"`
 	// EssentialConfidence is the path confidence of the best path from an
 	// essential worker.
-	EssentialConfidence string `json:"essential_worker_path,omitempty"`
-	Hand                string `json:"hand_classification,omitempty"`
+	EssentialConfidence string  `json:"essential_worker_path,omitempty"`
+	Hand                string  `json:"hand_classification,omitempty"`
+	Review              *Review `json:"review,omitempty"`
 }
 
 // HeldLock is a lock that may be held at a site.
@@ -440,6 +442,7 @@ func summarise(sites []Site) Summary {
 		ByCategory:    map[string]int{},
 		ByRemediation: map[string]int{},
 		ByWorkstream:  map[string]int{},
+		ByReview:      map[string]int{},
 	}
 	for _, s := range sites {
 		sum.ByCategory[s.Category]++
@@ -461,6 +464,9 @@ func summarise(sites []Site) Summary {
 		}
 		if s.Hand != "" {
 			sum.HandClassified++
+		}
+		if s.Review != nil {
+			sum.ByReview[s.Review.Verdict]++
 		}
 	}
 	return sum
