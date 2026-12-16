@@ -104,6 +104,14 @@
   - A `crypto.Signer` whose `Public` returns nil or panics when the
     option is built is not cached, and is asked again where it is used.
 
+### Added
+
+- pubsub/security: `KeyPusher.Dropped`, `KeyPusher.ObserverPanics` and
+  `ErrCloseTimeout`.
+- pubsub/sks: `KeySource.Dropped`, `KeySource.ObserverPanics`,
+  `Puller.Dropped`, `Puller.ObserverPanics` and `ErrCloseTimeout`.
+- server: `Server.MetricsDropped`.
+
 ### Changed
 
 - uapolicy: the error for an ECDSA key on a curve the policy does not
