@@ -999,6 +999,17 @@ func (ks *KeyService) applyLocked(pr prepared) {
 	}
 }
 
+// advanceAt makes t the time for the code under mu unless a later reading
+// is there (KeyPusher.lock, which does not hold mu).
+func (ks *KeyService) advanceAt(t time.Time) {
+	for {
+		old := ks.at.Load()
+		if !t.After(*old) || ks.at.CompareAndSwap(old, &t) {
+			return
+		}
+	}
+}
+
 // clockAt is the time for the code under mu: the reading of the lock that
 // holds it, stored once mu is taken, so that a goroutine that read the
 // clock and waits for mu does not change the time of the holder.

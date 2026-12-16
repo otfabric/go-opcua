@@ -995,4 +995,7 @@ func (p *KeyPusher) lock() {
 	t := p.ks.now()
 	p.mu.Lock()
 	p.at = t
+	// The KeyService code the KeyPusher calls under mu reads it too; a
+	// holder of the KeyService's lock never sees its time move back.
+	p.ks.advanceAt(t)
 }

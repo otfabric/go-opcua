@@ -123,5 +123,10 @@ func TestClockOfTheHolder(t *testing.T) {
 	now = t1.Add(time.Minute)
 	p.lock()
 	require.Equal(t, now, p.at)
+	require.Equal(t, now, ks.clockAt(), "for the KeyService code it calls")
+	p.mu.Unlock()
+	now = t1
+	p.lock()
+	require.Equal(t, t1.Add(time.Minute), ks.clockAt(), "never moved back by the KeyPusher")
 	p.mu.Unlock()
 }
