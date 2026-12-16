@@ -38,7 +38,7 @@ func TestNodeValSetOnlyBySetter(t *testing.T) {
 				switch x := n.(type) {
 				case *ast.AssignStmt:
 					for _, l := range x.Lhs {
-						if s, ok := l.(*ast.SelectorExpr); ok && (s.Sel.Name == "val" || s.Sel.Name == "appFn") && !setter {
+						if s, ok := l.(*ast.SelectorExpr); ok && (s.Sel.Name == "val" || s.Sel.Name == "appFn" || s.Sel.Name == "appVal") && !setter {
 							t.Errorf("%s: %s assigned in %s, not by setValueFuncLocked", fset.Position(x.Pos()), s.Sel.Name, fn.Name.Name)
 						}
 					}
@@ -47,7 +47,7 @@ func TestNodeValSetOnlyBySetter(t *testing.T) {
 						for _, e := range x.Elts {
 							kv, _ := e.(*ast.KeyValueExpr)
 							k, _ := kv.Key.(*ast.Ident)
-							if k == nil || (k.Name != "val" && k.Name != "appFn") {
+							if k == nil || (k.Name != "val" && k.Name != "appFn" && k.Name != "appVal") {
 								continue
 							}
 							s, ok := kv.Value.(*ast.SelectorExpr)
@@ -56,7 +56,7 @@ func TestNodeValSetOnlyBySetter(t *testing.T) {
 					}
 				case *ast.CallExpr:
 					if s, ok := x.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "requestValueFunc" {
-						require.Contains(t, []string{"valueOutside", "readBefore"}, fn.Name.Name, "%s: requestValueFunc is for a request, without its lock", fset.Position(x.Pos()))
+						require.Contains(t, []string{"valueOutside", "readBefore", "readAttribute"}, fn.Name.Name, "%s: requestValueFunc is for a request, without its lock", fset.Position(x.Pos()))
 					}
 				}
 				return true
@@ -76,4 +76,34 @@ func nodeRecv(fn *ast.FuncDecl) bool {
 	}
 	id, ok := st.X.(*ast.Ident)
 	return ok && id.Name == "Node"
+}
+
+// TestNamespacesThroughView: the server and uafx/fxserver ask a NameSpace
+// only through the view of the server (space, spaceList, spacehook), never
+// through Namespace or Namespaces, which give the application's own: so a
+// NameSpace of the application is always an appSpace to them (WS4b).
+func TestNamespacesThroughView(t *testing.T) {
+	for _, dir := range []string{".", "../uafx/fxserver"} {
+		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		require.NoError(t, err)
+		fset := token.NewFileSet()
+		for _, name := range files {
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(fset, name, nil, 0)
+			require.NoError(t, err)
+			ast.Inspect(f, func(n ast.Node) bool {
+				c, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				s, ok := c.Fun.(*ast.SelectorExpr)
+				if ok && (s.Sel.Name == "Namespace" && len(c.Args) == 1 || s.Sel.Name == "Namespaces" && len(c.Args) == 0) {
+					t.Errorf("%s: %s asks a NameSpace past the view of the server", fset.Position(c.Pos()), s.Sel.Name)
+				}
+				return true
+			})
+		}
+	}
 }

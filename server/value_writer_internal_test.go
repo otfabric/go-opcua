@@ -47,7 +47,7 @@ func TestRunValueWriters_SessionOrder(t *testing.T) {
 	for range 3 {
 		require.Equal(t, []ua.StatusCode{ua.StatusOK}, <-answered)
 	}
-	s.writers.Wait()
+	s.writerGroup().Wait()
 }
 
 // TestRunValueWriters_TimeoutHint: a Write whose TimeoutHint elapsed while it
@@ -104,7 +104,7 @@ func TestRunValueWriters_TimeoutKeepsOrder(t *testing.T) {
 	close(release)
 	require.Equal(t, "first", <-order)
 	require.Equal(t, "third", <-order)
-	s.writers.Wait()
+	s.writerGroup().Wait()
 }
 
 // TestWrite_ValueWriterWithoutDispatcher: called directly (no dispatcher to

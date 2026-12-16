@@ -147,6 +147,9 @@ func (as *NodeNameSpace) addNode(n *Node) *Node {
 
 	as.m[k] = n
 	n.ns = as
+	if as.srv != nil {
+		n.logger.Store(as.srv.cfg.logger)
+	}
 	n.incarnation.Store(nodeIncarnations.Add(1))
 	as.srv.noteView(n)
 	if n.hasSubtypes() || old.hasSubtypes() {

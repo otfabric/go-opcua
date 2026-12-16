@@ -221,6 +221,15 @@ func readAttribute(ctx context.Context, ns NameSpace, nid *ua.NodeID, attr ua.At
 	if dv, ok := ownAttribute(ns, nid, attr); ok {
 		return dv
 	}
+	// A value function of the application is called itself, on the
+	// goroutine of the request without its lock, not through boundedValue:
+	// a Read waits for it as long as the request does.
+	if space, n := ownSpace(ns, nid); space != nil && n != nil {
+		if val, app := n.requestValueFunc(); app {
+			outside(ctx, func(context.Context) { dv = space.attributeWith(n, nid, attr, valueOf{val: val, pinned: true}) })
+			return dv
+		}
+	}
 	outside(ctx, func(context.Context) { dv = ns.Attribute(nid, attr) })
 	return dv
 }

@@ -448,7 +448,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 888 |
+| Application execution points | 887 |
 | Under an internal lock (static or dispatch path) | 81 |
 | On an essential worker (static or dispatch path) | 240 |
 | Violating R1 | 51 |
@@ -456,7 +456,7 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | R1? (lock only on a function-value path, or reach possible; review) | 435 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 888 |
+| Category hand classified (kinds.go) | 887 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
@@ -473,7 +473,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|---|
 | authorization | 115 | 0 | 11 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 41 | 127 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 412 | 41 | 127 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 41 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -484,7 +484,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 106 |
-| isolated execution with deadline | 364 |
+| isolated execution with deadline | 363 |
 | move out of lock; isolated decision + revalidation | 9 |
 | move out of lock; isolated execution with deadline | 49 |
 | move out of lock; transport deadlines | 19 |
@@ -500,7 +500,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|
 | 2 | 21 | 0 | 0 |
 | 3 | 5 | 0 | 0 |
-| 4 | 322 | 12 | 33 |
+| 4 | 321 | 12 | 33 |
 | 5 | 139 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
 | 7 | 318 | 34 | 140 |
@@ -2280,11 +2280,13 @@ from §13, which put WS4 before WS8.
 As implemented (WS4b, v1.95.0): the open sites are resolved and the
 ratchet is at zero (none open, none unreviewed).
 
-- A NameSpace of the application is wrapped once, by `AddNamespace`, in
-  an `appSpace`: the server's own code asks it through the view of the
-  server (`space`, `spaceList`, and `internal/spacehook` for
-  uafx/fxserver) on the data executor with a deadline (5 s), and a call
-  that does not return in time, panics or ends its goroutine fails. A
+- A NameSpace of the application is an `appSpace` in the view of the
+  server, which `publishNamespaces` builds: the server's own code asks it
+  through that view (`space`, `spaceList`, and `internal/spacehook` for
+  uafx/fxserver; `TestNamespacesThroughView`) on the data executor, at
+  most 16 calls of one NameSpace at a time, each waiting at most 5 s for
+  its turn and 5 s for its answer; a call that does not get either,
+  panics or ends its goroutine fails. A
   request asks the NameSpace itself, on its own goroutine without its
   lock (`inRequest`). This is a deviation from §8, which asked for every
   NameSpace call to be made with no lock held: the deadline-bounded
@@ -2303,9 +2305,12 @@ ratchet is at zero (none open, none unreviewed).
 - A `RegisterHandler` Handler runs inside `outside`; a Response that is
   not of package ua fails the request, so the server reads only the
   library's headers.
-- `Server.Close` waits for the ValueWriters at most 5 s, and the content
-  of files is closed on goroutines of its own, waited for at most 5 s for
-  all the handles of a session. WS8 resolves the others with the
+- `Server.Close` waits for the ValueWriters at most 5 s; the contents of
+  the files of a session are closed one after the other on a goroutine of
+  their own, waited for at most 5 s per call of `closeHandles`.
+- The value functions run in an `appcall.Pool` of their own (256), apart
+  from codec code; the sample stages are one data resource per
+  subscription. WS8 resolves the others with the
 models of §4 and §5, and adds these mechanisms:
 
 - observers on ordered lanes (`internal/callback.Lane`): KeyPusher,

@@ -20,14 +20,12 @@ import (
 // application decides through the decision executor and fails closed.
 func TestDecideClientCertificate(t *testing.T) {
 	s := newTestServer()
-	s.cbExecOnce.Do(func() {
-		b := callback.DefaultBudgets()
-		a := b[callback.Authorization]
-		a.Limit = 20 * time.Millisecond
-		b[callback.Authorization] = a
-		s.cbExec = callback.New(callback.NewAccount(b), callback.Config{})
-	})
-	cleanup.Register(t, func() { _ = s.cbExec.Close(context.Background()) })
+	b := callback.DefaultBudgets()
+	a := b[callback.Authorization]
+	a.Limit = 20 * time.Millisecond
+	b[callback.Authorization] = a
+	s.cbExec = callback.New(callback.NewAccount(b), callback.Config{})
+	cleanup.Register(t, func() { s.closeCallbacks(context.Background()) })
 	release := make(chan struct{})
 	cleanup.Register(t, func() { close(release) })
 	refused := errors.New("refused")

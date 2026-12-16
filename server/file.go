@@ -388,16 +388,20 @@ func (f *FileObject) pruneLocked() {
 	}
 }
 
-// closeHandles closes the content of removed handles, at once, and
-// notifies. It waits for them at most fileCloseBound in all.
+// closeHandles closes the content of removed handles, one after the other
+// as before, on a goroutine of its own, and notifies. It waits for them at
+// most fileCloseBound in all; the closes go on after that.
 func (f *FileObject) closeHandles(hs []*fileHandle) {
-	var shut []<-chan struct{}
-	for _, x := range hs {
-		if c := f.beginClose(x, false); c != nil {
-			shut = append(shut, c)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for _, x := range hs {
+			if c := f.beginClose(x, false); c != nil {
+				<-c
+			}
 		}
-	}
-	f.awaitShut(shut...)
+	}()
+	f.awaitShut(done)
 	if len(hs) > 0 {
 		f.notify()
 	}
@@ -434,17 +438,14 @@ func (f *FileObject) beginClose(x *fileHandle, discard bool) <-chan struct{} {
 // handle is removed: the session reaper and Server.Close run it.
 var fileCloseBound = 5 * time.Second
 
-// awaitShut waits for the closes of shut, at most fileCloseBound in all.
-func (f *FileObject) awaitShut(shut ...<-chan struct{}) {
+// awaitShut waits for a close, at most fileCloseBound.
+func (f *FileObject) awaitShut(shut <-chan struct{}) {
 	t := time.NewTimer(fileCloseBound)
 	defer t.Stop()
-	for _, c := range shut {
-		select {
-		case <-c:
-		case <-t.C:
-			f.s.cfg.logger.Warn("server: the content of a file did not close in time", "bound", fileCloseBound)
-			return
-		}
+	select {
+	case <-shut:
+	case <-t.C:
+		f.s.cfg.logger.Warn("server: the content of a file did not close in time", "bound", fileCloseBound)
 	}
 }
 

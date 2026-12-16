@@ -68,8 +68,13 @@ type Server struct {
 	journal     *modelJournal
 	journalOnce sync.Once
 	// cbExec runs the application code of the authorization stages.
-	cbExec     *callback.Executor
-	cbExecOnce sync.Once
+	// It is made at first use and again after Close (cbMu).
+	cbMu   sync.Mutex
+	cbExec *callback.Executor
+	// callsClosed is set by Close and cleared by Start: between them
+	// callbacks and dataCalls give a closed executor, which refuses, rather
+	// than make one that nothing would close.
+	callsClosed atomic.Bool
 	// wdExec runs the decisions asked off the sampling and publishing
 	// workers (decision_worker.go), made at first use and after a restart.
 	wdMu   sync.Mutex
@@ -107,6 +112,13 @@ type Server struct {
 	// application (dataCalls).
 	dcMu   sync.Mutex
 	dcExec *callback.Executor
+	// dcSlots are the calls of each NameSpace of the application that may
+	// run at a time (spaceSlots); spaceAt the index each NameSpace gave
+	// when it was added (introduce), with mu; spaceWarned when a NameSpace
+	// that did not answer was last logged.
+	dcSlots     map[string]chan struct{}
+	spaceAt     map[int]uint16
+	spaceWarned atomic.Int64
 	// nsURIs are the names of namespaces, asked of each NameSpace once,
 	// when it is added, without a lock of the server; uriView is them for
 	// readers that do not take mu. They change with namespaces.
@@ -174,9 +186,11 @@ type Server struct {
 	guardMu sync.Mutex
 
 	cancelMonitor context.CancelFunc
-	// writers counts the ValueWriter goroutines; Close waits for them, at
-	// most writersCloseBound.
-	writers sync.WaitGroup
+	// writers counts the ValueWriter goroutines of this run (writerGroup);
+	// Close waits for them, at most writersCloseBound, and Start gives the
+	// next run a group of its own, so that a writer that did not return
+	// never shares one with the writers after it.
+	writers atomic.Pointer[sync.WaitGroup]
 	// order orders the requests of each session, serviceMu is the lock
 	// requests are handled with (request_order.go).
 	order     requestOrder
@@ -1046,6 +1060,13 @@ const maxNamespaces = math.MaxUint16 + 1
 // set, an error is logged and AddNamespace returns -1.
 // Use [NewNodeNameSpace] or [NewMapNamespace] which call this automatically.
 //
+// AddNamespace returns -1, and does not add ns, when the server has 65536
+// namespaces, or when ns, a NameSpace of the application, does not answer
+// Name, SetID or ID within 5 s, panics or ends its goroutine; a SetID that
+// answers late then may still run. The server asks a NameSpace of the
+// application outside a request on a goroutine of its own with that limit;
+// a request asks it on the request's goroutine, without its lock.
+//
 // Once the server has started, a namespace added raises the UrisVersion of
 // the Server Object (OPC 10000-5 §6.3.1).
 func (s *Server) AddNamespace(ns NameSpace) int {
@@ -1105,6 +1126,10 @@ func (s *Server) addNamespace(ns NameSpace) (int, bool) {
 		s.appSpaces.Store(true)
 	}
 	s.namespaces = append(slices.Clip(s.namespaces), ns)
+	if s.spaceAt == nil {
+		s.spaceAt = map[int]uint16{}
+	}
+	s.spaceAt[idx] = at
 	s.nsURIs = append(slices.Clip(s.nsURIs), name)
 	s.publishNamespaces()
 	s.raiseUrisVersion()
@@ -1237,6 +1262,8 @@ func (s *Server) Start(ctx context.Context) error {
 		return fmt.Errorf("opcua: cannot start server: %w", pubsub.ErrClosed)
 	}
 	// The lanes closed by a Close before are made again.
+	s.callsClosed.Store(false)
+	s.writers.Store(new(sync.WaitGroup))
 	s.metrics.open()
 	s.sessionEnds.open()
 
@@ -1419,7 +1446,7 @@ func (s *Server) Close() error {
 	// monitor's); their answers go nowhere now. Close waits for them at
 	// most writersCloseBound: one that does not return then is the
 	// application's, and keeps only its own goroutine.
-	if !waitBounded(&s.writers, writersCloseBound) {
+	if !waitBounded(s.writerGroup(), writersCloseBound) {
 		s.cfg.logger.Warn("server: ValueWriters did not return within the bound of Close", "bound", writersCloseBound)
 	}
 

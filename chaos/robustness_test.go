@@ -305,8 +305,8 @@ func TestRegressionPanicsAreContained(t *testing.T) {
 		t.Error("the method handler panic was not logged")
 	}
 
-	// 3. panic while the initial value of a monitored item is sampled, in a
-	// goroutine of the server
+	// 3. panic while the initial value of a monitored item is sampled: the
+	// value function runs on a goroutine of its own (boundedValue)
 	ch := make(chan *opcua.PublishNotificationData, 16)
 	sub, err := victim.Subscribe(ctx, streamParams(), ch)
 	if err != nil {
@@ -316,7 +316,9 @@ func TestRegressionPanicsAreContained(t *testing.T) {
 		opcua.NewMonitoredItemCreateRequestWithDefaults(e.nodeID("Bomb"), ua.AttributeIDValue, 1)); err != nil {
 		t.Fatalf("monitor a node whose value function panics: %v", err)
 	}
-	if !eventually(settleLimit, func() bool { return logs.contains("recovered from panic", "sampling the initial value") }) {
+	if !eventually(settleLimit, func() bool {
+		return logs.contains("recovered from panic", "calling a value function", "stack=goroutine")
+	}) {
 		t.Error("the panic in the sampling goroutine was not logged")
 	}
 	healthy(victim, "victim", "after the sampling panic")

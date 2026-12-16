@@ -143,25 +143,23 @@ func (s *Server) RegisterHandler(typeID uint16, h Handler) {
 func (s *Server) applicationHandler(h Handler) Handler {
 	return func(ctx context.Context, sc *uasc.SecureChannel, req ua.Request, reqID uint32) (resp ua.Response, err error) {
 		outside(ctx, func(ctx context.Context) { resp, err = h(ctx, sc, req, reqID) })
-		if resp != nil && !libraryResponse(resp) {
-			s.cfg.logger.Error("server: a Handler returned a Response that is not of package ua", "type", fmt.Sprintf("%T", resp))
-			return nil, ua.StatusBadInternalError
+		if resp == nil || libraryResponse(resp) {
+			return resp, err
 		}
-		return resp, err
+		s.cfg.logger.Error("server: a Handler returned a Response that is not one of package ua", "type", fmt.Sprintf("%T", resp))
+		return nil, ua.StatusBadInternalError
 	}
 }
 
 // uaPackage is the import path of package ua.
 var uaPackage = reflect.TypeFor[ua.ReadResponse]().PkgPath()
 
-// libraryResponse reports whether r is of a type of package ua, whose
-// methods are the library's.
+// libraryResponse reports whether r is a pointer to a type of package ua,
+// whose methods are the library's, and not nil. A type of the application
+// that embeds one is not: its Header is the application's.
 func libraryResponse(r ua.Response) bool {
-	t := reflect.TypeOf(r)
-	if t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	return t.PkgPath() == uaPackage
+	v := reflect.ValueOf(r)
+	return v.Kind() == reflect.Pointer && !v.IsNil() && v.Type().Elem().PkgPath() == uaPackage
 }
 
 // builtin registers h, a handler of the server, for typeID unless the

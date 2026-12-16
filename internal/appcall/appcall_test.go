@@ -96,3 +96,28 @@ func TestDecode(t *testing.T) {
 	b[0] = 9
 	require.Equal(t, []byte{3}, d.got, "a copy")
 }
+
+// TestPool: a Pool has slots of its own; a panic carries its value and
+// stack.
+func TestPool(t *testing.T) {
+	p := NewPool(0) // one slot at least
+	release := make(chan struct{})
+	started := make(chan struct{})
+	go func() {
+		_, _ = CallIn(p, func() (int, error) { close(started); <-release; return 1, nil })
+	}()
+	<-started
+	_, err := CallIn(p, func() (int, error) { return 2, nil })
+	require.ErrorIs(t, err, ErrBusy)
+	v, err := Call(func() (int, error) { return 3, nil })
+	require.NoError(t, err, "the codecs' slots are their own")
+	require.Equal(t, 3, v)
+	close(release)
+
+	_, err = CallIn(NewPool(1), func() (int, error) { panic("pool") })
+	var pe *PanicError
+	require.ErrorAs(t, err, &pe)
+	require.Equal(t, "pool", pe.Value)
+	require.Contains(t, string(pe.Stack), "goroutine")
+	require.Contains(t, err.Error(), "panicked: pool")
+}

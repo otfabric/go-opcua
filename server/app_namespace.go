@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/callback"
@@ -19,13 +20,20 @@ import (
 // waits for it at most that long. A request asks the NameSpace itself, on
 // its own goroutine and without the lock of the request (inRequest).
 //
-// A call that does not return in time, panics, ends its goroutine or finds
-// no free reservation fails: the Node is unknown, a value or a change is
-// Bad_Timeout or Bad_InternalError. A late result is discarded.
+// A call waits for one of the appSpacePerResource calls of its NameSpace at
+// most appSpaceLimit, and for its answer at most that long again. One that
+// does not get a call or an answer in time is Bad_Timeout, one that panics
+// or ends its goroutine Bad_InternalError, one the closed or full executor
+// refuses Bad_ResourceUnavailable: the Node is then unknown, a value or a
+// change that status. A late result is discarded. Name and ID are those the
+// NameSpace gave when it was added, without a call.
 type appSpace struct {
-	ns  NameSpace // the application's
-	s   *Server
-	res string // the resource of the executor: one share per NameSpace
+	ns    NameSpace // the application's
+	s     *Server
+	res   string // the resource of the executor: one share per NameSpace
+	name  string // given when it was added (known)
+	at    uint16
+	known bool
 }
 
 // appSpaceLimit is how long the library waits for a NameSpace of the
@@ -51,12 +59,46 @@ func (s *Server) spaceOf(ns NameSpace, idx int) NameSpace {
 	case nil:
 		return nil
 	}
-	return appSpace{ns: ns, s: s, res: "namespace " + strconv.Itoa(idx)}
+	a := appSpace{ns: ns, s: s, res: "namespace " + strconv.Itoa(idx)}
+	if at, ok := s.spaceAt[idx]; ok && idx < len(s.nsURIs) {
+		a.name, a.at, a.known = s.nsURIs[idx], at, true
+	}
+	return a
+}
+
+// spaceSlots returns the calls of the NameSpace res that may run at a time.
+func (s *Server) spaceSlots(res string) chan struct{} {
+	s.dcMu.Lock()
+	defer s.dcMu.Unlock()
+	if s.dcSlots == nil {
+		s.dcSlots = map[string]chan struct{}{}
+	}
+	c := s.dcSlots[res]
+	if c == nil {
+		c = make(chan struct{}, appSpacePerResource)
+		s.dcSlots[res] = c
+	}
+	return c
+}
+
+// spaceWarn logs a NameSpace of the application that did not answer, at
+// most once a second.
+func (s *Server) spaceWarn(msg string, args ...any) {
+	now := time.Now().UnixNano()
+	last := s.spaceWarned.Load()
+	if now-last < int64(time.Second) || !s.spaceWarned.CompareAndSwap(last, now) {
+		return
+	}
+	s.cfg.logger.Warn(msg, args...)
 }
 
 // dataCalls returns the executor of the NameSpaces of the application,
-// made when first needed and again after closeDataCalls.
+// made when first needed and again after a restart; a closed one between
+// Close and Start (callsClosed).
 func (s *Server) dataCalls() *callback.Executor {
+	if s.callsClosed.Load() {
+		return closedExecutor()
+	}
 	s.dcMu.Lock()
 	defer s.dcMu.Unlock()
 	if s.dcExec == nil {
@@ -82,19 +124,52 @@ func (s *Server) closeDataCalls(ctx context.Context) {
 // spaceCall runs f with the NameSpace of a on the data executor and returns
 // its result, or failed with the status of a call that did not return it.
 func spaceCall[T any](a appSpace, what string, f func(NameSpace) T, failed func(ua.StatusCode) T) T {
+	slots := a.s.spaceSlots(a.res)
+	t := time.NewTimer(appSpaceLimit)
+	defer t.Stop()
+	select {
+	case slots <- struct{}{}:
+	case <-t.C:
+		a.s.spaceWarn("server: a NameSpace of the application has no free call", "call", what, "namespace", a.res)
+		return failed(ua.StatusBadTimeout)
+	}
+	// The slot is the call's until it returns; one the executor never ran
+	// gives it back at once.
+	var mu sync.Mutex
+	started, abandoned := false, false
+	release := sync.OnceFunc(func() { <-slots })
 	ch := make(chan T, 1)
 	o := a.s.dataCalls().Do(context.Background(), callback.Data, a.res, "", func(context.Context) error {
+		mu.Lock()
+		if abandoned {
+			mu.Unlock()
+			return nil
+		}
+		started = true
+		mu.Unlock()
+		defer release()
 		ch <- f(a.ns)
 		return nil
 	})
+	if o.Kind != callback.Done {
+		mu.Lock()
+		if !started {
+			abandoned = true
+			release()
+		}
+		mu.Unlock()
+	}
 	switch o.Kind {
 	case callback.Done:
 		return <-ch
 	case callback.Panicked, callback.Exited:
 		a.s.cfg.logger.Error("server: a NameSpace of the application failed", "call", what, "namespace", a.res, "outcome", o.Kind.String())
 		return failed(ua.StatusBadInternalError)
+	case callback.Rejected, callback.Closed:
+		a.s.spaceWarn("server: a NameSpace of the application was not asked", "call", what, "namespace", a.res, "outcome", o.Kind.String())
+		return failed(ua.StatusBadResourceUnavailable)
 	default:
-		a.s.cfg.logger.Warn("server: a NameSpace of the application did not answer in time", "call", what, "namespace", a.res, "outcome", o.Kind.String())
+		a.s.spaceWarn("server: a NameSpace of the application did not answer in time", "call", what, "namespace", a.res, "outcome", o.Kind.String())
 		return failed(ua.StatusBadTimeout)
 	}
 }
@@ -125,6 +200,9 @@ func introduce(sp NameSpace, idx int) (name string, at uint16, ok bool) {
 }
 
 func (a appSpace) Name() string {
+	if a.known {
+		return a.name
+	}
 	return spaceCall(a, "Name", func(ns NameSpace) string { return ns.Name() }, func(ua.StatusCode) string { return "" })
 }
 
@@ -154,6 +232,9 @@ func (a appSpace) Browse(bd *ua.BrowseDescription) *ua.BrowseResult {
 }
 
 func (a appSpace) ID() uint16 {
+	if a.known {
+		return a.at
+	}
 	return spaceCall(a, "ID", func(ns NameSpace) uint16 { return ns.ID() }, func(ua.StatusCode) uint16 { return 0 })
 }
 

@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/callback"
@@ -22,13 +23,14 @@ const sampleRetry = 100 * time.Millisecond
 // use: the samples of its items that ask the application for their value
 // (asksApplication) are taken there, in order, so that the sampler, which
 // serves every subscription, never waits on the application (callback
-// isolation §5.2 rule 13). A stage of a deleted subscription is closed and
-// refuses.
+// isolation §5.2 rule 13). Each subscription is a resource of its own of
+// the data budget, so that one whose application does not answer takes at
+// most its share. A stage of a deleted subscription is closed and refuses.
 func (s *Subscription) sampleStage(svc *MonitoredItemService) *callback.Stage[itemSample] {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
 	if s.samples == nil {
-		s.samples = callback.NewStage(svc.SubService.srv.callbacks(), callback.Data, "samples", sessionKey(s.Session), sampleStageSize,
+		s.samples = callback.NewStage(svc.SubService.srv.callbacks(), callback.Data, "samples "+strconv.FormatUint(uint64(s.ID), 10), sessionKey(s.Session), sampleStageSize,
 			func(_ context.Context, p itemSample) { svc.takeSampleSafe(p, "sampling monitored items") })
 		if s.authClosed {
 			s.samples.Close()

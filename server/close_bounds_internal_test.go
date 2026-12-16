@@ -43,12 +43,12 @@ func TestFileCloseBounded(t *testing.T) {
 	a := &stuckContent{release: make(chan struct{})}
 	b := &stuckContent{release: a.release}
 	start := time.Now()
-	f.awaitShut(f.beginClose(&fileHandle{content: a}, false), f.beginClose(&fileHandle{content: b}, false))
+	f.closeHandles([]*fileHandle{{content: a}, {content: b}})
 	f.closeHandle(&fileHandle{content: &stuckContent{panics: true}}, false)
 	require.Less(t, time.Since(start), 4*fileCloseBound+time.Second, "one bound for both")
 	require.False(t, a.closed.Load())
 	close(a.release)
-	require.Eventually(t, func() bool { return a.closed.Load() && b.closed.Load() }, 5*time.Second, time.Millisecond, "closed all the same")
+	require.Eventually(t, func() bool { return a.closed.Load() && b.closed.Load() }, 5*time.Second, time.Millisecond, "closed all the same, one after the other")
 	require.Nil(t, f.beginClose(&fileHandle{content: a, busy: true}, false), "a busy handle is closed by release")
 }
 
@@ -78,5 +78,5 @@ func TestCloseValueWritersBounded(t *testing.T) {
 		t.Fatal("Close waited for the ValueWriter")
 	}
 	close(release)
-	require.True(t, waitBounded(&s.writers, 5*time.Second))
+	require.True(t, waitBounded(s.writerGroup(), 5*time.Second))
 }

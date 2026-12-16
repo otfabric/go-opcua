@@ -5,12 +5,16 @@
 // a deadline, on a goroutine of its own: the encoders and decoders of the
 // library run under the locks of their callers, which must not wait for
 // the application without a bound (callback isolation §5: data providers).
+// Other code of the application (the value functions of a server) runs the
+// same way in a Pool of its own (CallIn).
 package appcall
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -27,15 +31,38 @@ const maxRunning = 64
 
 var running = make(chan struct{}, maxRunning)
 
+// Pool is a number of calls of the application that may run at a time, for
+// code of the application other than codec code (a value function of a
+// server), so that it does not take the slots of the codecs.
+type Pool struct{ running chan struct{} }
+
+// NewPool returns a Pool of n calls (at least one).
+func NewPool(n int) *Pool { return &Pool{running: make(chan struct{}, max(n, 1))} }
+
+// CallIn is Call with the slots of p.
+func CallIn[T any](p *Pool, f func() (T, error)) (T, error) { return call(p.running, f) }
+
 // The errors of a call that did not return in time, found no free slot,
 // panicked or ended its goroutine (runtime.Goexit). Errors of the
 // application are returned as they are.
 var (
-	ErrTimeout = errors.New("codec code of the application did not return in time")
-	ErrBusy    = errors.New("too many calls of codec code of the application are running")
-	ErrPanic   = errors.New("codec code of the application panicked")
-	ErrExited  = errors.New("codec code of the application ended its goroutine")
+	ErrTimeout = errors.New("code of the application did not return in time")
+	ErrBusy    = errors.New("too many calls of code of the application are running")
+	ErrPanic   = errors.New("code of the application panicked")
+	ErrExited  = errors.New("code of the application ended its goroutine")
 )
+
+// PanicError is the error of a call that panicked, with what it panicked
+// with and the stack of its goroutine; it is ErrPanic (errors.Is).
+type PanicError struct {
+	Value any
+	Stack []byte
+}
+
+func (e *PanicError) Error() string { return ErrPanic.Error() + ": " + fmt.Sprint(e.Value) }
+
+// Is reports whether target is ErrPanic.
+func (e *PanicError) Is(target error) bool { return target == ErrPanic }
 
 var late atomic.Uint64
 
@@ -43,7 +70,9 @@ var late atomic.Uint64
 func Late() uint64 { return late.Load() }
 
 // Call runs f with the deadline Limit and returns what it returned.
-func Call[T any](f func() (T, error)) (T, error) {
+func Call[T any](f func() (T, error)) (T, error) { return call(running, f) }
+
+func call[T any](running chan struct{}, f func() (T, error)) (T, error) {
 	var zero T
 	select {
 	case running <- struct{}{}:
@@ -61,7 +90,7 @@ func Call[T any](f func() (T, error)) (T, error) {
 		defer func() {
 			switch r := recover(); {
 			case r != nil:
-				ch <- result{err: ErrPanic}
+				ch <- result{err: &PanicError{Value: r, Stack: debug.Stack()}}
 			case !returned:
 				ch <- result{err: ErrExited}
 			}

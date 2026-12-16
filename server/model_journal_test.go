@@ -354,7 +354,8 @@ func TestModelJournalDecisionTimesOut(t *testing.T) {
 	b := budgets[callback.Authorization]
 	b.Limit = 20 * time.Millisecond
 	budgets[callback.Authorization] = b
-	s.cbExecOnce.Do(func() { s.cbExec = callback.New(callback.NewAccount(budgets), callback.Config{}) })
+	s.closeCallbacks(context.Background())
+	s.cbExec = callback.New(callback.NewAccount(budgets), callback.Config{})
 	defer s.closeModelEvents()
 	a := NewFolderNode(ua.NewStringNodeID(ns.ID(), "A"), "A")
 	ns.AddNode(a)

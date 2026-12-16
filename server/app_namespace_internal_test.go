@@ -4,7 +4,10 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/goid"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
@@ -138,6 +142,8 @@ func TestAppSpaceFailures(t *testing.T) {
 	idx := s.AddNamespace(ts)
 	sp, err := s.space(idx)
 	require.NoError(t, err)
+	require.Equal(t, "urn:test:space", sp.Name(), "given when it was added")
+	sp = appSpace{ns: ts, s: s, res: "namespace " + strconv.Itoa(idx)} // asked
 	nid := ua.NewStringNodeID(uint16(idx), "x")
 	for mode, want := range map[string]ua.StatusCode{"block": ua.StatusBadTimeout, "panic": ua.StatusBadInternalError, "exit": ua.StatusBadInternalError} {
 		t.Run(mode, func(t *testing.T) {
@@ -160,4 +166,105 @@ func TestAppSpaceFailures(t *testing.T) {
 	// A closed executor is made again.
 	s.closeDataCalls(context.Background())
 	require.NotNil(t, s.Node(nid))
+}
+
+// syncBuffer is a log the goroutines of the server may write to.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.b = append(b.b, p...)
+	return len(p), nil
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.b)
+}
+
+func logTo(s *Server) *syncBuffer {
+	b := &syncBuffer{}
+	s.cfg.logger = callback.NewLogger(slog.New(callback.SyncHandler{Handler: slog.NewTextHandler(b, nil)}))
+	return b
+}
+
+// TestAddNamespaceFails: a NameSpace of the application that does not
+// answer, panics or ends its goroutine when it is added is not added, and
+// the next addition is made.
+func TestAddNamespaceFails(t *testing.T) {
+	old := appSpaceLimit
+	appSpaceLimit = 50 * time.Millisecond
+	cleanup.Register(t, func() { appSpaceLimit = old })
+	s := newTestServer()
+	cleanup.Register(t, func() { s.closeDataCalls(context.Background()) })
+	for _, mode := range []string{"block", "panic", "exit"} {
+		ts := newTestSpace()
+		ts.mode.Store(mode)
+		n := len(s.NamespaceURIs())
+		require.Equal(t, -1, s.AddNamespace(ts), mode)
+		require.Len(t, s.NamespaceURIs(), n, mode)
+		close(ts.release)
+	}
+	ok := newTestSpace()
+	idx := s.AddNamespace(ok)
+	require.Positive(t, idx, "the additions after the failures are made")
+	// Its name and index are those it gave, without a call.
+	ok.mode.Store("panic")
+	sp, err := s.space(idx)
+	require.NoError(t, err)
+	require.Equal(t, "urn:test:space", sp.Name())
+	require.Equal(t, uint16(idx), sp.ID())
+}
+
+// TestAppSpaceSlots: a call that finds no free call of its NameSpace waits
+// for one at most the limit; a closed executor refuses; the warnings are
+// logged at most once a second.
+func TestAppSpaceSlots(t *testing.T) {
+	old := appSpaceLimit
+	appSpaceLimit = 50 * time.Millisecond
+	cleanup.Register(t, func() { appSpaceLimit = old })
+	s := newTestServer()
+	log := logTo(s)
+	cleanup.Register(t, func() { s.closeDataCalls(context.Background()) })
+	ts := newTestSpace()
+	idx := s.AddNamespace(ts)
+	sp, _ := s.space(idx)
+	a := sp.(appSpace)
+	nid := ua.NewStringNodeID(uint16(idx), "x")
+
+	// The calls of the NameSpace are taken: the next waits, then fails.
+	slots := s.spaceSlots(a.res)
+	for range appSpacePerResource {
+		slots <- struct{}{}
+	}
+	require.Equal(t, ua.StatusBadTimeout, sp.SetAttribute(nid, ua.AttributeIDValue, DataValueFromValue(int32(1))))
+	require.Nil(t, sp.Node(nid))
+	for range appSpacePerResource {
+		<-slots
+	}
+	require.Equal(t, 1, strings.Count(log.String(), "has no free call"), "once a second")
+
+	// A slot is given back by a call that ran, and by one that did not.
+	require.NotNil(t, sp.Node(nid))
+	s.callsClosed.Store(true)
+	require.Equal(t, ua.StatusBadResourceUnavailable, sp.DeleteNode(nid))
+	s.callsClosed.Store(false)
+	require.Empty(t, slots, "no call holds a slot")
+}
+
+// TestBoundedValuePanicLogged: a value function of a node of the server
+// that panics is logged with its stack by the server.
+func TestBoundedValuePanicLogged(t *testing.T) {
+	s := newTestServer()
+	log := logTo(s)
+	ns := NewNodeNameSpace(s, "urn:test:panic")
+	n := ns.AddNewVariableStringNode("p", ValueFunc(func() *ua.DataValue { panic("value bug") }))
+	require.Equal(t, ua.StatusBadInternalError, n.Value().Status)
+	require.Contains(t, log.String(), "recovered from panic while calling a value function")
+	require.Contains(t, log.String(), "value bug")
 }

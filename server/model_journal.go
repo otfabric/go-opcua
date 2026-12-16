@@ -860,21 +860,46 @@ func (s *Subscription) closeAuthStage() {
 }
 
 // callbacks returns the executor of the application code the server runs
-// off its own goroutines, created at first use.
+// off its own goroutines, created at first use and again after Close, so
+// that the stages of a restarted server do not submit to a closed one.
 func (s *Server) callbacks() *callback.Executor {
-	s.cbExecOnce.Do(func() {
+	if s.callsClosed.Load() {
+		return closedExecutor()
+	}
+	s.cbMu.Lock()
+	defer s.cbMu.Unlock()
+	if s.cbExec == nil {
 		s.cbExec = callback.New(callback.NewAccount(callback.DefaultBudgets()), callback.Config{})
-	})
+	}
 	return s.cbExec
+}
+
+// closedExecutor returns an executor that refuses every call.
+func closedExecutor() *callback.Executor {
+	e := callback.New(callback.NewAccount(callback.DefaultBudgets()), callback.Config{})
+	_ = e.Close(context.Background())
+	return e
+}
+
+// closeCallbacks closes the executor of callbacks within ctx.
+func (s *Server) closeCallbacks(ctx context.Context) {
+	s.cbMu.Lock()
+	e := s.cbExec
+	s.cbExec = nil
+	s.cbMu.Unlock()
+	if e != nil {
+		_ = e.Close(ctx)
+	}
 }
 
 // closeModelEvents stops the journal and then the executor of the
 // authorization stages, each within its bound.
 func (s *Server) closeModelEvents() {
 	s.modelJournal().close()
+	s.callsClosed.Store(true)
 	ctx, cancel := context.WithTimeout(context.Background(), journalCloseBound)
 	defer cancel()
-	_ = s.callbacks().Close(ctx)
+	s.closeCallbacks(ctx)
 	s.closeWorkerDecisions(ctx)
 	s.closeDataCalls(ctx)
 }

@@ -202,6 +202,16 @@ func (q *writeQueue) next() (prev, done chan struct{}) {
 // not return keeps only its own goroutine.
 var writersCloseBound = 5 * time.Second
 
+// writerGroup returns the group of the ValueWriters of this run.
+func (s *Server) writerGroup() *sync.WaitGroup {
+	for {
+		if wg := s.writers.Load(); wg != nil {
+			return wg
+		}
+		s.writers.CompareAndSwap(nil, new(sync.WaitGroup))
+	}
+}
+
 // runValueWriters calls the writers of jobs off the dispatcher, in order and
 // after the session's earlier deferred Writes, puts their status into the
 // results and calls answer with them.
@@ -211,9 +221,10 @@ func (s *Server) runValueWriters(ctx context.Context, sess *session, hdr *ua.Req
 	if hdr != nil && hdr.TimeoutHint > 0 {
 		wctx, cancel = context.WithTimeout(ctx, time.Duration(hdr.TimeoutHint)*time.Millisecond)
 	}
-	s.writers.Add(1)
+	wg := s.writerGroup()
+	wg.Add(1)
 	go func() {
-		defer s.writers.Done()
+		defer wg.Done()
 		defer cancel()
 		// The next Write of the session waits for this one and so for the
 		// earlier ones: one that gave up waiting (its TimeoutHint elapsed)

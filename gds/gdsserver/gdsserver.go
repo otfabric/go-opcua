@@ -233,8 +233,8 @@ var errAttach = errors.New("gdsserver")
 // The methods need a session over a secured channel; srv should offer
 // SignAndEncrypt endpoints and validate client certificates.
 func Attach(srv *server.Server, cfg Config) (*GDS, error) {
-	for _, ns := range srv.Namespaces() {
-		if ns.Name() == gdsid.NamespaceURI {
+	for _, uri := range srv.NamespaceURIs() {
+		if uri == gdsid.NamespaceURI {
 			return nil, fmt.Errorf("%w: the server has the namespace %s already", errAttach, gdsid.NamespaceURI)
 		}
 	}

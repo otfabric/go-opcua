@@ -14,31 +14,39 @@
   - server: a NameSpace added with `AddNamespace` that is not a
     `NodeNameSpace` or `MapNamespace` is asked by the server's own code
     (the sampler, PubSub, events, alarms, files, imports, uafx/fxserver)
-    on a goroutine of the server with a limit of 5 s. A call that does
-    not return in time, panics or ends its goroutine fails: no node,
-    Bad_Timeout or Bad_InternalError. A request still asks it on its own
-    goroutine, without the lock of the request. `Namespace` and
-    `Namespaces` return the NameSpace as it was added.
-  - server: a NameSpace whose `Name`, `SetID` or `ID` fails is not added:
-    `AddNamespace` returns -1 instead of propagating a panic.
+    on a goroutine of the server: at most 16 calls of one NameSpace run at
+    a time, and a call waits at most 5 s for its turn and 5 s for its
+    answer. A call that does not get either in time is Bad_Timeout, one
+    that panics or ends its goroutine Bad_InternalError, one refused while
+    the server closes Bad_ResourceUnavailable; a Node it asked for is then
+    unknown. A request still asks the NameSpace on its own goroutine,
+    without the lock of the request. `Namespace` and `Namespaces` return
+    the NameSpace as it was added; its name and index are those it gave
+    when it was added.
+  - server: a NameSpace whose `Name`, `SetID` or `ID` does not answer
+    within 5 s, panics or ends its goroutine is not added: `AddNamespace`
+    returns -1 instead of propagating a panic.
   - server: a value function of the application (`NewNode`,
     `NewVariableNode`, `SetValueFunc`) is called by the server's own code
-    on a goroutine of its own with a limit of one second; one that does
-    not return in time is Bad_Timeout, one that panics or ends its
-    goroutine Bad_InternalError, instead of a panic of the caller. A Read
-    or Write still calls it on its own goroutine, without the lock of the
-    request.
+    on a goroutine of its own with a limit of one second, at most 256 at a
+    time in the process (apart from codec code); one that does not return
+    in time is Bad_Timeout, one that panics or ends its goroutine
+    Bad_InternalError, instead of a panic of the caller; a panic is logged
+    with its stack. A Read or Write still calls it on its own goroutine,
+    without the lock of the request.
   - server: the sampler hands the samples that ask the application (a
     NameSpace or value function of the application) to a stage of their
-    subscription and goes on with the others; such a sample is reported
-    after those of the server's own nodes.
+    subscription and goes on with the others.
   - server: a `Handler` of `RegisterHandler` runs without the lock of the
-    request order. A Response it returns that is not of package ua fails
+    request order: requests of the same session may run while it does. A
+    Response it returns that is not a non-nil pointer of package ua fails
     the request with Bad_InternalError.
   - server: `Server.Close` waits for the ValueWriters still running at
-    most 5 s; the content of a file (`FileContent.Close`) closed when a
-    session ends or a handle is removed is waited for at most 5 s for all
-    the handles of the session.
+    most 5 s. The contents of the files of a session (`FileContent.Close`)
+    closed when the session ends or its handles are removed are closed
+    one after the other on a goroutine of the server, waited for at most
+    5 s; a close that takes longer goes on after that, and may overlap a
+    new Open of the same file.
 
 ---
 

@@ -94,6 +94,9 @@ type Node struct {
 	// Guarded by mu.
 	appVal bool
 	appFn  ValueFunc
+	// logger is that of the server whose NodeNameSpace has n, for the
+	// panics of its value function (boundedValue).
+	logger atomic.Pointer[callback.Logger]
 
 	// typeDef caches the target of the first forward HasTypeDefinition
 	// reference (nil when there is none); valid only while typeDefKnown is
@@ -309,7 +312,7 @@ func (n *Node) serverValue() *Node {
 func (n *Node) setValueFuncLocked(f ValueFunc, app bool) {
 	n.appVal, n.appFn, n.val = false, nil, f
 	if app && f != nil {
-		n.appVal, n.appFn, n.val = true, f, boundedValue(f)
+		n.appVal, n.appFn, n.val = true, f, boundedValue(n, f)
 	}
 }
 
@@ -319,7 +322,7 @@ func (n *Node) setValueFuncLocked(f ValueFunc, app bool) {
 func (n *Node) requestValueFunc() (val ValueFunc, app bool) {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	if n.appVal {
+	if n.appVal && n.appFn != nil {
 		return n.appFn, true
 	}
 	return n.val, false

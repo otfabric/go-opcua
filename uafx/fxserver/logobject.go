@@ -456,7 +456,7 @@ func masked(r *ua.LogRecord, m ua.LogRecordMask) *ua.LogRecord {
 // with an error too, so that the caller can remove them.
 func logNodes(srv *server.Server, parent *ua.NodeID, bn *ua.QualifiedName, prefix string, l *Log, admin *ua.NodeID) ([]*ua.NodeID, error) {
 	pn := srv.Node(parent)
-	ns, err := srv.Namespace(int(parent.Namespace()))
+	ns, err := namespaceOf(srv, int(parent.Namespace()))
 	if pn == nil || err != nil {
 		return nil, fmt.Errorf("%w: no node %v", ErrLog, parent)
 	}
@@ -610,7 +610,7 @@ func restrictGetRecords(srv *server.Server, m *server.Node, admin *ua.NodeID) {
 			return
 		}
 	}
-	if ns, err := srv.Namespace(int(m.ID().Namespace())); err == nil {
+	if ns, err := namespaceOf(srv, int(m.ID().Namespace())); err == nil {
 		if d, ok := srv.NamespaceDefaults(ns.Name()); ok && d.RolePermissions != nil {
 			return
 		}
@@ -633,7 +633,7 @@ func restrictGetRecords(srv *server.Server, m *server.Node, admin *ua.NodeID) {
 // childNode returns the hierarchical child of n with the BrowseName bn, nil
 // when n has none.
 func childNode(srv *server.Server, n *ua.NodeID, bn *ua.QualifiedName) *server.Node {
-	ns, err := srv.Namespace(int(n.Namespace()))
+	ns, err := namespaceOf(srv, int(n.Namespace()))
 	if err != nil {
 		return nil
 	}
