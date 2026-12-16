@@ -26,8 +26,16 @@ type Stage[T any] struct {
 	session  string
 	max      int
 	process  func(context.Context, T)
-	ctx      context.Context
-	cancel   context.CancelFunc
+	// ordinary, when set, marks the items that are admitted only while more
+	// than reserve places are free; the others take the reserve.
+	ordinary func(T) bool
+	reserve  int
+	// dropped, when set, is called for each item that is not processed,
+	// outside the lock of the Stage; closed reports whether the Stage was
+	// closed (Close) when the item was dropped.
+	dropped func(v T, closed bool)
+	ctx     context.Context
+	cancel  context.CancelFunc
 
 	mu     sync.Mutex
 	q      []T
@@ -38,13 +46,16 @@ type Stage[T any] struct {
 
 // StageStats are the counters of a Stage.
 type StageStats struct {
-	Queued    int
-	Dropped   uint64 // not queued: full, closed, or the Executor closed
-	Processed uint64 // items whose processing returned
-	Panicked  uint64 // items whose processing panicked (recovered)
-	Exited    uint64 // items whose processing ended its goroutine
-	TimedOut  uint64 // items still processing at the execution limit of the category
-	Parked    uint64 // times the Stage waited for a reservation
+	Queued  int
+	Dropped uint64 // not queued: full, closed, or the Executor closed
+	// DroppedReserved is the part of Dropped that were items of the
+	// reserve (not ordinary), of a Stage made by NewReservedStage.
+	DroppedReserved uint64
+	Processed       uint64 // items whose processing returned
+	Panicked        uint64 // items whose processing panicked (recovered)
+	Exited          uint64 // items whose processing ended its goroutine
+	TimedOut        uint64 // items still processing at the execution limit of the category
+	Parked          uint64 // times the Stage waited for a reservation
 }
 
 // NewStage returns a Stage of at most max queued items (at least one) for
@@ -59,13 +70,53 @@ func NewStage[T any](e *Executor, c Category, resource, session string, max int,
 	return &Stage[T]{e: e, c: c, resource: resource, session: session, max: max, process: process, ctx: ctx, cancel: cancel}
 }
 
+// NewReservedStage is NewStage with a reserve: an item for which ordinary
+// reports true is queued only while more than a quarter of max (at least
+// one place) is free, so that ordinary items never take the room of the
+// others. dropped, when not nil, is called for every item that is not
+// processed (the queue was full, the Stage or the Executor closed, the
+// context of the drain ended), outside the lock of the Stage and in no
+// particular goroutine; it must not block.
+func NewReservedStage[T any](e *Executor, c Category, resource, session string, max int, ordinary func(T) bool, dropped func(v T, closed bool), process func(context.Context, T)) *Stage[T] {
+	s := NewStage(e, c, resource, session, max, process)
+	s.ordinary = ordinary
+	s.reserve = 1
+	if r := s.max / 4; r > 1 {
+		s.reserve = r
+	}
+	s.dropped = dropped
+	return s
+}
+
+// dropLocked counts the items vs as dropped and returns what the dropped
+// hook must be called with. s.mu must be held.
+func (s *Stage[T]) dropLocked(vs []T) func() {
+	s.stats.Dropped += uint64(len(vs))
+	for _, v := range vs {
+		if s.ordinary != nil && !s.ordinary(v) {
+			s.stats.DroppedReserved++
+		}
+	}
+	if s.dropped == nil || len(vs) == 0 {
+		return func() {}
+	}
+	closed := s.closed
+	return func() {
+		for _, v := range vs {
+			s.dropped(v, closed)
+		}
+	}
+}
+
 // Append queues v for processing and returns at once. It returns false, and
-// counts a drop, when the queue is full or the Stage is closed.
+// counts a drop, when the queue is full (for an ordinary item of a
+// NewReservedStage, when only the reserve is free) or the Stage is closed.
 func (s *Stage[T]) Append(v T) bool {
 	s.mu.Lock()
-	if s.closed || len(s.q) >= s.max {
-		s.stats.Dropped++
+	if s.closed || len(s.q) >= s.max || s.ordinary != nil && s.ordinary(v) && s.max-len(s.q) <= s.reserve {
+		notify := s.dropLocked([]T{v})
 		s.mu.Unlock()
+		notify()
 		return false
 	}
 	s.q = append(s.q, v)
@@ -93,10 +144,11 @@ func (s *Stage[T]) submit() {
 		// The Executor or the Stage is closed: nothing will process the
 		// queue.
 		s.mu.Lock()
-		s.stats.Dropped += uint64(len(s.q))
+		notify := s.dropLocked(s.q)
 		s.q = nil
 		s.active = false
 		s.mu.Unlock()
+		notify()
 	}
 }
 
@@ -119,12 +171,14 @@ func (s *Stage[T]) drain(ctx context.Context) error {
 	for {
 		s.mu.Lock()
 		if len(s.q) == 0 || ctx.Err() != nil {
+			notify := func() {}
 			if ctx.Err() != nil {
-				s.stats.Dropped += uint64(len(s.q))
+				notify = s.dropLocked(s.q)
 				s.q = nil
 			}
 			s.active = false
 			s.mu.Unlock()
+			notify()
 			returned = true
 			return nil
 		}
@@ -181,11 +235,13 @@ func (s *Stage[T]) Stats() StageStats {
 // Close bounds the shutdown.
 func (s *Stage[T]) Close() {
 	s.mu.Lock()
+	notify := func() {}
 	if !s.closed {
 		s.closed = true
-		s.stats.Dropped += uint64(len(s.q))
+		notify = s.dropLocked(s.q)
 		s.q = nil
 	}
 	s.mu.Unlock()
+	notify()
 	s.cancel()
 }

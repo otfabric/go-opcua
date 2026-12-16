@@ -256,3 +256,92 @@ func TestStageClose(t *testing.T) {
 		}
 	})
 }
+
+// drop is one call of the dropped hook of a Stage.
+type drop struct {
+	v      int
+	closed bool
+}
+
+// TestReservedStage: OBS-R03. Ordinary items (odd numbers here) are queued
+// only while more than the reserve is free, so that a flood of them with a
+// blocked consumer leaves the room of the others; every item not processed
+// reaches the dropped hook, with whether the Stage was closed, and the
+// reserved ones are counted apart.
+func TestReservedStage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		acct := one(Data, Budget{Workers: 1})
+		e := New(acct, Config{})
+		gate := make(chan struct{})
+		var mu sync.Mutex
+		var drops []drop
+		hook := func(v int, closed bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			drops = append(drops, drop{v, closed})
+		}
+		var got recorder
+		ordinary := func(v int) bool { return v%2 == 1 }
+		s := NewReservedStage(e, Data, "r", "", 8, ordinary, hook, func(_ context.Context, v int) {
+			<-gate
+			got.add(v)
+		})
+		// The first item is taken by the blocked consumer; of the eight places
+		// ordinary items take six, while more than two are free.
+		s.Append(1)
+		synctest.Wait()
+		for v := 3; v < 40; v += 2 {
+			s.Append(v)
+		}
+		if st := s.Stats(); st.Queued != 6 || st.DroppedReserved != 0 {
+			t.Fatalf("after the flood %+v", st)
+		}
+		for v := 0; v < 6; v += 2 {
+			s.Append(v)
+		}
+		st := s.Stats()
+		if st.Queued != 8 || st.DroppedReserved != 1 || st.Dropped != 13+1 {
+			t.Fatalf("after the reserved items %+v", st)
+		}
+		close(gate)
+		synctest.Wait()
+		if want := []int{1, 3, 5, 7, 9, 11, 13, 0, 2}; !slices.Equal(got.items(), want) {
+			t.Fatalf("processed %v, want %v", got.items(), want)
+		}
+		mu.Lock()
+		if len(drops) != 14 || drops[13] != (drop{4, false}) {
+			t.Fatalf("drops %v", drops)
+		}
+		drops = nil
+		mu.Unlock()
+
+		// Close: the queued items are dropped as closed.
+		block := make(chan struct{})
+		c := NewReservedStage(e, Data, "r", "", 4, ordinary, hook, func(context.Context, int) { <-block })
+		c.Append(0)
+		synctest.Wait()
+		c.Append(2)
+		c.Close()
+		c.Append(4)
+		close(block)
+		synctest.Wait()
+		// The Executor closes during a drain, then refuses a new drain.
+		d := NewReservedStage(e, Data, "r", "", 4, ordinary, hook, func(ctx context.Context, _ int) { <-ctx.Done() })
+		d.Append(6)
+		d.Append(8)
+		synctest.Wait()
+		if err := e.Close(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		f := NewReservedStage(e, Data, "r", "", 4, ordinary, nil, func(context.Context, int) {})
+		f.Append(10)
+		mu.Lock()
+		defer mu.Unlock()
+		if want := []drop{{2, true}, {4, true}, {8, false}}; !slices.Equal(drops, want) {
+			t.Fatalf("drops %v, want %v", drops, want)
+		}
+		if st := f.Stats(); st.Dropped != 1 || st.DroppedReserved != 1 {
+			t.Fatalf("after the Executor closed %+v", st)
+		}
+	})
+}

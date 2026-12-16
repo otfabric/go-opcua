@@ -479,3 +479,50 @@ func TestModelJournalStageFull(t *testing.T) {
 	fresh.closeAuthStage()
 	require.False(t, fresh.authStage(s).Append(stagedEvent{}), "created after the subscription was deleted")
 }
+
+// TestModelJournalStageAuditReserve: OBS-R03. With the decision of the
+// application blocked, a flood of ordinary events takes at most three
+// quarters of the authorization stage; the audit events take the rest, and
+// an audit event the stage cannot take is counted as security_event_lost,
+// apart from the overflows. The events of a stage closed with its
+// subscription are no loss.
+func TestModelJournalStageAuditReserve(t *testing.T) {
+	ctrl := &blockingBrowse{release: make(chan struct{})}
+	s, ns := newModelChangeServer(t, WithAccessController(ctrl))
+	defer s.closeModelEvents()
+	defer close(ctrl.release)
+	a := NewFolderNode(ua.NewStringNodeID(ns.ID(), "A"), "A")
+	ns.AddNode(a)
+	rec := recordChanges(t, s)
+	server := ua.NewNumericNodeID(0, id.Server)
+	ev := s.completeEvent(server, modelChangeEvent([]*ua.ExtensionObject{ua.NewExtensionObject(
+		&ua.ModelChangeStructureDataType{Affected: a.ID(), Verb: uint8(ua.ModelChangeStructureVerbMaskNodeAdded)})}, nil, false))
+	for range authStageSize {
+		s.dispatchAt(s.modelJournal().position()+1, []*ua.NodeID{server}, ev, nil)
+	}
+	stage := rec.sub.authStage(s)
+	st := stage.Stats()
+	require.Equal(t, authStageSize*3/4, st.Queued, "ordinary events stop at the reserve")
+	require.Positive(t, st.Dropped)
+	require.Zero(t, s.limits.counts()[LimitSecurityEventLost])
+
+	audit := &BaseEvent{EventType: ua.NewNumericNodeID(0, id.AuditEventType), SourceNode: server, audit: true}
+	for range authStageSize / 4 {
+		s.stage(stagedEvent{item: rec.item, event: audit})
+	}
+	st = stage.Stats()
+	require.Equal(t, authStageSize, st.Queued)
+	require.Zero(t, st.DroppedReserved, "the audit events took the reserve")
+	require.Zero(t, s.limits.counts()[LimitSecurityEventLost])
+	overflows := s.limits.counts()[LimitQueueOverflow]
+
+	var done sync.WaitGroup
+	s.stage(stagedEvent{item: rec.item, event: audit, done: &done})
+	done.Wait()
+	require.EqualValues(t, 1, stage.Stats().DroppedReserved)
+	require.EqualValues(t, 1, s.limits.counts()[LimitSecurityEventLost], "a lost audit is a security loss")
+	require.Equal(t, overflows, s.limits.counts()[LimitQueueOverflow], "the item already has its overflow event")
+
+	rec.sub.closeAuthStage()
+	require.EqualValues(t, 1, s.limits.counts()[LimitSecurityEventLost], "a deleted subscription loses nothing")
+}

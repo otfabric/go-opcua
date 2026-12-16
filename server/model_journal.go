@@ -727,20 +727,34 @@ func (s *Server) dispatchAt(seq uint64, nodes []*ua.NodeID, event *BaseEvent, do
 }
 
 // stage hands e to the authorization stage of the subscription of its item.
-// A full stage is an overflow of the event queue of the item.
+// An event the stage does not process is handled by stageDropped.
 func (s *Server) stage(e stagedEvent) {
 	if e.done != nil {
 		e.done.Add(1)
 	}
-	if !e.item.Sub.authStage(s).Append(e) {
-		if !e.item.Sub.authStageClosed() {
-			s.overflow(e.item)
+	e.item.Sub.authStage(s).Append(e)
+}
+
+// stageDropped handles an event that the authorization stage of a
+// subscription did not process (OBS-R03). While the subscription exists it
+// is an overflow of the event queue of the item, and the loss of an audit
+// event is also counted as security_event_lost, apart from the ordinary
+// overflows; a stage closed with its subscription loses nothing a client
+// could still receive.
+func (s *Server) stageDropped(e stagedEvent, closed bool) {
+	if !closed {
+		if e.event.isAudit() {
+			s.limitHit(limSecurityEventLost, "", 1)
 		}
-		if e.done != nil {
-			e.done.Done()
-		}
+		s.overflow(e.item)
+	}
+	if e.done != nil {
+		e.done.Done()
 	}
 }
+
+// isAudit reports whether e is an audit event, of any class.
+func (e *BaseEvent) isAudit() bool { return e != nil && (e.audit || e.class != classOrdinary) }
 
 // overflow counts a lost event for item (Part 4 §5.13.1.5).
 func (s *Server) overflow(item *MonitoredItem) {
@@ -820,7 +834,10 @@ func (s *Subscription) authStage(srv *Server) *callback.Stage[stagedEvent] {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
 	if s.auth == nil {
-		s.auth = callback.NewStage(srv.callbacks(), callback.Authorization, "events", sessionKey(s.Session), authStageSize,
+		// Ordinary events are admitted only while a quarter of the stage is
+		// free: the rest is the room of the audit events (OBS-R03).
+		s.auth = callback.NewReservedStage(srv.callbacks(), callback.Authorization, "events", sessionKey(s.Session), authStageSize,
+			func(e stagedEvent) bool { return !e.event.isAudit() }, srv.stageDropped,
 			func(ctx context.Context, e stagedEvent) {
 				if e.done != nil {
 					defer e.done.Done()
