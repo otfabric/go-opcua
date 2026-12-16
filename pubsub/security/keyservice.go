@@ -247,7 +247,7 @@ type sksKey struct {
 // WithRandom, WithAuthorizer.
 func NewKeyService(opts ...Option) *KeyService {
 	o := buildOptions(opts)
-	return &KeyService{
+	ks := &KeyService{
 		now:        o.now,
 		src:        orRand(o.rand),
 		rand:       newKeyDRBG(),
@@ -265,6 +265,8 @@ func NewKeyService(opts ...Option) *KeyService {
 		listeners: make(map[int]func(GroupEvent)),
 		rekeyed:   make(map[int]func(string)),
 	}
+	ks.at.Store(&time.Time{}) // until the first lock
+	return ks
 }
 
 // Authorize checks a call of a remote caller with the KeyService's
@@ -995,8 +997,5 @@ func (ks *KeyService) applyLocked(pr prepared) {
 
 // clockAt is the time for the code under mu: the one lock read last.
 func (ks *KeyService) clockAt() time.Time {
-	if t := ks.at.Load(); t != nil {
-		return *t
-	}
-	return time.Time{}
+	return *ks.at.Load()
 }

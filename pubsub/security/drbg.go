@@ -55,11 +55,7 @@ func (d *keyDRBG) reseed(seed []byte, err error) {
 		return
 	}
 	d.used.Store(false)
-	block, err := aes.NewCipher(seed[:32])
-	if err != nil {
-		d.stream, d.err = nil, err
-		return
-	}
+	block, _ := aes.NewCipher(seed[:32]) // a 32-byte key: never fails
 	d.stream, d.err = cipher.NewCTR(block, seed[32:]), nil
 }
 
