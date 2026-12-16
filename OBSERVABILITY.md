@@ -185,6 +185,28 @@ or channel event or a change of the auditing state. Their losses are counted apa
 `Server.SecurityFactsDropped` and `PubSub.SecurityFactsDropped` count only the facts;
 every event of the client is a fact (OBS-R03, `internal/secobs/queue.go`).
 
+### Security-event capacity
+
+OBS-R03 of otfabric/engineering policy 1.11: where a queue of the library carries
+security facts or audit events together with ordinary observations, ordinary
+traffic cannot take their room, and their losses are counted apart.
+
+| Mechanism | Facts | Ordinary traffic | Admission | Losses | Tests |
+|---|---|---|---|---|---|
+| SecurityObserver queue (server, PubSub) | refusals, limits, session and channel events, auditing state | allowed decisions, responses, admitted actions | ordinary only while a quarter is free | `SecurityFactsDropped`, apart from `SecurityEventsDropped` | `TestReservedAdmission`, `TestReservedFlood`, `TestSecurityFactsReserved` |
+| Client SecurityObserver queue | every event | none | - | `Client.SecurityEventsDropped` | `internal/secobs` |
+| Event history (event recorder) | audit events | other events | a queue per class, audits first | `security_event_lost`, apart from `event_not_recorded` | `TestEventRecorder_ClassesAndCapacity` |
+| Event queue of a MonitoredItem | audit events | other events | audits push out the others (Part 4 §5.13.1.5 overflow kept) | `security_event_lost`, apart from `queue_overflow` | `TestEventQueue_UnauthClass` |
+| Authorization stage of a subscription (an AccessController or Guards decide) | audit events | other events | ordinary only while a quarter of the 1024 places is free | `security_event_lost`, apart from `queue_overflow`; nothing when the subscription is deleted | `TestModelJournalStageAuditReserve`, `TestReservedStage` |
+| KeyPusher observers | `OnError` (failed pushes, a Store that refused) | `OnChange` | a lane of its own each: a blocked `OnChange` never holds back `OnError` | `KeyPusher.DroppedErrors`, apart from `Dropped` | `TestKeyPusherErrorLane` |
+| Event queue of a PubSub DataSetWriter (PublishedEvents) | audit events, marked by an `AuditEventSource` | other events | ordinary at most three quarters of the 1000 places; a full queue loses its oldest ordinary event | `PublishedAuditEventsDropped`, apart from `PublishedEventsDropped` | `TestWriterEventQueueReserve`, `TestPubSubEventSourceMarksAudits` |
+
+Every count is read without a callback of the application. Every queue is bounded
+and adds no goroutine per event, so a flood of security facts is bounded in memory
+and never makes the protocol path wait. The native audits of the server have
+capacity of their own (`WithMaxAuditsInFlight`) and are never dropped for the bound
+of the events.
+
 **Auditing state.** `Server.AuditingStatus` says whether every audit OPC 10000-4 §6.5
 requires was generated: `complete`, `degraded` while requests that fail before they
 are admitted exceed `WithUnauthenticatedAuditRate` and are counted instead, `lost`

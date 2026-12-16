@@ -3769,6 +3769,20 @@ and ActionTargetId), `Reason` (a `DropReason`), `Count` and `Since` for counted
 events, `Status`, `FirstTokenID` and `SecurityPolicyURI`; never key material. The
 receive path only counts; see [OBSERVABILITY.md](OBSERVABILITY.md#security-events).
 
+```go
+type AuditEventSource interface { // an EventSource that marks the audit events
+    EventSource
+    SubscribeAuditEvents(ctx context.Context, events *ua.PublishedEventsDataType, deliver func(fields []*ua.Variant, audit bool)) (cancel func(), err error)
+}
+func (p *PubSub) PublishedEventsDropped() uint64      // events a DataSetWriter queue lost
+func (p *PubSub) PublishedAuditEventsDropped() uint64 // the audit events among them
+func (p *security.KeyPusher) DroppedErrors() uint64   // OnError calls dropped, apart from OnChange
+```
+
+With an `AuditEventSource` (the server's EventSource is one) events that are not
+audit events take at most three quarters of the queue of a DataSetWriter (1000
+events); see [OBSERVABILITY.md](OBSERVABILITY.md#security-event-capacity).
+
 ### Server integration
 
 ```go

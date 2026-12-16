@@ -372,8 +372,10 @@ type KeyPusher struct {
 	// native are the listeners of the library (pushhook): called where the
 	// change is made, not on the lane.
 
-	// obs delivers OnError and the OnChange functions, in order, off the
-	// goroutines of the KeyPusher and its callers (§4.3).
+	// obs delivers the OnChange functions and errs OnError, each in order,
+	// off the goroutines of the KeyPusher and its callers (§4.3). The
+	// failures have a lane of their own: a flood of changes or an OnChange
+	// function that blocks never takes their room (OBS-R03).
 
 }
 ```
@@ -446,7 +448,15 @@ DisconnectSecurityGroup disconnects a SecurityGroup from a push target: no push 
 func (p *KeyPusher) Dropped() uint64
 ```
 
-Dropped returns the number of observer calls (OnError, OnChange) dropped because too many waited for an observer that did not return.
+Dropped returns the number of observer calls (OnError, OnChange) dropped because too many waited for an observer that did not return, or because the KeyPusher was closed. DroppedErrors is the part of it that were OnError calls.
+
+#### func (KeyPusher) DroppedErrors
+
+```go
+func (p *KeyPusher) DroppedErrors() uint64
+```
+
+DroppedErrors returns the number of OnError calls dropped: the failures that were not reported. It is counted apart from the OnChange calls, which never take the room of the failures.
 
 #### func (KeyPusher) Folders
 
@@ -548,10 +558,12 @@ type KeyPusherConfig struct {
 	// OnError, if set, is called with the error of every failed push, and of
 	// Store when it could not forget a SecurityGroup that was removed;
 	// securityGroupID is "" when the target could not be reached. It is
-	// called on a goroutine of the KeyPusher, in order with the OnChange
-	// functions, after the push; a call that blocks holds back the later
-	// ones only, which are dropped when too many wait (KeyPusher.Dropped).
-	// It must not call KeyPusher.Close, which waits for it.
+	// called on a goroutine of the KeyPusher, in order, after the push; the
+	// OnChange functions have a goroutine of their own, so that one that
+	// blocks never holds back OnError. A call that blocks holds back the
+	// later ones only, which are dropped when too many wait
+	// (KeyPusher.DroppedErrors). It must not call KeyPusher.Close, which
+	// waits for it.
 	OnError func(applicationURI, securityGroupID string, err error)
 }
 ```

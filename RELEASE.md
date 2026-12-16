@@ -1,5 +1,54 @@
 # go-opcua Releases
 
+## v1.96.0
+
+**Date:** 2026-12-16
+**Previous release:** v1.95.0
+
+The queues that carry audit events or security facts together with ordinary
+observations keep room for them, and count their losses apart (OBS-R03 of
+otfabric/engineering policy 1.11, which this repository now follows). See
+[OBSERVABILITY.md](OBSERVABILITY.md#security-event-capacity) and
+[upgrading](docs/upgrading.md#to-v1960).
+
+### Breaking
+
+- server: the authorization stage of a subscription (while an AccessController or
+  Guards decide on events) takes events that are not audit events only while a
+  quarter of its 1024 places is free; the rest is the room of the audit events. An
+  audit event it cannot take is counted as `security_event_lost` as well as an
+  overflow of the item.
+- pubsub/security: `KeyPusherConfig.OnError` is called on a goroutine of its own,
+  no longer in order with the `OnChange` functions: an `OnChange` function that
+  blocks never holds back a failure. `KeyPusher.Dropped` stays the total.
+- pubsub: the queue of a DataSetWriter of PublishedEvents (1000 events) takes
+  events that are not audit events only up to three quarters of it when its
+  EventSource is an `AuditEventSource`; a full queue loses its oldest ordinary
+  event first. The loss was silent; it is counted now.
+
+### Added
+
+- pubsub: `AuditEventSource`, an EventSource that marks the audit events; the
+  EventSource of the server implements it. `PubSub.PublishedEventsDropped` and
+  `PubSub.PublishedAuditEventsDropped`.
+- pubsub/security: `KeyPusher.DroppedErrors`.
+- `make callback-inventory`: the inventory checks of CI; `make check` runs them.
+
+### Tests
+
+- `TestReservedStage` (`internal/callback`): ordinary items stop at the reserve
+  with the consumer blocked, the others take it; every item not processed reaches
+  the dropped hook, with whether the Stage was closed.
+- `TestModelJournalStageAuditReserve` (`server`): a flood of events with the
+  decision blocked leaves the room of the audit events; a lost audit event is a
+  security loss; a deleted subscription loses nothing.
+- `TestKeyPusherErrorLane` (`pubsub/security`): a failed push reaches `OnError`
+  with an `OnChange` function blocked and its queue flooded.
+- `TestWriterEventQueueReserve` (`pubsub`) and `TestPubSubEventSourceMarksAudits`
+  (`server`).
+
+---
+
 ## v1.95.0
 
 **Date:** 2026-12-16

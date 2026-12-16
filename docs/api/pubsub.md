@@ -659,6 +659,19 @@ type ActionTarget struct {
 
 ActionTarget addresses an Action target of a Responder for [PubSub.CallAction](#func-pubsub-callaction).
 
+### type AuditEventSource
+
+```go
+type AuditEventSource interface {
+	EventSource
+	// SubscribeAuditEvents is SubscribeEvents with audit set for an event of
+	// AuditEventType or one of its subtypes.
+	SubscribeAuditEvents(ctx context.Context, events *ua.PublishedEventsDataType, deliver func(fields []*ua.Variant, audit bool)) (cancel func(), err error)
+}
+```
+
+AuditEventSource is an [EventSource](#type-eventsource) that tells the audit events apart. The runtime calls SubscribeAuditEvents instead of SubscribeEvents, and keeps room for the audit events in the queue of the DataSetWriter (see [PubSub.PublishedEventsDropped](#func-pubsub-publishedeventsdropped)). The EventSource of a go-opcua server implements it.
+
 ### type Change
 
 ```go
@@ -1783,6 +1796,9 @@ type PubSub struct {
 	// what the receive path drops for it; both nil without one. secStop
 	// ends the goroutine that reports the counts, which closes secDone.
 
+	// evDropped and evAuditDropped count the events of PublishedEvents
+	// that the queue of a DataSetWriter lost (event_queue.go).
+
 }
 ```
 
@@ -2046,6 +2062,14 @@ func (p *PubSub) Lookup(kind ComponentKind, parent ComponentID, name string) (Co
 
 Lookup returns the id of the component of the given kind and name below a parent (Root for connections and published data sets).
 
+#### func (PubSub) PublishedAuditEventsDropped
+
+```go
+func (p *PubSub) PublishedAuditEventsDropped() uint64
+```
+
+PublishedAuditEventsDropped returns the number of audit events among PublishedEventsDropped.
+
 #### func (PubSub) PublishedDataSetConfig
 
 ```go
@@ -2053,6 +2077,16 @@ func (p *PubSub) PublishedDataSetConfig(id ComponentID) (*ua.PublishedDataSetDat
 ```
 
 PublishedDataSetConfig returns the configuration of a PublishedDataSet, with its completed DataSetMetaData.
+
+#### func (PubSub) PublishedEventsDropped
+
+```go
+func (p *PubSub) PublishedEventsDropped() uint64
+```
+
+PublishedEventsDropped returns the number of events of PublishedEvents that a DataSetWriter lost because its queue was full (1000 events until the next publishing interval). PublishedAuditEventsDropped is the part of it that were audit events.
+
+An [AuditEventSource](#type-auditeventsource) tells the audit events apart: events that are not audit events take at most three quarters of the queue, and a full queue loses its oldest event that is not an audit event, so that a flood of ordinary events never takes the room of the audit events. With another EventSource every event is ordinary.
 
 #### func (PubSub) PublisherID
 
