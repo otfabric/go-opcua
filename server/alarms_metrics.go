@@ -105,7 +105,7 @@ func (s *Server) AddAlarmMetrics(cfg AlarmMetricsConfig) (*AlarmMetrics, error) 
 	s.enterClock() // StartTime
 	ns := cfg.Namespace
 	if ns == nil && cfg.NodeID != nil && cfg.NodeID.Namespace() != 0 {
-		if x, err := s.Namespace(int(cfg.NodeID.Namespace())); err == nil {
+		if x, err := s.space(int(cfg.NodeID.Namespace())); err == nil {
 			ns, _ = x.(*NodeNameSpace)
 		}
 	}

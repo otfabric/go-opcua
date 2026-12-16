@@ -241,6 +241,7 @@ func TestDecisionPrecedenceOtherNamespace(t *testing.T) {
 	other := opaqueNamespace{NewNodeNameSpace(s, "urn:opaque")}
 	s.mu.Lock()
 	s.namespaces[other.ID()] = other
+	s.publishNamespaces()
 	s.mu.Unlock()
 	resp := s.serve(context.Background(), nil, 1, &ua.ReadRequest{RequestHeader: hdr, NodesToRead: []*ua.ReadValueID{
 		{NodeID: ua.NewStringNodeID(other.ID(), "x"), AttributeID: ua.AttributeIDValue},

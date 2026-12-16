@@ -26,7 +26,7 @@ func (d *serverDiagnostics) bind() {
 			return nil
 		}
 		n.mu.Lock()
-		n.val = val
+		n.setValueFuncLocked(val, n.appVal)
 		n.setAttr(ua.AttributeIDAccessLevel, DataValueFromValue(access))
 		n.setAttr(ua.AttributeIDUserAccessLevel, DataValueFromValue(access))
 		n.mu.Unlock()

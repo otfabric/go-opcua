@@ -45,7 +45,7 @@ func (s *Server) newChildObject(op string, parent, nodeID *ua.NodeID, name *ua.Q
 	if p == nil {
 		return nil, nil, fmt.Errorf("server: %s: parent %v: %w", op, parent, ua.StatusBadParentNodeIDInvalid)
 	}
-	ns, err := s.Namespace(int(nodeID.Namespace()))
+	ns, err := s.space(int(nodeID.Namespace()))
 	if err != nil {
 		return nil, nil, fmt.Errorf("server: %s: %w: %w", op, err, ua.StatusBadNodeIDInvalid)
 	}
@@ -171,7 +171,7 @@ func (s *Server) ServeFile(obj *ua.NodeID, cfg FileConfig) (*FileObject, error) 
 			if v := f.Property(c.name); v != nil {
 				c.node.mu.Lock()
 				// Size and LastModifiedTime call the FileBackend.
-				c.node.val, c.node.appVal = v, true
+				c.node.setValueFuncLocked(v, true)
 				c.node.mu.Unlock()
 				switch c.name {
 				case "Size", "OpenCount", "LastModifiedTime":

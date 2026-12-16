@@ -628,6 +628,7 @@ func TestAddNamespaceOffLocks(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		srv := newTestServer()
+		defer srv.closeDataCalls(context.Background())
 		n := len(srv.Namespaces())
 
 		other := NewNameSpace("urn:test:other")
@@ -651,7 +652,7 @@ func TestAddNamespaceOffLocks(t *testing.T) {
 		require.False(t, zero.held)
 
 		bad := &lockedSetID{NodeNameSpace: NewNameSpace("urn:test:bad"), srv: srv, panicName: true}
-		require.Panics(t, func() { srv.AddNamespace(bad) })
+		require.Equal(t, -1, srv.AddNamespace(bad), "a NameSpace that panics is not added")
 		require.Equal(t, n+3, srv.AddNamespace(NewNameSpace("urn:test:after")), "the panic ended the addition")
 
 		uri, ok := srv.namespaceURI(n)

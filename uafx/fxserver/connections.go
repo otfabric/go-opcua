@@ -496,7 +496,7 @@ func (c *Connections) ensureArguments(m *ua.NodeID, decl uint32) error {
 // namespace.
 func (c *Connections) ensureArgumentsIn(m, decl *ua.NodeID) error {
 	mn := c.node(m)
-	ns, err := c.srv.Namespace(int(m.Namespace()))
+	ns, err := namespaceOf(c.srv, int(m.Namespace()))
 	if mn == nil || err != nil {
 		return fmt.Errorf("%w: no Method %v", ErrConnections, m)
 	}
@@ -687,7 +687,7 @@ func (c *Connections) browse(n, refType *ua.NodeID, dir ua.BrowseDirection) []*u
 	if n == nil {
 		return nil
 	}
-	ns, err := c.srv.Namespace(int(n.Namespace()))
+	ns, err := namespaceOf(c.srv, int(n.Namespace()))
 	if err != nil {
 		return nil
 	}

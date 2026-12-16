@@ -65,7 +65,7 @@ func (s *Server) EnableAnnotations(nodeID *ua.NodeID) error {
 	if nodeID == nil {
 		return ua.StatusBadNodeIDInvalid
 	}
-	ns, err := s.Namespace(int(nodeID.Namespace()))
+	ns, err := s.space(int(nodeID.Namespace()))
 	if err != nil {
 		return ua.StatusBadNodeIDUnknown
 	}

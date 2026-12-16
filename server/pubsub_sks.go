@@ -335,7 +335,7 @@ func (s *Server) sksOptions(opts []SKSOption) sksOptions {
 		}
 	}
 	if o.ns == nil {
-		for _, ns := range s.Namespaces() {
+		for _, ns := range s.spaceList() {
 			if nns, ok := ns.(*NodeNameSpace); ok && nns.Name() == DefaultSKSNamespaceURI {
 				o.ns = nns
 			}

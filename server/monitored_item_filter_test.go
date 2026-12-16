@@ -311,7 +311,12 @@ func TestSampler_SurvivesPanickingValueFunction(t *testing.T) {
 	initial := f.svc.beginRead(item, time.Now(), true)
 	f.svc.Mu.Unlock()
 	require.NotPanics(t, func() { f.svc.takeSampleSafe(initial, "sampling the initial value") })
-	require.Empty(t, f.queued(item))
+	f.svc.Mu.Lock()
+	defer f.svc.Mu.Unlock()
+	require.NotEmpty(t, item.queue)
+	for _, q := range item.queue {
+		require.Equal(t, ua.StatusBadInternalError, q.Value.Status, "the panic is a bad sample")
+	}
 }
 
 // TestSample_Overtaken: a sample that a later one of the item overtook, or

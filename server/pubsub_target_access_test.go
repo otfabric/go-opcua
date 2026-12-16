@@ -226,6 +226,7 @@ func TestCheckAbsentNode(t *testing.T) {
 	waitAnnounced(t, s) // which reads the namespaces changed below
 	s.mu.Lock()
 	s.namespaces[ns.ID()] = noNodes{ns}
+	s.publishNamespaces()
 	s.mu.Unlock()
 	require.Equal(t, ua.StatusBadUserAccessDenied, check(later, ua.MessageSecurityModeNone))
 	require.Equal(t, ua.StatusOK, check(n.ID(), ua.MessageSecurityModeNone), "a node that is no Node")

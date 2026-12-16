@@ -163,7 +163,7 @@ func (s *Server) checkTargetWrite(ctx context.Context, sess *session, t *ua.Fiel
 	if attr == ua.AttributeIDValue {
 		return n.AccessStatus(ua.AccessLevelTypeCurrentWrite)
 	}
-	ns, err := s.Namespace(int(t.TargetNodeID.Namespace()))
+	ns, err := s.space(int(t.TargetNodeID.Namespace()))
 	if err != nil {
 		return ua.StatusBadNodeIDUnknown
 	}
@@ -222,7 +222,7 @@ func (s *Server) checkAbsentNode(ctx context.Context, sess *session, nid *ua.Nod
 		return ua.StatusOK
 	}
 	// A namespace of the application may have nodes that are no Node.
-	if ns, err := s.Namespace(int(nid.Namespace())); err == nil {
+	if ns, err := s.space(int(nid.Namespace())); err == nil {
 		if dv := ns.Attribute(nid, ua.AttributeIDNodeID); dv != nil && !isBad(dv.Status) {
 			return ua.StatusOK
 		}

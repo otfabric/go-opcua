@@ -89,7 +89,7 @@ func (m *pubsubModel) buildConfigFile() {
 	set := func(nid uint32, v ValueFunc, dynamic bool) {
 		if n := s.ownNode(nid); n != nil {
 			n.mu.Lock()
-			n.val = v
+			n.setValueFuncLocked(v, n.appVal)
 			n.mu.Unlock()
 			if dynamic {
 				f.nodes = append(f.nodes, n.ID())

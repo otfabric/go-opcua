@@ -86,7 +86,7 @@ func (s *Server) isKnownEventType(nodeID *ua.NodeID) bool {
 	if s == nil {
 		return false
 	}
-	ns, err := s.Namespace(int(nodeID.Namespace()))
+	ns, err := s.space(int(nodeID.Namespace()))
 	if err != nil {
 		return false
 	}
@@ -492,7 +492,7 @@ func hasEventNotifier(n *Node) bool {
 // set: "0 means cannot be used to subscribe to Events" (Part 3 §8.59, Part 4
 // Table 179).
 func (s *Server) eventNotifierStatus(nodeID *ua.NodeID) ua.StatusCode {
-	ns, err := s.Namespace(int(nodeID.Namespace()))
+	ns, err := s.space(int(nodeID.Namespace()))
 	if err != nil {
 		return ua.StatusBadNodeIDUnknown
 	}

@@ -157,7 +157,7 @@ func readBefore(ns NameSpace, nodeID *ua.NodeID, node *Node) valueOf {
 		dv := ns.Attribute(nodeID, ua.AttributeIDValue)
 		return valueOf{value: dv, read: dv, known: true}
 	}
-	val, _ := node.valueFunc()
+	val, _ := node.requestValueFunc()
 	value := callValue(val)
 	return valueOf{value: value, read: space.attributeWith(node, nodeID, ua.AttributeIDValue, valueOf{value: value, known: true}), known: true}
 }
@@ -298,7 +298,7 @@ func (s *Server) callerNode(ctx context.Context, nodeID *ua.NodeID) (*MethodCall
 	if nodeID == nil {
 		return nil, nil, nil, nil, ua.StatusBadNodeIDInvalid
 	}
-	ns, err := s.Namespace(int(nodeID.Namespace()))
+	ns, err := s.space(int(nodeID.Namespace()))
 	if err != nil {
 		return nil, nil, nil, nil, ua.StatusBadNodeIDUnknown
 	}

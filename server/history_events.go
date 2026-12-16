@@ -243,11 +243,11 @@ func (s *Server) setHistoricalEventFilter(n *Node, filter *ua.EventFilter) error
 	val := func() *ua.DataValue { return DataValueFromValue(ua.NewExtensionObject(filter)) }
 	if p := s.historicalEventFilterNode(n); p != nil {
 		p.mu.Lock()
-		p.val = val
+		p.setValueFuncLocked(val, p.appVal)
 		p.mu.Unlock()
 		return nil
 	}
-	ns, err := s.Namespace(int(n.ID().Namespace()))
+	ns, err := s.space(int(n.ID().Namespace()))
 	if err != nil {
 		return err
 	}
@@ -1200,10 +1200,10 @@ func (s *Server) bindHistoryCapabilities() {
 		}
 		supported := c.supported
 		n.mu.Lock()
-		n.val = func() *ua.DataValue {
+		n.setValueFuncLocked(func() *ua.DataValue {
 			h, _ := s.history()
 			return DataValueFromValue(supported(h))
-		}
+		}, n.appVal)
 		n.mu.Unlock()
 	}
 }

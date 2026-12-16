@@ -316,7 +316,7 @@ func (m *pubsubModel) bindDiagChildren(parent *Node, path, name string) {
 			if val, ok := m.diagValue(pubsub.Root, cpath); ok {
 				n := m.s.ownNode(child.ID().IntID())
 				n.mu.Lock()
-				n.val = val
+				n.setValueFuncLocked(val, n.appVal)
 				n.mu.Unlock()
 				child = n
 			}

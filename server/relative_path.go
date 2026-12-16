@@ -262,7 +262,7 @@ func (s *Server) nodeClass(n *ua.NodeID) ua.NodeClass {
 	if node := s.Node(n); node != nil {
 		return node.NodeClass()
 	}
-	ns, err := s.Namespace(int(n.Namespace()))
+	ns, err := s.space(int(n.Namespace()))
 	if err != nil {
 		return ua.NodeClassUnspecified
 	}

@@ -163,7 +163,7 @@ func (c *ConnectionManager) methodOf(b *nodeBuilder, parent *server.Node, sid st
 }
 
 func (c *ConnectionManager) browse(n, refType *ua.NodeID) []*ua.ReferenceDescription {
-	ns, err := c.srv.Namespace(int(n.Namespace()))
+	ns, err := namespaceOf(c.srv, int(n.Namespace()))
 	if err != nil {
 		return nil
 	}

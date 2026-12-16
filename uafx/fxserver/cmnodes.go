@@ -91,7 +91,7 @@ func (c *ConnectionManager) builder(list *[]*ua.NodeID) *nodeBuilder {
 func dt0(i uint32) *ua.NodeID { return ua.NewNumericNodeID(0, i) }
 
 func (b *nodeBuilder) add(n *server.Node, typ *ua.NodeID) error {
-	ns, err := b.c.srv.Namespace(int(n.ID().Namespace()))
+	ns, err := namespaceOf(b.c.srv, int(n.ID().Namespace()))
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrConnectionManager, err)
 	}

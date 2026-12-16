@@ -95,7 +95,7 @@ func (s *Server) bindServerObject() {
 		}
 		value := c.value
 		n.mu.Lock()
-		n.val = func() *ua.DataValue { return DataValueFromValue(value()) }
+		n.setValueFuncLocked(func() *ua.DataValue { return DataValueFromValue(value()) }, n.appVal)
 		n.mu.Unlock()
 	}
 }

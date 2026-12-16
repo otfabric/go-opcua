@@ -155,7 +155,7 @@ func (c *Connections) storageMethod(folder *ua.NodeID, name string, decl uint32)
 	mid := c.childID(folder, name)
 	if mid == nil {
 		mid = ua.NewStringNodeID(folder.Namespace(), "uafx-sv:"+folder.String()+"."+name)
-		ns, err := c.srv.Namespace(int(folder.Namespace()))
+		ns, err := namespaceOf(c.srv, int(folder.Namespace()))
 		if err != nil || c.node(mid) != nil {
 			return nil, fmt.Errorf("%w: the %s Method of %v cannot be added", ErrConnections, name, folder)
 		}

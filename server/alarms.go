@@ -683,7 +683,7 @@ func (s *Server) AddCondition(cfg ConditionConfig) (*Condition, error) {
 		if cfg.NodeID != nil {
 			ref = cfg.NodeID
 		}
-		if x, err := s.Namespace(int(ref.Namespace())); err == nil && ref.Namespace() != 0 {
+		if x, err := s.space(int(ref.Namespace())); err == nil && ref.Namespace() != 0 {
 			ns, _ = x.(*NodeNameSpace)
 		}
 		if ns == nil {

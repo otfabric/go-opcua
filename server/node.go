@@ -87,10 +87,13 @@ type Node struct {
 	// AddReferences added (addRemoteRef).
 	remoteRefs References
 	val        ValueFunc
-	// appVal says that val comes from the application and may be slow: a
-	// Read calls it without the lock of the request (readAttribute).
+	// appVal says that the value function comes from the application and may
+	// be slow: val is then boundedValue of it, which the library calls
+	// anywhere, and appFn the function itself, which a request calls on its
+	// own goroutine without the lock of the request (requestValueFunc).
 	// Guarded by mu.
 	appVal bool
+	appFn  ValueFunc
 
 	// typeDef caches the target of the first forward HasTypeDefinition
 	// reference (nil when there is none); valid only while typeDefKnown is
@@ -181,7 +184,8 @@ func (n *Node) cloneAttr() Attributes {
 }
 
 func NewNode(id *ua.NodeID, attr Attributes, refs References, val ValueFunc) *Node {
-	n := &Node{id: id, attr: attr, refs: refs, val: val, appVal: val != nil}
+	n := &Node{id: id, attr: attr, refs: refs}
+	n.setValueFuncLocked(val, val != nil)
 	n.sanitize()
 	return n
 }
@@ -284,17 +288,41 @@ func NewVariableNode(nodeID *ua.NodeID, name string, value any) *Node {
 			attr[ua.AttributeIDArrayDimensions] = DataValueFromValue(dims)
 		}
 	}
-	n := NewNode(nodeID, attr, References{variableTypeRef()}, val)
+	n := NewNode(nodeID, attr, References{variableTypeRef()}, nil)
 	n.defaultType = true
-	n.appVal = app
+	n.setValueFuncLocked(val, app)
 	return n
 }
 
 // serverValue marks the value function of n as one of the server, which
 // returns at once. It is called before n is added to a namespace.
 func (n *Node) serverValue() *Node {
-	n.appVal = false
+	if n.appVal {
+		n.setValueFuncLocked(n.appFn, false)
+	}
 	return n
+}
+
+// setValueFuncLocked makes f the value function of n, one of the
+// application if app: the library then calls it through boundedValue.
+// mu must be held, or n not yet shared.
+func (n *Node) setValueFuncLocked(f ValueFunc, app bool) {
+	n.appVal, n.appFn, n.val = false, nil, f
+	if app && f != nil {
+		n.appVal, n.appFn, n.val = true, f, boundedValue(f)
+	}
+}
+
+// requestValueFunc is valueFunc for a request, which calls a value function
+// of the application on its own goroutine without the lock of the request
+// (valueOutside, readBefore): the function itself, not boundedValue of it.
+func (n *Node) requestValueFunc() (val ValueFunc, app bool) {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	if n.appVal {
+		return n.appFn, true
+	}
+	return n.val, false
 }
 
 // appValue tells whether the value function of n comes from the application.
@@ -348,7 +376,7 @@ func callValue(val ValueFunc) *ua.DataValue {
 // valueOutside is the Value of n for a request: a value function of the
 // application is called without the lock of the request.
 func valueOutside(ctx context.Context, n *Node) (dv *ua.DataValue) {
-	val, app := n.valueFunc()
+	val, app := n.requestValueFunc()
 	if !app {
 		return callValue(val)
 	}
@@ -646,10 +674,7 @@ func (n *Node) setOtherValue(val *ua.DataValue, before valueOf) {
 }
 
 func (n *Node) setValueLocked(val *ua.DataValue) {
-	n.val = func() *ua.DataValue {
-		return val
-	}
-	n.appVal = false
+	n.setValueFuncLocked(func() *ua.DataValue { return val }, false)
 	n.semanticValue, n.semanticSeen = val, true
 }
 
@@ -878,6 +903,7 @@ func (n *Node) AddVariable(o *Node) *Node {
 		val:         o.val,
 		// The value function is the one of o.
 		appVal: o.appVal,
+		appFn:  o.appFn,
 	}
 	nn.copyAccess(o)
 	if n.attr == nil {

@@ -150,7 +150,9 @@ func TestSample_PanicLeavesNoRead(t *testing.T) {
 		return DataValueFromValue(int32(1))
 	})))
 	first, second := f.add(1, nodeID, nil), f.add(2, nodeID, nil)
-	require.PanicsWithValue(t, "boom", func() { f.srv.ChangeNotification(nodeID) })
+	// The panic is the value function's, on a goroutine of its own: the
+	// sample is Bad_InternalError.
+	require.NotPanics(t, func() { f.srv.ChangeNotification(nodeID) })
 	f.svc.Mu.Lock()
 	require.Zero(t, first.reading)
 	require.Zero(t, second.reading)
@@ -158,8 +160,8 @@ func TestSample_PanicLeavesNoRead(t *testing.T) {
 
 	boom = false
 	f.srv.ChangeNotification(nodeID)
-	require.Len(t, f.queued(first), 1)
-	require.Len(t, f.queued(second), 1)
+	require.Equal(t, []any{nil, int32(1)}, f.queued(first), "the bad sample, then the value")
+	require.Equal(t, []any{nil, int32(1)}, f.queued(second))
 }
 
 // TestSample_StampedWhenRead: the ServerTimestamp of a sample is the time its

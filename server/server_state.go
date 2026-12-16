@@ -129,6 +129,6 @@ func (s *Server) bindEstimatedReturnTime() {
 		return
 	}
 	n.mu.Lock()
-	n.val = func() *ua.DataValue { return DataValueFromValue(s.EstimatedReturnTime()) }
+	n.setValueFuncLocked(func() *ua.DataValue { return DataValueFromValue(s.EstimatedReturnTime()) }, n.appVal)
 	n.mu.Unlock()
 }

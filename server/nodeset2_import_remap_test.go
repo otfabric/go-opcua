@@ -277,8 +277,10 @@ func TestImportNodeSetXML_OneAtATime(t *testing.T) {
 		require.Contains(t, srv.NamespaceURIs(), "urn:test:third")
 		require.False(t, held, "the NameSpace was asked with the lock of the server")
 
+		// A NameSpace of the application that panics or ends its goroutine
+		// fails its call, on a goroutine of the server: the import goes on.
 		o.added = func(*Node) { panic("added") }
-		require.Panics(t, func() { _ = srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:panic")) })
+		require.NotPanics(t, func() { _ = srv.ImportNodeSetXML(remapDoc("urn:test:observed", "urn:test:panic")) })
 		o.added = func(*Node) { runtime.Goexit() }
 		exited := make(chan struct{})
 		go func() {

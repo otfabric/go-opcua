@@ -197,6 +197,11 @@ func (q *writeQueue) next() (prev, done chan struct{}) {
 	return prev, done
 }
 
+// writersCloseBound is how long Server.Close waits for the ValueWriters
+// still running: their context ended, and one of the application that does
+// not return keeps only its own goroutine.
+var writersCloseBound = 5 * time.Second
+
 // runValueWriters calls the writers of jobs off the dispatcher, in order and
 // after the session's earlier deferred Writes, puts their status into the
 // results and calls answer with them.

@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+
+package server
+
+import (
+	"context"
+	"time"
+
+	"github.com/otfabric/go-opcua/internal/callback"
+)
+
+// sampleStageSize is the number of samples that ask the application which
+// a subscription may have waiting (one per item at most: an item is not
+// sampled again while it is read).
+const sampleStageSize = 4096
+
+// sampleRetry is the least time after which an item whose sample a stage
+// refused is sampled again.
+const sampleRetry = 100 * time.Millisecond
+
+// sampleStage returns the data stage of the subscription, created at first
+// use: the samples of its items that ask the application for their value
+// (asksApplication) are taken there, in order, so that the sampler, which
+// serves every subscription, never waits on the application (callback
+// isolation §5.2 rule 13). A stage of a deleted subscription is closed and
+// refuses.
+func (s *Subscription) sampleStage(svc *MonitoredItemService) *callback.Stage[itemSample] {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	if s.samples == nil {
+		s.samples = callback.NewStage(svc.SubService.srv.callbacks(), callback.Data, "samples", sessionKey(s.Session), sampleStageSize,
+			func(_ context.Context, p itemSample) { svc.takeSampleSafe(p, "sampling monitored items") })
+		if s.authClosed {
+			s.samples.Close()
+		}
+	}
+	return s.samples
+}
+
+// asksApplication reports whether the sample of item asks code of the
+// application for its value: a NameSpace of the application or a value
+// function of the application.
+func (s *MonitoredItemService) asksApplication(item *MonitoredItem) bool {
+	srv := s.SubService.srv
+	nid := item.Req.ItemToMonitor.NodeID
+	if nid == nil {
+		return false
+	}
+	if sp, err := srv.space(int(nid.Namespace())); err != nil || !ownNamespace(sp) {
+		return err == nil
+	}
+	n := srv.Node(nid)
+	return n != nil && n.appValue()
+}
+
+// stageSamples hands the samples of ps that ask the application to the
+// stages of their subscriptions and returns the others, which the sampler
+// takes itself. A sample a stage refuses (full, or its subscription
+// deleted) is not taken: its item is sampled again an interval later.
+func (s *MonitoredItemService) stageSamples(ps []itemSample) []itemSample {
+	own := ps[:0:0]
+	var refused []itemSample
+	for _, p := range ps {
+		switch {
+		case p.item.Sub == nil || !s.asksApplication(p.item):
+			own = append(own, p)
+		case !p.item.Sub.sampleStage(s).Append(p):
+			refused = append(refused, p)
+		}
+	}
+	if len(refused) > 0 {
+		s.Mu.Lock()
+		now := time.Now()
+		for _, p := range refused {
+			s.endRead(p)
+			s.resume(p.item, now.Add(max(p.item.samplingInterval, sampleRetry)))
+		}
+		s.Mu.Unlock()
+	}
+	return own
+}

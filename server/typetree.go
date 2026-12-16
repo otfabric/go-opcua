@@ -174,7 +174,7 @@ func (w *subtypeWalk) add(nid *ua.NodeID) {
 	}
 	w.visited[key] = true
 
-	ns, err := w.srv.Namespace(int(nid.Namespace()))
+	ns, err := w.srv.space(int(nid.Namespace()))
 	if err != nil {
 		// The caller asks for types that are known: none is an answer.
 		return

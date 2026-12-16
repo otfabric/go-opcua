@@ -119,7 +119,7 @@ func (s *Server) references(n *ua.NodeID) References {
 	if node := s.Node(n); node != nil {
 		return node.allRefs()
 	}
-	ns, err := s.Namespace(int(n.Namespace()))
+	ns, err := s.space(int(n.Namespace()))
 	if err != nil {
 		return nil
 	}

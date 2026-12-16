@@ -127,7 +127,7 @@ func (s *ViewService) browseBound(ctx context.Context, sc *uasc.SecureChannel, s
 	if st != ua.StatusOK {
 		return nil, nodeRef{}, st
 	}
-	ns, err := s.srv.Namespace(int(br.NodeID.Namespace()))
+	ns, err := s.srv.space(int(br.NodeID.Namespace()))
 	if err != nil {
 		// A node of a namespace the server does not have is unknown
 		// (Part 4 §5.9.2.4: Bad_NodeIdUnknown).

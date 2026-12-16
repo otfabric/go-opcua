@@ -172,7 +172,7 @@ func (s *Server) SetNamespaceDefaults(namespaceURI string, d NamespaceDefaults) 
 	if !ok {
 		return fmt.Errorf("server: no namespace %q", namespaceURI)
 	}
-	if ns, err := s.Namespace(int(idx)); err == nil && !d.empty() {
+	if ns, err := s.space(int(idx)); err == nil && !d.empty() {
 		if _, ok := ns.(*MapNamespace); ok {
 			return fmt.Errorf("server: default permissions do not apply to the MapNamespace %q", namespaceURI)
 		}
@@ -434,7 +434,7 @@ func (s *Server) namespaceAdded(idx uint16) {
 // publishAllNamespaceMetadata publishes the NamespaceMetadata Object of
 // every namespace. nsMeta.mu must be held.
 func (s *Server) publishAllNamespaceMetadata() {
-	for i := range s.Namespaces() {
+	for i := range s.spaceList() {
 		s.publishNamespaceMetadata(uint16(i), nil) // a server has at most maxNamespaces
 	}
 }
@@ -467,7 +467,7 @@ var (
 // values of the Model m (nil for none) it lacks, and the defaults of the
 // namespace. nsMeta.mu must be held.
 func (s *Server) publishNamespaceMetadata(idx uint16, m *nodeset.Model) {
-	ns, err := s.Namespace(int(idx))
+	ns, err := s.space(int(idx))
 	if err != nil {
 		return
 	}
@@ -615,7 +615,7 @@ func hasValue(prop *Node) bool {
 func setPropertyValue(prop *Node, v any) {
 	dv := &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(v)}
 	prop.mu.Lock()
-	prop.val, prop.appVal = func() *ua.DataValue { return dv }, false
+	prop.setValueFuncLocked(func() *ua.DataValue { return dv }, false)
 	prop.mu.Unlock()
 }
 

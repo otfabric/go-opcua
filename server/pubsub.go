@@ -357,7 +357,7 @@ func (s *Server) readPublished(v *ua.PublishedVariableDataType) *ua.DataValue {
 	if v == nil || v.PublishedVariable == nil {
 		return badValue(ua.StatusBadNodeIDUnknown)
 	}
-	ns, err := s.Namespace(int(v.PublishedVariable.Namespace()))
+	ns, err := s.space(int(v.PublishedVariable.Namespace()))
 	if err != nil {
 		return badValue(ua.StatusBadNodeIDUnknown)
 	}
@@ -391,7 +391,7 @@ func (d serverDataSource) FieldMetaData(v *ua.PublishedVariableDataType) *ua.Fie
 		return nil
 	}
 	f := &ua.FieldMetaData{Name: n.BrowseName().Name, ValueRank: -1, Description: &ua.LocalizedText{}}
-	ns, err := d.s.Namespace(int(v.PublishedVariable.Namespace()))
+	ns, err := d.s.space(int(v.PublishedVariable.Namespace()))
 	if err != nil {
 		return nil
 	}
@@ -492,7 +492,7 @@ func (s *Server) writeTarget(t *ua.FieldTargetDataType, dv *ua.DataValue) ua.Sta
 	if t == nil || t.TargetNodeID == nil || dv == nil {
 		return ua.StatusBadNodeIDUnknown
 	}
-	ns, err := s.Namespace(int(t.TargetNodeID.Namespace()))
+	ns, err := s.space(int(t.TargetNodeID.Namespace()))
 	if err != nil {
 		return ua.StatusBadNodeIDUnknown
 	}

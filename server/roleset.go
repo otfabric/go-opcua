@@ -894,7 +894,7 @@ func (rs *RoleSet) namespace() (*NodeNameSpace, error) {
 
 // namespaceAt returns the namespace idx, nil if there is none.
 func (s *Server) namespaceAt(idx uint16) NameSpace {
-	ns, err := s.Namespace(int(idx))
+	ns, err := s.space(int(idx))
 	if err != nil {
 		return nil
 	}
@@ -1162,7 +1162,7 @@ func (s *Server) deleteRolePermissions(role *ua.NodeID) {
 		}
 		return left
 	}
-	for _, ns := range s.Namespaces() {
+	for _, ns := range s.spaceList() {
 		nns, ok := ns.(*NodeNameSpace)
 		if !ok {
 			continue

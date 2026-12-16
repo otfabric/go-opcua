@@ -1099,7 +1099,7 @@ func (c *Connections) setSupportsPersistence() error {
 			// Mandatory in the AutomationComponentType (Part 81 §6.2.2
 			// Table 4); an
 			// instance without it gets one.
-			ns, err := c.srv.Namespace(int(ac.id.Namespace()))
+			ns, err := namespaceOf(c.srv, int(ac.id.Namespace()))
 			if err != nil {
 				return err
 			}
@@ -1118,7 +1118,7 @@ func (c *Connections) setSupportsPersistence() error {
 			c.write(n, true)
 			continue
 		}
-		ns, err := c.srv.Namespace(int(caps.Namespace()))
+		ns, err := namespaceOf(c.srv, int(caps.Namespace()))
 		if err != nil {
 			return err
 		}

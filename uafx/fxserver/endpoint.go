@@ -511,7 +511,7 @@ func (c *Connections) createEndpoint(ac *automationComponent, fe *ua.NodeID, p *
 func (c *Connections) createEndpointWith(ac *automationComponent, fe *ua.NodeID, p *uafx.PubSubConnectionEndpointParameter, cmURI string,
 	alloc func() *ua.NodeID, folderID *ua.NodeID, created time.Time) (*endpoint, ua.StatusCode) {
 	feNode := c.node(fe)
-	ns, err := c.srv.Namespace(int(fe.Namespace()))
+	ns, err := namespaceOf(c.srv, int(fe.Namespace()))
 	if feNode == nil || err != nil {
 		return nil, ua.StatusBadNodeIDUnknown
 	}
@@ -670,7 +670,7 @@ func (c *Connections) deleteEndpoint(e *endpoint) {
 func (c *Connections) dropNodes(e *endpoint) {
 	for i := len(e.nodes) - 1; i >= 0; i-- {
 		n := e.nodes[i]
-		if ns, err := c.srv.Namespace(int(n.Namespace())); err == nil {
+		if ns, err := namespaceOf(c.srv, int(n.Namespace())); err == nil {
 			if sc := ns.DeleteNode(n); sc != ua.StatusOK {
 				c.log.Debug("uafx: node not deleted", "node", n, "status", sc)
 			}

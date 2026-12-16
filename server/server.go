@@ -99,7 +99,14 @@ type Server struct {
 	namespaces []NameSpace
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
+	// It holds the namespaces as the library asks them: the server's own,
+	// and an appSpace for each of the application (spaceOf); namespaces
+	// are the NameSpaces as they were added, for Namespace and Namespaces.
 	nsView atomic.Pointer[[]NameSpace]
+	// dcMu guards dcExec, the executor of the NameSpaces of the
+	// application (dataCalls).
+	dcMu   sync.Mutex
+	dcExec *callback.Executor
 	// nsURIs are the names of namespaces, asked of each NameSpace once,
 	// when it is added, without a lock of the server; uriView is them for
 	// readers that do not take mu. They change with namespaces.
@@ -167,7 +174,8 @@ type Server struct {
 	guardMu sync.Mutex
 
 	cancelMonitor context.CancelFunc
-	// writers counts the ValueWriter goroutines; Close waits for them.
+	// writers counts the ValueWriter goroutines; Close waits for them, at
+	// most writersCloseBound.
 	writers sync.WaitGroup
 	// order orders the requests of each session, serviceMu is the lock
 	// requests are handled with (request_order.go).
@@ -870,6 +878,23 @@ func (s *Server) Namespace(id int) (NameSpace, error) {
 	return nil, fmt.Errorf("opcua: namespace %d not found", id)
 }
 
+// space is Namespace as the library asks it: an appSpace for a NameSpace of
+// the application.
+func (s *Server) space(id int) (NameSpace, error) {
+	if v := s.nsView.Load(); v != nil && id >= 0 && id < len(*v) {
+		return (*v)[id], nil
+	}
+	return nil, fmt.Errorf("opcua: namespace %d not found", id)
+}
+
+// spaceList is Namespaces as the library asks them.
+func (s *Server) spaceList() []NameSpace {
+	if v := s.nsView.Load(); v != nil {
+		return *v
+	}
+	return nil
+}
+
 func (s *Server) Namespaces() []NameSpace {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -917,7 +942,7 @@ func (s *Server) namespaceURI(idx int) (string, bool) {
 // with the Constant bit of its AccessLevelEx (Part 3 §8.58).
 func (s *Server) ChangeNotification(n *ua.NodeID) {
 	if n != nil && s.monitoredItems() != nil {
-		if ns, err := s.Namespace(int(n.Namespace())); err == nil {
+		if ns, err := s.space(int(n.Namespace())); err == nil {
 			if m, ok := ns.(*MapNamespace); ok && m.announceLater(n) {
 				return
 			}
@@ -1033,8 +1058,10 @@ func (s *Server) AddNamespace(ns NameSpace) int {
 
 // addNamespace is AddNamespace without the notification of the change; it
 // reports whether ns was added. The NameSpace is asked for its name, given
-// its index and asked for it without a lock of the server; one addition is
-// made at a time (nsAdding), so that the index it was given is its own.
+// its index and asked for it without a lock of the server, one of the
+// application on the data executor (introduce): one that fails is not added
+// (-1). One addition is made at a time (nsAdding), so that the index it was
+// given is its own.
 func (s *Server) addNamespace(ns NameSpace) (int, bool) {
 	s.mu.Lock()
 	if s.nsAdded == nil {
@@ -1051,8 +1078,9 @@ func (s *Server) addNamespace(ns NameSpace) (int, bool) {
 	full := idx >= maxNamespaces
 	s.nsAdding = !full
 	s.mu.Unlock()
+	sp := s.spaceOf(ns, idx)
 	if full {
-		s.cfg.logger.Error("server: too many namespaces, namespace not added", "name", ns.Name(), "max", maxNamespaces)
+		s.cfg.logger.Error("server: too many namespaces, namespace not added", "name", sp.Name(), "max", maxNamespaces)
 		return -1, false
 	}
 	added := false
@@ -1064,8 +1092,11 @@ func (s *Server) addNamespace(ns NameSpace) (int, bool) {
 			s.mu.Unlock()
 		}
 	}()
-	name := ns.Name()
-	ns.SetID(uint16(idx))
+	name, at, ok := introduce(sp, idx)
+	if !ok {
+		s.cfg.logger.Error("server: a NameSpace of the application did not give its name, namespace not added", "index", idx)
+		return -1, false
+	}
 
 	s.mu.Lock()
 	s.nsAdding, added = false, true
@@ -1087,7 +1118,7 @@ func (s *Server) addNamespace(ns NameSpace) (int, bool) {
 	s.mu.Unlock()
 
 	// A NameSpace that keeps the index 0 is reported at 0.
-	if ns.ID() == 0 {
+	if at == 0 {
 		return 0, true
 	}
 	return idx, true
@@ -1385,8 +1416,12 @@ func (s *Server) Close() error {
 	err := s.cb.Close(context.Background())
 
 	// The ValueWriters still running were told by their context (the
-	// monitor's); their answers go nowhere now.
-	s.writers.Wait()
+	// monitor's); their answers go nowhere now. Close waits for them at
+	// most writersCloseBound: one that does not return then is the
+	// application's, and keeps only its own goroutine.
+	if !waitBounded(&s.writers, writersCloseBound) {
+		s.cfg.logger.Warn("server: ValueWriters did not return within the bound of Close", "bound", writersCloseBound)
+	}
 
 	// Stop connecting to reverse connect clients and wait for what was
 	// started for them.
@@ -1875,7 +1910,11 @@ func (s *Server) certificateTokenPolicy() string {
 // publishNamespaces makes s.namespaces the view of Node. It is called with
 // mu held, or before the server is shared.
 func (s *Server) publishNamespaces() {
-	view := s.namespaces
+	// The spaces follow the namespaces, which a constructor may set.
+	view := make([]NameSpace, len(s.namespaces))
+	for i, ns := range s.namespaces {
+		view[i] = s.spaceOf(ns, i)
+	}
 	s.nsView.Store(&view)
 	uris := s.nsURIs
 	s.uriView.Store(&uris)

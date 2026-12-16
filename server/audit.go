@@ -56,7 +56,7 @@ func (s *Server) bindAuditing() {
 	s.auditing.Store(s.cfg.auditing)
 	if n := s.ownNode(id.ServerAuditing); n != nil {
 		n.mu.Lock()
-		n.val = func() *ua.DataValue { return DataValueFromValue(s.auditing.Load()) }
+		n.setValueFuncLocked(func() *ua.DataValue { return DataValueFromValue(s.auditing.Load()) }, n.appVal)
 		n.mu.Unlock()
 	}
 }

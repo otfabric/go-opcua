@@ -204,7 +204,7 @@ func newNode(nid *ua.NodeID, item *ua.AddNodesItem, typ *Node, attributes []node
 		if a.id == ua.AttributeIDValue {
 			if item.NodeClass == ua.NodeClassVariableType {
 				dv := DataValueFromValue(a.value)
-				n.val = func() *ua.DataValue { return dv }
+				n.setValueFuncLocked(func() *ua.DataValue { return dv }, n.appVal)
 			}
 			continue
 		}

@@ -309,7 +309,7 @@ func (s *MonitoredItemService) resolveDeadband(rv *ua.ReadValueID, out dataChang
 // MapNamespace) the current value decides.
 func (s *MonitoredItemService) hasNumericDataType(nodeid *ua.NodeID) bool {
 	srv := s.SubService.srv
-	ns, err := srv.Namespace(int(nodeid.Namespace()))
+	ns, err := srv.space(int(nodeid.Namespace()))
 	if err != nil {
 		return false
 	}
@@ -342,7 +342,7 @@ func (s *MonitoredItemService) hasNumericDataType(nodeid *ua.NodeID) bool {
 // it has none.
 func (s *MonitoredItemService) euRange(nodeid *ua.NodeID) *ua.Range {
 	srv := s.SubService.srv
-	ns, err := srv.Namespace(int(nodeid.Namespace()))
+	ns, err := srv.space(int(nodeid.Namespace()))
 	if err != nil {
 		return nil
 	}
@@ -362,7 +362,7 @@ func (s *MonitoredItemService) euRange(nodeid *ua.NodeID) *ua.Range {
 			continue
 		}
 		target := ref.NodeID.NodeID
-		tns, err := srv.Namespace(int(target.Namespace()))
+		tns, err := srv.space(int(target.Namespace()))
 		if err != nil {
 			continue
 		}
@@ -402,7 +402,7 @@ func (s *MonitoredItemService) readSample(item *MonitoredItem) *ua.DataValue {
 // the read of, not of another that took its NodeId meanwhile.
 func (s *MonitoredItemService) readBoundSample(item *MonitoredItem, bound *decisionBinding) *ua.DataValue {
 	rv := item.Req.ItemToMonitor
-	ns, err := s.SubService.srv.Namespace(int(rv.NodeID.Namespace()))
+	ns, err := s.SubService.srv.space(int(rv.NodeID.Namespace()))
 	if err != nil {
 		s.SubService.srv.cfg.logger.Warn("error getting namespace", "namespace", rv.NodeID.Namespace(), "error", err)
 		return &ua.DataValue{EncodingMask: ua.DataValueStatusCode, Status: ua.StatusBad}
@@ -734,7 +734,9 @@ func (s *MonitoredItemService) runSampler() {
 	defer s.samplerRuns.Add(-1)
 	// A value function of the application may panic; that must not end the
 	// process.
-	s.takeSamples(s.beginDueSamples(), "sampling monitored items")
+	// Samples that ask the application go to the stages of their
+	// subscriptions: the sampler never waits on the application.
+	s.takeSamples(s.stageSamples(s.beginDueSamples()), "sampling monitored items")
 }
 
 // beginDueSamples begins the samples that are due and re-arms the timer for

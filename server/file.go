@@ -388,11 +388,16 @@ func (f *FileObject) pruneLocked() {
 	}
 }
 
-// closeHandles closes the content of removed handles and notifies.
+// closeHandles closes the content of removed handles, at once, and
+// notifies. It waits for them at most fileCloseBound in all.
 func (f *FileObject) closeHandles(hs []*fileHandle) {
+	var shut []<-chan struct{}
 	for _, x := range hs {
-		f.closeHandle(x, false)
+		if c := f.beginClose(x, false); c != nil {
+			shut = append(shut, c)
+		}
 	}
+	f.awaitShut(shut...)
 	if len(hs) > 0 {
 		f.notify()
 	}
@@ -404,31 +409,64 @@ func (f *FileObject) closeHandles(hs []*fileHandle) {
 // the operation ends (release): it is never closed under the operation, nor
 // waited for.
 func (f *FileObject) closeHandle(x *fileHandle, discard bool) {
+	if c := f.beginClose(x, discard); c != nil {
+		f.awaitShut(c)
+	}
+}
+
+// beginClose starts to close the content of x, unless a call holds it
+// (busy; release closes it then): it returns the channel shut closes.
+func (f *FileObject) beginClose(x *fileHandle, discard bool) <-chan struct{} {
 	f.mu.Lock()
 	if x.busy {
 		x.closing = true
 		x.discard = x.discard || discard
 		f.mu.Unlock()
-		return
+		return nil
 	}
 	x.closed = true
 	f.mu.Unlock()
-	f.shut(x, discard)
+	return f.shut(x, discard)
 }
 
-// shut closes the content of x. There is nothing to report a failure of the
-// backend to: a panic of it is logged, and the other handles are closed all
-// the same.
-func (f *FileObject) shut(x *fileHandle, discard bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			logPanic(f.s.cfg.logger, "closing a file", r)
+// fileCloseBound is how long the server waits for the content of files of
+// the application to close (FileContent.Close) when a session ends or a
+// handle is removed: the session reaper and Server.Close run it.
+var fileCloseBound = 5 * time.Second
+
+// awaitShut waits for the closes of shut, at most fileCloseBound in all.
+func (f *FileObject) awaitShut(shut ...<-chan struct{}) {
+	t := time.NewTimer(fileCloseBound)
+	defer t.Stop()
+	for _, c := range shut {
+		select {
+		case <-c:
+		case <-t.C:
+			f.s.cfg.logger.Warn("server: the content of a file did not close in time", "bound", fileCloseBound)
+			return
 		}
-	}()
-	if d, ok := x.content.(fileDiscarder); ok && discard {
-		d.discard()
 	}
-	_ = x.content.Close()
+}
+
+// shut closes the content of x on a goroutine of its own and returns the
+// channel closed when it returned. There is nothing to report a failure of
+// the backend to: a panic of it is logged, and the other handles are closed
+// all the same.
+func (f *FileObject) shut(x *fileHandle, discard bool) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() {
+			if r := recover(); r != nil {
+				logPanic(f.s.cfg.logger, "closing a file", r)
+			}
+		}()
+		if d, ok := x.content.(fileDiscarder); ok && discard {
+			d.discard()
+		}
+		_ = x.content.Close()
+	}()
+	return done
 }
 
 // release ends the reservation of the handle x; the content of a handle
@@ -442,7 +480,7 @@ func (f *FileObject) release(x *fileHandle) {
 	}
 	f.mu.Unlock()
 	if shut {
-		f.shut(x, discard)
+		f.awaitShut(f.shut(x, discard))
 	}
 }
 

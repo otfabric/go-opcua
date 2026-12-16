@@ -76,6 +76,7 @@ func (s *Server) ownNode(nid uint32) *Node {
 		refs:            slices.Clone(n.refs),
 		val:             n.val,
 		appVal:          n.appVal,
+		appFn:           n.appFn,
 		rolePermissions: n.rolePermissions,
 		// The copy has the access of the node (Part 3 §5.2.9, §5.2.11).
 		noDefaultPermissions: n.noDefaultPermissions,
@@ -146,7 +147,7 @@ func (s *Server) BuildPubSubModel() error {
 // pubsubNamespace returns the namespace of the information model, which it adds
 // once.
 func (s *Server) pubsubNamespace() *NodeNameSpace {
-	for _, x := range s.Namespaces() {
+	for _, x := range s.spaceList() {
 		if ns, ok := x.(*NodeNameSpace); ok && ns.Name() == PubSubNamespaceURI {
 			return ns
 		}
@@ -176,7 +177,7 @@ func (s *Server) buildPubSubModel() error {
 	}
 
 	state.mu.Lock()
-	state.val = m.stateValue(pubsub.Root)
+	state.setValueFuncLocked(m.stateValue(pubsub.Root), state.appVal)
 	state.mu.Unlock()
 	m.serve(nil, status, uamethod.PubSubStatusTypeEnable, m.setEnabled(pubsub.Root, true))
 	m.serve(nil, status, uamethod.PubSubStatusTypeDisable, m.setEnabled(pubsub.Root, false))
@@ -192,13 +193,13 @@ func (s *Server) buildPubSubModel() error {
 	if n := s.ownNode(id.PublishSubscribeSupportedTransportProfiles); n != nil {
 		dv := DataValueFromValue(supportedTransportProfiles())
 		n.mu.Lock()
-		n.val = func() *ua.DataValue { return dv }
+		n.setValueFuncLocked(func() *ua.DataValue { return dv }, n.appVal)
 		n.mu.Unlock()
 	}
 	if n := s.ownNode(id.PublishSubscribeDefaultDatagramPublisherID); n != nil {
 		dv := DataValueFromValue(rt.DefaultPublisherID("").Value())
 		n.mu.Lock()
-		n.val = func() *ua.DataValue { return dv }
+		n.setValueFuncLocked(func() *ua.DataValue { return dv }, n.appVal)
 		n.mu.Unlock()
 	}
 	m.setCapabilities()
@@ -247,7 +248,7 @@ func (m *pubsubModel) setCapabilities() {
 		}
 		dv := DataValueFromValue(v)
 		n.mu.Lock()
-		n.val = func() *ua.DataValue { return dv }
+		n.setValueFuncLocked(func() *ua.DataValue { return dv }, n.appVal)
 		n.mu.Unlock()
 	}
 }
@@ -820,7 +821,7 @@ func (s *Server) writeMirror(mw *pubsub.MirrorWrite) error {
 	for _, w := range writes {
 		dv := *w.dv
 		w.n.mu.Lock()
-		w.n.val = func() *ua.DataValue { return &dv }
+		w.n.setValueFuncLocked(func() *ua.DataValue { return &dv }, w.n.appVal)
 		w.n.mu.Unlock()
 		s.notifyLater(w.n.ID())
 	}

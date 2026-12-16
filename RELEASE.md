@@ -1,5 +1,47 @@
 # go-opcua Releases
 
+## v1.95.0
+
+**Date:** 2026-12-16
+**Previous release:** v1.94.0
+
+### Breaking
+
+- WS4b of callback isolation ([design](docs/design/callback-isolation.md)
+  §15): the last application code that ran under internal locks or on the
+  shared sampler runs without them. The callback inventory has no open
+  site left.
+  - server: a NameSpace added with `AddNamespace` that is not a
+    `NodeNameSpace` or `MapNamespace` is asked by the server's own code
+    (the sampler, PubSub, events, alarms, files, imports, uafx/fxserver)
+    on a goroutine of the server with a limit of 5 s. A call that does
+    not return in time, panics or ends its goroutine fails: no node,
+    Bad_Timeout or Bad_InternalError. A request still asks it on its own
+    goroutine, without the lock of the request. `Namespace` and
+    `Namespaces` return the NameSpace as it was added.
+  - server: a NameSpace whose `Name`, `SetID` or `ID` fails is not added:
+    `AddNamespace` returns -1 instead of propagating a panic.
+  - server: a value function of the application (`NewNode`,
+    `NewVariableNode`, `SetValueFunc`) is called by the server's own code
+    on a goroutine of its own with a limit of one second; one that does
+    not return in time is Bad_Timeout, one that panics or ends its
+    goroutine Bad_InternalError, instead of a panic of the caller. A Read
+    or Write still calls it on its own goroutine, without the lock of the
+    request.
+  - server: the sampler hands the samples that ask the application (a
+    NameSpace or value function of the application) to a stage of their
+    subscription and goes on with the others; such a sample is reported
+    after those of the server's own nodes.
+  - server: a `Handler` of `RegisterHandler` runs without the lock of the
+    request order. A Response it returns that is not of package ua fails
+    the request with Bad_InternalError.
+  - server: `Server.Close` waits for the ValueWriters still running at
+    most 5 s; the content of a file (`FileContent.Close`) closed when a
+    session ends or a handle is removed is waited for at most 5 s for all
+    the handles of the session.
+
+---
+
 ## v1.94.0
 
 **Date:** 2026-12-16

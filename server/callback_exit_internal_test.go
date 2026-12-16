@@ -640,9 +640,10 @@ func onGoroutine(f func()) {
 	<-done
 }
 
-// TestCallbackExitSampling: a data item whose AccessController or value
-// function ends the goroutine of a sample reports Bad_InternalError and is
-// not sampled any more; the samples begun with it are taken.
+// TestCallbackExitSampling: a data item whose AccessController ends the
+// goroutine of a sample reports Bad_InternalError and is not sampled any
+// more; the samples begun with it are taken. A value function that ends its
+// goroutine ends only its own (boundedValue): the sample is Bad_InternalError.
 func TestCallbackExitSampling(t *testing.T) {
 	for _, in := range []string{"access", "value"} {
 		t.Run(in, func(t *testing.T) {
@@ -667,7 +668,7 @@ func TestCallbackExitSampling(t *testing.T) {
 			samples := []itemSample{f.svc.beginRead(item, now, true), f.svc.beginRead(other, now, true)}
 			f.svc.Mu.Unlock()
 			onGoroutine(func() { f.svc.takeSamples(samples, "sampling") })
-			require.True(t, item.exited.Load())
+			require.Equal(t, in == "access", item.exited.Load())
 
 			// The sample of the other item is taken again by the sampler,
 			// as is that of the item, which fails now.
@@ -676,6 +677,9 @@ func TestCallbackExitSampling(t *testing.T) {
 				got = append(got, f.drain()...)
 				return slices.Contains(got, any(ua.StatusBadInternalError)) && slices.Contains(got, any(int32(42)))
 			}, 10*time.Second, 5*time.Millisecond)
+			if in == "value" {
+				return
+			}
 			asked := ac.asked.Load()
 			require.Equal(t, ua.StatusBadInternalError, f.svc.itemAccess(item, accessOnPublish))
 			require.Equal(t, asked, ac.asked.Load(), "the AccessController is not asked about the item any more")

@@ -236,7 +236,7 @@ func cloneByteStrings(xs [][]byte) [][]byte {
 // certNamespace returns the namespace of the nodes of the certificate
 // groups of the application and the certificate alarms.
 func (m *pushManager) certNamespace() *NodeNameSpace {
-	for _, x := range m.s.Namespaces() {
+	for _, x := range m.s.spaceList() {
 		if nns, ok := x.(*NodeNameSpace); ok && nns.Name() == CertificateAlarmsNamespaceURI {
 			return nns
 		}

@@ -83,7 +83,7 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 			continue
 		}
 
-		ns, err := s.srv.Namespace(int(n.NodeID.Namespace()))
+		ns, err := s.srv.space(int(n.NodeID.Namespace()))
 		if err != nil {
 			// "The node id refers to a node that does not exist in the
 			// Server address space" (Part 4 §5.11.2.4, Table 179).
@@ -177,7 +177,7 @@ func (s *Server) writeMandated(sc *uasc.SecureChannel, wv *ua.WriteValue) ua.Sta
 		return st
 	}
 	if wv.AttributeID != ua.AttributeIDValue {
-		ns, _ := s.Namespace(int(wv.NodeID.Namespace())) // mandatedNode found it
+		ns, _ := s.space(int(wv.NodeID.Namespace())) // mandatedNode found it
 		return writeMaskMandated(ns, wv.NodeID, wv.AttributeID)
 	}
 	return accessLevelMandated(n, ua.AccessLevelTypeCurrentWrite)
@@ -651,7 +651,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 			return st
 		}
 
-		ns, err := s.srv.Namespace(int(n.NodeID.Namespace()))
+		ns, err := s.srv.space(int(n.NodeID.Namespace()))
 		if err != nil {
 			return ua.StatusBadNodeIDUnknown // Part 4 §5.11.4.4
 		}

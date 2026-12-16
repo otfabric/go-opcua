@@ -895,7 +895,7 @@ func (c *ConnectionManager) dropAll() {
 
 // deleteNode deletes the node n the ConnectionManager added.
 func (c *ConnectionManager) deleteNode(n *ua.NodeID) {
-	if ns, err := c.srv.Namespace(int(n.Namespace())); err == nil {
+	if ns, err := namespaceOf(c.srv, int(n.Namespace())); err == nil {
 		if sc := ns.DeleteNode(n); sc != ua.StatusOK {
 			c.log.Debug("uafx: node not deleted", "node", n, "status", sc)
 		}

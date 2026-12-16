@@ -23,7 +23,7 @@ func (s *Server) buildPushModel() error {
 	set := func(nid uint32, v ValueFunc, dynamic *[]*ua.NodeID) {
 		if n := s.ownNode(nid); n != nil {
 			n.mu.Lock()
-			n.val = v
+			n.setValueFuncLocked(v, n.appVal)
 			n.mu.Unlock()
 			if dynamic != nil {
 				*dynamic = append(*dynamic, n.ID())

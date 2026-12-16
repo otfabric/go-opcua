@@ -86,7 +86,7 @@ func (s *Server) mandatedNode(nid *ua.NodeID) (*Node, ua.StatusCode) {
 	if nid == nil {
 		return nil, ua.StatusOK
 	}
-	ns, err := s.Namespace(int(nid.Namespace()))
+	ns, err := s.space(int(nid.Namespace()))
 	if err != nil {
 		return nil, ua.StatusBadNodeIDUnknown
 	}

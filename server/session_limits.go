@@ -204,7 +204,7 @@ func (s *Server) bindSessionCapabilities() {
 		}
 		limit := c.limit
 		n.mu.Lock()
-		n.val = func() *ua.DataValue { return DataValueFromValue(capabilityValue(limit())) }
+		n.setValueFuncLocked(func() *ua.DataValue { return DataValueFromValue(capabilityValue(limit())) }, n.appVal)
 		n.mu.Unlock()
 	}
 }

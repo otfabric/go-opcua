@@ -580,7 +580,7 @@ func (ev *filterEvaluator) readAttribute(nodeID *ua.NodeID, attr ua.AttributeID)
 	if nodeID == nil {
 		return nil
 	}
-	ns, err := ev.srv.Namespace(int(nodeID.Namespace()))
+	ns, err := ev.srv.space(int(nodeID.Namespace()))
 	if err != nil {
 		return nil
 	}

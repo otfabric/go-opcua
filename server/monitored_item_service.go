@@ -429,7 +429,7 @@ func (s *MonitoredItemService) nodeExists(nodeid *ua.NodeID) bool {
 	if nodeid == nil {
 		return false
 	}
-	ns, err := s.SubService.srv.Namespace(int(nodeid.Namespace()))
+	ns, err := s.SubService.srv.space(int(nodeid.Namespace()))
 	if err != nil {
 		return false
 	}

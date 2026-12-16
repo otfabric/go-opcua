@@ -33,6 +33,7 @@ func installHookNS(s *Server, attr func(*ua.NodeID, ua.AttributeID) (*ua.DataVal
 	ns := NewNodeNameSpace(s, "urn:cov:hook")
 	s.mu.Lock()
 	s.namespaces[ns.ID()] = &hookNS{NodeNameSpace: ns, attr: attr}
+	s.publishNamespaces()
 	s.mu.Unlock()
 	return ns
 }

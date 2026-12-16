@@ -152,7 +152,7 @@ func (s *Server) addNamespaces(uris []string) (identity bool, err error) {
 // namespaces would not fit a UInt16 index (Part 3 §8.2.2) before any is
 // added.
 func (s *Server) planNamespaces(uris []string) (identity bool, err error) {
-	have := len(s.Namespaces())
+	have := len(s.spaceList())
 	next := have // the index of the next new namespace
 	planned := map[string]int{}
 	identity = true
@@ -186,7 +186,7 @@ func (s *Server) importBrowseName(nid *ua.NodeID, attr string) (*ua.QualifiedNam
 	if err != nil {
 		return nil, fmt.Errorf("nodeset import: node %s: %w", nid, err)
 	}
-	if int(ns) >= len(s.Namespaces()) {
+	if int(ns) >= len(s.spaceList()) {
 		return nil, fmt.Errorf("nodeset import: node %s: BrowseName %q: the server has no namespace %d", nid, attr, ns)
 	}
 	return &ua.QualifiedName{NamespaceIndex: ns, Name: name}, nil
@@ -290,7 +290,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		n := NewNode(nid, attrs, refs, nil)
 		n.rolePermissions = resolveRolePermissions(rt.RolePermissions, nid)
 		importPermissionFlags(n, rt)
-		ns, err := s.Namespace(int(nid.Namespace()))
+		ns, err := s.space(int(nid.Namespace()))
 		if err != nil {
 			// This namespace doesn't exist.
 			s.cfg.logger.Warn("could not find namespace", "namespace", nid.Namespace())
@@ -330,7 +330,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		n.rolePermissions = resolveRolePermissions(dt.RolePermissions, nid)
 		importPermissionFlags(n, dt)
 
-		ns, err := s.Namespace(int(nid.Namespace()))
+		ns, err := s.space(int(nid.Namespace()))
 		if err != nil {
 			// This namespace doesn't exist.
 			s.cfg.logger.Warn("could not find namespace", "namespace", nid.Namespace())
@@ -368,7 +368,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		n := NewNode(nid, attrs, refs, nil)
 		n.rolePermissions = resolveRolePermissions(ot.RolePermissions, nid)
 		importPermissionFlags(n, ot)
-		ns, err := s.Namespace(int(nid.Namespace()))
+		ns, err := s.space(int(nid.Namespace()))
 		if err != nil {
 			// This namespace doesn't exist.
 			s.cfg.logger.Warn("could not find namespace", "namespace", nid.Namespace())
@@ -408,7 +408,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		n := NewNode(nid, attrs, refs, s.importVariableValue(ot)).serverValue()
 		n.rolePermissions = resolveRolePermissions(ot.RolePermissions, nid)
 		importPermissionFlags(n, ot)
-		ns, err := s.Namespace(int(nid.Namespace()))
+		ns, err := s.space(int(nid.Namespace()))
 		if err != nil {
 			// This namespace doesn't exist.
 			s.cfg.logger.Warn("could not find namespace", "namespace", nid.Namespace())
@@ -446,7 +446,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		n := NewNode(nid, attrs, refs, s.importVariableValue(ot)).serverValue()
 		n.rolePermissions = resolveRolePermissions(ot.RolePermissions, nid)
 		importPermissionFlags(n, ot)
-		ns, err := s.Namespace(int(nid.Namespace()))
+		ns, err := s.space(int(nid.Namespace()))
 		if err != nil {
 			// This namespace doesn't exist.
 			s.cfg.logger.Warn("could not find namespace", "namespace", nid.Namespace())
@@ -484,7 +484,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		n := NewNode(nid, attrs, refs, nil)
 		n.rolePermissions = resolveRolePermissions(ot.RolePermissions, nid)
 		importPermissionFlags(n, ot)
-		ns, err := s.Namespace(int(nid.Namespace()))
+		ns, err := s.space(int(nid.Namespace()))
 		if err != nil {
 			// This namespace doesn't exist.
 			s.cfg.logger.Warn("could not find namespace", "namespace", nid.Namespace())
@@ -539,7 +539,7 @@ func (s *Server) nodesImportNodeSet(nodes *nodeset.Set) error {
 		n := NewNode(nid, attrs, refs, nil)
 		n.rolePermissions = resolveRolePermissions(ot.RolePermissions, nid)
 		importPermissionFlags(n, ot)
-		ns, err := s.Namespace(int(nid.Namespace()))
+		ns, err := s.space(int(nid.Namespace()))
 		if err != nil {
 			// This namespace doesn't exist.
 			s.cfg.logger.Warn("could not find namespace", "namespace", nid.Namespace())

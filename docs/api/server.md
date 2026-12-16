@@ -3582,8 +3582,10 @@ type Node struct {
 	// remoteRefs are the References to Nodes of other servers that
 	// AddReferences added (addRemoteRef).
 
-	// appVal says that val comes from the application and may be slow: a
-	// Read calls it without the lock of the request (readAttribute).
+	// appVal says that the value function comes from the application and may
+	// be slow: val is then boundedValue of it, which the library calls
+	// anywhere, and appFn the function itself, which a request calls on its
+	// own goroutine without the lock of the request (requestValueFunc).
 	// Guarded by mu.
 
 	// typeDef caches the target of the first forward HasTypeDefinition
@@ -6808,6 +6810,12 @@ type Server struct {
 
 	// nsView is the namespaces for readers that do not take mu (Node):
 	// AddNamespace publishes a new slice, it never changes one in place.
+	// It holds the namespaces as the library asks them: the server's own,
+	// and an appSpace for each of the application (spaceOf); namespaces
+	// are the NameSpaces as they were added, for Namespace and Namespaces.
+
+	// dcMu guards dcExec, the executor of the NameSpaces of the
+	// application (dataCalls).
 
 	// nsURIs are the names of namespaces, asked of each NameSpace once,
 	// when it is added, without a lock of the server; uriView is them for
@@ -6864,7 +6872,8 @@ type Server struct {
 	// guards are the Guards of AddGuard: a slice AddGuard replaces, never
 	// changes in place, so that requests read it without a lock.
 
-	// writers counts the ValueWriter goroutines; Close waits for them.
+	// writers counts the ValueWriter goroutines; Close waits for them, at
+	// most writersCloseBound.
 
 	// order orders the requests of each session, serviceMu is the lock
 	// requests are handled with (request_order.go).
@@ -7540,6 +7549,8 @@ func (s *Server) RegisterHandler(typeID uint16, h Handler)
 ```
 
 RegisterHandler sets h as the handler of the service whose request has the binary encoding NodeId typeID in namespace 0, in place of the handler of the server or one registered before. It is for a server that has not started: Start registers the server's own handlers only for the services that have none. After Start the server keeps its handlers for as long as it exists, started again included, and RegisterHandler logs a warning and changes nothing: the requests are served concurrently with it.
+
+h runs on the goroutine of the request without the lock of the request order, as the services of the server do: the requests of other sessions are served while it runs. The Response it returns must be one of package ua, which the server encodes; another fails the request with Bad\_InternalError.
 
 #### func (Server) RegisterMethod
 
@@ -8290,6 +8301,9 @@ Size implements FileBackend: the size of Content.
 type Subscription struct {
 	// authMu guards the authorization stage of the events of the
 	// subscription (model_journal.go).
+
+	// samples is the data stage of the samples of its items that ask the
+	// application (sample_stage.go), also guarded by authMu.
 
 	Session                    *session
 	ID                         uint32

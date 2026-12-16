@@ -247,7 +247,7 @@ func (s *QueryService) scan(req *ua.QueryFirstRequest, parsing []*ua.ParsingResu
 	// The instances of a type have the same NodeTypeDescription.
 	types := map[string]int{}
 
-	for _, ns := range s.srv.Namespaces() {
+	for _, ns := range s.srv.spaceList() {
 		en, ok := ns.(nodeEnumerator)
 		if !ok {
 			continue
@@ -403,7 +403,7 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 		return ua.MustVariant(st)
 	}
 
-	ns, err := s.srv.Namespace(int(target.Namespace()))
+	ns, err := s.srv.space(int(target.Namespace()))
 	if err != nil {
 		return &ua.Variant{}
 	}
@@ -475,7 +475,7 @@ func (s *QueryService) page(scope *queryScope, cps *cpRequest[queryContinuation]
 // gone reports whether node was deleted since the QueryFirst. A namespace
 // other than a NodeNameSpace may make its Nodes for each call.
 func (s *QueryService) gone(node *Node) bool {
-	ns, err := s.srv.Namespace(int(node.ID().Namespace()))
+	ns, err := s.srv.space(int(node.ID().Namespace()))
 	nodes, ok := ns.(*NodeNameSpace)
 	return err != nil || ok && nodes.Node(node.ID()) != node
 }

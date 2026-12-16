@@ -381,14 +381,14 @@ func (s *NodeManagementService) newNodeNamespace(item *ua.AddNodesItem) *NodeNam
 	if item.BrowseName != nil {
 		candidates = append(candidates, int(item.BrowseName.NamespaceIndex))
 	}
-	for i := range s.srv.Namespaces() {
+	for i := range s.srv.spaceList() {
 		candidates = append(candidates, i)
 	}
 	for _, i := range candidates {
 		if i == 0 {
 			continue
 		}
-		if ns, err := s.srv.Namespace(i); err == nil {
+		if ns, err := s.srv.space(i); err == nil {
 			if nns, ok := ns.(*NodeNameSpace); ok {
 				return nns
 			}
@@ -549,7 +549,7 @@ func (s *NodeManagementService) hasChild(parent *Node, typ *ua.NodeID, name *ua.
 func (s *NodeManagementService) addNode(ctx context.Context, item *ua.AddNodesItem, parent *Node, mc *modelChanges, initialOf func(*Node) ValueFunc, still func() ua.StatusCode) *ua.AddNodesResult {
 	refused := func(st ua.StatusCode) *ua.AddNodesResult { return &ua.AddNodesResult{StatusCode: st} }
 	nid := item.RequestedNewNodeID.NodeID
-	ns, err := s.srv.Namespace(int(nid.Namespace()))
+	ns, err := s.srv.space(int(nid.Namespace()))
 	if err != nil {
 		// "The requested node id was rejected [...] because it was invalid"
 		// (Part 4 §5.8.2.4).
@@ -898,7 +898,7 @@ func (s *NodeManagementService) deleteItem(ctx context.Context, sc *uasc.SecureC
 		}
 		version = s.srv.boundNode(ctx, &vbound, boundChanged, vid)
 	}
-	ns, err := s.srv.Namespace(int(item.NodeID.Namespace()))
+	ns, err := s.srv.space(int(item.NodeID.Namespace()))
 	if err != nil {
 		return ua.StatusBadNodeIDUnknown
 	}

@@ -207,7 +207,7 @@ var frames = map[string]string{
 	"(*opcua.tokenSource).token":                "issued-token source reservation (busy: one call at a time)",
 	"(*opcua.Client).deliverReceived":           "client delivery order (deliverMu, also needed by republish)",
 	"(*pubsub.PubSub).receiveOn":                "the transport's receive goroutine",
-	"(*server.Server).runValueWriters$2":        "a counted ValueWriter (Server.Close waits for it without a bound)",
+	"(*server.Server).runValueWriters$2":        "a counted ValueWriter (Server.Close waits for it at most writersCloseBound)",
 }
 
 // ioLocks serialise one connection's I/O and guard no protocol state; a

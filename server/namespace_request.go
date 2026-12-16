@@ -19,13 +19,18 @@ type requestSpace struct {
 
 // inRequest is ns for a request with the context ctx: ns itself when it is a
 // NameSpace of the server, which calls no code of the application but value
-// functions, or when ctx holds no lock; a requestSpace otherwise.
+// functions, or when ctx holds no lock; a requestSpace otherwise, which
+// asks the NameSpace of the application itself, on the goroutine of the
+// request, without its lock.
 func inRequest(ctx context.Context, ns NameSpace) NameSpace {
 	if ownNamespace(ns) {
 		return ns
 	}
 	if l, _ := ctx.Value(serviceLockKey{}).(*serviceLock); l == nil {
 		return ns
+	}
+	if a, ok := ns.(appSpace); ok {
+		return requestSpace{NameSpace: a.ns, ctx: ctx}
 	}
 	return requestSpace{NameSpace: ns, ctx: ctx}
 }

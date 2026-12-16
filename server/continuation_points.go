@@ -139,7 +139,7 @@ func (s *Server) bindContinuationPointCapabilities() {
 		}
 		limit := c.limit
 		n.mu.Lock()
-		n.val = func() *ua.DataValue { return DataValueFromValue(continuationPointCapability(limit())) }
+		n.setValueFuncLocked(func() *ua.DataValue { return DataValueFromValue(continuationPointCapability(limit())) }, n.appVal)
 		n.mu.Unlock()
 	}
 }

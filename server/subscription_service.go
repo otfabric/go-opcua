@@ -905,6 +905,9 @@ type Subscription struct {
 	authMu     sync.Mutex
 	auth       *callback.Stage[stagedEvent]
 	authClosed bool
+	// samples is the data stage of the samples of its items that ask the
+	// application (sample_stage.go), also guarded by authMu.
+	samples *callback.Stage[itemSample]
 
 	srv                        *SubscriptionService
 	Session                    *session
