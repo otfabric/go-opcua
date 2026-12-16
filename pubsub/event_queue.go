@@ -4,6 +4,7 @@ package pubsub
 
 import (
 	"context"
+	"slices"
 
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -15,8 +16,9 @@ import (
 // implements it.
 type AuditEventSource interface {
 	EventSource
-	// SubscribeAuditEvents is SubscribeEvents with audit set for an event of
-	// AuditEventType or one of its subtypes.
+	// SubscribeAuditEvents is SubscribeEvents with audit set for the audit
+	// events the source reports; for a go-opcua server, the audits it
+	// generates and those of ReportAuditEvent.
 	SubscribeAuditEvents(ctx context.Context, events *ua.PublishedEventsDataType, deliver func(fields []*ua.Variant, audit bool)) (cancel func(), err error)
 }
 
@@ -47,13 +49,14 @@ type writerEvent struct {
 
 // queueEventLocked adds ev to the queue of w. A full queue loses its oldest
 // event that is not an audit event, and an event that is not an audit event
-// is never queued at the expense of an audit event, nor past
-// maxOrdinaryEvents; only an audit event in a queue of audit events loses
-// the oldest audit event. Every loss is counted, the audit events apart.
-// p.mu must be held.
+// is never queued at the expense of an audit event, nor, with an
+// AuditEventSource, past maxOrdinaryEvents; only an audit event in a queue
+// of audit events loses the oldest audit event. Every loss is counted, the
+// audit events apart. The loss of the oldest is a copy of the queue under
+// p.mu, at most maxQueuedEvents entries. p.mu must be held.
 func (p *PubSub) queueEventLocked(w *dataSetWriter, ev writerEvent) {
 	full := len(w.events) >= maxQueuedEvents
-	if !ev.audit && (full || w.evOrdinary >= maxOrdinaryEvents) || ev.audit && full {
+	if !ev.audit && (full || w.evMarked && w.evOrdinary >= maxOrdinaryEvents) || ev.audit && full {
 		i := w.oldestEvent(false)
 		switch {
 		case i >= 0:
@@ -93,7 +96,7 @@ func (w *dataSetWriter) removeEvent(i int) bool {
 	if !audit {
 		w.evOrdinary--
 	}
-	w.events = append(w.events[:i], w.events[i+1:]...)
+	w.events = slices.Delete(w.events, i, i+1)
 	return audit
 }
 
@@ -125,7 +128,8 @@ func (w *dataSetWriter) clearEvents() {
 // audit events take at most three quarters of the queue, and a full queue
 // loses its oldest event that is not an audit event, so that a flood of
 // ordinary events never takes the room of the audit events. With another
-// EventSource every event is ordinary.
+// EventSource every event is ordinary and the queue holds 1000 of them, as
+// before.
 func (p *PubSub) PublishedEventsDropped() uint64 { return p.evDropped.Load() }
 
 // PublishedAuditEventsDropped returns the number of audit events among

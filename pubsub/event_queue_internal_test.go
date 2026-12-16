@@ -16,7 +16,7 @@ import (
 // event first, and the losses of audit events are counted apart.
 func TestWriterEventQueueReserve(t *testing.T) {
 	p := &PubSub{}
-	w := &dataSetWriter{}
+	w := &dataSetWriter{evMarked: true}
 	ordinary := writerEvent{fields: []*ua.Variant{ua.MustVariant(int32(1))}}
 	audit := writerEvent{fields: []*ua.Variant{ua.MustVariant(int32(2))}, audit: true}
 	for range maxQueuedEvents {
@@ -57,4 +57,14 @@ func TestWriterEventQueueReserve(t *testing.T) {
 	w.clearEvents()
 	require.Empty(t, w.events)
 	require.Zero(t, w.evOrdinary)
+
+	// Without an AuditEventSource every event is ordinary and takes the
+	// whole queue, as before; a full queue loses its oldest.
+	plain := &dataSetWriter{}
+	dropped = p.PublishedEventsDropped()
+	for range maxQueuedEvents + 1 {
+		p.queueEventLocked(plain, ordinary)
+	}
+	require.Len(t, plain.events, maxQueuedEvents)
+	require.Equal(t, dropped+1, p.PublishedEventsDropped())
 }

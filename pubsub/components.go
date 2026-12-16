@@ -256,9 +256,12 @@ type dataSetWriter struct {
 	// (goWriterEvents) has returned; nil before the first. Under p.mu.
 	evTail chan struct{}
 	// events are the queued events of PublishedEvents (event_queue.go),
-	// evOrdinary the number of them that are not audit events.
+	// evOrdinary the number of them that are not audit events; evMarked
+	// is set when the EventSource is an AuditEventSource, which alone
+	// limits them to maxOrdinaryEvents.
 	events     []writerEvent
 	evOrdinary int
+	evMarked   bool
 }
 
 // placed reports whether the DataSetMessages of the writer have a static

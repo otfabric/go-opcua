@@ -754,7 +754,9 @@ func (s *Server) stageDropped(e stagedEvent, closed bool) {
 }
 
 // isAudit reports whether e is an audit event, of any class.
-func (e *BaseEvent) isAudit() bool { return e != nil && (e.audit || e.class != classOrdinary) }
+func (event *BaseEvent) isAudit() bool {
+	return event != nil && (event.audit || event.class != classOrdinary)
+}
 
 // overflow counts a lost event for item (Part 4 §5.13.1.5).
 func (s *Server) overflow(item *MonitoredItem) {
@@ -853,13 +855,6 @@ func (s *Subscription) authStage(srv *Server) *callback.Stage[stagedEvent] {
 		}
 	}
 	return s.auth
-}
-
-// authStageClosed reports whether the subscription was deleted.
-func (s *Subscription) authStageClosed() bool {
-	s.authMu.Lock()
-	defer s.authMu.Unlock()
-	return s.authClosed
 }
 
 // closeAuthStage closes the authorization and the data stage of a deleted

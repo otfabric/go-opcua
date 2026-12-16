@@ -73,7 +73,7 @@ func NewStage[T any](e *Executor, c Category, resource, session string, max int,
 // NewReservedStage is NewStage with a reserve: an item for which ordinary
 // reports true is queued only while more than a quarter of max (at least
 // one place) is free, so that ordinary items never take the room of the
-// others. dropped, when not nil, is called for every item that is not
+// others; a Stage of one place takes no ordinary item. dropped, when not nil, is called for every item that is not
 // processed (the queue was full, the Stage or the Executor closed, the
 // context of the drain ended), outside the lock of the Stage and in no
 // particular goroutine; it must not block.

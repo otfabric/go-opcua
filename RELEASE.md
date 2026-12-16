@@ -23,8 +23,13 @@ otfabric/engineering policy 1.11, which this repository now follows). See
   blocks never holds back a failure. `KeyPusher.Dropped` stays the total.
 - pubsub: the queue of a DataSetWriter of PublishedEvents (1000 events) takes
   events that are not audit events only up to three quarters of it when its
-  EventSource is an `AuditEventSource`; a full queue loses its oldest ordinary
-  event first. The loss was silent; it is counted now.
+  EventSource is an `AuditEventSource` (the server's is one); a full queue loses
+  its oldest ordinary event first. The loss was silent; it is counted now. Without an
+  `AuditEventSource` every event is ordinary and the queue holds 1000, as before.
+- server: the events that the authorization stage drops when the server closes
+  its callbacks, or when the execution of a stage ends, are counted as overflows
+  (and audit events as `security_event_lost`), and a commit that waits for them
+  no longer waits for its bound.
 
 ### Added
 

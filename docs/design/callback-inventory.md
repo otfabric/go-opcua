@@ -164,7 +164,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `pubsub/security.KeyService.mu` | pubsub/security/gate.go:167 locked in (*pubsub/security.KeyService).writeReservations | 2 | 5 |
 | `server.Condition.emitMu` | server/alarms_branches.go:107 locked in (*server.Condition).CreateBranch | 2 | 4 |
 | `server.MapNamespace.Mu` | server/namespace_map.go:412 locked in (*server.MapNamespace).write | 2 | 4 |
-| `server.Subscription.evMu` | server/event_queue.go:256 locked in (*server.Subscription).loseEvent | 2 | 4 |
+| `server.Subscription.evMu` | server/event_queue.go:254 locked in (*server.Subscription).loseEvent | 2 | 4 |
 | `server.configFile.mu` | server/pubsub_config_file.go:375 locked in (*server.configFile).reservedElsewhere | 2 | 5 7 |
 | `server.namespaceMeta.mu` | server/roleset.go:1179 locked in (*server.Server).deleteRolePermissions | 2 | 4 |
 | `server.namespaceMeta.versionMu` | server/model_change.go:331 locked in (*server.Server).bumpNodeVersion$1 | 2 | 4 |
@@ -184,7 +184,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.Historian.mu` | server/historian_events.go:89 locked in (*server.Historian).recordEvent | 1 | 7 |
 | `server.MonitoredItemService.Mu` | server/monitored_item_service.go:1012 locked in (*server.MonitoredItemService).modifyItems | 1 | 7 |
 | `server.Node.mu` | server/node.go:602 locked in (*server.Node).setAttribute | 1 | 4 |
-| `server.Subscription.evMu` | server/event_queue.go:363 locked in (*server.Subscription).takeQueued | 1 | 7 |
+| `server.Subscription.evMu` | server/event_queue.go:361 locked in (*server.Subscription).takeQueued | 1 | 7 |
 | `server.pubsubState.mu` | server/pubsub_model.go:1057 locked in (*server.pubsubModel).refusedNode | 1 | 4 |
 | `server.pushManager.mu` | server/push_file.go:201 locked in (*server.pushManager).fileCloseAndUpdate | 1 | 7 |
 | `server.retransmissionQueue.mu` | server/retransmission.go:230 locked in (*server.retransmissionQueue).putCompact | 1 | 7 |

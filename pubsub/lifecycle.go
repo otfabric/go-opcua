@@ -735,6 +735,7 @@ func (p *PubSub) startWriter(w *dataSetWriter) {
 		p.log.Warn("pubsub: writer publishes events but there is no event source", "writer", w.name)
 		return
 	}
+	_, w.evMarked = es.(AuditEventSource)
 	w.evGen++
 	gen := w.evGen
 	events := w.pds.events

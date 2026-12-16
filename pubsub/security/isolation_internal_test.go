@@ -163,8 +163,8 @@ func TestKeyPusherErrorLane(t *testing.T) {
 		return PushTarget{ApplicationURI: fmt.Sprintf("urn:t%d", i), EndpointURL: "opc.tcp://h:4840", SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, RequestedKeyCount: 3, RetryInterval: time.Hour}
 	}
 	for i := range pushObserverQueue + 8 {
-		require.NoError(t, p.AddPushTarget(tgt(i + 1)))
-		require.NoError(t, p.RemovePushTarget(tgt(i + 1).ApplicationURI))
+		require.NoError(t, p.AddPushTarget(tgt(i+1)))
+		require.NoError(t, p.RemovePushTarget(tgt(i+1).ApplicationURI))
 	}
 	require.NoError(t, p.AddPushTarget(tgt(0)))
 	require.Positive(t, p.Dropped(), "the changes beyond the queue")

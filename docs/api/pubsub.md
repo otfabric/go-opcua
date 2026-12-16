@@ -664,8 +664,9 @@ ActionTarget addresses an Action target of a Responder for [PubSub.CallAction](#
 ```go
 type AuditEventSource interface {
 	EventSource
-	// SubscribeAuditEvents is SubscribeEvents with audit set for an event of
-	// AuditEventType or one of its subtypes.
+	// SubscribeAuditEvents is SubscribeEvents with audit set for the audit
+	// events the source reports; for a go-opcua server, the audits it
+	// generates and those of ReportAuditEvent.
 	SubscribeAuditEvents(ctx context.Context, events *ua.PublishedEventsDataType, deliver func(fields []*ua.Variant, audit bool)) (cancel func(), err error)
 }
 ```
@@ -2086,7 +2087,7 @@ func (p *PubSub) PublishedEventsDropped() uint64
 
 PublishedEventsDropped returns the number of events of PublishedEvents that a DataSetWriter lost because its queue was full (1000 events until the next publishing interval). PublishedAuditEventsDropped is the part of it that were audit events.
 
-An [AuditEventSource](#type-auditeventsource) tells the audit events apart: events that are not audit events take at most three quarters of the queue, and a full queue loses its oldest event that is not an audit event, so that a flood of ordinary events never takes the room of the audit events. With another EventSource every event is ordinary.
+An [AuditEventSource](#type-auditeventsource) tells the audit events apart: events that are not audit events take at most three quarters of the queue, and a full queue loses its oldest event that is not an audit event, so that a flood of ordinary events never takes the room of the audit events. With another EventSource every event is ordinary and the queue holds 1000 of them, as before.
 
 #### func (PubSub) PublisherID
 

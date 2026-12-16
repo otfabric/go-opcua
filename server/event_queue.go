@@ -189,9 +189,7 @@ func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, ex
 func (e queuedEvent) unauth() bool { return e.event != nil && e.event.class == classUnauth }
 
 // isAudit reports whether e is an audit event.
-func (e queuedEvent) isAudit() bool {
-	return e.event != nil && (e.event.audit || e.event.class != classOrdinary)
-}
+func (e queuedEvent) isAudit() bool { return e.event.isAudit() }
 
 // oldestLocked returns the index of the oldest real event in the queue of
 // item, of an audit event of a request before authentication if unauth, -1

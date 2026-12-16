@@ -14,8 +14,9 @@ in minor releases, and most have no option to restore the behaviour before.
   `KeyPusher.DroppedErrors` for the failures not reported.
 - An EventSource of your own for PublishedEvents can implement
   `pubsub.AuditEventSource` to keep room for its audit events; without it every
-  event is ordinary, as before, and the losses are now counted
-  (`PubSub.PublishedEventsDropped`).
+  event is ordinary and the queue holds 1000, as before, and the losses are now
+  counted (`PubSub.PublishedEventsDropped`). With the server's EventSource events
+  that are not audit events take at most 750 places.
 - With an AccessController or Guards deciding on events, a subscription flooded
   with events that are not audit events overflows at 768 waiting events, not 1024.
 
