@@ -169,6 +169,9 @@ type Server struct {
 	// requests are handled with (request_order.go).
 	order     requestOrder
 	serviceMu sync.Mutex
+
+	// clk is the state of the Clock of the application (clock.go).
+	clk clockState
 	// requests counts the requests read and not handled yet.
 	requests atomic.Int64
 
@@ -757,6 +760,7 @@ func New(opts ...Option) (*Server, error) {
 		return nil, fmt.Errorf("server: WithPubSub: %w", s.ps.err)
 	}
 	s.startSecurityObserver()
+	s.enterClock() // the first reading of a Clock of the application
 	return s, nil
 }
 

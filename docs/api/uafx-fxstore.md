@@ -118,6 +118,8 @@ Empty reports whether b changes nothing.
 ```go
 type Domain struct {
 
+	// under gate
+
 	// gate is held by the write in progress (lock): the state below is
 	// its, and the Store is called with no lock held. A write that waits
 	// for it ends its wait with its context and after DomainOptions.Wait.
@@ -221,7 +223,9 @@ type DomainOptions struct {
 	Schema uint16
 	// Limits bound the state.
 	Limits Limits
-	// Rand is the source of batch identities; nil is crypto/rand.
+	// Rand is the source of batch identities; nil is crypto/rand. It is
+	// read once, by OpenDomain, for the key of the identities; a write
+	// never reads it.
 	Rand io.Reader
 	// Wait bounds how long Apply, Require and Settle wait for another
 	// write of the domain, whose Apply of the Store runs with no lock held

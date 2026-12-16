@@ -209,6 +209,8 @@ func (a *certAlarms) run(ctx context.Context, done chan struct{}) {
 // evaluate brings the alarms up to date with the certificates, the trust
 // lists and the clock.
 func (a *certAlarms) evaluate() {
+	a.m.s.enterClock()
+	defer a.m.s.leaveClock()
 	a.evalMu.Lock()
 	defer a.evalMu.Unlock()
 	now := a.m.now()
@@ -286,7 +288,7 @@ func (a *certAlarms) evaluateOutOfDate(x *outOfDateAlarm, now time.Time) {
 }
 
 func (a *certAlarms) update(c *Condition, active bool, sev uint16, msg string) {
-	if err := c.Update(ConditionUpdate{Active: &active, Severity: &sev, Message: &msg}); err != nil {
+	if err := c.update(ConditionUpdate{Active: &active, Severity: &sev, Message: &msg}); err != nil {
 		a.m.logger().Debug("push management: certificate alarm not updated", "condition", c.Name(), "error", err)
 	}
 }

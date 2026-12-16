@@ -349,12 +349,17 @@ func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, ar
 		return nil, ua.StatusBadNotSupported
 	}
 
-	m.mu.Lock()
-	defer m.unlock()
+	// The keys are compared with the certificate without the lock: a key
+	// of the application (crypto.Signer) is application code. A key and
+	// the certificate it matches are a pair whatever a CreateSigningRequest
+	// does meanwhile.
 	if priv == nil {
 		// The key of the last CreateSigningRequest that regenerated it, or
 		// the key the server has.
-		for _, k := range []crypto.Signer{m.csrKeys[key], cur.key} {
+		m.mu.Lock()
+		csr := m.csrKeys[key]
+		m.mu.Unlock()
+		for _, k := range []crypto.Signer{csr, cur.key} {
 			if k != nil && uapolicy.KeyMatchesCertificate(k, der) {
 				priv = k
 				break
@@ -364,6 +369,8 @@ func (m *pushManager) updateCertificate(ctx context.Context, c *MethodCaller, ar
 	if priv == nil || !uapolicy.KeyMatchesCertificate(priv, der) {
 		return nil, ua.StatusBadSecurityChecksFailed
 	}
+	m.mu.Lock()
+	defer m.unlock()
 	if _, isRSA := priv.(*rsa.PrivateKey); isRSAType(certType) && !isRSA {
 		return nil, ua.StatusBadSecurityChecksFailed
 	}

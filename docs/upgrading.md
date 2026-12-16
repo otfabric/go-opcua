@@ -13,6 +13,8 @@ in minor releases, and most have no option to restore the behaviour before.
 |---|---|
 | gds/gdsserver: `Config.SelfAdmin` is asked without the lock of the GDS, and its yes is ignored when the application changed meanwhile | Nothing; a SelfAdmin may now call the GDS |
 | pubsub/security: the keys of a KeyService come from a key source seeded from `WithRandom`; a failing source fails key generation from the next seed on | A test that makes the source fail expects the failure at the next seed |
+| server: a `WithAlarmClock` Clock is read when the server is entered and its timers are started after the locks | A test clock sees its timers once the call that starts them returns; a timer started late is due at the time it was meant for |
+| uafx/fxstore: `DomainOptions.Rand` is read by `OpenDomain` only | A source that fails makes `OpenDomain` fail, not a write |
 
 ## To v1.93.0
 

@@ -157,12 +157,13 @@ func OpenDir(ctx context.Context, dir string, o Options) (*Store, error) {
 // fail with ErrClosed.
 func (s *Store) Close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
+		s.mu.Unlock()
 		return nil
 	}
 	s.closed = true
-	if s.own {
+	s.mu.Unlock()
+	if s.own { // closed with no lock held: the writes see closed
 		return s.backend.Close()
 	}
 	return nil

@@ -85,6 +85,7 @@ func WithParallelSessions(enabled bool) Option {
 // of its handler. out tells that the request let it go (outside).
 type serviceLock struct {
 	mu  *sync.Mutex
+	srv *Server
 	out atomic.Bool
 }
 
@@ -93,8 +94,12 @@ type serviceLockKey struct{}
 // lockService takes serviceMu for a request and returns the context for its
 // handler and the function that releases it.
 func (s *Server) lockService(ctx context.Context) (context.Context, func()) {
+	s.enterClock()
 	s.serviceMu.Lock()
-	return context.WithValue(ctx, serviceLockKey{}, &serviceLock{mu: &s.serviceMu}), s.serviceMu.Unlock
+	return context.WithValue(ctx, serviceLockKey{}, &serviceLock{mu: &s.serviceMu, srv: s}), func() {
+		s.serviceMu.Unlock()
+		s.leaveClock() // the timers the request started
+	}
 }
 
 // outside calls f without the lock of the request ctx belongs to, so that the
@@ -112,10 +117,14 @@ func outside(ctx context.Context, f func(ctx context.Context)) {
 	}
 	l.mu.Unlock()
 	defer func() {
-		l.mu.Lock()
+		l.mu.Lock() // no clock here: f or the clock may have panicked
 		l.out.Store(false)
 	}()
 	f(context.WithValue(ctx, serviceLockKey{}, (*serviceLock)(nil)))
+	if l.srv != nil { // still without the lock: the clock of the application
+		l.srv.leaveClock()
+		l.srv.enterClock()
+	}
 }
 
 // outsideAccess is outside for a call of the AccessController and the Guards.

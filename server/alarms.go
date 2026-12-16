@@ -620,6 +620,9 @@ func (m *alarmManager) close() {
 		c.stopTimersLocked()
 		c.mu.Unlock()
 	}
+	if len(conds) > 0 {
+		conds[0].srv.leaveClock() // stop the timers of a Clock of the application
+	}
 }
 
 // registerAlarmMethods registers ConditionRefresh and ConditionRefresh2.
@@ -651,6 +654,8 @@ func (s *Server) Conditions() []*Condition { return s.alarms.list() }
 // components of its type and the options of cfg, attaches it to its source
 // node and returns it. The condition reports an initial event.
 func (s *Server) AddCondition(cfg ConditionConfig) (*Condition, error) {
+	s.enterClock()
+	defer s.leaveClock()
 	if cfg.Source == nil {
 		return nil, errors.New("server: AddCondition: Source is required")
 	}
@@ -781,6 +786,8 @@ func (s *Server) AddCondition(cfg ConditionConfig) (*Condition, error) {
 // RemoveCondition deletes a condition and its nodes. The condition reports
 // no further events (Part 9 §5.5.2: a deleted condition is not refreshed).
 func (s *Server) RemoveCondition(conditionID *ua.NodeID) error {
+	s.enterClock()
+	defer s.leaveClock()
 	c, ok := s.Condition(conditionID)
 	if !ok {
 		return fmt.Errorf("server: condition %v not found", conditionID)
@@ -886,6 +893,14 @@ func (c *Condition) retainOfLocked(st *conditionState) bool {
 // Update changes the state of the condition and reports it in one event. A
 // disabled condition takes the change but reports no event (Part 9 §5.5.2).
 func (c *Condition) Update(u ConditionUpdate) error {
+	c.srv.enterClock()
+	defer c.srv.leaveClock()
+	return c.update(u)
+}
+
+// update is Update for the server: with no lock held but those of an alarm
+// group or of a request, whose holder starts the timers (leaveClock).
+func (c *Condition) update(u ConditionUpdate) error {
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	c.mu.Lock()
@@ -1185,6 +1200,8 @@ func (c *Condition) EvaluateLimits(v float64) error {
 // Enable enables the condition (Part 9 §5.5.4). It returns
 // Bad_ConditionAlreadyEnabled when the condition is enabled.
 func (c *Condition) Enable() error {
+	c.srv.enterClock()
+	defer c.srv.leaveClock()
 	if sc := c.setEnabled(true); sc != ua.StatusOK {
 		return sc
 	}
@@ -1195,6 +1212,8 @@ func (c *Condition) Enable() error {
 // Disable disables the condition (Part 9 §5.5.4). It returns
 // Bad_ConditionAlreadyDisabled when the condition is disabled.
 func (c *Condition) Disable() error {
+	c.srv.enterClock()
+	defer c.srv.leaveClock()
 	if sc := c.setEnabled(false); sc != ua.StatusOK {
 		return sc
 	}
@@ -1338,7 +1357,7 @@ func (c *Condition) setShelvingLocked(state ShelvingState, d time.Duration, now 
 		st.unshelveAt = now.Add(d)
 		st.shelveTimerGen++
 		gen := st.shelveTimerGen
-		st.shelveTimer = c.srv.alarmClock().AfterFunc(d, func() { c.shelveExpired(gen) })
+		st.shelveTimer = c.srv.afterFunc(d, func() { c.shelveExpired(gen) })
 	}
 }
 
@@ -1353,6 +1372,8 @@ func (c *Condition) stopShelveTimerLocked() {
 // shelveExpired unshelves the alarm when its shelving time is over
 // (Part 9 §5.8.10.1).
 func (c *Condition) shelveExpired(gen uint64) {
+	c.srv.enterClock()
+	defer c.srv.leaveClock()
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	c.mu.Lock()

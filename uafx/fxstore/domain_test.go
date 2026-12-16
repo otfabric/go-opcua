@@ -109,13 +109,9 @@ func TestDomainApply(t *testing.T) {
 	apply(t, d2, put("a", "1"), fxstore.Committed)
 	apply(t, d2, put("b", "2"), fxstore.NotCommitted) // meta + a + b
 	apply(t, small, put("a", "1"), fxstore.Committed)
-	d3, err := fxstore.OpenDomain(ctx, &fxstore.MemoryStore{}, fxstore.DomainOptions{Namespace: "ac", Rand: strings.NewReader("short")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	apply(t, d3, put("a", "1"), fxstore.NotCommitted)
-	if _, err := d3.Settle(ctx); err != nil {
-		t.Fatal(err)
+	// The key of the batch identities is read when the domain is opened.
+	if _, err := fxstore.OpenDomain(ctx, &fxstore.MemoryStore{}, fxstore.DomainOptions{Namespace: "ac", Rand: strings.NewReader("short")}); err == nil {
+		t.Fatal("opened with a source of 5 bytes")
 	}
 }
 

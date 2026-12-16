@@ -157,7 +157,7 @@ func (c *Condition) startDelayLocked(on bool, d time.Duration) {
 	st := &c.st
 	st.delayOn = on
 	gen := st.delayGen
-	st.delayTimer = c.srv.alarmClock().AfterFunc(d, func() { c.delayExpired(gen) })
+	st.delayTimer = c.srv.afterFunc(d, func() { c.delayExpired(gen) })
 }
 
 // stopDelayLocked cancels the waiting activation change.
@@ -173,6 +173,8 @@ func (c *Condition) stopDelayLocked() {
 
 // delayExpired applies the activation change that waited for its delay.
 func (c *Condition) delayExpired(gen uint64) {
+	c.srv.enterClock()
+	defer c.srv.leaveClock()
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	c.mu.Lock()
@@ -197,7 +199,7 @@ func (c *Condition) startReAlarmLocked() {
 	c.stopReAlarmLocked()
 	st := &c.st
 	gen := st.reAlarmGen
-	st.reAlarmTimer = c.srv.alarmClock().AfterFunc(c.cfg.ReAlarmTime, func() { c.reAlarm(gen) })
+	st.reAlarmTimer = c.srv.afterFunc(c.cfg.ReAlarmTime, func() { c.reAlarm(gen) })
 }
 
 func (c *Condition) stopReAlarmLocked() {
@@ -214,6 +216,8 @@ func (c *Condition) stopReAlarmLocked() {
 // ReAlarmRepeatCount. A disabled alarm does not re-alarm; its timer
 // continues.
 func (c *Condition) reAlarm(gen uint64) {
+	c.srv.enterClock()
+	defer c.srv.leaveClock()
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	c.mu.Lock()

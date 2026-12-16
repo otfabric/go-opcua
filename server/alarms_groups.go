@@ -193,6 +193,8 @@ func (s *Server) AlarmGroup(groupID *ua.NodeID) (*AlarmGroup, bool) {
 // RemoveAlarmGroup deletes an alarm group. A suppressing group stops
 // suppressing first.
 func (s *Server) RemoveAlarmGroup(groupID *ua.NodeID) error {
+	s.enterClock()
+	defer s.leaveClock()
 	g, ok := s.AlarmGroup(groupID)
 	if !ok {
 		return fmt.Errorf("server: alarm group %v not found", groupID)
@@ -243,6 +245,8 @@ func (g *AlarmGroup) memberRef() uint32 {
 // be a Suppressible alarm; it takes the group's suppression at once if the
 // group suppresses.
 func (g *AlarmGroup) AddMember(c *Condition) error {
+	g.srv.enterClock()
+	defer g.srv.leaveClock()
 	if c == nil || c.srv != g.srv {
 		return errors.New("server: AlarmGroup.AddMember: condition of another server")
 	}
@@ -289,6 +293,8 @@ func (g *AlarmGroup) AddMember(c *Condition) error {
 // RemoveMember removes an alarm from the group; the alarm takes the
 // suppression of its other suppression groups.
 func (g *AlarmGroup) RemoveMember(c *Condition) error {
+	g.srv.enterClock()
+	defer g.srv.leaveClock()
 	s := g.srv
 	s.alarms.groups.evalMu.Lock()
 	defer s.alarms.groups.evalMu.Unlock()
@@ -345,6 +351,8 @@ func (g *AlarmGroup) Suppressing() bool {
 // SetSuppressing makes a suppression group suppress its alarms or stop
 // suppressing them.
 func (g *AlarmGroup) SetSuppressing(on bool) error {
+	g.srv.enterClock()
+	defer g.srv.leaveClock()
 	if !g.suppression {
 		return ErrConditionUnsupport
 	}
@@ -400,7 +408,7 @@ func (s *Server) applyGroupSuppression(conds []*Condition) {
 		cur := c.st.suppressed
 		c.mu.RUnlock()
 		if cur != want {
-			_ = c.Update(ConditionUpdate{Suppressed: &want})
+			_ = c.update(ConditionUpdate{Suppressed: &want})
 		}
 	}
 }

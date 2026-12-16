@@ -448,24 +448,24 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 876 |
-| Under an internal lock (static or dispatch path) | 99 |
-| On an essential worker (static or dispatch path) | 269 |
-| Violating R1 | 69 |
-| Violating R2 | 283 |
-| R1? (lock only on a function-value path, or reach possible; review) | 429 |
+| Application execution points | 873 |
+| Under an internal lock (static or dispatch path) | 85 |
+| On an essential worker (static or dispatch path) | 265 |
+| Violating R1 | 55 |
+| Violating R2 | 274 |
+| R1? (lock only on a function-value path, or reach possible; review) | 435 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 876 |
+| Category hand classified (kinds.go) | 873 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
 | infeasible | 37 |
-| bounded | 52 |
-| open | 76 |
-| unreviewed | 424 |
+| bounded | 57 |
+| open | 62 |
+| unreviewed | 425 |
 
 ### By category
 
@@ -473,38 +473,37 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|---|
 | authorization | 114 | 0 | 24 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 395 | 54 | 138 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 393 | 46 | 135 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 47 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 13 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
-| persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 218 | 11 | 86 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
+| transport | 217 | 9 | 84 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
 
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 105 |
-| isolated execution with deadline | 333 |
+| isolated execution with deadline | 339 |
 | move out of lock; isolated decision + revalidation | 9 |
-| move out of lock; isolated execution with deadline | 62 |
-| move out of lock; staged persistence | 4 |
-| move out of lock; transport deadlines | 20 |
+| move out of lock; isolated execution with deadline | 54 |
+| move out of lock; transport deadlines | 18 |
 | none (construction time) | 1 |
 | observational lane | 36 |
 | post-commit dispatch | 47 |
-| staged persistence | 61 |
-| transport deadlines | 198 |
+| staged persistence | 65 |
+| transport deadlines | 199 |
 
 ### By workstream
 
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
-| 2 | 27 | 6 | 8 |
+| 2 | 21 | 0 | 2 |
 | 3 | 5 | 0 | 0 |
-| 4 | 312 | 18 | 53 |
+| 4 | 316 | 17 | 57 |
 | 5 | 133 | 4 | 63 |
-| 6 | 86 | 7 | 19 |
-| 7 | 313 | 34 | 140 |
+| 6 | 85 | 1 | 13 |
+| 7 | 313 | 33 | 139 |
 
 <!-- END generated -->
 
@@ -620,6 +619,17 @@ in CTR mode, seeded with 48 bytes of the application's source, read before
 the lock whenever keys were drawn since the last seed. A source that
 fails fails key generation from the next seed on, not at once: key
 material is never drawn from the application's reader under a lock.
+The alarm clock of the server (`WithAlarmClock`) is read where the server
+is entered with no lock held (a request before `serviceMu`, `outside`
+before it takes `serviceMu` again, the Condition and AlarmGroup API, the
+alarm timers, the certificate alarms); the code under the locks uses the
+latest reading, which goes forward only. The timers that code starts and
+stops are queued and started or stopped where the server is left (the
+end of the request or call); a timer is due at the reading it was started
+at plus its duration, so starting it late does not delay it. The system
+clock is library code and is called directly. A Domain of `uafx/fxstore`
+reads `DomainOptions.Rand` once, in `OpenDomain`, for the key of its batch
+identities (AES-256 of a counter), never under its gate.
 
 An application clock never takes part in the library's own bounds. A
 failing, frozen or stepping application clock can therefore make the

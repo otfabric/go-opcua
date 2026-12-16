@@ -57,6 +57,8 @@ func callRole(t *testing.T, s *Server, ctx context.Context, obj, method *ua.Node
 	h := s.methods[methodKey(obj, method)]
 	s.mu.Unlock()
 	require.NotNil(t, h, "method %v of %v not registered", method, obj)
+	s.enterClock() // as a request does
+	defer s.leaveClock()
 	return h(ctx, obj, method, args)
 }
 

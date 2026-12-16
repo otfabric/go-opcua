@@ -102,6 +102,8 @@ func (c *Condition) newBranchLocked(from *conditionState) *conditionState {
 // require a new acknowledgement; the branch keeps the earlier state until it
 // is acknowledged (and confirmed) or deleted.
 func (c *Condition) CreateBranch() (*ua.NodeID, error) {
+	c.srv.enterClock()
+	defer c.srv.leaveClock()
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	c.mu.Lock()
@@ -163,6 +165,8 @@ func (c *Condition) branchLocked(branchID *ua.NodeID) *conditionState {
 
 // DeleteBranch deletes a branch; it reports a last event with Retain false.
 func (c *Condition) DeleteBranch(branchID *ua.NodeID) error {
+	c.srv.enterClock()
+	defer c.srv.leaveClock()
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	c.mu.Lock()

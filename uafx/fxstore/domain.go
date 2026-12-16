@@ -5,6 +5,8 @@ package fxstore
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
@@ -56,7 +58,9 @@ type DomainOptions struct {
 	Schema uint16
 	// Limits bound the state.
 	Limits Limits
-	// Rand is the source of batch identities; nil is crypto/rand.
+	// Rand is the source of batch identities; nil is crypto/rand. It is
+	// read once, by OpenDomain, for the key of the identities; a write
+	// never reads it.
 	Rand io.Reader
 	// Wait bounds how long Apply, Require and Settle wait for another
 	// write of the domain, whose Apply of the Store runs with no lock held
@@ -89,6 +93,7 @@ type Domain struct {
 	s   Store
 	o   DomainOptions
 	pfx string
+	ids *batchIDs // under gate
 
 	// gate is held by the write in progress (lock): the state below is
 	// its, and the Store is called with no lock held. A write that waits
@@ -125,6 +130,39 @@ type snapshot struct {
 }
 
 type batchID [16]byte
+
+// batchIDs makes the batch identities of a Domain: AES-256 of a counter,
+// with the key and the first counter from DomainOptions.Rand. The
+// identities of one Domain are distinct (AES is a permutation), those of
+// two are independent; Rand, which may be the application's, is read when
+// the Domain is opened, not under its gate (callback isolation §4.2).
+type batchIDs struct {
+	block cipher.Block
+	ctr   [16]byte
+}
+
+func newBatchIDs(r io.Reader) (*batchIDs, error) {
+	var seed [48]byte
+	if _, err := io.ReadFull(r, seed[:]); err != nil {
+		return nil, err
+	}
+	block, _ := aes.NewCipher(seed[:32]) // a 32-byte key: never fails
+	x := &batchIDs{block: block}
+	copy(x.ctr[:], seed[32:])
+	return x, nil
+}
+
+// next returns the next identity; the caller holds the gate.
+func (x *batchIDs) next() (id batchID) {
+	x.block.Encrypt(id[:], x.ctr[:])
+	for i := len(x.ctr) - 1; i >= 0; i-- {
+		x.ctr[i]++
+		if x.ctr[i] != 0 {
+			break
+		}
+	}
+	return id
+}
 
 func (b batchID) String() string { return hex.EncodeToString(b[:]) }
 
@@ -201,7 +239,11 @@ func OpenDomain(ctx context.Context, s Store, o DomainOptions) (*Domain, error) 
 		o.Wait = DefaultWait
 	}
 	o.Limits = o.Limits.withDefaults()
-	d := &Domain{s: s, o: o, pfx: o.Namespace + "/", gate: make(chan struct{}, 1)}
+	ids, err := newBatchIDs(o.Rand)
+	if err != nil {
+		return nil, fmt.Errorf("fxstore: batch identities: %w", err)
+	}
+	d := &Domain{s: s, o: o, pfx: o.Namespace + "/", gate: make(chan struct{}, 1), ids: ids}
 	state, err := s.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("fxstore: load: %w", err)
@@ -411,10 +453,7 @@ func (d *Domain) applyLocked(ctx context.Context, b Batch, req *Batch) (Outcome,
 	if err != nil {
 		return NotCommitted, err
 	}
-	var id batchID
-	if _, err := io.ReadFull(d.o.Rand, id[:]); err != nil {
-		return NotCommitted, AsNotCommitted(fmt.Errorf("fxstore: batch identity: %w", err))
-	}
+	id := d.ids.next()
 	m := meta{schema: d.o.Schema, owner: d.o.Owner, rev: d.rev + 1, id: id}
 	full.Puts[d.metaKey()] = m.encode()
 	next := applyBatch(d.state, full)
@@ -602,10 +641,7 @@ func (d *Domain) confirmLocked(ctx context.Context, u *unresolved) error {
 	if !sameRecords(loaded, want, d.metaKey()) {
 		return fmt.Errorf("fxstore: settle: the state of batch %v is not the one written", m.id)
 	}
-	var id batchID
-	if _, err := io.ReadFull(d.o.Rand, id[:]); err != nil {
-		return fmt.Errorf("fxstore: settle: batch identity: %w", err)
-	}
+	id := d.ids.next()
 	rev := max(u.maxRev, m.rev, d.rev) + 1
 	cm := meta{schema: d.o.Schema, owner: d.o.Owner, rev: rev, id: id}
 	err = d.apply(ctx, Batch{Puts: map[string][]byte{d.metaKey(): cm.encode()}})

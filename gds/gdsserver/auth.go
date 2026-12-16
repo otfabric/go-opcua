@@ -6,9 +6,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
-	"github.com/otfabric/go-opcua/gds"
 	"slices"
 
+	"github.com/otfabric/go-opcua/gds"
 	"github.com/otfabric/go-opcua/internal/channelsec"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"

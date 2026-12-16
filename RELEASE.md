@@ -22,6 +22,17 @@
     generation from the next seed on, not at the next key.
     `KeyPusherConfig.OnError` is called without the lock of the
     KeyPusher.
+  - server: a Clock of `WithAlarmClock` is read where the server is
+    entered (a request, the Condition and AlarmGroup API, a timer), and
+    the code under the locks uses that reading; its timers are started
+    and stopped after the locks, at the end of the request or call, due
+    at the time they were meant for. UpdateCertificate compares the keys
+    with the certificate before the lock of Push Management.
+  - uafx/fxstore: `DomainOptions.Rand` is read once, by `OpenDomain`, for
+    the key of the batch identities; a source that fails fails
+    `OpenDomain` rather than a write. The stores of the library
+    (sksstore, pubsubstore, pushstore, rolestore) close their backend
+    after their lock.
 
 ### Changed
 
