@@ -359,23 +359,31 @@ func TestCallbackExitNodeManagementResponses(t *testing.T) {
 type exitingMetrics struct {
 	on    string
 	how   exitHow
+	mu    sync.Mutex
 	calls []string
 }
 
 func (m *exitingMetrics) call(method string) {
+	m.mu.Lock()
 	m.calls = append(m.calls, method)
+	m.mu.Unlock()
 	if method == m.on {
 		m.how.fail()
 	}
+}
+
+func (m *exitingMetrics) called() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.calls)
 }
 
 func (m *exitingMetrics) OnRequest(string)                     { m.call("OnRequest") }
 func (m *exitingMetrics) OnResponse(string, time.Duration)     { m.call("OnResponse") }
 func (m *exitingMetrics) OnError(string, time.Duration, error) { m.call("OnError") }
 
-// TestCallbackExitServerMetrics: ServerMetrics that panic change no outcome.
-// Ones that end the goroutine after the handler returned do not either; one
-// that ends it in OnRequest, before the handler ran, fails the request.
+// TestCallbackExitServerMetrics: ServerMetrics that panic or end the
+// goroutine change no outcome: they run on their lane, which goes on.
 func TestCallbackExitServerMetrics(t *testing.T) {
 	for _, how := range bothFailures {
 		for _, on := range []string{"OnRequest", "OnResponse", "OnError"} {
@@ -389,21 +397,20 @@ func TestCallbackExitServerMetrics(t *testing.T) {
 					write.RequestHeader = reqHeader()
 				}
 				resp, exited := serveExiting(s, write)
-				require.Equal(t, how == exits, exited)
-				switch {
-				case on == "OnError":
+				require.False(t, exited)
+				want := []string{"OnRequest", "OnResponse"}
+				switch on {
+				case "OnError":
+					want = []string{"OnRequest", "OnError"}
 					require.Equal(t, ua.StatusBadSessionIDInvalid, resp.Header().ServiceResult)
 					require.Equal(t, int32(1), nodeValue(t, s, nid))
-				case on == "OnRequest" && how == exits:
-					require.Equal(t, ua.StatusBadInternalError, resp.Header().ServiceResult)
-					require.Equal(t, int32(1), nodeValue(t, s, nid))
-					require.Equal(t, []string{"OnRequest", "OnError"}, m.calls)
 				default:
 					require.Equal(t, []ua.StatusCode{ua.StatusOK}, resp.(*ua.WriteResponse).Results)
 					require.Equal(t, int32(7), nodeValue(t, s, nid))
 					good, bad := auditStatuses(audits(id.AuditWriteUpdateEventType))
 					require.Equal(t, []int{1, 0}, []int{good, bad})
 				}
+				require.Eventually(t, func() bool { c := m.called(); return len(c) >= 2 && c[0] == want[0] && slices.Contains(c, want[1]) }, 10*time.Second, time.Millisecond)
 			})
 		}
 	}
@@ -807,6 +814,8 @@ func TestCallbackExitAllocs(t *testing.T) {
 	reads := allocs(read)
 	call := allocs(&ua.CallRequest{RequestHeader: hdr, MethodsToCall: []*ua.CallMethodRequest{{ObjectID: ns.Objects().ID(), MethodID: ua.NewStringNodeID(ns.ID(), "nosuch")}}})
 	s.cfg.metrics = &countingMetrics{}
+	s.metrics = newMetricsLane(s.cfg.metrics)
+	cleanup.Register(t, func() { _ = s.metrics.Close(context.Background()) })
 	metered := allocs(read)
 	t.Logf("allocations: Write %v, Read %v, Call %v, Read with ServerMetrics %v", write, reads, call, metered)
 	require.LessOrEqual(t, write, float64(writeAllocsV150))
@@ -849,14 +858,15 @@ func TestCallbackExitOnLimit(t *testing.T) {
 }
 
 // TestCallbackExitOutsideDispatcher: serve called without a dispatcher (no
-// later in ctx) for a request that ended before its handler ran.
+// later in ctx): an OnRequest that ends its goroutine, on the lane, does not
+// keep the request from its handler.
 func TestCallbackExitOutsideDispatcher(t *testing.T) {
 	s, ns, _, hdr, _ := decisionServer(t, nil, WithMetrics(&exitingMetrics{on: "OnRequest", how: exits}))
 	nid := ua.NewStringNodeID(ns.ID(), "rw_int32")
 	onGoroutine(func() {
 		_ = s.serve(context.Background(), nil, 1, &ua.WriteRequest{RequestHeader: hdr, NodesToWrite: []*ua.WriteValue{{NodeID: nid, AttributeID: ua.AttributeIDValue, Value: int32Value(7)}}})
 	})
-	require.Equal(t, int32(42), nodeValue(t, s, nid))
+	require.Equal(t, int32(7), nodeValue(t, s, nid))
 }
 
 // TestCallbackExitAuditedMethod: the call of an audited Method whose handler

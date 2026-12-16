@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -53,6 +54,10 @@ func decisionServer(t *testing.T, ac AccessController, opts ...Option) (*Server,
 	s := newTestServer()
 	for _, o := range opts {
 		require.NoError(t, o(s.cfg))
+	}
+	if s.metrics == nil {
+		s.metrics = newMetricsLane(s.cfg.metrics)
+		cleanup.Register(t, func() { _ = s.metrics.Close(context.Background()) })
 	}
 	if ac != nil {
 		s.cfg.accessController = ac

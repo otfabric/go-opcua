@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/trustlist"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uasc"
@@ -91,6 +92,29 @@ func (s *serverConfig) setClientTrust(tl *ua.TrustListDataType) ua.StatusCode {
 		return nil
 	}
 	return ua.StatusOK
+}
+
+// decideClientCertificate asks the ClientCertificateValidator of the
+// application (WithClientCertificateValidator) about der through the
+// decision executor of the server, with the authorization budget: off the
+// goroutine that reads the channel, which waits for it at most the
+// execution limit. A validator that panics, ends its goroutine, does not
+// return in time or finds no free reservation refuses the certificate
+// (§8: fail closed); its late answer is discarded.
+func (s *Server) decideClientCertificate(der []byte) certCheck {
+	v := s.cfg.clientCertificateValidator
+	o := s.callbacks().Do(context.Background(), callback.Authorization, "ClientCertificateValidator", "", func(context.Context) error {
+		return v(der)
+	})
+	switch o.Kind {
+	case callback.Done:
+		return certCheck{err: o.Err}
+	case callback.Panicked, callback.Exited:
+		return certCheck{err: ua.StatusBadInternalError}
+	default:
+		s.cfg.logger.Warn("the ClientCertificateValidator did not decide in time; the certificate is refused", "outcome", o.Kind.String())
+		return certCheck{err: ua.StatusBadSecurityChecksFailed}
+	}
 }
 
 // checkClientCertificate validates the application certificate of a client.

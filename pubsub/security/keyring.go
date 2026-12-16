@@ -62,6 +62,8 @@ type options struct {
 	maxTFolders int // push target folders
 	reserve     int // WithReservedTokenIDs
 	storeWait   time.Duration
+	// appClock, appRand: WithClock, WithRandom gave application code.
+	appClock, appRand bool
 }
 
 func buildOptions(opts []Option) options {
@@ -116,7 +118,7 @@ func WithStoreWait(d time.Duration) Option {
 func WithClock(now func() time.Time) Option {
 	return func(o *options) {
 		if now != nil {
-			o.now = now
+			o.now, o.appClock = now, true
 		}
 	}
 }
@@ -130,7 +132,7 @@ func WithMaxPastKeys(n int) Option {
 // WithRandom sets the source of key material of a KeyService (default
 // crypto/rand).
 func WithRandom(r io.Reader) Option {
-	return func(o *options) { o.rand = r }
+	return func(o *options) { o.rand, o.appRand = r, r != nil }
 }
 
 // WithAuthorizer sets the Authorizer of a KeyService (default
@@ -240,6 +242,8 @@ type KeyRing struct {
 	policy  Policy
 	now     func() time.Time
 	maxPast int
+	// native: no clock of the application (keysrc).
+	native bool
 
 	mu       sync.Mutex
 	entries  []ringEntry
@@ -261,6 +265,7 @@ func NewKeyRing(securityGroupID string, policy Policy, opts ...Option) *KeyRing 
 		policy:  policy,
 		now:     o.now,
 		maxPast: o.maxPastKeys,
+		native:  !o.appClock,
 		updated: make(chan struct{}),
 	}
 }

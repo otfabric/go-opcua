@@ -170,9 +170,9 @@ func TestNonceOfTheKeySourceUsed(t *testing.T) {
 			require.Len(t, rec.dataSets(), 1)
 
 			// Whether a token is held is asked without the restart gate.
-			require.Equal(t, safeSource{p: sub, ks: src}, sub.keysFor("sg").ungated())
+			require.Equal(t, safeSource{p: sub, ks: sub.isolated(src)}, sub.keysFor("sg").ungated())
 			sub.GateSecurityGroup("sg")
-			require.Equal(t, safeSource{p: sub, ks: src}, sub.keysFor("sg").ungated())
+			require.Equal(t, safeSource{p: sub, ks: sub.isolated(src)}, sub.keysFor("sg").ungated())
 			require.Nil(t, sub.keysFor("none"))
 		})
 	}

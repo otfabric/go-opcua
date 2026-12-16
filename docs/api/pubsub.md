@@ -1730,6 +1730,8 @@ WithTransportConfig adds a hook that completes the transport configuration of a 
 ```go
 type PubSub struct {
 
+	// keys runs the KeySources of the application (keyisolation.go).
+
 	// gates are the restart gates of SecurityGroups (GateSecurityGroup),
 	// guarded by ksMu.
 

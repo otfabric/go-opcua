@@ -234,6 +234,11 @@ type Server struct {
 
 	// limits counts the limits the server reached (ResourceUsage).
 	limits *limitCounters
+	// sessionEnds tells the SessionEndGuards.
+	sessionEnds sessionEndLane
+	// metrics calls the ServerMetrics, off the requests, from Start (nil
+	// without).
+	metrics *callback.Lane[metricEvent]
 	// inflight bounds the requests in flight over all transports
 	// (WithMaxRequestsInFlight, WithMaxRequestBytesInFlight).
 	inflight *inflightLimiter
@@ -1196,6 +1201,10 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.ps.closed.Load() {
 		return fmt.Errorf("opcua: cannot start server: %w", pubsub.ErrClosed)
 	}
+	if s.metrics == nil {
+		// Before the first request: the lane is started with the server.
+		s.metrics = newMetricsLane(s.cfg.metrics)
+	}
 
 	if len(s.cfg.endpoints) == 0 {
 		return fmt.Errorf("opcua: cannot start server: no endpoints defined")
@@ -1263,6 +1272,9 @@ func (s *Server) Start(ctx context.Context) error {
 		s.cb.reopen()
 	}
 	s.cb.localIdentity = s.cfg.localIdentity
+	if s.cfg.clientCertificateValidator != nil && s.cfg.clientCheck == nil {
+		s.cb.checkClient = s.decideClientCertificate
+	}
 	s.cb.onRequest = func(sc *uasc.SecureChannel, hdr *ua.RequestHeader) { s.sb.touchToken(hdr.AuthenticationToken, sc) }
 	s.cb.maxChannels, s.cb.assigned = s.cfg.connectionLimit(), s.sb.assignedChannels
 	s.cb.sourceShare = s.cfg.connectionSourceShare()
@@ -1397,9 +1409,15 @@ func (s *Server) Close() error {
 	s.secq.Close()
 	s.closeEvents()
 	s.endObserverCalls()
+	_ = s.metrics.Close(context.Background()) // at most callback.DefaultShutdownBound
+	s.sessionEnds.close()
 	s.cfg.logger.Settle()
 	return err
 }
+
+// MetricsDropped returns the number of ServerMetrics calls dropped because
+// too many waited for one that did not return.
+func (s *Server) MetricsDropped() uint64 { return s.metrics.Dropped() }
 
 // sessionRemoved is called by the session broker after it forgot a session.
 //

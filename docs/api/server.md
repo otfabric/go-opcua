@@ -4988,7 +4988,7 @@ The default is 4. Zero or a negative value selects the default.
 func WithMetrics(m ServerMetrics) Option
 ```
 
-WithMetrics sets a metrics callback handler for the server. The methods of ServerMetrics are called synchronously; implementations must be non-blocking. If m also implements [ResourceMetrics](#type-resourcemetrics), it is told about every limit the server reaches, after the fact and on a goroutine of its own (see [Server.ResourceUsage](#func-server-resourceusage)).
+WithMetrics sets a metrics callback handler for the server. The methods of ServerMetrics are called in order on a goroutine of the server, after the fact, not by the request: a call that blocks holds back the later calls only, which are dropped when too many wait ([Server.MetricsDropped](#func-server-metricsdropped)). If m also implements [ResourceMetrics](#type-resourcemetrics), it is told about every limit the server reaches, after the fact and on a goroutine of its own (see [Server.ResourceUsage](#func-server-resourceusage)).
 
 #### func WithModelChangeEvents
 
@@ -6918,6 +6918,11 @@ type Server struct {
 
 	// limits counts the limits the server reached (ResourceUsage).
 
+	// sessionEnds tells the SessionEndGuards.
+
+	// metrics calls the ServerMetrics, off the requests, from Start (nil
+	// without).
+
 	// inflight bounds the requests in flight over all transports
 	// (WithMaxRequestsInFlight, WithMaxRequestBytesInFlight).
 
@@ -7398,6 +7403,14 @@ func (s *Server) LimitReportsDropped() uint64
 ```
 
 LimitReportsDropped is the number of [ResourceMetrics.OnLimit](#func-resourcemetrics-onlimit) calls that were not made because 1024 reports already waited for an OnLimit that did not return. ResourceUsage().Rejected counts those limits all the same.
+
+#### func (Server) MetricsDropped
+
+```go
+func (s *Server) MetricsDropped() uint64
+```
+
+MetricsDropped returns the number of ServerMetrics calls dropped because too many waited for one that did not return.
 
 #### func (Server) Namespace
 

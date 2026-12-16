@@ -40,8 +40,10 @@ type ServerMetrics interface {
 }
 
 // WithMetrics sets a metrics callback handler for the server.
-// The methods of ServerMetrics are called synchronously; implementations
-// must be non-blocking. If m also implements [ResourceMetrics], it is told
+// The methods of ServerMetrics are called in order on a goroutine of the
+// server, after the fact, not by the request: a call that blocks holds back
+// the later calls only, which are dropped when too many wait
+// ([Server.MetricsDropped]). If m also implements [ResourceMetrics], it is told
 // about every limit the server reaches, after the fact and on a goroutine of
 // its own (see [Server.ResourceUsage]).
 func WithMetrics(m ServerMetrics) Option {

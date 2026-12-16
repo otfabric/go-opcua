@@ -141,6 +141,7 @@ func TestGuards(t *testing.T) {
 	sess := &session{ID: ua.NewNumericNodeID(1, 99)}
 	first.panics = true
 	srv.guardSessionEnded(sess)
+	srv.sessionEnds.close() // on the lane: delivered when it is closed
 	assert.Empty(t, first.ended)
 	require.Len(t, second.ended, 1)
 	assert.Same(t, sess, second.ended[0].s)

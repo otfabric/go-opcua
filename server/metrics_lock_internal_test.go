@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,32 +14,13 @@ import (
 	"github.com/otfabric/go-opcua/uasc"
 )
 
-// lockCheckingMetrics records whether the lock of the requests was free in
-// each call.
-type lockCheckingMetrics struct {
-	s     *Server
-	calls []string
-	free  []bool
-}
-
-func (m *lockCheckingMetrics) check(name string) {
-	free := m.s.serviceMu.TryLock()
-	if free {
-		m.s.serviceMu.Unlock()
-	}
-	m.calls, m.free = append(m.calls, name), append(m.free, free)
-}
-
-func (m *lockCheckingMetrics) OnRequest(string)                     { m.check("OnRequest") }
-func (m *lockCheckingMetrics) OnResponse(string, time.Duration)     { m.check("OnResponse") }
-func (m *lockCheckingMetrics) OnError(string, time.Duration, error) { m.check("OnError") }
-
-// TestServerMetricsOffLock: the ServerMetrics are called without the lock of
-// the requests, before it is taken and after it is released.
-func TestServerMetricsOffLock(t *testing.T) {
-	m := &lockCheckingMetrics{}
-	s, ns, _, hdr, _ := decisionServer(t, nil, WithMetrics(m))
-	m.s = s
+// TestServerMetricsOnLane: the ServerMetrics run on their lane, in order,
+// and one that blocks holds back no request.
+func TestServerMetricsOnLane(t *testing.T) {
+	block := make(chan struct{})
+	m := &exitingMetrics{}
+	blocking := &blockingMetrics{exitingMetrics: m, block: block}
+	s, ns, _, hdr, _ := decisionServer(t, nil, WithMetrics(blocking))
 	nid := ns.AddNewVariableStringNode("mol", int32(1)).ID()
 	write := &ua.WriteRequest{RequestHeader: hdr, NodesToWrite: []*ua.WriteValue{{NodeID: nid, AttributeID: ua.AttributeIDValue, Value: int32Value(7)}}}
 	resp, exited := serveExiting(s, write)
@@ -46,18 +29,41 @@ func TestServerMetricsOffLock(t *testing.T) {
 	write.RequestHeader = reqHeader() // without a session: an error
 	resp, _ = serveExiting(s, write)
 	require.Equal(t, ua.StatusBadSessionIDInvalid, resp.Header().ServiceResult)
-	require.Equal(t, []string{"OnRequest", "OnResponse", "OnRequest", "OnError"}, m.calls)
-	require.Equal(t, []bool{true, true, true, true}, m.free)
+	close(block)
+	require.Eventually(t, func() bool {
+		return slices.Equal([]string{"OnRequest", "OnResponse", "OnRequest", "OnError"}, m.called())
+	}, 10*time.Second, time.Millisecond)
+	require.Zero(t, s.MetricsDropped())
+}
+
+// blockingMetrics blocks its first call until block is closed.
+type blockingMetrics struct {
+	*exitingMetrics
+	block chan struct{}
+}
+
+func (m *blockingMetrics) OnRequest(svc string) {
+	<-m.block
+	m.exitingMetrics.OnRequest(svc)
 }
 
 // multiExitMetrics ends the goroutine in each method of on.
 type multiExitMetrics struct {
 	on    map[string]bool
+	mu    sync.Mutex
 	calls []string
 }
 
+func (m *multiExitMetrics) called() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.calls)
+}
+
 func (m *multiExitMetrics) call(method string) {
+	m.mu.Lock()
 	m.calls = append(m.calls, method)
+	m.mu.Unlock()
 	if m.on[method] {
 		exits.fail()
 	}
@@ -67,16 +73,17 @@ func (m *multiExitMetrics) OnRequest(string)                     { m.call("OnReq
 func (m *multiExitMetrics) OnResponse(string, time.Duration)     { m.call("OnResponse") }
 func (m *multiExitMetrics) OnError(string, time.Duration, error) { m.call("OnError") }
 
-// TestServerMetricsExitCombinations: a request whose handler or OnRequest fails
-// is answered with Bad_InternalError, audited once as failed and reported once
-// with OnError, also when OnError ends the goroutine too.
+// TestServerMetricsExitCombinations: a request whose handler fails is
+// answered with Bad_InternalError, audited once as failed and reported once
+// with OnError, also when OnError ends the goroutine too; metrics that end
+// their goroutine fail no request.
 func TestServerMetricsExitCombinations(t *testing.T) {
 	for _, x := range []struct {
 		name    string
 		on      []string
 		handler exitHow
 	}{
-		{"OnRequest and OnError exit", []string{"OnRequest", "OnError"}, ""},
+		{"OnRequest and OnResponse exit", []string{"OnRequest", "OnResponse"}, ""},
 		{"handler and OnError exit", []string{"OnError"}, exits},
 		{"handler exits", nil, exits},
 		{"handler panics", nil, panics},
@@ -98,10 +105,17 @@ func TestServerMetricsExitCombinations(t *testing.T) {
 			write := &ua.WriteRequest{RequestHeader: hdr, NodesToWrite: []*ua.WriteValue{{NodeID: nid, AttributeID: ua.AttributeIDValue, Value: int32Value(7)}}}
 			resp, _ := serveExiting(s, write)
 			require.NotNil(t, resp)
+			good, bad := auditStatuses(audits(id.AuditWriteUpdateEventType))
+			if x.handler == "" {
+				require.Equal(t, []ua.StatusCode{ua.StatusOK}, resp.(*ua.WriteResponse).Results)
+				require.Equal(t, int32(7), nodeValue(t, s, nid))
+				require.Eventually(t, func() bool { return slices.Equal([]string{"OnRequest", "OnResponse"}, m.called()) }, 10*time.Second, time.Millisecond)
+				require.Equal(t, []int{1, 0}, []int{good, bad})
+				return
+			}
 			require.Equal(t, ua.StatusBadInternalError, resp.Header().ServiceResult)
 			require.Equal(t, int32(1), nodeValue(t, s, nid))
-			require.Equal(t, []string{"OnRequest", "OnError"}, m.calls)
-			good, bad := auditStatuses(audits(id.AuditWriteUpdateEventType))
+			require.Eventually(t, func() bool { return slices.Equal([]string{"OnRequest", "OnError"}, m.called()) }, 10*time.Second, time.Millisecond)
 			require.Equal(t, []int{0, 1}, []int{good, bad})
 		})
 	}

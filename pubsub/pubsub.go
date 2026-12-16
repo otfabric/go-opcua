@@ -32,7 +32,9 @@ type PubSub struct {
 	log    *callback.Logger
 	codecs func(encoding) codec
 
-	ksMu       sync.RWMutex
+	ksMu sync.RWMutex
+	// keys runs the KeySources of the application (keyisolation.go).
+	keys       keyCalls
 	keySources map[string]security.KeySource
 	// gates are the restart gates of SecurityGroups (GateSecurityGroup),
 	// guarded by ksMu.
@@ -514,6 +516,7 @@ func (p *PubSub) Close() (err error) {
 		ok := p.waitGoroutines(time.Until(deadline))
 		// The SecurityObserver is application code as well.
 		ok = runWithin(time.Until(deadline), p.stopSecurityObserver) && ok
+		ok = p.keys.close(max(time.Until(deadline), time.Nanosecond)) && ok
 		if !ok {
 			p.log.Warn("pubsub: goroutines of the runtime did not end within the close timeout", "timeout", p.closeTimeout())
 			err = ErrCloseTimeout
@@ -596,7 +599,7 @@ func (p *PubSub) KeySource(securityGroupID string) security.KeySource {
 		return nil
 	}
 	if g != nil {
-		return &gatedSource{KeySource: ks, g: g, gen: gen, group: securityGroupID}
+		return &gatedSource{KeySource: p.isolated(ks), g: g, gen: gen, group: securityGroupID}
 	}
 	return ks
 }

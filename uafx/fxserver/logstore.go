@@ -81,6 +81,8 @@ type logStore struct {
 	namespaces func() []string
 	onError    func(error)
 	log        *callback.Logger
+	// obs calls onError off the writer, from start to close (§4.3).
+	obs *callback.Lane[error]
 
 	mu sync.Mutex
 	// pending are the records to write, nil to delete, by key.
@@ -158,7 +160,11 @@ func (s *logStore) attach(l *Log, node *ua.NodeID) {
 		return
 	}
 	for _, err := range s.restore(l, node) {
-		s.fail("uafx: a stored LogRecord cannot be restored", err)
+		// On the goroutine of the application that sets the log up.
+		s.log.Warn("uafx: a stored LogRecord cannot be restored", "error", err)
+		if s.onError != nil {
+			s.onError(err)
+		}
 	}
 }
 
@@ -232,8 +238,14 @@ func (s *logStore) start() {
 	if s == nil {
 		return
 	}
+	if s.onError != nil {
+		s.obs = callback.NewLane(logObserverQueue, 0, s.onError)
+	}
 	go s.run()
 }
+
+// logObserverQueue is the number of OnStoreError calls a log holds.
+const logObserverQueue = 64
 
 // close writes what is pending, unless a write fails, and ends the goroutine
 // of start.
@@ -243,6 +255,7 @@ func (s *logStore) close() {
 	}
 	close(s.stop)
 	<-s.done
+	_ = s.obs.Close(context.Background()) // at most callback.DefaultShutdownBound
 }
 
 func (s *logStore) run() {
@@ -425,12 +438,11 @@ func (s *logStore) lose(err error) {
 	s.fail("uafx: a LogRecord is not in its Store", err)
 }
 
-// fail reports err. The caller holds no lock.
+// fail reports err: OnStoreError is called on its lane. The caller holds
+// no lock.
 func (s *logStore) fail(msg string, err error) {
 	s.log.Warn(msg, "error", err)
-	if s.onError != nil {
-		s.onError(err)
-	}
+	s.obs.Push(err, 0)
 }
 
 // StoreStatus returns the state of the Store of the log, the zero

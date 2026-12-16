@@ -811,9 +811,11 @@ type LogOptions struct {
 	StoreTimeout time.Duration
 	// OnStoreError, when set, gets the error of each write of the Store that
 	// failed, and of each record of the Store that cannot be restored, or can
-	// never be stored. It is called by the goroutine that writes the Store:
-	// it must not wait for a Flush of the log or for Close. The errors are
-	// logged as well.
+	// never be stored. The errors of restoring are reported on the goroutine
+	// that sets the log up; the others in order on a goroutine of the log,
+	// not by the one that writes the Store: a call that blocks holds back
+	// the later ones only, which are dropped when too many wait. The errors
+	// are logged as well.
 	OnStoreError func(error)
 }
 ```

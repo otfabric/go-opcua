@@ -4,7 +4,9 @@ package server
 
 import (
 	"context"
+	"sync"
 
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -166,18 +168,59 @@ func (s *Server) guard(check func(Guard) ua.StatusCode, done func(OperationGuard
 	return ua.StatusOK, finish
 }
 
-// guardSessionEnded tells the SessionEndGuards that sess ended.
+// guardSessionEnded tells the SessionEndGuards that sess ended, on their
+// lane: in the order the sessions ended, off the goroutine that ends them
+// (a request, or the expiry of the sessions).
 func (s *Server) guardSessionEnded(sess *session) {
+	var ends []SessionEndGuard
 	for _, g := range s.guardList() {
 		if e, ok := g.(SessionEndGuard); ok {
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						logPanic(s.cfg.logger, "calling SessionEndGuard.SessionEnded", r)
-					}
-				}()
-				e.SessionEnded(sess.handle())
-			}()
+			ends = append(ends, e)
 		}
 	}
+	if len(ends) == 0 {
+		return
+	}
+	s.sessionEnds.once.Do(func() {
+		s.sessionEnds.lane = callback.NewLane(sessionEndQueue, 0, s.tellSessionEnded)
+	})
+	s.sessionEnds.lane.Push(sessionEnd{guards: ends, session: sess.handle()}, 0)
+}
+
+// sessionEnd is a session that ended, for its SessionEndGuards.
+type sessionEnd struct {
+	guards  []SessionEndGuard
+	session *Session
+}
+
+// sessionEndQueue is the number of ended sessions the SessionEndGuards are
+// still to be told about; more are dropped and counted.
+const sessionEndQueue = 1024
+
+// tellSessionEnded calls the SessionEndGuards of e, each also when one
+// before it panicked.
+func (s *Server) tellSessionEnded(e sessionEnd) {
+	for _, g := range e.guards {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logPanic(s.cfg.logger, "calling SessionEndGuard.SessionEnded", r)
+				}
+			}()
+			g.SessionEnded(e.session)
+		}()
+	}
+}
+
+// sessionEndLane is the lane of the SessionEndGuards, made when a session
+// first ends.
+type sessionEndLane struct {
+	once sync.Once
+	lane *callback.Lane[sessionEnd]
+}
+
+// close closes the lane, waiting at most callback.DefaultShutdownBound.
+func (l *sessionEndLane) close() {
+	l.once.Do(func() {})
+	_ = l.lane.Close(context.Background())
 }

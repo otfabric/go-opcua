@@ -12,6 +12,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/keysrc"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
@@ -474,3 +475,8 @@ func protect(f func()) (panicked bool) {
 
 // errDialPanicked is the error of a fetch whose Dial panicked.
 var errDialPanicked = errors.New("pubsub/sks: Dial panicked")
+
+// A KeySource runs only library code on the workers of a runtime: its
+// keys come from its own KeyRing; the SKS is asked on its refresh, and
+// OnUpdate and OnError on its lane.
+func init() { keysrc.Register(func(*KeySource) bool { return true }) }

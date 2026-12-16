@@ -52,6 +52,22 @@
     KeySource or Puller, off the refresh (`KeySource.Dropped`).
     `KeySource.Close` and `Puller.Close` wait at most 10 s for application
     code that does not return and then return `ErrCloseTimeout`.
+  - server: `WithMetrics` (`ServerMetrics.OnRequest`, `OnResponse`) and
+    the `SessionEndGuard`s are called in order on a goroutine of the
+    server, after the request or the end of the session, not on the
+    worker that served it; calls that wait for one that blocks are dropped
+    when too many wait (`Server.MetricsDropped`). A
+    `ClientCertificateValidator` runs through the authorization executor
+    of the server: one that does not decide within its limit, panics or
+    ends its goroutine refuses the channel.
+  - uafx/fxserver: `OnStoreError` is called in order on a goroutine of
+    the store, after the write that failed.
+  - pubsub: a `KeySource` of the application (anything other than a
+    `security.KeyRing`, a source of `security.KeyService` or an
+    `sks.KeySource` without a clock, random source or Policy of the
+    application) is called with a deadline of one second, off the
+    publish and receive workers: one that does not answer in time, panics
+    or ends its goroutine fails the message as a source without keys.
 
 ### Changed
 

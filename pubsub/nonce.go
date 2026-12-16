@@ -516,7 +516,7 @@ func (p *PubSub) ungatedSource(securityGroupID string) security.KeySource {
 	if ks == nil {
 		return nil
 	}
-	return safeSource{p: p, ks: ks}
+	return safeSource{p: p, ks: p.isolated(ks)}
 }
 
 func publisherKey(id message.PublisherID) (string, message.PublisherIDType) {

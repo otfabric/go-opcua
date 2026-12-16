@@ -168,7 +168,10 @@ type GroupEvent struct {
 // are read, so the KeyService needs no goroutine. It is safe for concurrent
 // use.
 type KeyService struct {
-	now func() time.Time
+	// native: neither a clock nor a random source of the application
+	// (keysrc).
+	native bool
+	now    func() time.Time
 	// src is the random source of the application (WithRandom), read
 	// without locks to seed rand, the source of the keys under mu.
 	src        io.Reader
@@ -248,6 +251,7 @@ type sksKey struct {
 func NewKeyService(opts ...Option) *KeyService {
 	o := buildOptions(opts)
 	ks := &KeyService{
+		native:     !o.appClock && !o.appRand,
 		now:        o.now,
 		src:        orRand(o.rand),
 		rand:       newKeyDRBG(),

@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	mrand "math/rand"
 	"runtime/debug"
@@ -152,38 +151,46 @@ func (s *Server) builtin(typeID uint16, h Handler) {
 // outcome; else the one the handler gave answerOnExit, audited as the
 // handler's; else a ServiceFault Bad_InternalError, audited as a panic is.
 //
-// The ServerMetrics are called without the lock of the request: OnRequest
-// before it is taken, OnResponse and OnError once it is released, still before
-// serve returns.
+// The ServerMetrics are called on their lane, in order, off the request:
+// OnRequest is queued before the lock of the request is taken, OnResponse
+// and OnError once it is released.
 func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32, req ua.Request) (resp ua.Response) {
-	m := s.cfg.metrics
-	if m == nil {
+	if s.metrics == nil {
 		return s.serveLocked(ctx, sc, reqID, req, nil)
 	}
 	rm := &requestMetrics{svc: serviceName(req), start: time.Now()}
-	defer func() {
-		reported := false
-		defer func() {
-			if !reported && resp != nil {
-				// The metrics ended the goroutine: the response stands.
-				answerOnExit(ctx, resp)
-			}
-		}()
-		s.reportMetrics(m, rm)
-		reported = true
-	}()
-	counted := false
-	defer func() {
-		if !counted {
-			// OnRequest ended the goroutine: the request fails as when its
-			// handler does.
-			rm.exited = true
-			s.serveLocked(ctx, sc, reqID, req, rm)
-		}
-	}()
-	s.metricsRequest(m, rm.svc)
-	counted = true
+	s.metrics.Push(metricEvent{svc: rm.svc}, 0)
+	defer s.reportMetrics(rm)
 	return s.serveLocked(ctx, sc, reqID, req, rm)
+}
+
+// metricEvent is a call of the ServerMetrics, made on its lane: OnRequest
+// unless done, else OnResponse or OnError.
+type metricEvent struct {
+	svc  string
+	done bool
+	d    time.Duration
+	err  error
+}
+
+// metricsQueue is the number of ServerMetrics calls the server holds.
+const metricsQueue = 4096
+
+// newMetricsLane returns the lane of the ServerMetrics m, nil without.
+func newMetricsLane(m ServerMetrics) *callback.Lane[metricEvent] {
+	if m == nil {
+		return nil
+	}
+	return callback.NewLane(metricsQueue, 0, func(ev metricEvent) {
+		switch {
+		case !ev.done:
+			m.OnRequest(ev.svc)
+		case ev.err == nil:
+			m.OnResponse(ev.svc, ev.d)
+		default:
+			m.OnError(ev.svc, ev.d, ev.err)
+		}
+	})
 }
 
 // requestMetrics is what serve tells the ServerMetrics about a request.
@@ -193,8 +200,6 @@ type requestMetrics struct {
 	// done: the request was handled with err.
 	done bool
 	err  error
-	// exited: OnRequest ended the goroutine.
-	exited bool
 }
 
 // report records that the request was handled with err; rm may be nil.
@@ -204,15 +209,12 @@ func (rm *requestMetrics) report(err error) {
 	}
 }
 
-// reportMetrics calls OnResponse or OnError for what rm recorded.
-func (s *Server) reportMetrics(m ServerMetrics, rm *requestMetrics) {
+// reportMetrics queues OnResponse or OnError for what rm recorded.
+func (s *Server) reportMetrics(rm *requestMetrics) {
 	if rm.done {
-		s.metricsDone(m, rm.svc, rm.start, rm.err)
+		s.metrics.Push(metricEvent{svc: rm.svc, done: true, d: time.Since(rm.start), err: rm.err}, 0)
 	}
 }
-
-// errMetricsExited fails a request whose OnRequest ended the goroutine.
-var errMetricsExited = errors.New("server: OnRequest ended the goroutine")
 
 // serveLocked is serve under the lock of the request; rm, if not nil, records
 // the outcome for the ServerMetrics.
@@ -231,9 +233,6 @@ func (s *Server) serveLocked(ctx context.Context, sc *uasc.SecureChannel, reqID 
 
 	defer func() {
 		r := recover()
-		if r == errMetricsExited {
-			r = nil
-		}
 		if r == nil && returned {
 			return
 		}
@@ -270,10 +269,6 @@ func (s *Server) serveLocked(ctx context.Context, sc *uasc.SecureChannel, reqID 
 			answerOnExit(ctx, exit)
 		}
 	}()
-
-	if rm != nil && rm.exited {
-		panic(errMetricsExited)
-	}
 
 	typeID := ua.ServiceTypeID(req)
 	h, ok := s.handlers[typeID]
@@ -341,35 +336,6 @@ func faultOf(req ua.Request, resp ua.Response, err error) ua.Response {
 		return fault
 	}
 	return &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), faultStatus(err))}
-}
-
-// metricsRequest calls ServerMetrics.OnRequest. A panic of the metrics is
-// logged and changes nothing.
-func (s *Server) metricsRequest(m ServerMetrics, svc string) {
-	defer s.recoverMetrics("OnRequest")
-	m.OnRequest(svc)
-}
-
-// metricsDone calls ServerMetrics.OnResponse for a request handled without
-// err, OnError otherwise. A panic of the metrics is logged and changes
-// nothing.
-func (s *Server) metricsDone(m ServerMetrics, svc string, start time.Time, err error) {
-	d := time.Since(start)
-	if err == nil {
-		defer s.recoverMetrics("OnResponse")
-		m.OnResponse(svc, d)
-		return
-	}
-	defer s.recoverMetrics("OnError")
-	m.OnError(svc, d, err)
-}
-
-// recoverMetrics is deferred around a call of the ServerMetrics: it recovers
-// and logs a panic.
-func (s *Server) recoverMetrics(method string) {
-	if r := recover(); r != nil {
-		logPanic(s.cfg.logger, "calling ServerMetrics."+method, r)
-	}
 }
 
 // faultStatus returns the ServiceResult for the error of a service.

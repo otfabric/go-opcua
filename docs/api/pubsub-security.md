@@ -558,6 +558,8 @@ KeyRequester is implemented by a KeySource that can fetch its keys before they a
 ```go
 type KeyRing struct {
 
+	// native: no clock of the application (keysrc).
+
 	// index of the current key; meaningless if entries is empty
 	// time of the next key change; zero: no rotation
 
@@ -720,6 +722,8 @@ Remove unregisters the ring of a SecurityGroupId.
 
 ```go
 type KeyService struct {
+	// native: neither a clock nor a random source of the application
+	// (keysrc).
 
 	// src is the random source of the application (WithRandom), read
 	// without locks to seed rand, the source of the keys under mu.
