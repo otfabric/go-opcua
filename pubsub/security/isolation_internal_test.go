@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -137,4 +138,48 @@ func TestKeyPusherDropped(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = p.Close() }()
 	require.Zero(t, p.Dropped())
+}
+
+// TestKeyPusherErrorLane: OBS-R03. With an OnChange function blocked and a
+// flood of changes past the bound of its queue, a failed push still reaches
+// OnError, and the changes dropped are not counted as dropped failures.
+func TestKeyPusherErrorLane(t *testing.T) {
+	ks := NewKeyService()
+	failed := make(chan string, 1)
+	p, err := NewKeyPusher(ks, KeyPusherConfig{
+		Dial: func(context.Context, PushTarget) (PushSession, error) { return nil, errors.New("refused") },
+		OnError: func(applicationURI, _ string, _ error) {
+			select {
+			case failed <- applicationURI:
+			default:
+			}
+		},
+	})
+	require.NoError(t, err)
+	blocked := make(chan struct{})
+	cancel := p.OnChange(func(string) { <-blocked })
+	defer cancel()
+	tgt := func(i int) PushTarget {
+		return PushTarget{ApplicationURI: fmt.Sprintf("urn:t%d", i), EndpointURL: "opc.tcp://h:4840", SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, RequestedKeyCount: 3, RetryInterval: time.Hour}
+	}
+	for i := range pushObserverQueue + 8 {
+		require.NoError(t, p.AddPushTarget(tgt(i + 1)))
+		require.NoError(t, p.RemovePushTarget(tgt(i + 1).ApplicationURI))
+	}
+	require.NoError(t, p.AddPushTarget(tgt(0)))
+	require.Positive(t, p.Dropped(), "the changes beyond the queue")
+	require.Zero(t, p.DroppedErrors())
+
+	require.NoError(t, ks.AddSecurityGroup(SecurityGroupConfig{SecurityGroupID: "g", SecurityPolicyURI: PolicyURIAes256CTR, KeyLifetime: time.Hour, MaxFutureKeyCount: 1, MaxPastKeyCount: 1}))
+	_, err = p.ConnectSecurityGroup("urn:t0", "g")
+	require.NoError(t, err)
+	select {
+	case uri := <-failed:
+		require.Equal(t, "urn:t0", uri)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the failure waited for the blocked OnChange function")
+	}
+	require.Zero(t, p.DroppedErrors())
+	close(blocked)
+	require.NoError(t, p.Close())
 }

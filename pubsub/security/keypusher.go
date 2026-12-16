@@ -66,10 +66,12 @@ type KeyPusherConfig struct {
 	// OnError, if set, is called with the error of every failed push, and of
 	// Store when it could not forget a SecurityGroup that was removed;
 	// securityGroupID is "" when the target could not be reached. It is
-	// called on a goroutine of the KeyPusher, in order with the OnChange
-	// functions, after the push; a call that blocks holds back the later
-	// ones only, which are dropped when too many wait (KeyPusher.Dropped).
-	// It must not call KeyPusher.Close, which waits for it.
+	// called on a goroutine of the KeyPusher, in order, after the push; the
+	// OnChange functions have a goroutine of their own, so that one that
+	// blocks never holds back OnError. A call that blocks holds back the
+	// later ones only, which are dropped when too many wait
+	// (KeyPusher.DroppedErrors). It must not call KeyPusher.Close, which
+	// waits for it.
 	OnError func(applicationURI, securityGroupID string, err error)
 }
 
@@ -130,9 +132,12 @@ type KeyPusher struct {
 	// change is made, not on the lane.
 	native map[int]func(string)
 	nextL  int
-	// obs delivers OnError and the OnChange functions, in order, off the
-	// goroutines of the KeyPusher and its callers (§4.3).
-	obs *callback.Lane[pushEvent]
+	// obs delivers the OnChange functions and errs OnError, each in order,
+	// off the goroutines of the KeyPusher and its callers (§4.3). The
+	// failures have a lane of their own: a flood of changes or an OnChange
+	// function that blocks never takes their room (OBS-R03).
+	obs  *callback.Lane[pushEvent]
+	errs *callback.Lane[pushEvent]
 }
 
 // pushEvent is a call of the observers: OnError when err is set, else the
@@ -190,6 +195,7 @@ func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error) {
 		native:    make(map[int]func(string)),
 	}
 	p.obs = callback.NewLane(pushObserverQueue, 0, p.deliver)
+	p.errs = callback.NewLane(pushObserverQueue, 0, p.deliver)
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	p.gate <- struct{}{} // until restored
 	defer p.release()
@@ -245,7 +251,8 @@ func (p *KeyPusher) Close() error {
 		// A Dial or PushSession of the application that ignores the
 		// cancellation keeps only the goroutine of its target.
 		late := !callback.WaitBounded(&p.wg, closeBound)
-		if p.obs.Close(ctx) != nil || late {
+		errsLate := p.errs.Close(ctx) != nil
+		if p.obs.Close(ctx) != nil || errsLate || late {
 			p.closeErr = ErrCloseTimeout
 		}
 	})
@@ -261,14 +268,21 @@ var closeBound = callback.DefaultShutdownBound
 var ErrCloseTimeout = errors.New("pubsub/security: a push did not end within the shutdown bound")
 
 // Dropped returns the number of observer calls (OnError, OnChange) dropped
-// because too many waited for an observer that did not return.
-func (p *KeyPusher) Dropped() uint64 { return p.obs.Dropped() }
+// because too many waited for an observer that did not return, or because
+// the KeyPusher was closed. DroppedErrors is the part of it that were
+// OnError calls.
+func (p *KeyPusher) Dropped() uint64 { return p.obs.Dropped() + p.errs.Dropped() }
+
+// DroppedErrors returns the number of OnError calls dropped: the failures
+// that were not reported. It is counted apart from the OnChange calls,
+// which never take the room of the failures.
+func (p *KeyPusher) DroppedErrors() uint64 { return p.errs.Dropped() }
 
 // ObserverPanics returns the number of observer calls (OnError, OnChange)
 // that panicked or ended their goroutine; the KeyPusher goes on.
 func (p *KeyPusher) ObserverPanics() uint64 {
-	st := p.obs.Stats()
-	return st.Panics + st.Exits + p.listenerPanics.Load()
+	st, es := p.obs.Stats(), p.errs.Stats()
+	return st.Panics + st.Exits + es.Panics + es.Exits + p.listenerPanics.Load()
 }
 
 // deliver calls the observers of ev, on the lane.
@@ -780,7 +794,7 @@ func (p *KeyPusher) hasGroup(securityGroupID string) bool {
 // storeRefused reports the error of the store, nil for none.
 func (p *KeyPusher) storeRefused(securityGroupID string, err error) {
 	if err != nil {
-		p.obs.Push(pushEvent{securityGroupID: securityGroupID, err: err}, 0)
+		p.errs.Push(pushEvent{securityGroupID: securityGroupID, err: err}, 0)
 	}
 }
 
@@ -966,7 +980,7 @@ func (p *KeyPusher) pushed(ctx context.Context, t *pushTarget, securityGroupID s
 	}
 	p.mu.Unlock()
 	if err != nil {
-		p.obs.Push(pushEvent{applicationURI: t.cfg.ApplicationURI, securityGroupID: securityGroupID, err: err}, 0)
+		p.errs.Push(pushEvent{applicationURI: t.cfg.ApplicationURI, securityGroupID: securityGroupID, err: err}, 0)
 	}
 	p.notify(t.cfg.ApplicationURI)
 }
