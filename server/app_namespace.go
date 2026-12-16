@@ -133,31 +133,14 @@ func spaceCall[T any](a appSpace, what string, f func(NameSpace) T, failed func(
 		a.s.spaceWarn("server: a NameSpace of the application has no free call", "call", what, "namespace", a.res)
 		return failed(ua.StatusBadTimeout)
 	}
-	// The slot is the call's until it returns; one the executor never ran
-	// gives it back at once.
-	var mu sync.Mutex
-	started, abandoned := false, false
-	release := sync.OnceFunc(func() { <-slots })
+	sc := &slotCall{slots: slots}
 	ch := make(chan T, 1)
 	o := a.s.dataCalls().Do(context.Background(), callback.Data, a.res, "", func(context.Context) error {
-		mu.Lock()
-		if abandoned {
-			mu.Unlock()
-			return nil
-		}
-		started = true
-		mu.Unlock()
-		defer release()
-		ch <- f(a.ns)
+		sc.run(func() { ch <- f(a.ns) })
 		return nil
 	})
 	if o.Kind != callback.Done {
-		mu.Lock()
-		if !started {
-			abandoned = true
-			release()
-		}
-		mu.Unlock()
+		sc.giveUp()
 	}
 	switch o.Kind {
 	case callback.Done:
@@ -171,6 +154,50 @@ func spaceCall[T any](a appSpace, what string, f func(NameSpace) T, failed func(
 	default:
 		a.s.spaceWarn("server: a NameSpace of the application did not answer in time", "call", what, "namespace", a.res, "outcome", o.Kind.String())
 		return failed(ua.StatusBadTimeout)
+	}
+}
+
+// slotCall is a call that holds one of the slots of its NameSpace until it
+// returns. One its caller gave up on before it started (the executor did
+// not run it, or ran it late) gives the slot back and does not run.
+type slotCall struct {
+	mu                 sync.Mutex
+	slots              chan struct{}
+	started, abandoned bool
+	released           bool
+}
+
+func (c *slotCall) release() {
+	if !c.released {
+		c.released = true
+		<-c.slots
+	}
+}
+
+// run runs f unless the caller gave up, and then gives the slot back.
+func (c *slotCall) run(f func()) {
+	c.mu.Lock()
+	if c.abandoned {
+		c.mu.Unlock()
+		return
+	}
+	c.started = true
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.release()
+		c.mu.Unlock()
+	}()
+	f()
+}
+
+// giveUp gives the slot back of a call that has not started.
+func (c *slotCall) giveUp() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.started {
+		c.abandoned = true
+		c.release()
 	}
 }
 

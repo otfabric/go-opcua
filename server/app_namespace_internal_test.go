@@ -268,3 +268,25 @@ func TestBoundedValuePanicLogged(t *testing.T) {
 	require.Contains(t, log.String(), "recovered from panic while calling a value function")
 	require.Contains(t, log.String(), "value bug")
 }
+
+// TestSlotCall: a call given up on before it started gives its slot back
+// and does not run; one that started keeps it until it returns.
+func TestSlotCall(t *testing.T) {
+	slots := make(chan struct{}, 1)
+	slots <- struct{}{}
+	c := &slotCall{slots: slots}
+	c.giveUp()
+	require.Empty(t, slots)
+	ran := false
+	c.run(func() { ran = true })
+	require.False(t, ran, "given up on")
+
+	slots <- struct{}{}
+	c = &slotCall{slots: slots}
+	c.run(func() {
+		c.giveUp() // the caller gave up while it ran
+		require.Len(t, slots, 1, "held while it runs")
+	})
+	require.Empty(t, slots)
+	require.Nil(t, (&Server{}).spaceOf(nil, 1))
+}

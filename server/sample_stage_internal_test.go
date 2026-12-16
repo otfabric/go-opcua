@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/internal/appcall"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -74,4 +76,23 @@ func TestAsksApplication(t *testing.T) {
 	fn := f.node("fn")
 	f.ns.AddNode(NewVariableNode(fn, "fn", ValueFunc(func() *ua.DataValue { return nil })))
 	require.True(t, f.svc.asksApplication(item(fn)), "a value function of the application")
+}
+
+// TestStagesAfterClose: between Close and Start the executors refuse; a
+// stage made for a deleted subscription refuses.
+func TestStagesAfterClose(t *testing.T) {
+	f := newSamplerFixture(t)
+	f.srv.callsClosed.Store(true)
+	o := f.srv.callbacks().Do(t.Context(), callback.Data, "x", "", func(context.Context) error { return nil })
+	require.Equal(t, callback.Closed, o.Kind)
+	f.srv.callsClosed.Store(false)
+
+	f.sub.closeAuthStage()
+	slow := f.node("closed")
+	f.ns.AddNode(NewVariableNode(slow, "closed", ValueFunc(func() *ua.DataValue { return nil })))
+	item := f.add(1, slow, nil)
+	f.svc.Mu.Lock()
+	p := f.svc.beginRead(item, time.Now(), true)
+	f.svc.Mu.Unlock()
+	require.Empty(t, f.svc.stageSamples([]itemSample{p}), "the stage of a deleted subscription refuses")
 }
