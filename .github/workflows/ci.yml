@@ -31,10 +31,12 @@ jobs:
       # The default exclusions, without cmd/ (its generators have tests:
       # CI-005), plus chaos/..., which runs in the chaos job, and the
       # root, server, uafx/fxcm, uafx/fxserver and conformance/security
-      # packages, which run in the server job.
+      # packages, which run in the server job, and the five slowest of the
+      # rest (ua, uasc, pubsub, gds/gdsserver, uafx: 7.5 of the 9.8 minutes
+      # of the shared Race job on #245), which run there as one group.
       # The shared workflow has one exclusion list for its test, race and
       # coverage jobs, so the server job runs all three for them.
-      test-exclude-regex: "(/go-opcua$|/example(s)?($|/)|/chaos($|/)|/server$|/uafx/fxcm$|/uafx/fxserver$|/conformance/security$)"
+      test-exclude-regex: "(/go-opcua$|/example(s)?($|/)|/chaos($|/)|/server$|/uafx/fxcm$|/uafx/fxserver$|/conformance/security$|/go-opcua/(ua|uasc|pubsub|gds/gdsserver|uafx)$)"
       # COVER_PKGS of the Makefile, so that Codecov uses the same merged metric
       # as `make coverage` (conformance hits count toward core packages). A
       # package missing here is in no Codecov report, and codecov/patch passes
@@ -139,7 +141,7 @@ jobs:
       matrix:
         go-version: ["1.26", "1.27"]
         race: [false, true]
-        pkg: [".", "./server", "./uafx/fxcm", "./uafx/fxserver", "./conformance/security"]
+        pkg: [".", "./server", "./uafx/fxcm", "./uafx/fxserver", "./conformance/security", "./ua ./uasc ./pubsub ./gds/gdsserver ./uafx"]
     env:
       # The UAFX multicast end-to-end test (uafx/fxcm) must run here, not
       # skip: it fails when no interface carries UDP multicast.
@@ -177,7 +179,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pkgs: ["./server", "./uafx/fxcm", "./uafx/fxserver", ". ./conformance/security"]
+        pkgs: ["./server", "./uafx/fxcm", "./uafx/fxserver", ". ./conformance/security", "./ua ./uasc ./pubsub ./gds/gdsserver ./uafx"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -235,7 +237,7 @@ jobs:
         # The minimum is COVERAGE_MIN in the Makefile (94 %, go-ci
         # coverage-min before the server split); never lower it.
         run: |
-          test "$(ls server/server-*.out | wc -l)" -eq 4
+          test "$(ls server/server-*.out | wc -l)" -eq 5
           { cat shared/coverage.out; for f in server/server-*.out; do tail -n +2 "$f"; done; } > merged.out
           make coverage-merged-check PROFILE=merged.out
 

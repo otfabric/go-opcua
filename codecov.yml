@@ -2,16 +2,15 @@
 # Project coverage is produced by `make coverage` (COVER_PKGS + conformance).
 codecov:
   notify:
-    # Five uploads per commit: the shared ci job's (Lint & Coverage, every
-    # test but those of the root, server, uafx/fxcm, uafx/fxserver and
-    # conformance/security) and the four of coverage-server (the tests of
-    # those, one group each). All measure COVER_PKGS; Codecov adds them up.
+    # Six uploads per commit: the shared ci job's (Lint & Coverage, every
+    # test but those of the packages ci.yml excludes there) and the five of
+    # coverage-server (the tests of those, one group each). All measure COVER_PKGS; Codecov adds them up.
     # Reporting after fewer gives a falsely low patch figure for changes in
     # those packages.
-    after_n_builds: 5
+    after_n_builds: 6
 
 comment:
-  after_n_builds: 5
+  after_n_builds: 6
 
 coverage:
   status:
