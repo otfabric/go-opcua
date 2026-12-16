@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -460,4 +461,41 @@ func (e *fakeEvents) emit(fields ...*ua.Variant) {
 	d := e.deliver
 	e.mu.Unlock()
 	d(fields)
+}
+
+// slowEvents answers SubscribeEvents once gate is closed.
+type slowEvents struct {
+	gate      chan struct{}
+	asked     chan struct{}
+	cancelled atomic.Bool
+}
+
+func (e *slowEvents) SubscribeEvents(context.Context, *ua.PublishedEventsDataType, func([]*ua.Variant)) (func(), error) {
+	close(e.asked)
+	<-e.gate
+	return func() { e.cancelled.Store(true) }, nil
+}
+
+// TestEventsStoppedWhileSubscribing: a writer stopped before SubscribeEvents
+// returned cancels the subscription it returns.
+func TestEventsStoppedWhileSubscribing(t *testing.T) {
+	t.Parallel()
+	es := &slowEvents{gate: make(chan struct{}), asked: make(chan struct{})}
+	pds := &ua.PublishedDataSetDataType{
+		Name: "events",
+		DataSetSource: ua.NewExtensionObject(&ua.PublishedEventsDataType{
+			EventNotifier:  ua.NewNumericNodeID(0, 2253),
+			SelectedFields: []*ua.SimpleAttributeOperand{{BrowsePath: []*ua.QualifiedName{{Name: "Message"}}, AttributeID: ua.AttributeIDValue}},
+		}),
+	}
+	f := publisherOnly(t, func(url string) *ua.PubSubConnectionDataType {
+		w := DataSetWriter("w", 1, "events")
+		w.KeyFrameCount = 0
+		return AttachWriterGroups(memConnection("c", url, uint16(1)), WriterGroup("wg", 1, 10*time.Millisecond, w))
+	}, []*ua.PublishedDataSetDataType{pds}, WithEventSource(es))
+	<-es.asked
+	wID := mustID(t, f.p, KindDataSetWriter, mustID(t, f.p, KindWriterGroup, mustID(t, f.p, KindConnection, Root, "c"), "wg"), "w")
+	require.NoError(t, f.p.Disable(wID))
+	close(es.gate)
+	require.Eventually(t, es.cancelled.Load, 5*time.Second, time.Millisecond)
 }

@@ -557,3 +557,23 @@ func FuzzDecodeLogRecord(f *testing.F) {
 		}
 	})
 }
+
+// TestLogStoreRestoreWithoutObserver: a record that cannot be restored is
+// logged when no OnStoreError is set.
+func TestLogStoreRestoreWithoutObserver(t *testing.T) {
+	t.Parallel()
+	mem := new(fxstore.MemoryStore)
+	first := startLog(t, mem, LogOptions{})
+	note(first, 0, "a")
+	first.flush(t)
+	first.stop()
+	require.NoError(t, mem.Apply(context.Background(), fxstore.Batch{Puts: map[string][]byte{"aclog/" + first.pfx + "0000000000000100": {}}}))
+	srv, err := logServer()
+	require.NoError(t, err)
+	o := LogOptions{Store: mem}
+	s, err := openLogStore(&o, "aclog", srv, callback.NewLogger(slog.New(slog.DiscardHandler)), nil)
+	require.NoError(t, err)
+	l := newLog(o)
+	s.attach(l, ua.NewStringNodeID(0, "ac"))
+	require.Len(t, l.Records(), 1, "the good record is restored")
+}

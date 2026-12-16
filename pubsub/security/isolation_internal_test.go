@@ -130,3 +130,11 @@ func TestClockOfTheHolder(t *testing.T) {
 	require.Equal(t, t1.Add(time.Minute), ks.clockAt(), "never moved back by the KeyPusher")
 	p.mu.Unlock()
 }
+
+// TestKeyPusherDropped: no observer call is dropped while none blocks.
+func TestKeyPusherDropped(t *testing.T) {
+	p, err := NewKeyPusher(NewKeyService(), KeyPusherConfig{Dial: func(context.Context, PushTarget) (PushSession, error) { return nil, errors.New("no") }})
+	require.NoError(t, err)
+	defer func() { _ = p.Close() }()
+	require.Zero(t, p.Dropped())
+}
