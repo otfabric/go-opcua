@@ -448,33 +448,33 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 879 |
+| Application execution points | 875 |
 | Under an internal lock (static or dispatch path) | 86 |
-| On an essential worker (static or dispatch path) | 254 |
+| On an essential worker (static or dispatch path) | 246 |
 | Violating R1 | 56 |
-| Violating R2 | 266 |
-| R1? (lock only on a function-value path, or reach possible; review) | 437 |
+| Violating R2 | 250 |
+| R1? (lock only on a function-value path, or reach possible; review) | 433 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 879 |
+| Category hand classified (kinds.go) | 875 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
-| infeasible | 62 |
-| bounded | 435 |
-| open | 79 |
+| infeasible | 60 |
+| bounded | 454 |
+| open | 58 |
 | unreviewed | 0 |
 
 ### By category
 
 | Category | Sites | R1 | R2 | Execution model |
 |---|---:|---:|---:|---|
-| authorization | 115 | 0 | 23 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
+| authorization | 115 | 0 | 11 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 397 | 46 | 136 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
-| notification | 48 | 0 | 13 | post-commit delivery outside every lock, ordered by commit sequence |
+| data provider | 401 | 46 | 133 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| notification | 40 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 217 | 10 | 84 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
@@ -484,13 +484,13 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 106 |
-| isolated execution with deadline | 343 |
+| isolated execution with deadline | 347 |
 | move out of lock; isolated decision + revalidation | 9 |
 | move out of lock; isolated execution with deadline | 54 |
 | move out of lock; transport deadlines | 19 |
 | none (construction time) | 1 |
 | observational lane | 36 |
-| post-commit dispatch | 48 |
+| post-commit dispatch | 40 |
 | staged persistence | 65 |
 | transport deadlines | 198 |
 
@@ -498,12 +498,12 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Workstream | Sites | R1 | R2 |
 |---|---:|---:|---:|
-| 2 | 21 | 0 | 2 |
+| 2 | 21 | 0 | 0 |
 | 3 | 5 | 0 | 0 |
-| 4 | 317 | 17 | 52 |
+| 4 | 311 | 17 | 39 |
 | 5 | 137 | 4 | 60 |
-| 6 | 85 | 1 | 12 |
-| 7 | 314 | 34 | 140 |
+| 6 | 83 | 1 | 11 |
+| 7 | 318 | 34 | 140 |
 
 <!-- END generated -->
 
@@ -2268,6 +2268,33 @@ The reviews of items 1 and 2 are recorded in the inventory
 infeasible or bounded with its reason, or open until it is resolved, and
 `TestViolationsReviewed` lets the unreviewed and open counts only go down.
 The gate holds when both are zero.
+
+As implemented (WS8, v1.94.0): every violating site is reviewed (none
+unreviewed); 58 are open, all of them WS4b (the application NameSpaces,
+the Handlers of `RegisterHandler` and their Responses, the value functions
+of `NewNode`/`SetValueFunc`, and the `FileContent`/`ValueWriter` calls
+that `Server.Close` waits for), and the wave after WS8 resolves them before
+the gate is claimed. This splits the gate review from WS4b, a deviation
+from §13, which put WS4 before WS8. WS8 resolves the others with the
+models of §4 and §5, and adds these mechanisms:
+
+- observers on ordered lanes (`internal/callback.Lane`): KeyPusher,
+  KeySource and Puller observers, `ServerMetrics`, the `SessionEndGuard`s,
+  `OnStoreError`; the server's own model listener of the KeyPusher stays
+  synchronous through `internal/pushhook`, so the address space changes
+  with the push;
+- authorization through the executor: `ClientCertificateValidator`, and
+  the AccessController and OperationGuards asked for sampling and
+  publishing (`decideOffWorker`); event delivery already goes through the
+  authorization stage;
+- data providers with a deadline: a KeySource of the application on the
+  PubSub workers (`isolatedSource`; the library's own sources are told
+  apart by `internal/keysrc`), and codec code of the application
+  (`internal/appcall`: a `BinaryEncoder` of a type outside the module,
+  `DataTypeEncodings`, `WithDynamicTypes`);
+- the `EventSource` of PubSub on a goroutine of the runtime;
+- a bounded Close: `KeyPusher`, `sks.KeySource` and `sks.Puller` wait at
+  most 10 s and return `ErrCloseTimeout`.
 
 **A confirmed callback-under-lock path documented in LIMITATIONS.md is
 never compliant.** Every confirmed isolation violation blocks v1.55.0.

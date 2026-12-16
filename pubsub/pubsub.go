@@ -337,6 +337,16 @@ func (p *PubSub) withLock(f func()) {
 	f()
 }
 
+// goApp runs f, application code that p.mu or the locks of the caller must
+// not wait for, on a goroutine of the runtime that Close waits for.
+func (p *PubSub) goApp(what string, f func()) {
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		p.protect(what, f)
+	}()
+}
+
 // later queues f to run after the lock is released.
 func (p *PubSub) later(f func()) { p.pending = append(p.pending, f) }
 

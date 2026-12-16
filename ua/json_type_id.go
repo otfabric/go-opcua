@@ -2,7 +2,11 @@
 
 package ua
 
-import "reflect"
+import (
+	"reflect"
+
+	"github.com/otfabric/go-opcua/internal/appcall"
+)
 
 // The UaTypeId of an ExtensionObject in JSON "is the NodeId of a DataType Node" (OPC
 // 10000-6 §5.4.2.16 Table 40), also next to a UA Binary or UA XML body; in UA Binary
@@ -27,7 +31,30 @@ type DataTypeEncodings interface {
 // the types no Go type with a DataTypeID is registered for (see
 // [RegisterDataTypeInfo]). A TypeID that e does not know stays what it is.
 func WithDataTypeEncodings(e DataTypeEncodings) CodecOption {
-	return func(o *codecOptions) { o.encodings = e }
+	return func(o *codecOptions) { o.encodings = isolatedEncodingsOf(e) }
+}
+
+// isolatedEncodingsOf returns e for the codecs, which run under the locks of
+// their callers: e itself if it is of this module, otherwise e called with
+// a deadline on a goroutine of its own (callback isolation §5). A call that
+// panics, ends its goroutine or does not return in time knows no type.
+func isolatedEncodingsOf(e DataTypeEncodings) DataTypeEncodings {
+	if e == nil || appcall.Library(e) {
+		return e
+	}
+	return isolatedEncodings{e}
+}
+
+type isolatedEncodings struct{ app DataTypeEncodings }
+
+func (e isolatedEncodings) DataTypeOf(encodingID *NodeID) *NodeID {
+	n, _ := appcall.Call(func() (*NodeID, error) { return e.app.DataTypeOf(encodingID), nil })
+	return n
+}
+
+func (e isolatedEncodings) EncodingOf(dataTypeID *NodeID, encodingMask byte) *NodeID {
+	n, _ := appcall.Call(func() (*NodeID, error) { return e.app.EncodingOf(dataTypeID, encodingMask), nil })
+	return n
 }
 
 // registeredStruct returns the description of the structure registered with the

@@ -122,8 +122,8 @@ func (s *Server) seesNode(nid *ua.NodeID, a changesAccess) bool {
 
 // mayStillSee reports whether the session of item may see the Changes that the
 // queued or sent event has.
-func (s *Server) mayStillSee(item *MonitoredItem, event *BaseEvent) bool {
+func (s *Server) mayStillSee(ctx context.Context, item *MonitoredItem, event *BaseEvent) bool {
 	sess, sc := item.Sub.access()
-	seen, ok := s.seesChanges(event, changesAccess{ctx: context.Background(), sc: sc, sess: sess, gone: event.gone})
+	seen, ok := s.seesChanges(event, changesAccess{ctx: ctx, sc: sc, sess: sess, gone: event.gone})
 	return ok && seen == eventView(event)
 }

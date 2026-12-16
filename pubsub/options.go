@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/appcall"
 	"github.com/otfabric/go-opcua/pubsub/message"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/pubsub/transport"
@@ -241,16 +242,34 @@ func (p *PubSub) dataTypeEncodings() ua.DataTypeEncodings {
 	return protectedEncodings{p}
 }
 
-// protectedEncodings recovers from a panic of the application.
+// protectedEncodings recovers from a panic of the application, and runs
+// it with a deadline on a goroutine of its own: the codecs run on the
+// workers of the runtime and under its locks (callback isolation §5). A
+// call that panics, ends its goroutine or does not return in time knows no
+// type.
 type protectedEncodings struct{ p *PubSub }
 
-func (e protectedEncodings) DataTypeOf(encodingID *ua.NodeID) (n *ua.NodeID) {
-	e.p.protect("data type encodings", func() { n = e.p.opts.encodings.DataTypeOf(encodingID) })
-	return n
+func (e protectedEncodings) DataTypeOf(encodingID *ua.NodeID) *ua.NodeID {
+	return e.call(func(enc ua.DataTypeEncodings) *ua.NodeID { return enc.DataTypeOf(encodingID) })
 }
 
-func (e protectedEncodings) EncodingOf(dataTypeID *ua.NodeID, encodingMask byte) (n *ua.NodeID) {
-	e.p.protect("data type encodings", func() { n = e.p.opts.encodings.EncodingOf(dataTypeID, encodingMask) })
+func (e protectedEncodings) EncodingOf(dataTypeID *ua.NodeID, encodingMask byte) *ua.NodeID {
+	return e.call(func(enc ua.DataTypeEncodings) *ua.NodeID { return enc.EncodingOf(dataTypeID, encodingMask) })
+}
+
+// call runs f with the DataTypeEncodings: inline when they are the
+// library's (a server's), with the deadline otherwise.
+func (e protectedEncodings) call(f func(ua.DataTypeEncodings) *ua.NodeID) *ua.NodeID {
+	enc := e.p.opts.encodings
+	run := func() (n *ua.NodeID, err error) {
+		e.p.protect("data type encodings", func() { n = f(enc) })
+		return n, nil
+	}
+	if appcall.Library(enc) {
+		n, _ := run()
+		return n
+	}
+	n, _ := appcall.Call(run)
 	return n
 }
 

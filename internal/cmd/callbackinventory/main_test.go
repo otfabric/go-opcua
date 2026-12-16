@@ -178,8 +178,8 @@ func TestReplaceSection(t *testing.T) {
 // and unreviewed) and the confirmed violations not yet resolved (open) only
 // go down. WS8 ends with both at zero.
 const (
-	maxPending = 79
-	maxOpen    = 79
+	maxPending = 58
+	maxOpen    = 58
 )
 
 func TestViolationsReviewed(t *testing.T) {

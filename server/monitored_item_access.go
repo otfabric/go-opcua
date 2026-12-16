@@ -91,7 +91,13 @@ func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem) (st ua.Statu
 	if srv.asksApplication() && rv != nil && rv.AttributeID != ua.AttributeIDEventNotifier {
 		bound = srv.bindDecision(srv.liveSession(sess), readPermission(rv.AttributeID), rv.NodeID)
 	}
-	st = srv.monitorAccess(context.Background(), sc, sess, rv)
+	d := srv.decideOffWorker(sess, "checking the access of a monitored item", func(ctx context.Context) ua.StatusCode {
+		return srv.monitorAccess(ctx, sc, sess, rv)
+	})
+	if d.exited {
+		srv.itemExited(item, "checking the access of a monitored item")
+	}
+	st = d.st
 	if st == ua.StatusOK && bound.bound {
 		switch held := srv.holdsUnlessDeleted(&bound, bound.op); held {
 		case ua.StatusOK, ua.StatusBadNodeIDUnknown:
@@ -403,10 +409,22 @@ func (s *Server) eventSendable(item *MonitoredItem, event *BaseEvent) (send, val
 		notifier = item.Req.ItemToMonitor.NodeID
 	}
 	b := s.bindDecision(s.liveSession(sess), ua.PermissionTypeReceiveEvents, notifier, event.EventType, event.SourceNode)
-	if !s.mayReceiveNow(item, event) || !s.mayStillSee(item, event) {
+	// The application decides off the publishing worker.
+	shown := make(chan bool, 1)
+	d := s.decideOffWorker(sess, "checking the access of an event item", func(ctx context.Context) ua.StatusCode {
+		if !s.mayReceiveNowCtx(ctx, item, event) || !s.mayStillSee(ctx, item, event) {
+			return ua.StatusBadUserAccessDenied
+		}
+		shown <- s.maySeeNow(ctx, item, event)
+		return ua.StatusOK
+	})
+	if d.exited {
+		s.itemExited(item, "checking the access of an event item")
+	}
+	if d.st != ua.StatusOK {
 		return false, false
 	}
-	values = s.maySeeNow(item, event)
+	values = <-shown
 	if s.holds(&b, ua.PermissionTypeReceiveEvents) != ua.StatusOK {
 		return false, false
 	}

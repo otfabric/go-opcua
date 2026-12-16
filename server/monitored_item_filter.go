@@ -414,7 +414,19 @@ func (s *MonitoredItemService) readBoundSample(item *MonitoredItem, bound *decis
 	}
 	if item.Sub != nil && s.SubService.srv.readsSession(rv.NodeID, rv.AttributeID) {
 		sess, _ := item.Sub.sessionChannel()
-		dv = s.SubService.srv.forSession(context.Background(), sess, ns, rv.NodeID, rv.AttributeID, dv)
+		srv, in := s.SubService.srv, dv
+		out := make(chan *ua.DataValue, 1)
+		d := srv.decideOffWorker(sess, "the user attributes of a monitored item", func(ctx context.Context) ua.StatusCode {
+			out <- srv.forSession(ctx, sess, ns, rv.NodeID, rv.AttributeID, in)
+			return ua.StatusOK
+		})
+		if d.exited {
+			srv.itemExited(item, "the user attributes of a monitored item")
+		}
+		if d.st != ua.StatusOK {
+			return deniedValue(d.st)
+		}
+		dv = <-out
 	}
 	// Copy so timestamp filtering / overflow bits do not mutate the node store.
 	cp := *dv

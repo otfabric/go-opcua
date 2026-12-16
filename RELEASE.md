@@ -68,6 +68,25 @@
     application) is called with a deadline of one second, off the
     publish and receive workers: one that does not answer in time, panics
     or ends its goroutine fails the message as a source without keys.
+  - server: an AccessController (and the OperationGuards) asked for the
+    sampling of a monitored item or the publishing and republishing of its
+    notifications runs through the authorization executor of the server,
+    off the sampling and publishing workers: one that does not decide within
+    the authorization limit (5 s), finds no free reservation or panics
+    denies the item (Bad_UserAccessDenied); one that ends its goroutine
+    fails it (Bad_InternalError).
+  - ua, pubsub: codec code of the application (the `BinaryEncoder` of a
+    registered type of the application, the `DataTypeEncodings` of
+    `ua.WithDataTypeEncodings` and `pubsub.WithDataTypeEncodings`, the
+    function of `ua.WithDynamicTypes`) runs with a deadline of one second
+    on a goroutine of its own, at most 64 at a time: the encoders run under
+    the locks of their callers. A call that panics, ends its goroutine or
+    is late fails the encoding, or the type is not known. The types of
+    the library are encoded as before.
+  - pubsub: `EventSource.SubscribeEvents` and the cancel function it
+    returns are called on a goroutine of the runtime, which `Close` waits
+    for, not on the goroutine of the call that started or stopped the
+    writer.
 
 ### Changed
 

@@ -83,6 +83,8 @@ var reviewRules = []reviewRule{
 	rv(`^uapolicy/.* -> crypto\.Signer\.(Public|Sign) .*\{(uasc\.SecureChannel\.openingMu ?|uasc\.channelInstance\.Mutex ?)+\}$`, verdictBounded,
 		"a custom crypto.Signer signs on a goroutine of its own, one call per channel, waited for at most the RequestTimeout (uasc/signer.go; §11.2 deviation: a signature covers the sequence number, so the channel waits for it)"),
 
+	rv(`^internal/appcall/appcall\.go internal/appcall\.Encode -> interface\{Encode\(\) \(\[\]byte, error\)\}\.Encode `, verdictInfeasible,
+		"the inline call is taken only for a type of this module (appcall.Library); an Encode of the application runs through appcall.Call"),
 	rv(`^uamethod/method\.go uamethod\.arguments -> func value parameter index `, verdictInfeasible,
 		"the library calls ArgumentsFor only from ArgumentsIn (uamethod/method.go:206) with its own closure and from InputArguments/OutputArguments with zero; an index function of the application runs only when the application calls ArgumentsFor itself, under no lock of the library"),
 
@@ -114,10 +116,10 @@ var reviewRules = []reviewRule{
 		"a value function of the application (NewNode, SetValueFunc) called under Node.mu and the locks of its callers: call it with no lock held, bounded as a data provider (§5)"),
 	rv(` -> (func value t\d+ \(server\.Handler\)|ua\.Response\.Header) `, verdictOpen,
 		"a Handler of the application (RegisterHandler) and the Response it returns, under serviceMu: run it outside serviceMu, as the built-in services are (§8)"),
-	rv(` -> (ua\.BinaryEncoder\.Encode|ua\.DataTypeEncodings\.(EncodingOf|DataTypeOf)|func value ua\.codecOptions\.dynamic) `, verdictOpen,
-		"codec code of the application (an encoder of a registered type, DataTypeEncodings, WithDynamicTypes) under channel, server and PubSub locks: encode and resolve before the locks"),
-	rv(`^pubsub/pubsub\.go \(\*pubsub\.PubSub\)\.protect -> func value parameter f `, verdictOpen,
-		"protect runs configuration work under PubSub.mu that reaches an EventSource and a KeySource of the application: call them after the lock"),
+	rv(` -> (ua\.BinaryEncoder\.Encode|ua\.DataTypeEncodings\.(EncodingOf|DataTypeOf)|func value ua\.codecOptions\.dynamic) `, verdictBounded,
+		"codec code of the application (the BinaryEncoder of a type outside the module, DataTypeEncodings and the WithDynamicTypes function given to ua.WithDataTypeEncodings, ua.WithDynamicTypes or pubsub.WithDataTypeEncodings) runs through internal/appcall: on a goroutine of its own with a deadline of one second and at most 64 at a time; a call that panics, ends its goroutine or is late fails the encoding or knows no type. The library's own run inline"),
+	rv(`^pubsub/pubsub\.go \(\*pubsub\.PubSub\)\.protect -> func value parameter f `, verdictBounded,
+		"the EventSource of the application (SubscribeEvents and its cancel) runs on a goroutine of the runtime that Close waits for (PubSub.goApp), not where p.mu is released; a KeySource of the application is an isolatedSource (pubsub/keyisolation.go); the lock paths are dispatch-confidence paths through function values"),
 	rv(`^uapolicy/(x509_crl|x509_ext)\.go .* -> (crypto\.Signer\.(Public|Sign)|crypto/x509\.CreateRevocationList) .*\{gds/gdsserver\.GDS\.mu\}$`, verdictOpen,
 		"the CA key of the application (a crypto.Signer: an HSM) signs certificates and CRLs under GDS.mu: sign outside the lock and commit the result after"),
 	rv(`^uapolicy/keys\.go uapolicy\.KeyMatchesCertificate -> crypto\.Signer\.Public .*\{server\.pushManager\.mu\}$`, verdictOpen,
@@ -228,10 +230,10 @@ var reviewRules = []reviewRule{
 		"application code run by the runtime in protect or guard (pubsub/safe.go) with no lock held (WS5, v1.77.0 to v1.81.0: hooks before p.mu, lanes for handlers and writers, DataSource on its own goroutine); the possible lock paths are field-based function values"),
 
 	// The server.
-	rv(`^server/(diagnostics_access|user_attributes|audit)\.go \S+ -> server\.(\w*AccessController)\.\w+ \[R1\?, ?R2\] `, verdictOpen,
-		"an AccessController of the application asked on the MonitoredItemService's sampling timer or the event delivery (essential workers): decide off the worker through the decision executor with the authorization budget, fail closed (§4 authorization)"),
-	rv(`^server/diagnostics_access\.go \(\*server\.Server\)\.checkBrowse -> `, verdictOpen,
-		"an AccessController of the application asked on the MonitoredItemService's sampling timer or the event delivery (essential workers): decide off the worker through the decision executor with the authorization budget, fail closed (§4 authorization)"),
+	rv(`^server/(diagnostics_access|user_attributes|audit)\.go \S+ -> server\.(\w*AccessController)\.\w+ \[R1\?, ?R2\] `, verdictBounded,
+		"an AccessController of the application: on a request it runs on the worker of that request; for the sampling and publishing of monitored items it runs through the authorization executor (decideOffWorker: bounded by the execution limit, fails closed, late answer discarded); for event delivery through the authorization stage of the subscription (§4 authorization)"),
+	rv(`^server/diagnostics_access\.go \(\*server\.Server\)\.checkBrowse -> `, verdictBounded,
+		"an AccessController of the application: on a request it runs on the worker of that request; for the sampling and publishing of monitored items it runs through the authorization executor (decideOffWorker: bounded by the execution limit, fails closed, late answer discarded); for event delivery through the authorization stage of the subscription (§4 authorization)"),
 	rv(`^server/(file|value_writer)\.go \S+ -> (server\.FileContent\.Close|func value server\.valueWriteJob\.writer) \[R1\?, ?R2\] `, verdictOpen,
 		"(WS4b) a data provider whose call Server.Close waits for without a bound (a counted ValueWriter, the file content closed at shutdown): bound the wait at Close (§10)"),
 	rv(`^server/push\.go server\.runAll -> func value t\d+ \(func\(\)\) `, verdictInfeasible,

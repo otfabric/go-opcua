@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/appcall"
 )
 
 const (
@@ -352,7 +353,7 @@ func (b *Buffer) WriteStruct(w interface{}) {
 	case depthEncoder:
 		d, b.err = x.encodeDepth(b.depth)
 	case BinaryEncoder:
-		d, b.err = x.Encode()
+		d, b.err = appcall.Encode(x)
 	default:
 		val := reflect.ValueOf(w)
 		d, b.err = encode(val, val.Type().String(), b.depth)

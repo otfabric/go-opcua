@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/appcall"
 )
 
 // This file decodes, from the JSON DataEncoding (OPC 10000-6 §5.4.6 to §5.4.8),
@@ -27,6 +28,15 @@ import (
 // A field that the Compact form leaves out has its default value, but for a
 // mandatory array, which is nil.
 func WithDynamicTypes(types func(dataTypeID *NodeID) *DynamicTypes) CodecOption {
+	if types != nil && !appcall.Library(types) {
+		app := types
+		// Run with a deadline: the decoders run under the locks of their
+		// callers. One that fails knows no type.
+		types = func(dataTypeID *NodeID) *DynamicTypes {
+			s, _ := appcall.Call(func() (*DynamicTypes, error) { return app(dataTypeID), nil })
+			return s
+		}
+	}
 	return func(o *codecOptions) { o.dynamic = types }
 }
 

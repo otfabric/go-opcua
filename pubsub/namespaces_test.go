@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/appcall"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/internal/testutil/mqttbroker"
 	"github.com/otfabric/go-opcua/pubsub/message"
@@ -126,8 +127,16 @@ func (e testEncodings) EncodingOf(n *ua.NodeID, _ byte) *ua.NodeID {
 }
 
 // WithDataTypeEncodings maps the UaTypeIds of JSON messages (OPC 10000-6 §5.4.2.16).
-// A panic of the application is counted, and the encoding not known.
+// A panic of the application is counted, and the encoding not known. Those
+// of the application run with a deadline (internal/appcall).
 func TestDataTypeEncodings(t *testing.T) {
+	testDataTypeEncodings(t)
+	cleanup.Register(t, appcall.AsApplication())
+	testDataTypeEncodings(t)
+}
+
+func testDataTypeEncodings(t *testing.T) {
+	t.Helper()
 	dt, enc := ua.NewNumericNodeID(1, 70301), ua.NewNumericNodeID(1, 70302)
 	p, err := New(nil, WithDataTypeEncodings(testEncodings{dt, enc}), WithNamespaceArray(func() []string { return []string{"http://opcfoundation.org/UA/", "urn:a"} }))
 	require.NoError(t, err)

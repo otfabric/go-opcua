@@ -163,9 +163,9 @@ func (x *auditValues) shownFields(event eventView, clauses []*ua.SimpleAttribute
 
 // maySeeNow reports whether the session of item may still see the values that
 // the queued or sent event has.
-func (s *Server) maySeeNow(item *MonitoredItem, event *BaseEvent) bool {
+func (s *Server) maySeeNow(ctx context.Context, item *MonitoredItem, event *BaseEvent) bool {
 	sess, _ := item.Sub.access()
-	return s.maySee(context.Background(), sess, event.values)
+	return s.maySee(ctx, sess, event.values)
 }
 
 // withoutValues returns the queued event without the values that it has.

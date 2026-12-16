@@ -14,6 +14,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/appcall"
 )
 
 // BinaryEncoder is the interface implemented by an object that can
@@ -45,7 +46,7 @@ func encode(val reflect.Value, name string, depth int) ([]byte, error) {
 			return dump(v.encodeDepth(depth))
 		}
 		v := val.Interface().(BinaryEncoder)
-		return dump(v.Encode())
+		return dump(appcall.Encode(v))
 
 	case isTime(val):
 		buf.WriteTime(val.Convert(timeType).Interface().(time.Time))
