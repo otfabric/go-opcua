@@ -21,7 +21,7 @@ comma := ,
 TEST_PKGS := $(patsubst github.com/otfabric/go-opcua%,.%,$(subst $(comma), ,$(COVER_PKGS)))
 COVER_TEST_PKGS := $(TEST_PKGS) ./conformance/...
 
-.PHONY: help all test test-norace coverage cover lint lint-ci vuln fmt vet verify integration selfintegration interop interop-shard chaos examples test-race install-py-opcua gen check-gen coverage-ledger coverage-check coverage-merged-check coverage-pkg-check cross fuzz bench e2e docs-check
+.PHONY: help all test test-norace coverage cover lint lint-ci vuln fmt vet verify integration selfintegration interop interop-shard chaos examples test-race install-py-opcua gen check-gen coverage-ledger coverage-check coverage-merged-check coverage-pkg-check coverage-pkg-profile coverage-pkg-merge cross fuzz bench e2e docs-check
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_-]+:.*?## / {printf "\033[36m%-22s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -80,9 +80,12 @@ interop: ## Run interop tests against opcua-interop adapter images (-tags=intero
 # so related (and similarly slow) tests land on different shards.
 SHARDS ?= 1
 SHARD  ?= 1
+# The tests are dealt out by their durations in interop/durations.txt
+# (internal/cmd/interopshard), so the shards take about equally long; a test
+# without a recorded duration still runs, in exactly one shard.
 interop-shard: ## Run shard SHARD of SHARDS of the interop tests (e.g. SHARD=2 SHARDS=6)
-	@tests=$$(go test -tags=interop -list '.*' ./interop/ | grep '^Test' | sort \
-		| awk -v n=$(SHARDS) -v i=$(SHARD) '(NR - 1) % n == i - 1' | paste -sd'|' -); \
+	@tests=$$(go test -tags=interop -list '.*' ./interop/ \
+		| go run ./internal/cmd/interopshard -shard $(SHARD) -shards $(SHARDS)); \
 	if [ -z "$$tests" ]; then echo "interop shard $(SHARD)/$(SHARDS): no tests"; exit 0; fi; \
 	echo "interop shard $(SHARD)/$(SHARDS): $$(echo "$$tests" | tr '|' '\n' | wc -l | tr -d ' ') tests"; \
 	go test -v -count=1 -tags=interop -timeout 45m -run "^($$tests)$$" ./interop/
@@ -131,10 +134,31 @@ coverage-merged-check: ## Fail when the total of PROFILE (a merged CI profile) i
 # what any test in the module exercises (conformance and chaos included).
 COVER_PKG_MIN := 90
 LIB_PKGS = $(shell go list ./... | grep -Ev '/(cmd|examples|tests|interop|chaos|conformance)(/|$$)|/internal/(testutil|cmd)(/|$$)')
+GATE_PKGS = $(shell go list ./... | grep -Ev '/(cmd|examples)(/|$$)')
+GATE_TEST = go test -count=1 -timeout=600s -covermode=atomic -coverpkg=$$(echo $(LIB_PKGS) | tr ' ' ',')
 coverage-pkg-check: ## Per-package coverage gate: every library package >= COVER_PKG_MIN% (generated code excluded)
 	@echo "Running coverage gate (min $(COVER_PKG_MIN)% per package)"
-	@go test -count=1 -timeout=600s -covermode=atomic -coverprofile=coverage-gate.out \
-		-coverpkg=$$(echo $(LIB_PKGS) | tr ' ' ',') $$(go list ./... | grep -Ev '/(cmd|examples)(/|$$)')
+	@$(GATE_TEST) -coverprofile=coverage-gate.out $(GATE_PKGS)
+	@go run ./internal/cmd/coverage-gate -profile coverage-gate.out -min $(COVER_PKG_MIN)
+
+# The same gate as CI runs it: the test packages in four shards on four
+# runners (coverage-pkg-profile SHARD=1..4), their profiles merged and gated
+# by coverage-pkg-merge. Shards 1 to 3 hold the slowest packages, shard 4
+# every other one, so each test package is in exactly one shard.
+MODULE := github.com/otfabric/go-opcua
+GATE_SHARD_1 := $(MODULE)/server
+GATE_SHARD_2 := $(MODULE)/uafx/fxserver
+GATE_SHARD_3 := $(MODULE)/uafx/fxcm $(MODULE)/uasc $(MODULE)
+coverage-pkg-profile: ## Coverage profile coverage-gate-SHARD.out of shard SHARD (1-4) of the per-package gate
+	@case "$(SHARD)" in \
+	1) pkgs="$(GATE_SHARD_1)" ;; 2) pkgs="$(GATE_SHARD_2)" ;; 3) pkgs="$(GATE_SHARD_3)" ;; \
+	4) pkgs=$$(printf '%s\n' $(GATE_PKGS) | grep -vxF $(foreach p,$(GATE_SHARD_1) $(GATE_SHARD_2) $(GATE_SHARD_3),-e $(p))) ;; \
+	*) echo "SHARD must be 1 to 4" >&2; exit 2 ;; esac; \
+	$(GATE_TEST) -coverprofile=coverage-gate-$(SHARD).out $$pkgs
+
+PROFILES ?= coverage-gate-*.out
+coverage-pkg-merge: ## Merge the shard profiles (PROFILES) and run the per-package gate on them
+	@{ echo "mode: atomic"; for f in $(PROFILES); do tail -n +2 "$$f"; done; } > coverage-gate.out
 	@go run ./internal/cmd/coverage-gate -profile coverage-gate.out -min $(COVER_PKG_MIN)
 
 cover: coverage ## Open coverage report in browser

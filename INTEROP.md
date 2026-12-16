@@ -154,8 +154,9 @@ make interop
 # Release verification: nothing the images advertise may be skipped
 OPCUA_INTEROP_REQUIRE_CAPABILITIES=1 make interop
 
-# One of N slices of the suite, as the CI workflow runs it (ten parallel jobs)
-make interop-shard SHARD=2 SHARDS=10
+# One of N slices of the suite, as the CI workflow runs it (sixteen parallel
+# jobs, balanced by interop/durations.txt)
+make interop-shard SHARD=2 SHARDS=16
 
 # CI — digest pinned (update interop.yml after each release)
 OPEN62541_IMAGE=ghcr.io/otfabric/opcua-interop-open62541@sha256:a12e81061ed3abf853b1b6cb7cb15993f53b0e02018cbcc05ad4aa69d40c1478 \

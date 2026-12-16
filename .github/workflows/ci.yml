@@ -168,10 +168,16 @@ jobs:
   # uafx/fxcm, uafx/fxserver and conformance/security packages, so this job
   # runs them with the same -coverpkg and uploads the profile to Codecov,
   # which merges the uploads of one commit (after_n_builds in codecov.yml).
-  # It does not wait for the ci job: only the merged gate below does.
+  # It does not wait for the ci job: only the merged gate below does. One job
+  # per package group, in parallel: in turn (-p 1) they took 9 minutes.
   coverage-server:
+    name: Coverage ${{ matrix.pkgs }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        pkgs: ["./server", "./uafx/fxcm", "./uafx/fxserver", ". ./conformance/security"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -187,23 +193,24 @@ jobs:
         # after C3.3 (74 s on 10 cores); its tests' own deadlines are
         # unchanged. It usually takes 3 to 6 minutes.
         timeout-minutes: 20
-        run: go test -count=1 -p 1 -timeout=10m -covermode=atomic -coverpkg="$COVERPKG" -coverprofile=server.out . ./server ./uafx/fxcm ./uafx/fxserver ./conformance/security
+        run: go test -count=1 -p 1 -timeout=10m -covermode=atomic -coverpkg="$COVERPKG" -coverprofile=server-${{ strategy.job-index }}.out ${{ matrix.pkgs }}
       - name: Keep the profile for the merged gate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-server
-          path: server.out
+          name: coverage-server-${{ strategy.job-index }}
+          path: server-${{ strategy.job-index }}.out
       - name: Upload to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
-          files: server.out
+          files: server-${{ strategy.job-index }}.out
           flags: unittests
           name: go-opcua
           fail_ci_if_error: false
 
-  # The profile of coverage-server merged into the shared job's (go tool
-  # cover adds up blocks seen in both), gated at the repository minimum.
+  # The profiles of coverage-server merged into the shared job's (go tool
+  # cover adds up blocks seen in more than one), gated at the repository
+  # minimum.
   coverage-merged:
     needs: [ci, coverage-server]
     runs-on: ubuntu-latest
@@ -213,10 +220,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26'
-      - name: Download the server coverage profile
+      - name: Download the server coverage profiles
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: coverage-server
+          pattern: coverage-server-*
+          path: server
+          merge-multiple: true
       - name: Download the shared coverage profile
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -226,7 +235,8 @@ jobs:
         # The minimum is COVERAGE_MIN in the Makefile (94 %, go-ci
         # coverage-min before the server split); never lower it.
         run: |
-          { cat shared/coverage.out; tail -n +2 server.out; } > merged.out
+          test "$(ls server/server-*.out | wc -l)" -eq 4
+          { cat shared/coverage.out; for f in server/server-*.out; do tail -n +2 "$f"; done; } > merged.out
           make coverage-merged-check PROFILE=merged.out
 
   # Every fuzz target for 10 s, in six shards (the shared job ran them in
@@ -273,16 +283,46 @@ jobs:
 
   # Every library package must reach 90% statement coverage on its own,
   # generated code excluded (make coverage-pkg-check, internal/cmd/coverage-gate).
-  coverage-gate:
+  # The tests run in four shards (make coverage-pkg-profile; in one job they
+  # took 10 minutes); coverage-gate merges their profiles and gates them.
+  coverage-gate-shard:
+    name: Coverage gate shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26'
-      - name: Per-package coverage gate
-        run: make coverage-pkg-check
+      - name: Coverage profile of the shard
+        run: make coverage-pkg-profile SHARD=${{ matrix.shard }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-gate-${{ matrix.shard }}
+          path: coverage-gate-${{ matrix.shard }}.out
+
+  coverage-gate:
+    needs: coverage-gate-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: coverage-gate-*
+          path: shards
+          merge-multiple: true
+      - name: Per-package coverage gate (merged shards)
+        run: |
+          test "$(ls shards/coverage-gate-*.out | wc -l)" -eq 4
+          make coverage-pkg-merge PROFILES="$(echo shards/coverage-gate-*.out)"
 
   # The example programs build, and their smoke tests pass: the shared workflow
   # leaves examples/ out of its test jobs. The quick start of the README is the

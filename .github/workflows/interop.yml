@@ -16,18 +16,23 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # The suite (~1300 tests against six peer stacks, mostly sequential docker
-  # containers) runs as ten parallel shards; `make interop-shard` deals the
-  # tests out round-robin by name. Run the whole suite locally with
-  # `make interop`.
+  # The suite (~1750 tests against six peer stacks, mostly sequential docker
+  # containers, about 97 minutes in all) runs as sixteen parallel shards;
+  # `make interop-shard` deals the tests out by their recorded durations
+  # (interop/durations.txt, internal/cmd/interopshard), so each shard takes
+  # about six minutes. Dealt round-robin by name, ten shards took from 7 to
+  # 14 minutes. Refresh the durations from the logs of a run when the
+  # shards drift apart:
+  #   go run ./internal/cmd/interopshard -record < shards.log > interop/durations.txt
+  # Run the whole suite locally with `make interop`.
   shard:
-    name: Interop shard ${{ matrix.shard }}/10
+    name: Interop shard ${{ matrix.shard }}/16
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     env:
       # opcua-interop release the suite and interop/coverage.json are written
       # against (interopVersion in interop/harness_test.go). Keep in step
@@ -92,7 +97,7 @@ jobs:
             docker pull --quiet "${image}" &
           done
           wait
-          make interop-shard SHARD=${{ matrix.shard }} SHARDS=10
+          make interop-shard SHARD=${{ matrix.shard }} SHARDS=16
 
       - name: Collect Docker diagnostics
         if: failure()
