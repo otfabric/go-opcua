@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
@@ -55,6 +56,10 @@ type Config struct {
 	// the background refresh.
 	OnError func(error)
 	// OnUpdate, if set, is called after every successful fetch.
+	//
+	// OnError and OnUpdate are called in order on a goroutine of the
+	// KeySource, not on its refresh: one that blocks holds back the later
+	// calls only, which are dropped when too many wait.
 	OnUpdate func(*Result)
 	// ReportTo, if set, is the runtime whose SecurityObserver is told about
 	// every GetSecurityKeys call of the KeySource
@@ -99,6 +104,8 @@ type KeySource struct {
 	stop    chan struct{}
 	done    chan struct{}
 	once    sync.Once
+	// obs calls OnUpdate and OnError, in order, off the refresh (§4.3).
+	obs *callback.Lane[func()]
 
 	mu          sync.Mutex
 	lastErr     error
@@ -146,7 +153,14 @@ func NewKeySource(ctx context.Context, cfg Config) (*KeySource, error) {
 		refresh: make(chan struct{}, 1),
 		stop:    make(chan struct{}),
 		done:    make(chan struct{}),
+		obs:     callback.NewLane(observerQueue, 0, func(f func()) { f() }),
 	}
+	started := false
+	defer func() {
+		if !started {
+			_ = s.obs.Close(context.Background())
+		}
+	}()
 	r, received, err := s.fetch(ctx)
 	if err != nil {
 		return nil, err
@@ -159,6 +173,7 @@ func NewKeySource(ctx context.Context, cfg Config) (*KeySource, error) {
 	if err := s.install(r, received); err != nil {
 		return nil, err
 	}
+	started = true
 	go s.run()
 	return s, nil
 }
@@ -229,13 +244,38 @@ func (s *KeySource) Refresh() {
 	}
 }
 
-// Close stops the background refresh and waits for it to end. The keys
-// held stay usable until they expire.
+// Close stops the background refresh and waits for it to end, for at most
+// the shutdown bound (10 s): a Dial of the application that ignores the
+// cancellation makes Close return ErrCloseTimeout, and the refresh ends
+// when Dial returns. The OnUpdate and OnError calls still queued are made
+// within the same bound. The keys held stay usable until they expire.
 func (s *KeySource) Close() error {
 	s.once.Do(func() { close(s.stop) })
-	<-s.done
+	done := waitDone(s.done, closeBound)
+	_ = s.obs.Close(context.Background())
+	if !done {
+		return ErrCloseTimeout
+	}
 	return nil
 }
+
+// Dropped returns the number of OnUpdate and OnError calls dropped because
+// too many waited for one that did not return.
+func (s *KeySource) Dropped() uint64 { return s.obs.Dropped() }
+
+// observerQueue is the number of OnUpdate and OnError calls a KeySource or
+// Puller holds.
+const observerQueue = 64
+
+// closeBound is how long Close waits for the goroutines of a KeySource or
+// Puller.
+var closeBound = callback.DefaultShutdownBound
+
+// ErrCloseTimeout is returned by Close when application code (a Dial, or
+// the DefaultSecurityKeyServices of a Puller) had not returned within the
+// shutdown bound after the cancellation. Its goroutine ends when it
+// returns; nothing waits for it.
+var ErrCloseTimeout = errors.New("pubsub/sks: application code did not return within the shutdown bound")
 
 // fetch gets the keys and returns when the response arrived: closing a
 // session dialed for the fetch comes after that and must not delay the
@@ -305,8 +345,8 @@ func (s *KeySource) install(r *Result, received time.Time) error {
 		return fmt.Errorf("pubsub/sks: %w", err)
 	}
 	s.fetched = received
-	if s.cfg.OnUpdate != nil {
-		protect(func() { s.cfg.OnUpdate(r) })
+	if f := s.cfg.OnUpdate; f != nil {
+		s.obs.Push(func() { f(r) }, 0)
 	}
 	return nil
 }
@@ -411,8 +451,8 @@ func (s *KeySource) refreshOnce() (closed bool) {
 	s.lastErr = err
 	s.mu.Unlock()
 	if err != nil {
-		if s.cfg.OnError != nil {
-			protect(func() { s.cfg.OnError(err) })
+		if f := s.cfg.OnError; f != nil {
+			s.obs.Push(func() { f(err) }, 0)
 		}
 		return false
 	}

@@ -3,12 +3,16 @@
 package security
 
 import (
+	"context"
 	"crypto/rand"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/otfabric/go-opcua/ua"
 )
 
 // TestKeyServiceCallsWithoutLock: the clock (WithClock) and the random
@@ -58,3 +62,36 @@ func TestKeyServiceCallsWithoutLock(t *testing.T) {
 type readerFunc func([]byte) (int, error)
 
 func (f readerFunc) Read(b []byte) (int, error) { return f(b) }
+
+// TestKeyPusherCloseBounded: a Dial that ignores the cancellation does not
+// hold Close beyond its bound, and an OnChange function that blocks holds
+// back no push and no change.
+func TestKeyPusherCloseBounded(t *testing.T) {
+	ks := NewKeyService()
+	release := make(chan struct{})
+	dialing := make(chan struct{}, 1)
+	p, err := NewKeyPusher(ks, KeyPusherConfig{Dial: func(context.Context, PushTarget) (PushSession, error) {
+		select {
+		case dialing <- struct{}{}:
+		default:
+		}
+		<-release
+		return nil, errors.New("late")
+	}})
+	require.NoError(t, err)
+	blocked := make(chan struct{})
+	cancel := p.OnChange(func(string) { <-blocked })
+	defer cancel()
+	require.NoError(t, ks.AddSecurityGroup(SecurityGroupConfig{SecurityGroupID: "g", SecurityPolicyURI: PolicyURIAes256CTR, KeyLifetime: time.Hour, MaxFutureKeyCount: 1, MaxPastKeyCount: 1}))
+	tgt := PushTarget{ApplicationURI: "urn:t", EndpointURL: "opc.tcp://h:4840", SecurityPolicyURI: ua.SecurityPolicyURIBasic256Sha256, RequestedKeyCount: 3, RetryInterval: time.Hour}
+	require.NoError(t, p.AddPushTarget(tgt)) // returns although OnChange blocks
+	_, err = p.ConnectSecurityGroup("urn:t", "g")
+	require.NoError(t, err)
+	<-dialing
+	defer close(release)
+	old := closeBound
+	closeBound = 50 * time.Millisecond
+	defer func() { closeBound = old }()
+	close(blocked)
+	require.ErrorIs(t, p.Close(), ErrCloseTimeout)
+}

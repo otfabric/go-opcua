@@ -40,6 +40,18 @@
     `Public` again.
   - uacp: a `ReverseListener` reads the address of its listener once, in
     `NewReverseListener`.
+  - pubsub/security: `KeyPusherConfig.OnError` and the `KeyPusher.OnChange`
+    functions are called in order on a goroutine of the KeyPusher, after
+    the change or push that reports them, not on the goroutine of the
+    target or the caller; calls that wait for one that blocks are dropped
+    when too many wait (`KeyPusher.Dropped`). `KeyPusher.Close` waits at
+    most 10 s for a Dial or PushSession that ignores the cancellation and
+    then returns `ErrCloseTimeout`.
+  - pubsub/sks: `Config.OnUpdate`, `Config.OnError` and
+    `PullerOptions.OnError` are called in order on a goroutine of the
+    KeySource or Puller, off the refresh (`KeySource.Dropped`).
+    `KeySource.Close` and `Puller.Close` wait at most 10 s for application
+    code that does not return and then return `ErrCloseTimeout`.
 
 ### Changed
 

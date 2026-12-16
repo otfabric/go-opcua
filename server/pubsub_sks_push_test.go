@@ -375,15 +375,25 @@ func TestSKSPush_GoAPI(t *testing.T) {
 	require.NoError(t, p.AddPushTarget(tgt))
 	require.Equal(t, uint16(9), prop(t, alice, a, "RequestedKeyCount"))
 
-	// What was added is removed before the Method returns.
+	// An OnChange function of the application runs on the lane of the
+	// KeyPusher, after the Method returned: what it removes is gone later.
 	cancelP := p.OnChange(func(uri string) {
 		if uri == "urn:z" {
 			_ = p.RemovePushTarget(uri)
 		}
 		_ = p.RemoveFolder("z")
 	})
-	require.Equal(t, ua.StatusBadInternalError, call(t, alice, pushRootID, addTargetID, targetArgs("urn:z")...).StatusCode)
-	require.Equal(t, ua.StatusBadInternalError, call(t, alice, pushRootID, addPushFolderID, "z").StatusCode)
+	require.Equal(t, ua.StatusOK, call(t, alice, pushRootID, addTargetID, targetArgs("urn:z")...).StatusCode)
+	require.Eventually(t, func() bool { _, ok := p.PushTarget("urn:z"); return !ok }, 10*time.Second, time.Millisecond)
+	require.Equal(t, ua.StatusOK, call(t, alice, pushRootID, addPushFolderID, "z").StatusCode)
+	require.Eventually(t, func() bool {
+		for _, f := range p.Folders() {
+			if len(f) == 1 && f[0] == "z" {
+				return false
+			}
+		}
+		return true
+	}, 10*time.Second, time.Millisecond)
 	cancelP()
 	cancelG := ks.OnChange(func(ev pubsubsec.GroupEvent) {
 		if ev.Added {

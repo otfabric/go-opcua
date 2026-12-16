@@ -450,10 +450,10 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 |---|---:|
 | Application execution points | 873 |
 | Under an internal lock (static or dispatch path) | 86 |
-| On an essential worker (static or dispatch path) | 266 |
+| On an essential worker (static or dispatch path) | 262 |
 | Violating R1 | 56 |
-| Violating R2 | 275 |
-| R1? (lock only on a function-value path, or reach possible; review) | 435 |
+| Violating R2 | 271 |
+| R1? (lock only on a function-value path, or reach possible; review) | 434 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
 | Category hand classified (kinds.go) | 873 |
@@ -462,9 +462,9 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
-| infeasible | 61 |
-| bounded | 390 |
-| open | 131 |
+| infeasible | 62 |
+| bounded | 399 |
+| open | 116 |
 | unreviewed | 0 |
 
 ### By category
@@ -474,8 +474,8 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | authorization | 114 | 0 | 24 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 394 | 46 | 136 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
-| notification | 47 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 36 | 0 | 13 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| notification | 48 | 0 | 13 | post-commit delivery outside every lock, ordered by commit sequence |
+| observational | 35 | 0 | 10 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 216 | 10 | 84 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
@@ -489,8 +489,8 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | move out of lock; isolated execution with deadline | 54 |
 | move out of lock; transport deadlines | 19 |
 | none (construction time) | 1 |
-| observational lane | 36 |
-| post-commit dispatch | 47 |
+| observational lane | 35 |
+| post-commit dispatch | 48 |
 | staged persistence | 65 |
 | transport deadlines | 197 |
 
@@ -501,8 +501,8 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | 2 | 21 | 0 | 2 |
 | 3 | 5 | 0 | 0 |
 | 4 | 316 | 17 | 57 |
-| 5 | 133 | 4 | 63 |
-| 6 | 85 | 1 | 13 |
+| 5 | 133 | 4 | 60 |
+| 6 | 85 | 1 | 12 |
 | 7 | 313 | 34 | 140 |
 
 <!-- END generated -->

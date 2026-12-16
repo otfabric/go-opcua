@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/pubsub"
 	"github.com/otfabric/go-opcua/ua"
@@ -171,7 +172,8 @@ func TestPullerGoexitClosesKeySource(t *testing.T) {
 	require.True(t, closed(src), "install")
 	require.Nil(t, rt.KeySource("sg"))
 
-	// Sync: the group "sg" conflicts, OnError is called after "gone" was dropped.
+	// Sync: the group "sg" conflicts; OnError, on the lane, ends its
+	// goroutine after "gone" was dropped, and the lane goes on.
 	other := pullEndpoint(s.url)
 	other.Server.ApplicationURI = "urn:other"
 	explicit := pubsub.Secure(pubsub.WriterGroup("explicit", 1, time.Hour), encrypt, "sg")
@@ -183,6 +185,7 @@ func TestPullerGoexitClosesKeySource(t *testing.T) {
 	src = newSource()
 	var reported atomic.Int32
 	p = &Puller{rt: rt2, sources: map[string]*KeySource{"gone": src}, pending: map[string]*pullFetch{}, conflicts: map[string]bool{},
+		obs: callback.NewLane(observerQueue, 0, func(f func()) { f() }),
 		opts: PullerOptions{
 			DefaultSecurityKeyServices: func() []*ua.EndpointDescription { return []*ua.EndpointDescription{other} },
 			OnError: func(string, error) {
@@ -191,7 +194,9 @@ func TestPullerGoexitClosesKeySource(t *testing.T) {
 			},
 		}}
 	goexit(p.Sync)
-	require.Equal(t, int32(1), reported.Load())
+	require.Eventually(t, func() bool { return reported.Load() == 1 }, 10*time.Second, time.Millisecond)
+	require.NoError(t, p.obs.Close(context.Background()))
+	require.Equal(t, uint64(1), p.obs.Stats().Exits)
 	require.True(t, closed(src), "Sync")
 	require.Empty(t, p.SecurityGroups())
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua"
+	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/keyservices"
 	"github.com/otfabric/go-opcua/internal/secobs"
 	"github.com/otfabric/go-opcua/pubsub"
@@ -47,7 +48,9 @@ type PullerOptions struct {
 	// failed on every SKS of a SecurityGroup (before the retry), with that of a
 	// SecurityGroup whose SecurityKeyServices name several SKSs (once) and,
 	// through Source.OnError when that is not set, with the errors of
-	// the background refreshes. It must not block.
+	// the background refreshes. It is called in order on a goroutine of the
+	// Puller; one call that blocks holds back the later ones only, which are
+	// dropped when too many wait.
 	OnError func(securityGroupID string, err error)
 }
 
@@ -85,6 +88,8 @@ type Puller struct {
 	stop chan struct{}
 	done chan struct{}
 	once sync.Once
+	// obs calls OnError off the loop and the fetches (§4.3).
+	obs *callback.Lane[func()]
 }
 
 // NewPuller starts a Puller on rt. It reads the configuration at once and
@@ -106,7 +111,7 @@ func NewPuller(rt *pubsub.PubSub, opts PullerOptions) (*Puller, error) {
 		opts.Source.MaxRetry = max(DefaultMaxRetry, opts.Source.MinRetry)
 	}
 	p := &Puller{rt: rt, opts: opts, sources: map[string]*KeySource{}, pending: map[string]*pullFetch{}, conflicts: map[string]bool{},
-		stop: make(chan struct{}), done: make(chan struct{})}
+		stop: make(chan struct{}), done: make(chan struct{}), obs: callback.NewLane(observerQueue, 0, func(f func()) { f() })}
 	p.Sync()
 	go p.run()
 	return p, nil
@@ -170,9 +175,10 @@ func (p *Puller) Sync() {
 		for _, ks := range drop {
 			_ = ks.Close()
 		}
-		if p.opts.OnError != nil {
+		if f := p.opts.OnError; f != nil {
 			for _, g := range refused {
-				protect(func() { p.opts.OnError(g, want[g].conflict) })
+				err := want[g].conflict
+				p.obs.Push(func() { f(g, err) }, 0)
 			}
 		}
 	}()
@@ -265,8 +271,9 @@ func (p *Puller) fetchLoop(ctx context.Context, g string, pg *pullGroup) {
 		if ctx.Err() != nil {
 			return
 		}
-		if p.opts.OnError != nil {
-			protect(func() { p.opts.OnError(g, errors.Join(errs...)) })
+		if f := p.opts.OnError; f != nil {
+			err := errors.Join(errs...)
+			p.obs.Push(func() { f(g, err) }, 0)
 		}
 		if pg.retry > 0 {
 			wait = pg.retry
@@ -326,11 +333,18 @@ func (p *Puller) SecurityGroups() []string {
 }
 
 // Close stops the Puller: the fetches in progress are cancelled, and the
-// KeySources it set are removed from the runtime and closed.
+// KeySources it set are removed from the runtime and closed. It waits for
+// all of it at most the shutdown bound (10 s): application code that does
+// not return (DefaultSecurityKeyServices, a Dial that ignores the
+// cancellation) makes it return ErrCloseTimeout, and its goroutine ends when
+// that code returns.
 func (p *Puller) Close() error {
+	var err error
 	p.once.Do(func() {
+		deadline := time.Now().Add(closeBound)
+		left := func() time.Duration { return max(time.Until(deadline), time.Nanosecond) }
 		close(p.stop)
-		<-p.done
+		late := !waitDone(p.done, left())
 		p.mu.Lock()
 		p.closed = true
 		for _, f := range p.pending {
@@ -343,12 +357,34 @@ func (p *Puller) Close() error {
 			p.rt.ReplaceKeySource(g, ks, nil)
 		}
 		p.mu.Unlock()
-		p.wg.Wait()
+		late = !callback.WaitBounded(&p.wg, left()) || late
+		var closing sync.WaitGroup
 		for _, ks := range sources {
-			_ = ks.Close()
+			closing.Add(1)
+			go func() {
+				defer closing.Done()
+				_ = ks.Close()
+			}()
+		}
+		late = !callback.WaitBounded(&closing, left()) || late
+		_ = p.obs.Close(context.Background())
+		if late {
+			err = ErrCloseTimeout
 		}
 	})
-	return nil
+	return err
+}
+
+// waitDone waits for done at most d and reports whether it was closed.
+func waitDone(done <-chan struct{}, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-done:
+		return true
+	case <-t.C:
+		return false
+	}
 }
 
 // pullGroup is what the Puller pulls the keys of a SecurityGroup with: the

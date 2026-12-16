@@ -11,6 +11,7 @@ import (
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/internal/methodargs"
+	"github.com/otfabric/go-opcua/internal/pushhook"
 	pubsubsec "github.com/otfabric/go-opcua/pubsub/security"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uamethod"
@@ -68,7 +69,7 @@ func (h *SecurityKeyService) enablePush(p *pubsubsec.KeyPusher) {
 	h.change(root, id.PublishSubscribeKeyPushTargetsAddPushTarget, h.addPushTarget)
 	h.change(root, id.PublishSubscribeKeyPushTargetsRemovePushTarget, h.removePushTarget)
 	h.addPushFolderMethods(root)
-	h.push.cancel = p.OnChange(h.pushChanged)
+	h.push.cancel = pushhook.OnChange(p, h.pushChanged) // native: the model follows at once
 	h.pushChanged("")
 }
 

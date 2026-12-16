@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/callback"
+	"github.com/otfabric/go-opcua/internal/pushhook"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -63,8 +65,9 @@ type KeyPusherConfig struct {
 	// OnError, if set, is called with the error of every failed push, and of
 	// Store when it could not forget a SecurityGroup that was removed;
 	// securityGroupID is "" when the target could not be reached. It is
-	// called from the goroutine of the target, must not block, and must not
-	// call Close.
+	// called on a goroutine of the KeyPusher, in order with the OnChange
+	// functions, after the push; a call that blocks holds back the later
+	// ones only, which are dropped when too many wait (KeyPusher.Dropped).
 	OnError func(applicationURI, securityGroupID string, err error)
 }
 
@@ -112,8 +115,25 @@ type KeyPusher struct {
 	targets   map[string]*pushTarget
 	folders   [][]string
 	listeners map[int]func(string)
-	nextL     int
+	// native are the listeners of the library (pushhook): called where the
+	// change is made, not on the lane.
+	native map[int]func(string)
+	nextL  int
+	// obs delivers OnError and the OnChange functions, in order, off the
+	// goroutines of the KeyPusher and its callers (§4.3).
+	obs *callback.Lane[pushEvent]
 }
+
+// pushEvent is a call of the observers: OnError when err is set, else the
+// OnChange functions.
+type pushEvent struct {
+	applicationURI  string
+	securityGroupID string
+	err             error
+}
+
+// pushObserverQueue is the number of observer calls a KeyPusher holds.
+const pushObserverQueue = 256
 
 type pushTarget struct {
 	cfg      PushTarget
@@ -156,7 +176,9 @@ func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error) {
 		gate:      make(chan struct{}, 1),
 		targets:   make(map[string]*pushTarget),
 		listeners: make(map[int]func(string)),
+		native:    make(map[int]func(string)),
 	}
+	p.obs = callback.NewLane(pushObserverQueue, 0, p.deliver)
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	p.gate <- struct{}{} // until restored
 	defer p.release()
@@ -190,8 +212,12 @@ func NewKeyPusher(ks *KeyService, cfg KeyPusherConfig) (*KeyPusher, error) {
 func (p *KeyPusher) KeyService() *KeyService { return p.ks }
 
 // Close stops the pushes: the sessions in progress are cancelled and the
-// goroutines of the targets have ended when it returns. The targets can
-// still be read.
+// goroutines of the targets have ended when it returns, unless a Dial or
+// PushSession of the application ignores the cancellation for longer than
+// the shutdown bound (10 s): then Close returns ErrCloseTimeout and that
+// goroutine ends when the application code returns. The OnError and
+// OnChange calls still queued are delivered, for at most the same bound.
+// The targets can still be read.
 func (p *KeyPusher) Close() error {
 	p.mu.Lock()
 	p.closed = true
@@ -200,8 +226,45 @@ func (p *KeyPusher) Close() error {
 		detach()
 	}
 	p.cancel()
-	p.wg.Wait()
+	// A Dial or PushSession of the application that ignores the
+	// cancellation keeps only the goroutine of its target.
+	if !callback.WaitBounded(&p.wg, closeBound) {
+		_ = p.obs.Close(context.Background())
+		return ErrCloseTimeout
+	}
+	_ = p.obs.Close(context.Background()) // at most callback.DefaultShutdownBound
 	return nil
+}
+
+// closeBound is how long Close waits for the goroutines of the targets.
+var closeBound = callback.DefaultShutdownBound
+
+// ErrCloseTimeout is returned by KeyPusher.Close when a Dial or PushSession
+// of the application had not returned after the cancellation within the
+// shutdown bound. Its goroutine ends when it returns; nothing waits for it.
+var ErrCloseTimeout = errors.New("pubsub/security: a push did not end within the shutdown bound")
+
+// Dropped returns the number of observer calls (OnError, OnChange) dropped
+// because too many waited for an observer that did not return.
+func (p *KeyPusher) Dropped() uint64 { return p.obs.Dropped() }
+
+// deliver calls the observers of ev, on the lane.
+func (p *KeyPusher) deliver(ev pushEvent) {
+	if ev.err != nil {
+		if p.cfg.OnError != nil {
+			p.cfg.OnError(ev.applicationURI, ev.securityGroupID, ev.err)
+		}
+		return
+	}
+	p.mu.Lock()
+	fns := make([]func(string), 0, len(p.listeners))
+	for _, fn := range p.listeners {
+		fns = append(fns, fn)
+	}
+	p.mu.Unlock()
+	for _, fn := range fns {
+		fn(ev.applicationURI)
+	}
 }
 
 // OnChange registers a function called after a push target or folder was
@@ -225,13 +288,30 @@ func (p *KeyPusher) OnChange(fn func(applicationURI string)) (cancel func()) {
 
 func (p *KeyPusher) notify(applicationURI string) {
 	p.mu.Lock()
-	fns := make([]func(string), 0, len(p.listeners))
-	for _, fn := range p.listeners {
+	fns := make([]func(string), 0, len(p.native))
+	for _, fn := range p.native {
 		fns = append(fns, fn)
 	}
 	p.mu.Unlock()
 	for _, fn := range fns {
 		fn(applicationURI)
+	}
+	p.obs.Push(pushEvent{applicationURI: applicationURI}, 0)
+}
+
+func init() {
+	pushhook.OnChange = func(pusher any, fn func(string)) func() {
+		p := pusher.(*KeyPusher)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		n := p.nextL
+		p.nextL++
+		p.native[n] = fn
+		return func() {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			delete(p.native, n)
+		}
 	}
 }
 
@@ -665,8 +745,8 @@ func (p *KeyPusher) hasGroup(securityGroupID string) bool {
 
 // storeRefused reports the error of the store, nil for none.
 func (p *KeyPusher) storeRefused(securityGroupID string, err error) {
-	if err != nil && p.cfg.OnError != nil {
-		p.cfg.OnError("", securityGroupID, err)
+	if err != nil {
+		p.obs.Push(pushEvent{securityGroupID: securityGroupID, err: err}, 0)
 	}
 }
 
@@ -851,8 +931,8 @@ func (p *KeyPusher) pushed(ctx context.Context, t *pushTarget, securityGroupID s
 		g.due = now.Add(max(wait, minPushInterval))
 	}
 	p.mu.Unlock()
-	if err != nil && p.cfg.OnError != nil {
-		p.cfg.OnError(t.cfg.ApplicationURI, securityGroupID, err)
+	if err != nil {
+		p.obs.Push(pushEvent{applicationURI: t.cfg.ApplicationURI, securityGroupID: securityGroupID, err: err}, 0)
 	}
 	p.notify(t.cfg.ApplicationURI)
 }

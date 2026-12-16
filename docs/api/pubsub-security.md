@@ -121,6 +121,12 @@ var (
 Errors of the policies.
 
 ```go
+var ErrCloseTimeout = errors.New("pubsub/security: a push did not end within the shutdown bound")
+```
+
+ErrCloseTimeout is returned by KeyPusher.Close when a Dial or PushSession of the application had not returned after the cancellation within the shutdown bound. Its goroutine ends when it returns; nothing waits for it.
+
+```go
 var ErrConfigurationChanged = fmt.Errorf("pubsub/security: the configuration changed after the update: %w", ua.StatusBadInvalidState)
 ```
 
@@ -357,6 +363,12 @@ type KeyPusher struct {
 
 	// withKS: a change of both domains has p.mu and ks.mu (lockGated).
 
+	// native are the listeners of the library (pushhook): called where the
+	// change is made, not on the lane.
+
+	// obs delivers OnError and the OnChange functions, in order, off the
+	// goroutines of the KeyPusher and its callers (§4.3).
+
 }
 ```
 
@@ -404,7 +416,7 @@ CheckPushTarget returns the error AddPushTarget has for t, whatever push targets
 func (p *KeyPusher) Close() error
 ```
 
-Close stops the pushes: the sessions in progress are cancelled and the goroutines of the targets have ended when it returns. The targets can still be read.
+Close stops the pushes: the sessions in progress are cancelled and the goroutines of the targets have ended when it returns, unless a Dial or PushSession of the application ignores the cancellation for longer than the shutdown bound (10 s): then Close returns ErrCloseTimeout and that goroutine ends when the application code returns. The OnError and OnChange calls still queued are delivered, for at most the same bound. The targets can still be read.
 
 #### func (KeyPusher) ConnectSecurityGroup
 
@@ -421,6 +433,14 @@ func (p *KeyPusher) DisconnectSecurityGroup(applicationURI, securityGroupID stri
 ```
 
 DisconnectSecurityGroup disconnects a SecurityGroup from a push target: no push of its keys to the target is started any more (Part 14 §8.6.4). A SecurityGroup that is not connected is no error; an unknown target is Bad\_NotFound.
+
+#### func (KeyPusher) Dropped
+
+```go
+func (p *KeyPusher) Dropped() uint64
+```
+
+Dropped returns the number of observer calls (OnError, OnChange) dropped because too many waited for an observer that did not return.
 
 #### func (KeyPusher) Folders
 
@@ -514,8 +534,9 @@ type KeyPusherConfig struct {
 	// OnError, if set, is called with the error of every failed push, and of
 	// Store when it could not forget a SecurityGroup that was removed;
 	// securityGroupID is "" when the target could not be reached. It is
-	// called from the goroutine of the target, must not block, and must not
-	// call Close.
+	// called on a goroutine of the KeyPusher, in order with the OnChange
+	// functions, after the push; a call that blocks holds back the later
+	// ones only, which are dropped when too many wait (KeyPusher.Dropped).
 	OnError func(applicationURI, securityGroupID string, err error)
 }
 ```

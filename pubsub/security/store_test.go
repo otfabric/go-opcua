@@ -337,6 +337,7 @@ func TestKeyPusher_Store(t *testing.T) {
 	// The store keeps a SecurityGroup that is removed, and the next change
 	// forgets it.
 	require.NoError(t, ks.RemoveSecurityGroup("a"))
+	require.Eventually(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(failed) == 1 }, 10*time.Second, time.Millisecond, "OnError, on the lane")
 	mu.Lock()
 	require.Len(t, failed, 1)
 	require.ErrorIs(t, failed[0], errStore)
