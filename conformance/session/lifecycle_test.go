@@ -875,6 +875,24 @@ func (m *metricsRecorder) OnTimeout(svc string, d time.Duration) {
 	m.mu.Unlock()
 }
 
+// settled returns the snapshot once the server has delivered every call of
+// the ServerMetrics for the requests c has been answered: they are made in
+// order on a lane of the server, and queued before the response is sent,
+// so once the call for a later RegisterNodes of c is made, so are they.
+func (m *metricsRecorder) settled(t *testing.T, c *opcua.Client, svc string) (req, resp, errs, timeouts int) {
+	t.Helper()
+	const sentinel = "RegisterNodes"
+	seen := func() int {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.responses[sentinel] + len(m.errs[sentinel])
+	}
+	n := seen()
+	_, _ = c.RegisterNodes(context.Background(), &ua.RegisterNodesRequest{NodesToRegister: []*ua.NodeID{ua.NewNumericNodeID(0, id.RootFolder)}})
+	require.Eventually(t, func() bool { return seen() > n }, 30*time.Second, time.Millisecond, "the ServerMetrics are called")
+	return m.snapshot(svc)
+}
+
 func (m *metricsRecorder) snapshot(svc string) (req, resp, errs, timeouts int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -910,7 +928,7 @@ func TestMetrics_ClientAndServerHooks(t *testing.T) {
 
 	t.Run("Success", func(t *testing.T) {
 		req0, resp0, _, _ := cm.snapshot("Read")
-		sreq0, sresp0, _, _ := sm.snapshot("Read")
+		sreq0, sresp0, _, _ := sm.settled(t, c, "Read")
 		for i := 0; i < 3; i++ {
 			_, err := c.ReadValue(ctx, f.Int32)
 			require.NoError(t, err)
@@ -921,7 +939,7 @@ func TestMetrics_ClientAndServerHooks(t *testing.T) {
 		require.Zero(t, errs)
 		require.Zero(t, timeouts)
 
-		sreq, sresp, serrs, _ := sm.snapshot("Read")
+		sreq, sresp, serrs, _ := sm.settled(t, c, "Read")
 		require.Equal(t, 3, sreq-sreq0)
 		require.Equal(t, 3, sresp-sresp0)
 		require.Zero(t, serrs)
@@ -938,15 +956,15 @@ func TestMetrics_ClientAndServerHooks(t *testing.T) {
 			req, resp, _, _ := cm.snapshot(svc)
 			require.Equal(t, 1, req, "client %s requests", svc)
 			require.Equal(t, 1, resp, "client %s responses", svc)
-			sreq, sresp, _, _ := sm.snapshot(svc)
+			sreq, sresp, _, _ := sm.settled(t, c, svc)
 			require.Equal(t, 1, sreq, "server %s requests", svc)
 			require.Equal(t, 1, sresp, "server %s responses", svc)
 		}
 		// Session establishment is visible on the server side.
-		sreq, sresp, _, _ := sm.snapshot("CreateSession")
+		sreq, sresp, _, _ := sm.settled(t, c, "CreateSession")
 		require.Equal(t, 1, sreq)
 		require.Equal(t, 1, sresp)
-		sreq, sresp, _, _ = sm.snapshot("ActivateSession")
+		sreq, sresp, _, _ = sm.settled(t, c, "ActivateSession")
 		require.Equal(t, 1, sreq)
 		require.Equal(t, 1, sresp)
 	})
@@ -962,7 +980,7 @@ func TestMetrics_ClientAndServerHooks(t *testing.T) {
 		require.Zero(t, timeouts)
 		require.ErrorIs(t, cm.errs["QueryNext"][0], ua.StatusBadContinuationPointInvalid)
 
-		sreq, sresp, serrs, _ := sm.snapshot("QueryNext")
+		sreq, sresp, serrs, _ := sm.settled(t, c, "QueryNext")
 		require.Equal(t, 1, sreq)
 		require.Zero(t, sresp)
 		require.Equal(t, 1, serrs)
@@ -1006,14 +1024,14 @@ func TestClient_RetryPolicy(t *testing.T) {
 	t.Run("RetriesFailingRequest", func(t *testing.T) {
 		policy := &countingRetry{max: 3}
 		c := newClient(t, url, opcua.WithRetryPolicy(policy))
-		before, _, _, _ := sm.snapshot("QueryNext")
+		before, _, _, _ := sm.settled(t, c, "QueryNext")
 
 		_, err := c.QueryNext(ctx, &ua.QueryNextRequest{ContinuationPoint: []byte("nope")})
 		require.ErrorIs(t, err, ua.StatusBadContinuationPointInvalid)
 
 		// 1 initial attempt + 3 retries reached the server; the policy was
 		// consulted after each failure, the last time answering "stop".
-		after, _, _, _ := sm.snapshot("QueryNext")
+		after, _, _, _ := sm.settled(t, c, "QueryNext")
 		require.Equal(t, 4, after-before)
 		require.Equal(t, int32(4), policy.attempts.Load())
 		for _, e := range policy.errs {
@@ -1032,19 +1050,19 @@ func TestClient_RetryPolicy(t *testing.T) {
 
 	t.Run("NoRetry", func(t *testing.T) {
 		c := newClient(t, url, opcua.WithRetryPolicy(opcua.NoRetry()))
-		before, _, _, _ := sm.snapshot("QueryNext")
+		before, _, _, _ := sm.settled(t, c, "QueryNext")
 		_, err := c.QueryNext(ctx, &ua.QueryNextRequest{ContinuationPoint: []byte("nope")})
 		require.ErrorIs(t, err, ua.StatusBadContinuationPointInvalid)
-		after, _, _, _ := sm.snapshot("QueryNext")
+		after, _, _, _ := sm.settled(t, c, "QueryNext")
 		require.Equal(t, 1, after-before)
 	})
 
 	t.Run("ExponentialBackoff", func(t *testing.T) {
 		c := newClient(t, url, opcua.WithRetryPolicy(opcua.ExponentialBackoff(time.Millisecond, 4*time.Millisecond, 2)))
-		before, _, _, _ := sm.snapshot("QueryNext")
+		before, _, _, _ := sm.settled(t, c, "QueryNext")
 		_, err := c.QueryNext(ctx, &ua.QueryNextRequest{ContinuationPoint: []byte("nope")})
 		require.ErrorIs(t, err, ua.StatusBadContinuationPointInvalid)
-		after, _, _, _ := sm.snapshot("QueryNext")
+		after, _, _, _ := sm.settled(t, c, "QueryNext")
 		require.Equal(t, 3, after-before, "initial attempt plus MaxAttempts retries")
 	})
 

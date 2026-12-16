@@ -239,7 +239,7 @@ func TestAuditSink_ActivatedSessionTimeout(t *testing.T) {
 			first := leave(21)
 			require.Eventually(t, func() bool { return x.guard.hasEnded(first) }, 30*time.Second, time.Millisecond, "the SessionEndGuard is told")
 			require.Eventually(t, func() bool { return x.obs.closed.Load() == 1 }, 30*time.Second, time.Millisecond, "the SessionObserver is told")
-			require.Zero(t, x.guard.locks(), "the lock is released")
+			require.Eventually(t, func() bool { return x.guard.locks() == 0 }, 30*time.Second, time.Millisecond, "the lock is released")
 			// The subscription outlives the session until its lifetime ends,
 			// to be transferred (TransferSubscriptions): CloseSession deletes
 			// it (TestAuditSink_CloseSession).
@@ -282,7 +282,8 @@ func TestAuditSink_CloseSession(t *testing.T) {
 			x.sink.arm(id.AuditSessionEventType, how)
 			require.NoError(t, c.Close(ctx), "CloseSession with DeleteSubscriptions")
 			require.Eventually(t, func() bool { return x.sink.failed.Load() == 1 }, 30*time.Second, time.Millisecond, "the provider is called off the request")
-			require.Zero(t, x.guard.locks(), "the lock is released")
+			// The SessionEndGuards are called on their lane, after the end.
+			require.Eventually(t, func() bool { return x.guard.locks() == 0 }, 30*time.Second, time.Millisecond, "the lock is released")
 			// The SessionObserver is called on its own goroutine, after the
 			// event.
 			require.Eventually(t, func() bool { return x.obs.closed.Load() == 1 }, 30*time.Second, time.Millisecond, "the SessionObserver is told")
@@ -295,7 +296,7 @@ func TestAuditSink_CloseSession(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 1, x.guard.locks())
 			require.NoError(t, c2.Close(ctx))
-			require.Zero(t, x.guard.locks())
+			require.Eventually(t, func() bool { return x.guard.locks() == 0 }, 30*time.Second, time.Millisecond)
 		})
 	}
 }

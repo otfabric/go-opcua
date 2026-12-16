@@ -523,12 +523,11 @@ func (inv *Inventory) lockPath(lp LockPath) string {
 	return id
 }
 
-// goRelease returns the Go release of the toolchain, go1.N.
+// goRelease returns the Go release of the toolchain, go1.N.P: the
+// analysis includes the standard library, whose call graph changes between
+// patch releases too.
 func goRelease() string {
-	v := runtime.Version()
-	if parts := strings.SplitN(v, ".", 3); len(parts) >= 2 {
-		return parts[0] + "." + parts[1]
-	}
+	v, _, _ := strings.Cut(runtime.Version(), " ")
 	return v
 }
 

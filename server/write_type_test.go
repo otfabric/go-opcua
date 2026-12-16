@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
@@ -294,7 +295,12 @@ func TestWrite_OtherTypeSemanticChange(t *testing.T) {
 	s.srv.MonitoredItemService.Mu.Unlock()
 	require.Equal(t, ua.StatusOK, s.write(n, "x"))
 	require.Equal(t, "x", n.Value().Value.Value())
-	require.True(t, item.semanticsPending)
+	// The change is announced after the Write, off its lock.
+	require.Eventually(t, func() bool {
+		s.srv.MonitoredItemService.Mu.Lock()
+		defer s.srv.MonitoredItemService.Mu.Unlock()
+		return item.semanticsPending
+	}, 30*time.Second, time.Millisecond)
 }
 
 // TestWrite_TrimmedString: "When a TrimmedString is specified as a Method

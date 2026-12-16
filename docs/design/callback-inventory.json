@@ -6,7 +6,7 @@
     "GOARCH=amd64",
     "CGO_ENABLED=0"
   ],
-  "go_version": "go1.27",
+  "go_version": "go1.27.5",
   "method": [
     "Sites: every call site in library code (module packages except cmd, examples, tests, interop, chaos, conformance, internal/cmd, internal/testutil) whose callees, in a call graph built by variable type analysis (golang.org/x/tools/go/callgraph/vta), include code of a synthetic application. The synthetic application implements every interface and supplies a function at every position the exported API accepts from an application (parameters, exported fields of reachable structs, exported package variables, results of application code); each application type also implements every interface the library asserts a value to (optional extension interfaces).",
     "External code: an application call made inside the standard library (a slog.Handler under (*slog.Logger).Info, a tls.Config callback under (*tls.Conn).Write) is attributed to the library call that enters the standard library (via_external). fmt, errors, reflect, sort, encoding/json and similar any-typed packages are not followed (see opaqueExternal).",
