@@ -9,11 +9,11 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | | Sites |
 |---|---:|
 | Application execution points | 877 |
-| Under an internal lock (static or dispatch path) | 86 |
-| On an essential worker (static or dispatch path) | 246 |
-| Violating R1 | 56 |
-| Violating R2 | 250 |
-| R1? (lock only on a function-value path, or reach possible; review) | 435 |
+| Under an internal lock (static or dispatch path) | 85 |
+| On an essential worker (static or dispatch path) | 245 |
+| Violating R1 | 55 |
+| Violating R2 | 249 |
+| R1? (lock only on a function-value path, or reach possible; review) | 436 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
 | Category hand classified (kinds.go) | 877 |
@@ -22,9 +22,9 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
-| infeasible | 60 |
-| bounded | 456 |
-| open | 58 |
+| infeasible | 63 |
+| bounded | 457 |
+| open | 54 |
 | unreviewed | 0 |
 
 ## By category
@@ -33,7 +33,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|---|
 | authorization | 115 | 0 | 11 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 402 | 46 | 133 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 402 | 45 | 132 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 41 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -44,9 +44,9 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 106 |
-| isolated execution with deadline | 348 |
+| isolated execution with deadline | 349 |
 | move out of lock; isolated decision + revalidation | 9 |
-| move out of lock; isolated execution with deadline | 54 |
+| move out of lock; isolated execution with deadline | 53 |
 | move out of lock; transport deadlines | 19 |
 | none (construction time) | 1 |
 | observational lane | 36 |
@@ -60,7 +60,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|
 | 2 | 21 | 0 | 0 |
 | 3 | 5 | 0 | 0 |
-| 4 | 311 | 17 | 39 |
+| 4 | 311 | 16 | 38 |
 | 5 | 139 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
 | 7 | 318 | 34 | 140 |
@@ -73,7 +73,7 @@ Static or dispatch paths only.
 |---|---:|---|
 | `uasc.SecureChannel.openingMu` | 29 | authorization, data provider, transport |
 | `uasc.channelInstance.Mutex` | 29 | authorization, data provider, transport |
-| `server.Server.serviceMu` | 24 | authorization, data provider, transport |
+| `server.Server.serviceMu` | 23 | authorization, data provider, transport |
 | `uafx/fxserver.ConnectionManager.amu` | 20 | authorization, data provider |
 | `server.Condition.emitMu` | 17 | authorization, data provider |
 | `server.groupState.evalMu` | 17 | authorization, data provider |
@@ -131,7 +131,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | Lock | Taken at | R1 sites | Workstreams |
 |---|---|---:|---|
 | `uasc.SecureChannel.openingMu` | uasc/secure_channel.go:1115 locked in (*uasc.SecureChannel).open | 21 | 7 |
-| `server.Server.serviceMu` | server/service_handlers.go:236 locked in (*server.Server).serveLocked | 19 | 4 7 |
+| `server.Server.serviceMu` | server/service_handlers.go:270 locked in (*server.Server).serveLocked | 18 | 4 7 |
 | `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1906 locked in (*uasc.SecureChannel).SendMsgWithContext | 18 | 7 |
 | `uafx/fxserver.ConnectionManager.amu` | uafx/fxserver/cm.go:690 locked in (*uafx/fxserver.ConnectionManager).drain | 16 | 4 7 |
 | `internal/appcert.mu` | internal/appcert/appcert.go:76 locked in internal/appcert.Load | 11 | 7 |
@@ -593,7 +593,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 
 By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = not released by defer). Workers: essential workers that reach the site (static or dispatch path).
 
-### Workstream 4 (39 sites)
+### Workstream 4 (38 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -626,7 +626,6 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/server.go:1068 | `(*server.Server).addNamespace` | `server.NameSpace.SetID` | data provider | R1 R2 | `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.serverDiagnostics.mu` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/server.go:1090 | `(*server.Server).addNamespace` | `server.NameSpace.ID` | data provider | R1 R2 | `server.Server.serviceMu` s, `server.pubsubState.mu` s, `server.serverDiagnostics.mu` s | UAFX connection monitor; server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/server.go:1904 | `(*server.Server).Node` | `server.NameSpace.Node` | data provider | R1 R2 | `pubsub.PubSub.mu` d*, `pubsub/uadp.rawTypes.mu` d, `server.Condition.emitMu` s, `server.MapNamespace.Mu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.serviceMu` s, `server.Subscription.evMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.namespaceMeta.mu` s, `server.pubsubState.mu` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); SKS key source loop; +13 |
-| server/service_handlers.go:299 | `(*server.Server).serveLocked` | `(*server.Server).RegisterHandler param 1` | data provider | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/session_roles.go:181 | `(*server.Server).rolesFor` | `server.WithRoleMapper param 0` | authorization | R2 |  | server session reaper |
 | server/typetree.go:187 | `(*server.subtypeWalk).add` | `server.NameSpace.Node` | data provider | R1 R2 | `server.Condition.emitMu` s, `server.MapNamespace.Mu` s, `server.SecurityKeyService.mu` s, `server.Server.histSetMu` s, `server.Server.serviceMu` s, `server.Subscription.evMu` s, `server.certAlarms.evalMu` s, `server.groupState.evalMu` s, `server.pubsubState.mu` s, `server.serverDiagnostics.mu` s, `uafx/fxserver.ConnectionManager.amu` s, `uafx/fxserver.ConnectionManager.mu` s, `uafx/fxserver.Connections.health` s, `uafx/fxserver.Connections.mu` s, `uafx/fxserver.persistence.mu` s* | UAFX connection monitor; server certificate expiry alarms; server request dispatcher (handles requests inline with WithParallelSessions(false)); +3 |
 | server/value_writer.go:269 | `(*server.Server).callValueWriter` | `(*server.Node).SetValueWriter param 0` | data provider | R1? R2 |  | a counted ValueWriter (Server.Close waits for it without a bound) |

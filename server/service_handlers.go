@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"reflect"
 	mrand "math/rand"
 	"runtime/debug"
 	"time"
@@ -122,12 +123,45 @@ func (s *Server) initHandlers() {
 // none. After Start the server keeps its handlers for as long as it exists,
 // started again included, and RegisterHandler logs a warning and changes
 // nothing: the requests are served concurrently with it.
+//
+// h runs on the goroutine of the request without the lock of the request
+// order, as the services of the server do: the requests of other sessions
+// are served while it runs. The Response it returns must be one of package
+// ua, which the server encodes; another fails the request with
+// Bad_InternalError.
 func (s *Server) RegisterHandler(typeID uint16, h Handler) {
 	if !s.unstarted.Load() {
 		s.cfg.logger.Warn("server: RegisterHandler after Start changes nothing: register handlers before Start", "type_id", typeID)
 		return
 	}
-	s.handlers[typeID] = h
+	s.handlers[typeID] = s.applicationHandler(h)
+}
+
+// applicationHandler runs h, a Handler of the application, without the lock
+// of the request (outside) and accepts only a Response of package ua: the
+// server reads its header later, under the lock.
+func (s *Server) applicationHandler(h Handler) Handler {
+	return func(ctx context.Context, sc *uasc.SecureChannel, req ua.Request, reqID uint32) (resp ua.Response, err error) {
+		outside(ctx, func(ctx context.Context) { resp, err = h(ctx, sc, req, reqID) })
+		if resp != nil && !libraryResponse(resp) {
+			s.cfg.logger.Error("server: a Handler returned a Response that is not of package ua", "type", fmt.Sprintf("%T", resp))
+			return nil, ua.StatusBadInternalError
+		}
+		return resp, err
+	}
+}
+
+// uaPackage is the import path of package ua.
+var uaPackage = reflect.TypeFor[ua.ReadResponse]().PkgPath()
+
+// libraryResponse reports whether r is of a type of package ua, whose
+// methods are the library's.
+func libraryResponse(r ua.Response) bool {
+	t := reflect.TypeOf(r)
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t.PkgPath() == uaPackage
 }
 
 // builtin registers h, a handler of the server, for typeID unless the
