@@ -76,7 +76,7 @@ func (g *GDS) target(ctx context.Context, c *caller, m *uamethod.Method, groupID
 
 // pruneRequestsLocked drops the requests older than RequestLifetime.
 func (g *GDS) pruneRequestsLocked(ctx context.Context) {
-	limit := g.now().Add(-g.cfg.RequestLifetime)
+	limit := g.at.Add(-g.cfg.RequestLifetime)
 	for id, r := range g.reqs {
 		if g.issuing[id] || !r.Created.Before(limit) {
 			continue
@@ -121,7 +121,7 @@ func (g *GDS) addRequestLocked(ctx context.Context, c *caller, app *Application,
 	}
 	req.ID = uuid.NewString()
 	req.ApplicationID = app.ID
-	req.Created = g.now()
+	req.Created = g.at
 	req.ApplicationURI = app.Record.ApplicationURI
 	req.ApplicationName = firstName(app.Record)
 	req.ClientCertificateHash = certBinding(c.cert)
@@ -163,7 +163,7 @@ func (g *GDS) authorizedLocked(app *Application, req *Request) bool {
 	if err != nil {
 		return false
 	}
-	now := g.now()
+	now := g.at
 	for _, ic := range g.validIssuedLocked(app, g.groupByKey(req.CertificateGroup)) {
 		if !ic.Approval.authorizes() || ic.CertificateType != req.CertificateType {
 			continue
@@ -400,7 +400,7 @@ func (g *GDS) finishRequest(ctx context.Context, c *caller, args []*ua.Variant) 
 	locked := false
 	defer func() {
 		if !locked {
-			g.mu.Lock()
+			g.mu.Lock() // no clock: this ends the issuing, also after a failure
 			defer g.mu.Unlock()
 		} else {
 			defer g.unlockChange()
@@ -613,7 +613,7 @@ func (g *GDS) revokeLocked(ctx context.Context, ics ...*IssuedCertificate) ua.St
 		c := g.cas[name]
 		add := make([]*RevokedCertificate, len(certs))
 		for i, cert := range certs {
-			add[i] = &RevokedCertificate{SerialNumber: cert.SerialNumber.Bytes(), RevokedAt: g.now().UTC(), NotAfter: cert.NotAfter}
+			add[i] = &RevokedCertificate{SerialNumber: cert.SerialNumber.Bytes(), RevokedAt: g.at.UTC(), NotAfter: cert.NotAfter}
 		}
 		if err := g.newCRLLocked(ctx, c, false, add...); err != nil {
 			g.log.Warn("gds: a new CRL failed", "issuer", name, "error", err)
@@ -627,7 +627,7 @@ func (g *GDS) revokeLocked(ctx context.Context, ics ...*IssuedCertificate) ua.St
 // unexpiredLocked returns the certificates issued to an application that have
 // not expired.
 func (g *GDS) unexpiredLocked(app *Application) []*IssuedCertificate {
-	now := g.now()
+	now := g.at
 	out := make([]*IssuedCertificate, 0, len(app.Certificates))
 	for _, ic := range app.Certificates {
 		if cert, err := uapolicy.ParseCertificate(ic.Certificate); err == nil && now.After(cert.NotAfter) {
@@ -691,7 +691,7 @@ func (g *GDS) getCertificateGroups(ctx context.Context, c *caller, args []*ua.Va
 	if sc := methodargs.Unpack(ctx, gdsmethod.CertificateDirectoryTypeGetCertificateGroups, args, &in); sc != ua.StatusOK {
 		return nil, sc
 	}
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
 	if sc != ua.StatusOK {
@@ -733,7 +733,7 @@ func (g *GDS) getCertificates(ctx context.Context, c *caller, args []*ua.Variant
 	if sc := methodargs.Unpack(ctx, gdsmethod.CertificateDirectoryTypeGetCertificates, args, &in); sc != ua.StatusOK {
 		return nil, sc
 	}
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
 	if sc != ua.StatusOK {
@@ -750,7 +750,7 @@ func (g *GDS) getCertificates(ctx context.Context, c *caller, args []*ua.Variant
 		groups = []*group{gr}
 	}
 	out := gdsmethod.CertificateDirectoryTypeGetCertificatesOutput{CertificateTypeIDs: []*ua.NodeID{}, Certificates: [][]byte{}}
-	now := g.now()
+	now := g.at
 	for _, gr := range groups {
 		for _, ic := range g.validIssuedLocked(app, gr) {
 			if cert, err := uapolicy.ParseCertificate(ic.Certificate); err != nil || now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
@@ -770,7 +770,7 @@ func (g *GDS) getTrustList(ctx context.Context, c *caller, args []*ua.Variant) (
 	if sc := methodargs.Unpack(ctx, gdsmethod.CertificateDirectoryTypeGetTrustList, args, &in); sc != ua.StatusOK {
 		return nil, sc
 	}
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	if _, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c)); sc != ua.StatusOK {
 		return nil, sc
@@ -793,7 +793,7 @@ func (g *GDS) getCertificateStatus(ctx context.Context, c *caller, args []*ua.Va
 		return nil, sc
 	}
 	typ := in.CertificateTypeID
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), g.isCAAdmin(c))
 	if sc != ua.StatusOK {
@@ -812,7 +812,7 @@ func (g *GDS) getCertificateStatus(ctx context.Context, c *caller, args []*ua.Va
 		types = []uint32{ct.id}
 	}
 	valid := g.validIssuedLocked(app, gr)
-	now := g.now()
+	now := g.at
 	update := false
 	for _, t := range types {
 		fresh := false
@@ -854,7 +854,7 @@ func (g *GDS) checkRevocationStatus(ctx context.Context, c *caller, args []*ua.V
 	if err != nil {
 		return out(ua.StatusBadCertificateInvalid, time.Time{}), ua.StatusOK
 	}
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	g.refreshCRLsLocked(ctx)
 	for _, name := range g.caNamesLocked() {
@@ -866,7 +866,7 @@ func (g *GDS) checkRevocationStatus(ctx context.Context, c *caller, args []*ua.V
 		if ca.crl != nil {
 			next = ca.crl.NextUpdate.UTC()
 		}
-		switch now := g.now(); {
+		switch now := g.at; {
 		case ca.isRevoked(cert):
 			return out(ua.StatusBadCertificateRevoked, next), ua.StatusOK
 		case now.Before(cert.NotBefore) || now.After(cert.NotAfter):
@@ -909,7 +909,7 @@ type PendingRequest struct {
 
 // Requests returns the open certificate requests, oldest first.
 func (g *GDS) Requests() []*PendingRequest {
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	out := make([]*PendingRequest, 0, len(g.reqs))
 	for _, r := range g.reqs {

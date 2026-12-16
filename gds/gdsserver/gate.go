@@ -45,7 +45,16 @@ func (g *GDS) lockChange(ctx context.Context) ua.StatusCode {
 		})
 	}
 	if sc == ua.StatusOK {
-		g.mu.Lock()
+		// The clock of the application fails (panics, ends the goroutine)
+		// before mu is taken: the gate is given back.
+		taken := false
+		defer func() {
+			if !taken {
+				<-g.gate
+			}
+		}()
+		g.lock()
+		taken = true
 	}
 	return sc
 }
@@ -73,8 +82,12 @@ func (g *GDS) tryGateLocked() bool {
 // without it. The caller holds mu and the gate; mu is held again when it
 // returns, also when write panics.
 func (g *GDS) unlocked(ctx context.Context, write func(ctx context.Context) error) error {
+	at := g.at
 	g.mu.Unlock()
-	defer g.mu.Lock()
+	defer func() {
+		g.mu.Lock()
+		g.at = at
+	}()
 	var err error
 	modulemethod.Outside(ctx, func(ctx context.Context) { err = write(ctx) })
 	return err
@@ -85,4 +98,11 @@ func (g *GDS) unlocked(ctx context.Context, write func(ctx context.Context) erro
 func (g *GDS) completed(r *Request) bool {
 	app := g.apps[r.ApplicationID]
 	return app != nil && slices.ContainsFunc(app.Certificates, func(c *IssuedCertificate) bool { return c.RequestID == r.ID })
+}
+
+// lock takes mu for an operation at the time of the clock, read before.
+func (g *GDS) lock() {
+	at := g.now()
+	g.mu.Lock()
+	g.at = at
 }

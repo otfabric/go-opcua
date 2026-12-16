@@ -75,7 +75,7 @@ var lastTime = time.Unix(0, math.MaxInt64)
 // created with it started after the tombstone). A change computes them once:
 // the store and the KeyService hold the same.
 func (ks *KeyService) removedAfter(groups map[string]*sksGroup) map[string]tombstone {
-	now := ks.now()
+	now := ks.clockAt()
 	out := make(map[string]tombstone)
 	for id, t := range ks.removed {
 		if _, ok := groups[id]; !ok && now.Before(t.until) {
@@ -98,7 +98,7 @@ func (ks *KeyService) removedAfter(groups map[string]*sksGroup) map[string]tombs
 // and its tombstone has not expired.
 func (ks *KeyService) tombstonedLocked(id string) bool {
 	t, ok := ks.removed[id]
-	return ok && ks.now().Before(t.until)
+	return ok && ks.clockAt().Before(t.until)
 }
 
 // admitRemovalsLocked refuses the removal of n SecurityGroups when it would
@@ -254,7 +254,7 @@ func OpenKeyService(ctx context.Context, st SecurityGroupStore, opts ...Option) 
 			return nil, fmt.Errorf("pubsub/security: the stored SecurityGroup %q: its SecurityTokenIds would pass a full cycle: %w",
 				s.Config.SecurityGroupID, ua.StatusBadInvalidState)
 		}
-		g, err := ks.newGroup(s.Config, advanceTokenID(s.LastTokenID, skip), now)
+		g, err := ks.newGroup(s.Config, advanceTokenID(s.LastTokenID, skip), now, ks.src) // without mu
 		if err == nil && ks.groups[g.cfg.SecurityGroupID] != nil {
 			err = fmt.Errorf("stored twice: %w", ua.StatusBadNodeIDExists)
 		}
@@ -332,7 +332,7 @@ func (ks *KeyService) newInstance() string {
 
 // instanceOf returns the instance of a SecurityGroup.
 func (ks *KeyService) instanceOf(securityGroupID string) (instance string, ok bool) {
-	ks.mu.Lock()
+	ks.mu.Lock() // no clock: called under the lock of a KeyPusher
 	defer ks.mu.Unlock()
 	g, ok := ks.groups[securityGroupID]
 	if !ok {
@@ -349,7 +349,7 @@ func (ks *KeyService) instanceOf(securityGroupID string) (instance string, ok bo
 // The caller may hold the mu of a KeyPusher: the gate is taken only without
 // waiting, ErrStoreBusy when a change has it.
 func (ks *KeyService) settledInstanceOf(securityGroupID string) (instance string, ok bool, err error) {
-	ks.mu.Lock()
+	ks.mu.Lock() // no clock: called under the lock of a KeyPusher
 	defer ks.mu.Unlock()
 	if ks.behind {
 		if !ks.tryAcquire() {
@@ -455,7 +455,7 @@ func (p *KeyPusher) restore() error {
 	if err != nil {
 		return fmt.Errorf("pubsub/security: load the push targets: %w", err)
 	}
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	for _, f := range folders {
 		if err := checkFolder(f); err != nil || len(f) == 0 {
@@ -476,7 +476,7 @@ func (p *KeyPusher) restore() error {
 			// One that the KeyService does not have was removed, also if
 			// another one with its id was added.
 			if instance, ok := p.ks.instanceOf(g); ok && (s.Instances == nil || s.Instances[g] == instance) {
-				t.groups[g] = &pushGroup{instance: instance, due: p.ks.now()}
+				t.groups[g] = &pushGroup{instance: instance, due: p.ks.clockAt()}
 			} else {
 				stale = true
 			}

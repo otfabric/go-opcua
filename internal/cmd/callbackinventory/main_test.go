@@ -174,11 +174,12 @@ func TestReplaceSection(t *testing.T) {
 }
 
 // The review ratchet (design callback-isolation §15 items 1 and 2): every
-// violating site has a recorded review, and the confirmed violations not
-// yet resolved only go down. WS8 ends with both at zero.
+// violating site has a recorded review; the sites still to be done (open
+// and unreviewed) and the confirmed violations not yet resolved (open) only
+// go down. WS8 ends with both at zero.
 const (
-	maxUnreviewed = 400
-	maxOpen       = 122
+	maxPending = 500
+	maxOpen    = 76
 )
 
 func TestViolationsReviewed(t *testing.T) {
@@ -205,13 +206,14 @@ func TestViolationsReviewed(t *testing.T) {
 		}
 		n[s.Review.Verdict]++
 	}
-	if n[verdictUnreviewed] > maxUnreviewed {
-		t.Errorf("%d sites unreviewed, at most %d", n[verdictUnreviewed], maxUnreviewed)
+	pending := n[verdictUnreviewed] + n[verdictOpen]
+	if pending > maxPending {
+		t.Errorf("%d sites open or unreviewed, at most %d", pending, maxPending)
 	}
 	if n[verdictOpen] > maxOpen {
 		t.Errorf("%d confirmed violations open, at most %d", n[verdictOpen], maxOpen)
 	}
-	if n[verdictUnreviewed] < maxUnreviewed || n[verdictOpen] < maxOpen {
-		t.Logf("lower the ratchet: unreviewed %d, open %d", n[verdictUnreviewed], n[verdictOpen])
+	if pending < maxPending || n[verdictOpen] < maxOpen {
+		t.Logf("lower the ratchet: pending %d, open %d", pending, n[verdictOpen])
 	}
 }

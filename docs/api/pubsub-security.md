@@ -700,6 +700,9 @@ Remove unregisters the ring of a SecurityGroupId.
 ```go
 type KeyService struct {
 
+	// src is the random source of the application (WithRandom), read
+	// without locks to seed rand, the source of the keys under mu.
+
 	// WithMaxSecurityGroups, WithMaxKeyBytes
 
 	// refusals at limits, see LimitRefusals
@@ -723,6 +726,10 @@ type KeyService struct {
 
 	// reserveTry is when a write of the reservations was last started for
 	// a key change on time (reserveLaterLocked).
+
+	// at is the last time read from the clock (now) by lock, before mu:
+	// the code under mu uses it (clockAt), so the clock of the application
+	// never runs under a lock of the KeyService (callback isolation §4.2).
 
 	// nil: the groups are in memory
 	// a write of the store did not return nil: it may not hold the groups

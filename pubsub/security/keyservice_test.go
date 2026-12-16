@@ -245,6 +245,7 @@ func TestKeyServiceRandomFailure(t *testing.T) {
 	src, err := ks.KeySource("sg")
 	require.NoError(t, err)
 	fr.fail = true
+	ks.rand.used.Store(true) // the next lock reads a seed from fr
 	clk.Advance(time.Second)
 	_, err = ks.GetSecurityKeys("sg", 0, 0)
 	require.Equal(t, ua.StatusBadInternalError, StatusCode(err))
@@ -434,6 +435,7 @@ func TestRekeyRandomFailure(t *testing.T) {
 	require.NoError(t, ks.ForceKeyRotation("sg"))
 	require.Equal(t, 1, told)
 	fr.fail = true
+	ks.rand.used.Store(true) // the next lock reads a seed from fr
 	for _, f := range []func(string) error{ks.InvalidateKeys, ks.ForceKeyRotation} {
 		require.ErrorIs(t, f("sg"), ua.StatusBadInternalError)
 	}

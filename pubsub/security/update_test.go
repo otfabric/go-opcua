@@ -441,6 +441,7 @@ func TestUpdateConfiguration_Refused(t *testing.T) {
 
 	// Without random numbers.
 	rnd.fail.Store(true)
+	r.ks.rand.used.Store(true) // the next lock reads a seed from rnd
 	policy := longer
 	policy.SecurityPolicyURI = PolicyURIAes256CTR
 	for _, cfg := range []SecurityGroupConfig{policy, storeGroup("a", 9)} {

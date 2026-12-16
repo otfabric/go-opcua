@@ -113,6 +113,7 @@ func TestKeyService_ReservationFailures(t *testing.T) {
 	clk.Advance(20 * time.Minute)                               // keys 2 and 3
 
 	rnd.fail.Store(true)
+	ks.rand.used.Store(true) // the next lock reads a seed from rnd
 	_, err = ks.GetSecurityKeys("a", 0, 0)
 	require.ErrorIs(t, err, ua.StatusBadInternalError)
 	rnd.fail.Store(false)

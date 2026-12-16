@@ -78,7 +78,7 @@ func (p *KeyPusher) locked(f func() error) error {
 		return err
 	}
 	defer p.release()
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	return f()
 }
@@ -133,7 +133,7 @@ func (ks *KeyService) unlocked(call func() error) error {
 	if p != nil {
 		p.mu.Unlock()
 	}
-	defer func() {
+	defer func() { // no clock: a relock after the call, also after a failure
 		if p != nil {
 			p.mu.Lock()
 		}
@@ -147,7 +147,7 @@ func (ks *KeyService) unlocked(call func() error) error {
 // within a second: a key change on time that needs a SecurityTokenId after
 // a reservation does not wait for the store (ErrStoreBusy meanwhile).
 func (ks *KeyService) reserveLaterLocked() {
-	now := ks.now()
+	now := ks.clockAt()
 	if now.Sub(ks.reserveTry) < time.Second && !now.Before(ks.reserveTry) {
 		return
 	}
@@ -164,11 +164,11 @@ func (ks *KeyService) reserveLaterLocked() {
 func (ks *KeyService) writeReservations() {
 	defer ks.release()
 	defer func() { _ = recover() }() // the error of no caller: the KeyService stays behind
-	ks.mu.Lock()
+	ks.lock()
 	defer ks.mu.Unlock()
 	// Enough for the key changes on time by now: each group as it would
 	// rotate, without handing out its keys.
-	now := ks.now()
+	now := ks.clockAt()
 	for id, g := range ks.groups {
 		n := *g
 		if ks.rotateLocked(&n, now) != nil {

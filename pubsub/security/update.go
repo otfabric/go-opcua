@@ -198,9 +198,13 @@ func (ks *KeyService) lockGated(p *KeyPusher) func() {
 // lockWith locks p, unless it is nil, and ks, in this order.
 func (ks *KeyService) lockWith(p *KeyPusher) (unlock func()) {
 	if p != nil {
+		pr := ks.prepare() // the clock and the seed, before both locks
 		p.mu.Lock()
+		ks.mu.Lock()
+		ks.applyLocked(pr)
+	} else {
+		ks.lock()
 	}
-	ks.mu.Lock()
 	return func() {
 		ks.mu.Unlock()
 		if p != nil {
@@ -252,7 +256,7 @@ func (p *KeyPusher) storedTargetLocked(uri string) *StoredTarget {
 }
 
 func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate, write bool) (*change, error) {
-	ch, now := newChange(), ks.now()
+	ch, now := newChange(), ks.clockAt()
 	group := func(id string) *sksGroup {
 		if g, ok := ch.groups[id]; ok {
 			return g
@@ -288,7 +292,7 @@ func (ks *KeyService) planLocked(p *KeyPusher, u ConfigurationUpdate, write bool
 			return nil, err
 		}
 		used = next
-		g, err := ks.newGroup(cfg, 1, now)
+		g, err := ks.newGroup(cfg, 1, now, ks.rand)
 		if err != nil {
 			return nil, err
 		}
@@ -417,7 +421,7 @@ func (ks *KeyService) modifiedLocked(g *sksGroup, cfg SecurityGroupConfig, now t
 	}
 	last := g.entries[len(g.entries)-1].id
 	if cfg.SecurityPolicyURI != g.cfg.SecurityPolicyURI || cfg.KeyLifetime != g.cfg.KeyLifetime {
-		n, err := ks.newGroup(cfg, NextTokenID(last), now)
+		n, err := ks.newGroup(cfg, NextTokenID(last), now, ks.rand)
 		if err != nil {
 			return nil, false, err
 		}
@@ -431,7 +435,7 @@ func (ks *KeyService) modifiedLocked(g *sksGroup, cfg SecurityGroupConfig, now t
 	if want, have := uint64(cfg.MaxFutureKeyCount), n.future(); want > have {
 		fresh = want - have
 	}
-	keys, err := ks.generate(n.policy, NextTokenID(last), fresh)
+	keys, err := ks.generate(ks.rand, n.policy, NextTokenID(last), fresh)
 	if err != nil {
 		return nil, false, err
 	}
@@ -661,7 +665,7 @@ func (ks *KeyService) planUndoLocked(p *KeyPusher, ch *change, done *madeChange)
 	if p != nil && p.closed && len(ch.targets) > 0 {
 		return nil, ErrPusherClosed
 	}
-	back, now := newChange(), ks.now()
+	back, now := newChange(), ks.clockAt()
 	for id, after := range ch.groups {
 		before, cur := done.groups[id], ks.groups[id]
 		if (cur == nil) != (after == nil) || cur != nil && !sameGroupConfig(cur.cfg, after.cfg) {
@@ -683,7 +687,7 @@ func (ks *KeyService) planUndoLocked(p *KeyPusher, ch *change, done *madeChange)
 			if err := ks.advanceLocked(&g, now, false); err != nil { // a copy: no write
 				return nil, err
 			}
-			n, err := ks.newGroup(before.cfg, NextTokenID(g.entries[len(g.entries)-1].id), now)
+			n, err := ks.newGroup(before.cfg, NextTokenID(g.entries[len(g.entries)-1].id), now, ks.rand)
 			if err != nil {
 				return nil, err
 			}

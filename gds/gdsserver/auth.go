@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	"github.com/otfabric/go-opcua/gds"
 	"slices"
 
 	"github.com/otfabric/go-opcua/internal/channelsec"
@@ -90,9 +91,28 @@ func (g *GDS) selfLocked(c *caller, app *Application) bool {
 		return false
 	}
 	if f := g.cfg.SelfAdmin; f != nil {
-		return f(cloneRecord(app.Record), c.cert)
+		return g.askSelfAdminLocked(f, c, app)
 	}
 	return false
+}
+
+// askSelfAdminLocked asks Config.SelfAdmin without mu (callback isolation
+// §8: decide without locks, then revalidate): the caller holds mu, which is
+// held again when it returns, also when f panics or ends the goroutine. The
+// answer counts only if the application was not replaced or its
+// certificate revoked meanwhile; otherwise it is a refusal.
+func (g *GDS) askSelfAdminLocked(f func(*gds.ApplicationRecord, *x509.Certificate) bool, c *caller, app *Application) bool {
+	rec, at := cloneRecord(app.Record), g.at
+	ok := false
+	func() {
+		g.mu.Unlock()
+		defer func() {
+			g.mu.Lock()
+			g.at = at
+		}()
+		ok = f(rec, c.cert)
+	}()
+	return ok && g.apps[app.ID] == app && !g.revokedLocked(app, c.cert)
 }
 
 // revokedLocked reports whether cert is a certificate the GDS issued to the
@@ -181,7 +201,7 @@ func (g *GDS) isSelf(mc *server.MethodCaller) bool {
 	if certs, err := uapolicy.ParseCertificates(mc.ClientCertificate); err == nil && len(certs) > 0 {
 		c.cert = certs[0]
 	}
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	for _, u := range certURIs(c.cert) {
 		if app := g.apps[g.byURI[u]]; app != nil && g.selfLocked(c, app) {

@@ -448,53 +448,52 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 897 |
-| Under an internal lock (static or dispatch path) | 133 |
-| On an essential worker (static or dispatch path) | 272 |
-| Violating R1 | 101 |
-| Violating R2 | 313 |
-| R1? (lock only on a function-value path, or reach possible; review) | 416 |
-| R2? (reach possible; review) | 48 |
+| Application execution points | 876 |
+| Under an internal lock (static or dispatch path) | 99 |
+| On an essential worker (static or dispatch path) | 269 |
+| Violating R1 | 69 |
+| Violating R2 | 283 |
+| R1? (lock only on a function-value path, or reach possible; review) | 429 |
+| R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 897 |
+| Category hand classified (kinds.go) | 876 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
-| infeasible | 35 |
+| infeasible | 37 |
 | bounded | 52 |
-| open | 122 |
-| unreviewed | 400 |
+| open | 76 |
+| unreviewed | 424 |
 
 ### By category
 
 | Category | Sites | R1 | R2 | Execution model |
 |---|---:|---:|---:|---|
-| authorization | 114 | 1 | 25 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
+| authorization | 114 | 0 | 24 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 417 | 84 | 167 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 395 | 54 | 138 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 47 | 0 | 14 | post-commit delivery outside every lock, ordered by commit sequence |
-| observational | 36 | 1 | 14 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
+| observational | 36 | 0 | 13 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 4 | 8 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 217 | 11 | 85 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| transport | 218 | 11 | 86 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
 
 | Remediation | Sites |
 |---|---:|
-| isolated decision + revalidation | 103 |
-| isolated execution with deadline | 325 |
-| move out of lock; isolated decision + revalidation | 11 |
-| move out of lock; isolated execution with deadline | 92 |
-| move out of lock; observational lane | 1 |
+| isolated decision + revalidation | 105 |
+| isolated execution with deadline | 333 |
+| move out of lock; isolated decision + revalidation | 9 |
+| move out of lock; isolated execution with deadline | 62 |
 | move out of lock; staged persistence | 4 |
-| move out of lock; transport deadlines | 21 |
+| move out of lock; transport deadlines | 20 |
 | none (construction time) | 1 |
-| observational lane | 35 |
+| observational lane | 36 |
 | post-commit dispatch | 47 |
 | staged persistence | 61 |
-| transport deadlines | 196 |
+| transport deadlines | 198 |
 
 ### By workstream
 
@@ -502,10 +501,10 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|
 | 2 | 27 | 6 | 8 |
 | 3 | 5 | 0 | 0 |
-| 4 | 313 | 21 | 56 |
-| 5 | 134 | 6 | 64 |
-| 6 | 105 | 25 | 36 |
-| 7 | 313 | 43 | 149 |
+| 4 | 312 | 18 | 53 |
+| 5 | 133 | 4 | 63 |
+| 6 | 86 | 7 | 19 |
+| 7 | 313 | 34 | 140 |
 
 <!-- END generated -->
 
@@ -610,6 +609,17 @@ bound, returns an error), the library does not quietly use another one.
 
 Hot paths use clock snapshots: one read per operation, passed down, and
 no executor per clock read.
+
+As implemented (WS8): the GDS (`gdsserver.Config.Now`) and the SKS
+(`security.WithClock`) read the clock of the application before their
+locks and keep the time for the code under them (`GDS.lock`,
+`KeyService.lock`); a clock that fails fails the operation before a lock
+or gate is held. Deviation for `WithRandom`: the keys a KeyService
+generates under its lock come from a key source of the library, AES-256
+in CTR mode, seeded with 48 bytes of the application's source, read before
+the lock whenever keys were drawn since the last seed. A source that
+fails fails key generation from the next seed on, not at once: key
+material is never drawn from the application's reader under a lock.
 
 An application clock never takes part in the library's own bounds. A
 failing, frozen or stepping application clock can therefore make the

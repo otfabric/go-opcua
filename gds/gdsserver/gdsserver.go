@@ -179,7 +179,11 @@ type GDS struct {
 	// queryWork is the work of a query: maxQueryWork.
 	queryWork int
 
-	mu      sync.Mutex
+	mu sync.Mutex
+	// at is the time of the operation that holds mu, read from the clock
+	// (Config.Now) before mu was taken (lock): the clock of the
+	// application never runs under mu (callback isolation §4.2).
+	at      time.Time
 	apps    map[string]*Application
 	byURI   map[string]string // ApplicationURI → ID
 	legacy  map[string]string // ID → normal form of an ApplicationURI that is not
@@ -631,7 +635,7 @@ func (g *GDS) GroupTrustList(group *ua.NodeID) *ua.TrustListDataType {
 
 // IssuerCertificates returns the certificates of the CAs of the GDS (DER).
 func (g *GDS) IssuerCertificates() [][]byte {
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	var out [][]byte
 	for _, name := range g.caNamesLocked() {
@@ -658,7 +662,7 @@ func (g *GDS) TrustList() *ua.TrustListDataType { return g.trustList() }
 // trustList builds the trust list. A CRL whose NextUpdate is near is
 // renewed first.
 func (g *GDS) trustList() *ua.TrustListDataType {
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	g.refreshCRLsLocked(context.Background())
 	return g.trustListLocked()
@@ -670,7 +674,7 @@ func (g *GDS) trustListLocked() *ua.TrustListDataType {
 
 // trustListOf builds the trust list of a group.
 func (g *GDS) trustListOf(gr *group) *ua.TrustListDataType {
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	g.refreshCRLsLocked(context.Background())
 	return g.groupTrustListLocked(gr)
@@ -710,7 +714,7 @@ func (g *GDS) refreshCRLsLocked(ctx context.Context) {
 	// ctx is that of the request of the read, whose lock the write of the
 	// Store releases; the TrustList objects and GroupTrustList read
 	// without it (context.Background()).
-	now := g.now()
+	now := g.at
 	changed := false
 	// The renewal is a change (lockChange): it is left for a later call
 	// while another change holds the gate.
@@ -747,7 +751,7 @@ func (g *GDS) newCRLLocked(ctx context.Context, c *ca, scheduled bool, add ...*R
 	oldRec, oldCRL := c.rec, c.crl
 	c.rec = cloneIssuer(oldRec)
 	c.rec.Revoked = append(c.rec.Revoked, add...)
-	now := g.now()
+	now := g.at
 	err := c.makeCRL(now, g.cfg.CRLLifetime, scheduled)
 	if err == nil {
 		c.forget(now.Add(-g.cfg.RevocationRetention), maxHistory)

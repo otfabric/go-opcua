@@ -65,7 +65,8 @@ func TestKeyService_Withdraw(t *testing.T) {
 
 	// A change refused before its write withdraws nothing.
 	rnd := &switchReader{}
-	ks.rand = rnd
+	ks.src = rnd
+	ks.rand.used.Store(true) // the next lock reads a seed from rnd
 	rnd.fail.Store(true)
 	require.Error(t, ks.InvalidateKeys("a"))
 	rnd.fail.Store(false)

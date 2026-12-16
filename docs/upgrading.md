@@ -7,6 +7,13 @@ working installation, and what to do about them.
 The library stays on v1. Corrections towards the specification and secure defaults are
 in minor releases, and most have no option to restore the behaviour before.
 
+## To v1.94.0
+
+| Change | What to do |
+|---|---|
+| gds/gdsserver: `Config.SelfAdmin` is asked without the lock of the GDS, and its yes is ignored when the application changed meanwhile | Nothing; a SelfAdmin may now call the GDS |
+| pubsub/security: the keys of a KeyService come from a key source seeded from `WithRandom`; a failing source fails key generation from the next seed on | A test that makes the source fail expects the failure at the next seed |
+
 ## To v1.93.0
 
 | Change | What to do |

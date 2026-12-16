@@ -364,6 +364,10 @@ type GDS struct {
 
 	// queryWork is the work of a query: maxQueryWork.
 
+	// at is the time of the operation that holds mu, read from the clock
+	// (Config.Now) before mu was taken (lock): the clock of the
+	// application never runs under mu (callback isolation §4.2).
+
 	// ApplicationURI → ID
 	// ID → normal form of an ApplicationURI that is not
 

@@ -538,7 +538,7 @@ func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string)
 // askLocked asks for a push of g to t now.
 func (p *KeyPusher) askLocked(t *pushTarget, g *pushGroup) {
 	g.gen++
-	g.due = p.ks.now()
+	g.due = p.ks.clockAt()
 	t.poke()
 }
 
@@ -576,7 +576,7 @@ func (p *KeyPusher) DisconnectSecurityGroup(applicationURI, securityGroupID stri
 // target now, "even if not currently scheduled" (Part 14 §8.6.5). It does
 // not wait for the pushes.
 func (p *KeyPusher) TriggerKeyUpdate(applicationURI string) error {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	t, err := p.targetLocked(applicationURI)
 	if err != nil {
@@ -604,7 +604,7 @@ func (p *KeyPusher) groupRemoved(securityGroupID string) {
 		defer p.release()
 	}
 	err := func() error {
-		p.mu.Lock()
+		p.lock()
 		defer p.mu.Unlock()
 		for uri, t := range p.targets {
 			if _, ok := t.groups[securityGroupID]; ok {
@@ -640,12 +640,15 @@ func (p *KeyPusher) groupAdded(securityGroupID string) {
 		return
 	}
 	defer p.release()
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !p.behind {
-		return
-	}
-	p.storeRefused(securityGroupID, p.storeLocked(p.folders, nil))
+	err := func() error {
+		p.lock()
+		defer p.mu.Unlock()
+		if !p.behind {
+			return nil
+		}
+		return p.storeLocked(p.folders, nil)
+	}()
+	p.storeRefused(securityGroupID, err) // OnError, without mu
 }
 
 // hasGroup tells whether a push target has the SecurityGroup.
@@ -671,7 +674,7 @@ func (p *KeyPusher) storeRefused(securityGroupID string, err error) {
 // rotation was forced to all its targets now: "the SKS shall push the new
 // set of keys to all related PubSubKeyPushTargets" (Part 14 §8.4.2, §8.4.3).
 func (p *KeyPusher) groupRekeyed(securityGroupID string) {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
 	for _, t := range p.targets {
 		if g, ok := t.groups[securityGroupID]; ok {
@@ -721,9 +724,9 @@ func (p *KeyPusher) loop(ctx context.Context, t *pushTarget) {
 // generation of their push, and the time until the next one is due (0: none
 // is connected).
 func (p *KeyPusher) schedule(t *pushTarget) (due []duePush, wait time.Duration) {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
-	now := p.ks.now()
+	now := p.ks.clockAt()
 	for id, g := range t.groups {
 		d := g.due.Sub(now)
 		if d <= 0 {
@@ -760,9 +763,9 @@ func (p *KeyPusher) safeRound(ctx context.Context, t *pushTarget, due []duePush)
 // retryLater schedules the pushes of due that are still due after the
 // RetryInterval of t.
 func (p *KeyPusher) retryLater(t *pushTarget, due []duePush) {
-	p.mu.Lock()
+	p.lock()
 	defer p.mu.Unlock()
-	now := p.ks.now()
+	now := p.ks.clockAt()
 	for _, d := range due {
 		if g, ok := t.groups[d.id]; ok && g.gen == d.gen && !g.due.After(now) {
 			g.due = now.Add(max(t.cfg.RetryInterval, minPushInterval))
@@ -829,8 +832,8 @@ func (p *KeyPusher) pushed(ctx context.Context, t *pushTarget, securityGroupID s
 	if ctx.Err() != nil {
 		return
 	}
-	p.mu.Lock()
-	now := p.ks.now()
+	p.lock()
+	now := p.ks.clockAt()
 	if err == nil {
 		t.lastPush = now
 	} else {
@@ -859,7 +862,7 @@ func (p *KeyPusher) pushed(ctx context.Context, t *pushTarget, securityGroupID s
 // current key if that is still ahead (Part 14 §8.6.2: a period of half the
 // KeyLifetime).
 func (ks *KeyService) untilPush(securityGroupID string, now time.Time) (time.Duration, bool) {
-	ks.mu.Lock()
+	ks.mu.Lock() // no clock: called under the lock of a KeyPusher
 	defer ks.mu.Unlock()
 	g, ok := ks.groups[securityGroupID]
 	if !ok {
@@ -871,4 +874,11 @@ func (ks *KeyService) untilPush(securityGroupID string, now time.Time) (time.Dur
 		return half, true
 	}
 	return left, true
+}
+
+// lock reads the clock of the KeyService (KeyService.lock), then takes mu.
+func (p *KeyPusher) lock() {
+	t := p.ks.now()
+	p.ks.at.Store(&t)
+	p.mu.Lock()
 }

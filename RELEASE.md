@@ -10,6 +10,18 @@
 - WS8 of callback isolation ([design](docs/design/callback-isolation.md)
   §15): the remaining application code that ran under internal locks
   runs without them.
+  - gds/gdsserver: `Config.Now` is read before the lock of the GDS, once
+    per operation; a clock that panics or ends its goroutine fails the
+    operation with no lock or gate held. `Config.SelfAdmin` is asked
+    without the lock; its yes counts only if the application was not
+    replaced or its certificate revoked meanwhile, and it may call the GDS.
+  - pubsub/security: `WithClock` is read before the locks of the
+    KeyService and the KeyPusher. The keys generated under the lock come
+    from a key source of the library (AES-256-CTR) seeded from the
+    `WithRandom` source before the lock; a source that fails fails key
+    generation from the next seed on, not at the next key.
+    `KeyPusherConfig.OnError` is called without the lock of the
+    KeyPusher.
 
 ### Changed
 

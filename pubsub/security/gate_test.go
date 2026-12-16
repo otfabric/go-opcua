@@ -219,6 +219,7 @@ func TestKeyService_GateEdges(t *testing.T) {
 	settle(t, ks)
 
 	rnd.fail.Store(true)
+	ks.rand.used.Store(true) // the next lock reads a seed from rnd
 	require.True(t, ks.tryAcquire())
 	ks.mu.Lock()
 	before := ks.attempted["a"]

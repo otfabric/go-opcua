@@ -168,8 +168,11 @@ type GroupEvent struct {
 // are read, so the KeyService needs no goroutine. It is safe for concurrent
 // use.
 type KeyService struct {
-	now        func() time.Time
-	rand       io.Reader
+	now func() time.Time
+	// src is the random source of the application (WithRandom), read
+	// without locks to seed rand, the source of the keys under mu.
+	src        io.Reader
+	rand       *keyDRBG
 	authorizer Authorizer
 	limit      usage // WithMaxSecurityGroups, WithMaxKeyBytes
 	limits     Limits
@@ -197,6 +200,11 @@ type KeyService struct {
 	// reserveTry is when a write of the reservations was last started for
 	// a key change on time (reserveLaterLocked).
 	reserveTry time.Time
+
+	// at is the last time read from the clock (now) by lock, before mu:
+	// the code under mu uses it (clockAt), so the clock of the application
+	// never runs under a lock of the KeyService (callback isolation §4.2).
+	at atomic.Pointer[time.Time]
 
 	mu        sync.Mutex
 	store     SecurityGroupStore // nil: the groups are in memory
@@ -241,7 +249,8 @@ func NewKeyService(opts ...Option) *KeyService {
 	o := buildOptions(opts)
 	return &KeyService{
 		now:        o.now,
-		rand:       orRand(o.rand),
+		src:        orRand(o.rand),
+		rand:       newKeyDRBG(),
 		authorizer: o.authorizer,
 		reserve:    uint64(orDefault(o.reserve, DefaultReservedTokenIDs)),
 		limit:      usage{groups: uint64(o.maxGroups), bytes: uint64(o.maxKeyBytes)},
@@ -286,7 +295,7 @@ func (ks *KeyService) Authorize(ctx context.Context, c *Caller, op Operation, se
 // removed, added again or modified meanwhile is Bad_UserAccessDenied, since the
 // decision was about another one.
 func (ks *KeyService) AuthorizedSecurityKeys(ctx context.Context, c *Caller, securityGroupID string, startingTokenID, requestedKeyCount uint32) (*SecurityKeys, error) {
-	ks.mu.Lock()
+	ks.lock()
 	asked, ok := ks.groups[securityGroupID]
 	ks.mu.Unlock()
 	if err := Authorize(ctx, ks.authorizer, c, OpGetSecurityKeys, securityGroupID); err != nil {
@@ -295,8 +304,7 @@ func (ks *KeyService) AuthorizedSecurityKeys(ctx context.Context, c *Caller, sec
 	if !ok {
 		return nil, errGroup(securityGroupID, ua.StatusBadNotFound)
 	}
-	now := ks.now()
-	ks.mu.Lock()
+	now := ks.lock()
 	defer ks.mu.Unlock()
 	g, ok := ks.groups[securityGroupID]
 	if !ok {
@@ -390,12 +398,12 @@ func (ks *KeyService) AddSecurityGroup(cfg SecurityGroupConfig) error {
 	held := true
 	defer func() {
 		if held {
-			ks.mu.Lock()
+			ks.mu.Lock() // no clock: cleanup, also after a failure
 			ks.pending = ks.pending.sub(need)
 			ks.mu.Unlock()
 		}
 	}()
-	g, err := ks.newGroup(cfg, 1, ks.now())
+	g, err := ks.newGroup(cfg, 1, ks.now(), ks.src) // without mu
 	if err != nil {
 		return err
 	}
@@ -534,14 +542,15 @@ func (cfg *SecurityGroupConfig) check() (Policy, error) {
 
 // newGroup checks cfg and makes the keys of a group, the current one with
 // the token id first.
-func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.Time) (*sksGroup, error) {
+// r is the source of the keys: ks.rand under mu, ks.src without it.
+func (ks *KeyService) newGroup(cfg SecurityGroupConfig, first uint32, now time.Time, r io.Reader) (*sksGroup, error) {
 	policy, err := cfg.check()
 	if err != nil {
 		return nil, err
 	}
 	cfg = cloneConfig(cfg)
 	g := &sksGroup{cfg: cfg, policy: policy, curStart: now, added: new(bool), cfgBytes: configBytes(&cfg)}
-	if g.entries, err = ks.generate(policy, first, uint64(cfg.MaxFutureKeyCount)+1); err != nil {
+	if g.entries, err = ks.generate(r, policy, first, uint64(cfg.MaxFutureKeyCount)+1); err != nil {
 		return nil, err
 	}
 	return g, nil
@@ -621,8 +630,7 @@ func cloneConfig(c SecurityGroupConfig) SecurityGroupConfig {
 // It does not authorize the caller, see AuthorizedSecurityKeys. An unknown group
 // is Bad_NotFound.
 func (ks *KeyService) GetSecurityKeys(securityGroupID string, startingTokenID, requestedKeyCount uint32) (*SecurityKeys, error) {
-	now := ks.now()
-	ks.mu.Lock()
+	now := ks.lock()
 	defer ks.mu.Unlock()
 	g, ok := ks.groups[securityGroupID]
 	if !ok {
@@ -682,7 +690,7 @@ func (ks *KeyService) keysLocked(g *sksGroup, startingTokenID, requestedKeyCount
 func (ks *KeyService) InvalidateKeys(securityGroupID string) error {
 	return ks.rekey(securityGroupID, true, func(g *sksGroup) error {
 		last := g.entries[len(g.entries)-1].id
-		keys, err := ks.generate(g.policy, NextTokenID(last), uint64(g.cfg.MaxFutureKeyCount)+1)
+		keys, err := ks.generate(ks.rand, g.policy, NextTokenID(last), uint64(g.cfg.MaxFutureKeyCount)+1)
 		if err != nil {
 			return err
 		}
@@ -705,7 +713,7 @@ func (ks *KeyService) ForceKeyRotation(securityGroupID string) error {
 			return fmt.Errorf("SecurityGroup %q: %w", securityGroupID, ErrKeysWithdrawn)
 		}
 		last := g.entries[len(g.entries)-1].id
-		keys, err := ks.generate(g.policy, NextTokenID(last), g.toGenerate(1))
+		keys, err := ks.generate(ks.rand, g.policy, NextTokenID(last), g.toGenerate(1))
 		if err != nil {
 			return err
 		}
@@ -721,7 +729,7 @@ func (ks *KeyService) ForceKeyRotation(securityGroupID string) error {
 func (ks *KeyService) rekey(securityGroupID string, withdraw bool, change func(g *sksGroup) error) error {
 	if err := ks.gated(func() error {
 		return ks.locked(func() error {
-			now := ks.now()
+			now := ks.clockAt()
 			g, ok := ks.groups[securityGroupID]
 			if !ok {
 				return fmt.Errorf("pubsub/security: SecurityGroup %q: %w", securityGroupID, ua.StatusBadNotFound)
@@ -752,7 +760,7 @@ func (ks *KeyService) rekey(securityGroupID string, withdraw bool, change func(g
 // the store of OpenKeyService, application code that may panic or end the
 // goroutine (runtime.Goexit).
 func (ks *KeyService) locked(f func() error) error {
-	ks.mu.Lock()
+	ks.lock()
 	defer ks.mu.Unlock()
 	return f()
 }
@@ -844,7 +852,7 @@ func (ks *KeyService) rotateLocked(g *sksGroup, now time.Time) error {
 	if n >= window {
 		fresh, next = uint64(g.cfg.MaxFutureKeyCount)+1, advanceTokenID(g.entries[g.cur].id, n)
 	}
-	keys, err := ks.generate(g.policy, next, fresh)
+	keys, err := ks.generate(ks.rand, g.policy, next, fresh)
 	if err != nil {
 		return err
 	}
@@ -882,11 +890,12 @@ func (g *sksGroup) rotate(keys []sksKey, n int) {
 	}
 }
 
-// generate returns n new keys with the token ids from id on.
-func (ks *KeyService) generate(policy Policy, id uint32, n uint64) ([]sksKey, error) {
+// generate returns n new keys with the token ids from id on, from r: ks.rand
+// under mu, ks.src without it.
+func (ks *KeyService) generate(r io.Reader, policy Policy, id uint32, n uint64) ([]sksKey, error) {
 	keys := make([]sksKey, 0, n)
 	for range n {
-		k, err := GenerateKey(policy, ks.rand)
+		k, err := GenerateKey(policy, r)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", err, ua.StatusBadInternalError)
 		}
@@ -925,8 +934,7 @@ func (s *serviceSource) CurrentKeys() (*Keys, error) {
 }
 
 func (s *serviceSource) KeysForToken(tokenID uint32) (*Keys, error) {
-	now := s.ks.now()
-	s.ks.mu.Lock()
+	now := s.ks.lock()
 	defer s.ks.mu.Unlock()
 	g, ok := s.ks.groups[s.id]
 	if !ok {
@@ -944,4 +952,51 @@ func (s *serviceSource) KeysForToken(tokenID uint32) (*Keys, error) {
 		}
 	}
 	return nil, fmt.Errorf("%w: token %d of security group %q", ErrNoKeys, tokenID, s.id)
+}
+
+// lock reads the clock, then takes mu; it returns the time read.
+//
+// When keys were generated since the last seed of the key source, a new
+// seed is read from the random source of the application first, also
+// without the lock.
+func (ks *KeyService) lock() time.Time {
+	pr := ks.prepare()
+	ks.mu.Lock()
+	ks.applyLocked(pr)
+	return pr.t
+}
+
+// prepared is what lock reads from the application before mu.
+type prepared struct {
+	t      time.Time
+	reseed bool
+	seed   []byte
+	err    error
+}
+
+// prepare reads the clock, and a seed when keys were generated since the
+// last one, with no lock of the KeyService held.
+func (ks *KeyService) prepare() prepared {
+	pr := prepared{t: ks.now()}
+	ks.at.Store(&pr.t)
+	if ks.rand.used.Load() {
+		pr.reseed = true
+		pr.seed, pr.err = readSeed(ks.src)
+	}
+	return pr
+}
+
+// applyLocked seeds the key source with what prepare read.
+func (ks *KeyService) applyLocked(pr prepared) {
+	if pr.reseed {
+		ks.rand.reseed(pr.seed, pr.err)
+	}
+}
+
+// clockAt is the time for the code under mu: the one lock read last.
+func (ks *KeyService) clockAt() time.Time {
+	if t := ks.at.Load(); t != nil {
+		return *t
+	}
+	return time.Time{}
 }

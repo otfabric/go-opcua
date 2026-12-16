@@ -229,7 +229,7 @@ func (g *GDS) findApplications(ctx context.Context, _ *caller, args []*ua.Varian
 	if !validURI(in.ApplicationURI) {
 		return nil, methodargs.OutOfRange(ctx, ua.StatusBadInvalidArgument, gdsmethod.DirectoryTypeFindApplications, "ApplicationUri")
 	}
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	out := []*ua.ExtensionObject{}
 	for _, app := range g.findLocked(in.ApplicationURI) {
@@ -405,7 +405,7 @@ func (g *GDS) getApplication(ctx context.Context, c *caller, args []*ua.Variant)
 	if sc := methodargs.Unpack(ctx, gdsmethod.DirectoryTypeGetApplication, args, &in); sc != ua.StatusOK {
 		return nil, sc
 	}
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	admin := c.hasRole(ua.RoleAuthenticatedUser.NodeID()) || g.isDiscoveryAdmin(c) || g.isCAAdmin(c)
 	app, sc := g.authorizeAppLocked(c, g.guidOf(in.ApplicationID), admin)
@@ -522,7 +522,7 @@ func (q *query) match(r *gds.ApplicationRecord) bool {
 // counters, for a query that does not hold up other calls: an Application does
 // not change, it is replaced.
 func (g *GDS) snapshot() ([]*Application, time.Time) {
-	g.mu.Lock()
+	g.lock()
 	defer g.mu.Unlock()
 	out := make([]*Application, 0, len(g.apps))
 	for _, a := range g.apps {
