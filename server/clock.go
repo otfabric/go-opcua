@@ -83,14 +83,6 @@ type timerOp struct {
 // clock.
 func (s *Server) appClock() Clock { return s.cfg.alarmClock }
 
-// alarmClock returns the clock of the alarm timers.
-func (s *Server) alarmClock() Clock {
-	if c := s.appClock(); c != nil {
-		return c
-	}
-	return systemClock{}
-}
-
 // now is the current time of the alarm clock: for a Clock of the
 // application, the latest reading (enterClock). It never calls application
 // code, and may be called with the locks of the server held.

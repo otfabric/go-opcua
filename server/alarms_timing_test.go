@@ -59,7 +59,7 @@ func TestWithAlarmClock(t *testing.T) {
 	require.Equal(t, clockStart, s.now())
 	s.cfg.alarmClock = nil
 	require.WithinDuration(t, time.Now(), s.now(), time.Minute)
-	stop := s.alarmClock().AfterFunc(time.Hour, func() {})
+	stop := s.afterFunc(time.Hour, func() {})
 	require.True(t, stop())
 }
 
