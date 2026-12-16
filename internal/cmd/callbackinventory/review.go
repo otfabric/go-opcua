@@ -232,6 +232,8 @@ var reviewRules = []reviewRule{
 		"library code on bytes in memory: the runtime's own versioned messages and compress/gzip over a bounded buffer"),
 	rv(`^pubsub/codec\.go \S+ -> func value pubsub/uadp\.DecodeOptions\.Accept `, verdictBounded,
 		"the runtime's own Accept (pubsub/subscriber.go), no lock of the codec"),
+	rv(`^pubsub/event_queue\.go pubsub\.subscribeEvents -> pubsub\.(Audit)?EventSource\.Subscribe(Audit)?Events `, verdictBounded,
+		"the EventSource of the application is subscribed by startWriter on a goroutine of the runtime (goWriterEvents) that Close waits for, with no lock held, as before WS5 split the call into subscribeEvents"),
 	rv(`^pubsub/\S+ \S+\$\d+(\$\d+)* -> .* \[R1\?\] \{\}$`, verdictBounded,
 		"application code run by the runtime in protect or guard (pubsub/safe.go) with no lock held (WS5, v1.77.0 to v1.81.0: hooks before p.mu, lanes for handlers and writers, DataSource on its own goroutine); the possible lock paths are field-based function values"),
 

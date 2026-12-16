@@ -112,9 +112,12 @@ type PubSub struct {
 	// sec delivers the events of the SecurityObserver and tally counts
 	// what the receive path drops for it; both nil without one. secStop
 	// ends the goroutine that reports the counts, which closes secDone.
-	sec              *secobs.Queue[SecurityEvent]
-	tally            *secobs.Tally[tallied]
-	secStop, secDone chan struct{}
+	sec *secobs.Queue[SecurityEvent]
+	// evDropped and evAuditDropped count the events of PublishedEvents
+	// that the queue of a DataSetWriter lost (event_queue.go).
+	evDropped, evAuditDropped atomic.Uint64
+	tally                     *secobs.Tally[tallied]
+	secStop, secDone          chan struct{}
 }
 
 // component is implemented by all components.

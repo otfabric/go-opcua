@@ -21,7 +21,7 @@ comma := ,
 TEST_PKGS := $(patsubst github.com/otfabric/go-opcua%,.%,$(subst $(comma), ,$(COVER_PKGS)))
 COVER_TEST_PKGS := $(TEST_PKGS) ./conformance/...
 
-.PHONY: help all test test-norace coverage cover lint lint-ci vuln fmt vet verify integration selfintegration interop interop-shard chaos examples test-race install-py-opcua gen check-gen coverage-ledger coverage-check coverage-merged-check coverage-pkg-check coverage-pkg-profile coverage-pkg-merge cross fuzz bench e2e docs-check
+.PHONY: help all test test-norace coverage cover lint lint-ci vuln fmt vet verify integration selfintegration interop interop-shard chaos examples test-race install-py-opcua gen check-gen coverage-ledger coverage-check coverage-merged-check coverage-pkg-check coverage-pkg-profile coverage-pkg-merge cross fuzz bench e2e docs-check callback-inventory
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_-]+:.*?## / {printf "\033[36m%-22s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -221,7 +221,12 @@ bench: ## Benchmarks
 
 e2e: selfintegration ## Alias of selfintegration: Go client against the in-process Go server
 
-check: fmt lint lint-ci vuln verify coverage docs-check ## Run lint + vet + vuln + unit/race/interop + coverage + docs
+check: fmt lint lint-ci vuln verify coverage docs-check callback-inventory ## Run lint + vet + vuln + unit/race/interop + coverage + docs + callback inventory
+
+callback-inventory: ## The callback inventory is in sync, its kinds classified and no site open (CONC-R01/R02), as CI checks it
+	@echo "Checking the callback inventory"
+	@go test -count=1 -timeout=10m ./internal/cmd/callbackinventory
+	@go run ./internal/cmd/callbackinventory -check
 
 # The exported API against the last release, as the release workflow checks it
 # before it tags (ADR-0017). The version is that of the first notes of

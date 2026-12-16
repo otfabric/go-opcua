@@ -726,7 +726,7 @@ func (p *PubSub) startWriter(w *dataSetWriter) {
 	// whatever the DiscoveryAnnounceRate, which is for the cyclic ones.
 	w.metaPending = (w.brokerTS != nil && w.brokerTS.MetaDataQueueName != "") || p.announceRate(w.group) > 0 || (w.changed && p.announces(w.group))
 	w.changed = false
-	w.events = nil
+	w.clearEvents()
 	if w.pds == nil || w.pds.events == nil {
 		return
 	}
@@ -743,17 +743,15 @@ func (p *PubSub) startWriter(w *dataSetWriter) {
 	// p.mu is released: the caller may hold locks of its own. The calls of
 	// one writer are made in order.
 	p.goWriterEvents(w, func() {
-		cancel, err := es.SubscribeEvents(ctx, events, func(fields []*ua.Variant) {
+		deliver := func(fields []*ua.Variant, audit bool) {
 			p.lock()
 			defer p.unlock()
 			if w.evGen != gen || !w.running {
 				return
 			}
-			if len(w.events) >= maxQueuedEvents {
-				w.events = w.events[1:]
-			}
-			w.events = append(w.events, fields)
-		})
+			p.queueEventLocked(w, writerEvent{fields: fields, audit: audit})
+		}
+		cancel, err := subscribeEvents(ctx, es, events, deliver)
 		p.lock()
 		defer p.unlock()
 		if err != nil {
@@ -770,15 +768,13 @@ func (p *PubSub) startWriter(w *dataSetWriter) {
 	})
 }
 
-const maxQueuedEvents = 1000
-
 func (p *PubSub) stopWriter(w *dataSetWriter) {
 	if !w.running {
 		return
 	}
 	w.running = false
 	w.evGen++
-	w.events = nil
+	w.clearEvents()
 	if w.evCancel != nil {
 		p.goWriterEvents(w, w.evCancel)
 		w.evCancel = nil

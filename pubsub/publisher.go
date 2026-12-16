@@ -487,7 +487,7 @@ func (p *PubSub) buildMessages(w *dataSetWriter, vals []*ua.DataValue, now time.
 			// interval; the others wait.
 			n = min(n, 1)
 		}
-		for _, ev := range w.events[:n] {
+		for _, ev := range w.takeEvents(n) {
 			dsm := p.newDSM(w, message.DataSetMessageEvent, now)
 			if g.enc == encUADP {
 				// "The fields of Event DataSetMessages shall be encoded
@@ -500,12 +500,11 @@ func (p *PubSub) buildMessages(w *dataSetWriter, vals []*ua.DataValue, now time.
 				// (§7.2.5.4.1).
 				dsm.FieldEncoding, dsm.FieldContentMask = message.FieldEncodingVariant, 0
 			}
-			for i, v := range ev {
+			for i, v := range ev.fields {
 				dsm.Fields = append(dsm.Fields, p.field(w, dsm.FieldEncoding, i, &ua.DataValue{EncodingMask: ua.DataValueValue, Value: v}))
 			}
 			out = append(out, dsm)
 		}
-		w.events = w.events[n:]
 	default:
 		kfc := w.cfg.KeyFrameCount
 		if kfc == 0 {

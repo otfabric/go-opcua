@@ -8,22 +8,22 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | | Sites |
 |---|---:|
-| Application execution points | 887 |
+| Application execution points | 888 |
 | Under an internal lock (static or dispatch path) | 81 |
 | On an essential worker (static or dispatch path) | 240 |
 | Violating R1 | 51 |
 | Violating R2 | 244 |
-| R1? (lock only on a function-value path, or reach possible; review) | 435 |
+| R1? (lock only on a function-value path, or reach possible; review) | 436 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 887 |
+| Category hand classified (kinds.go) | 888 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
 | infeasible | 63 |
-| bounded | 506 |
+| bounded | 507 |
 | open | 0 |
 | unreviewed | 0 |
 
@@ -34,7 +34,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | authorization | 115 | 0 | 11 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 412 | 41 | 127 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
-| notification | 41 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
+| notification | 42 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 217 | 10 | 84 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
@@ -50,7 +50,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | move out of lock; transport deadlines | 19 |
 | none (construction time) | 1 |
 | observational lane | 36 |
-| post-commit dispatch | 41 |
+| post-commit dispatch | 42 |
 | staged persistence | 65 |
 | transport deadlines | 198 |
 
@@ -61,7 +61,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | 2 | 21 | 0 | 0 |
 | 3 | 5 | 0 | 0 |
 | 4 | 321 | 12 | 33 |
-| 5 | 139 | 4 | 60 |
+| 5 | 140 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
 | 7 | 318 | 34 | 140 |
 
@@ -245,13 +245,19 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `crypto.Signer.Encode` | 1 | data provider |
 | `crypto.Signer.Public` | 67 | data provider |
 | `crypto.Signer.Sign` | 43 | data provider |
+| `crypto.Signer.SubscribeAuditEvents result 0` | 1 | notification |
+| `crypto.Signer.SubscribeEvents result 0` | 1 | notification |
 | `crypto/elliptic.Curve.Add` | 16 | data provider |
 | `crypto/elliptic.Curve.IsOnCurve` | 1 | data provider |
 | `crypto/elliptic.Curve.Params` | 47 | data provider |
 | `crypto/elliptic.Curve.ScalarBaseMult` | 23 | data provider |
 | `crypto/elliptic.Curve.ScalarMult` | 17 | data provider |
+| `crypto/elliptic.Curve.SubscribeAuditEvents result 0` | 1 | notification |
+| `crypto/elliptic.Curve.SubscribeEvents result 0` | 1 | notification |
 | `crypto/tls.ClientSessionCache.Get` | 44 | transport |
 | `crypto/tls.ClientSessionCache.Put` | 60 | transport |
+| `crypto/tls.ClientSessionCache.SubscribeAuditEvents result 0` | 1 | notification |
+| `crypto/tls.ClientSessionCache.SubscribeEvents result 0` | 1 | notification |
 | `crypto/tls.Config.EncryptedClientHelloRejectionVerify` | 2 | transport |
 | `crypto/tls.Config.GetCertificate` | 2 | transport |
 | `crypto/tls.Config.GetClientCertificate` | 2 | transport |
@@ -273,6 +279,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `gds/gdsserver.Store.PutIssuer` | 3 | persistence |
 | `gds/gdsserver.Store.PutMeta` | 3 | persistence |
 | `gds/gdsserver.Store.PutRequest` | 2 | persistence |
+| `gds/gdsserver.Store.SubscribeAuditEvents result 0` | 1 | notification |
+| `gds/gdsserver.Store.SubscribeEvents result 0` | 1 | notification |
 | `interface{Durability() uafx/fxstore.Durability}.Durability` | 1 | persistence |
 | `interface{Encode() ([]byte, error)}.Encode` | 1 | data provider |
 | `interface{Ring() *pubsub/security.KeyRing}.Ring` | 1 | data provider |
@@ -282,14 +290,24 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `io.ReadCloser.Close` | 4 | transport |
 | `io.ReadCloser.Encode` | 1 | data provider |
 | `io.ReadCloser.Read` | 72 | transport |
+| `io.ReadCloser.SubscribeAuditEvents result 0` | 1 | notification |
+| `io.ReadCloser.SubscribeEvents result 0` | 1 | notification |
 | `io.Reader.Read` | 116 | transport |
+| `io.Reader.SubscribeAuditEvents result 0` | 1 | notification |
+| `io.Reader.SubscribeEvents result 0` | 1 | notification |
+| `io.Writer.SubscribeAuditEvents result 0` | 1 | notification |
+| `io.Writer.SubscribeEvents result 0` | 1 | notification |
 | `io.Writer.Write` | 2 | transport |
 | `log/slog.Handler.Enabled` | 2 | observational |
 | `log/slog.Handler.Handle` | 1 | observational |
+| `log/slog.Handler.SubscribeAuditEvents result 0` | 1 | notification |
+| `log/slog.Handler.SubscribeEvents result 0` | 1 | notification |
 | `log/slog.Handler.WithAttrs` | 1 | observational |
 | `log/slog.Handler.WithGroup` | 1 | observational |
 | `net.Addr.Encode` | 1 | transport |
 | `net.Addr.Network` | 11 | transport |
+| `net.Addr.SubscribeAuditEvents result 0` | 1 | notification |
+| `net.Addr.SubscribeEvents result 0` | 1 | notification |
 | `net.Conn.Close` | 88 | transport |
 | `net.Conn.Encode` | 1 | transport |
 | `net.Conn.LocalAddr` | 1 | transport |
@@ -298,25 +316,37 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `net.Conn.SetDeadline` | 8 | transport |
 | `net.Conn.SetReadDeadline` | 54 | transport |
 | `net.Conn.SetWriteDeadline` | 73 | transport |
+| `net.Conn.SubscribeAuditEvents result 0` | 1 | notification |
+| `net.Conn.SubscribeEvents result 0` | 1 | notification |
 | `net.Conn.Write` | 82 | transport |
 | `net.Dialer.Control` | 12 | transport |
 | `net.Dialer.ControlContext` | 12 | transport |
 | `net.Listener.Accept` | 1 | transport |
 | `net.Listener.Addr` | 1 | transport |
 | `net.Listener.Close` | 1 | transport |
+| `net.Listener.SubscribeAuditEvents result 0` | 1 | notification |
+| `net.Listener.SubscribeEvents result 0` | 1 | notification |
 | `net/http.Client.CheckRedirect` | 1 | transport |
 | `net/http.CookieJar.Cookies` | 1 | transport |
 | `net/http.CookieJar.SetCookies` | 1 | transport |
+| `net/http.CookieJar.SubscribeAuditEvents result 0` | 1 | notification |
+| `net/http.CookieJar.SubscribeEvents result 0` | 1 | notification |
 | `net/http.Request.GetBody` | 1 | transport |
 | `net/http.RoundTripper.CloseIdleConnections` | 1 | transport |
 | `net/http.RoundTripper.Encode` | 1 | transport |
+| `net/http.RoundTripper.SubscribeAuditEvents result 0` | 1 | notification |
+| `net/http.RoundTripper.SubscribeEvents result 0` | 1 | notification |
 | `opcua.ApplyConfig param 0` | 2 | configuration |
 | `opcua.AuthIssuedTokenSource param 0` | 1 | transport |
 | `opcua.ClientMetrics.OnError` | 1 | observational |
 | `opcua.ClientMetrics.OnRequest` | 1 | observational |
 | `opcua.ClientMetrics.OnResponse` | 1 | observational |
 | `opcua.ClientMetrics.OnTimeout` | 1 | observational |
+| `opcua.ClientMetrics.SubscribeAuditEvents result 0` | 1 | notification |
+| `opcua.ClientMetrics.SubscribeEvents result 0` | 1 | notification |
 | `opcua.ClientSecurityObserver.ObserveSecurity` | 1 | observational |
+| `opcua.ClientSecurityObserver.SubscribeAuditEvents result 0` | 1 | notification |
+| `opcua.ClientSecurityObserver.SubscribeEvents result 0` | 1 | notification |
 | `opcua.DiscoverServers param 2` | 2 | transport |
 | `opcua.FindServers param 2` | 2 | transport |
 | `opcua.FindServersOnNetwork param 2` | 2 | transport |
@@ -325,20 +355,30 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `opcua.NewClient param 1` | 2 | configuration |
 | `opcua.OnUntrustedCertificate param 0` | 1 | authorization |
 | `opcua.RetryPolicy.ShouldRetry` | 1 | data provider |
+| `opcua.RetryPolicy.SubscribeAuditEvents result 0` | 1 | notification |
+| `opcua.RetryPolicy.SubscribeEvents result 0` | 1 | notification |
 | `opcua.WatchEndpoints param 3` | 2 | notification |
 | `opcua.WatchServers param 3` | 2 | notification |
 | `opcua.WithConnStateHandler param 0` | 1 | notification |
 | `opcua.WithDeliveryHandler param 0` | 1 | notification |
 | `opcua.WithSubscriptionRecoveryHandler param 0` | 1 | notification |
+| `pubsub.AuditEventSource.SubscribeAuditEvents` | 1 | notification |
 | `pubsub.DataSource.ReadPublishedData` | 1 | data provider |
+| `pubsub.DataSource.SubscribeAuditEvents result 0` | 1 | notification |
+| `pubsub.DataSource.SubscribeEvents result 0` | 1 | notification |
 | `pubsub.DiscoveryOptions.Application` | 1 | transport |
 | `pubsub.DiscoveryOptions.Endpoints` | 1 | transport |
+| `pubsub.EventSource.SubscribeAuditEvents result 0` | 1 | notification |
 | `pubsub.EventSource.SubscribeEvents` | 1 | notification |
 | `pubsub.EventSource.SubscribeEvents result 0` | 1 | notification |
 | `pubsub.FieldMetaDataResolver.FieldMetaData` | 1 | data provider |
 | `pubsub.KeyCredential.OnAttempt` | 2 | observational |
 | `pubsub.MirrorWriter.WriteMirror` | 1 | notification |
 | `pubsub.SecurityObserver.ObserveSecurity` | 1 | observational |
+| `pubsub.SecurityObserver.SubscribeAuditEvents result 0` | 1 | notification |
+| `pubsub.SecurityObserver.SubscribeEvents result 0` | 1 | notification |
+| `pubsub.TargetWriter.SubscribeAuditEvents result 0` | 1 | notification |
+| `pubsub.TargetWriter.SubscribeEvents result 0` | 1 | notification |
 | `pubsub.TargetWriter.WriteTargets` | 1 | notification |
 | `pubsub.WithActionHandler param 2` | 1 | data provider |
 | `pubsub.WithActionMethodCaller param 0` | 1 | data provider |
@@ -360,6 +400,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `pubsub/security.KeySource.KeysForToken` | 6 | data provider |
 | `pubsub/security.KeySource.Policy` | 8 | data provider |
 | `pubsub/security.KeySource.RequestKeys` | 1 | data provider |
+| `pubsub/security.KeySource.SubscribeAuditEvents result 0` | 1 | notification |
+| `pubsub/security.KeySource.SubscribeEvents result 0` | 1 | notification |
 | `pubsub/security.Policy.Decrypt` | 1 | data provider |
 | `pubsub/security.Policy.Encrypt` | 1 | data provider |
 | `pubsub/security.Policy.KeyLength` | 1 | data provider |
@@ -368,14 +410,22 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `pubsub/security.Policy.Sign` | 1 | data provider |
 | `pubsub/security.Policy.SignatureLength` | 5 | data provider |
 | `pubsub/security.Policy.SplitKey` | 1 | data provider |
+| `pubsub/security.Policy.SubscribeAuditEvents result 0` | 1 | notification |
+| `pubsub/security.Policy.SubscribeEvents result 0` | 1 | notification |
 | `pubsub/security.Policy.URI` | 4 | data provider |
 | `pubsub/security.Policy.Verify` | 1 | data provider |
 | `pubsub/security.PushSession.Close` | 1 | transport |
 | `pubsub/security.PushSession.SetSecurityKeys` | 1 | transport |
+| `pubsub/security.PushSession.SubscribeAuditEvents result 0` | 1 | notification |
+| `pubsub/security.PushSession.SubscribeEvents result 0` | 1 | notification |
 | `pubsub/security.PushTargetStore.LoadPushTargets` | 1 | persistence |
 | `pubsub/security.PushTargetStore.StorePushTargets` | 1 | persistence |
+| `pubsub/security.PushTargetStore.SubscribeAuditEvents result 0` | 1 | notification |
+| `pubsub/security.PushTargetStore.SubscribeEvents result 0` | 1 | notification |
 | `pubsub/security.SecurityGroupStore.LoadSecurityGroups` | 1 | persistence |
 | `pubsub/security.SecurityGroupStore.StoreSecurityGroups` | 2 | persistence |
+| `pubsub/security.SecurityGroupStore.SubscribeAuditEvents result 0` | 1 | notification |
+| `pubsub/security.SecurityGroupStore.SubscribeEvents result 0` | 1 | notification |
 | `pubsub/security.WithAuthorizer param 0` | 1 | authorization |
 | `pubsub/security.WithClock param 0` | 12 | data provider |
 | `pubsub/sks.Config.Dial` | 1 | transport |
@@ -395,6 +445,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `pubsub/transport.Connection.Send` | 1 | transport |
 | `pubsub/transport.Connection.Subscribe` | 1 | transport |
 | `pubsub/transport.Connection.Subscribe result 0` | 8 | notification |
+| `pubsub/transport.Connection.SubscribeAuditEvents result 0` | 1 | notification |
+| `pubsub/transport.Connection.SubscribeEvents result 0` | 1 | notification |
 | `pubsub/transport.QoSLimiter.GrantedQoS` | 1 | transport |
 | `pubsub/transport.QoSLimiter.MaximumQoS` | 1 | transport |
 | `pubsub/transport.Register param 1` | 1 | transport |
@@ -410,6 +462,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.AccessController.CheckCall` | 2 | authorization |
 | `server.AccessController.CheckRead` | 2 | authorization |
 | `server.AccessController.CheckWrite` | 4 | authorization |
+| `server.AccessController.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.AccessController.SubscribeEvents result 0` | 1 | notification |
 | `server.AggregateConfigProvider.AggregateConfig` | 1 | data provider |
 | `server.AggregateFunctionLister.AggregateFunctions` | 1 | data provider |
 | `server.AnnotationHistoryProvider.ReadAnnotations` | 2 | data provider |
@@ -426,9 +480,13 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.CertificateLoadStore.LoadCertificates` | 1 | persistence |
 | `server.CertificateStore.StoreCertificate` | 1 | persistence |
 | `server.CertificateStore.StoreTrustList` | 1 | persistence |
+| `server.CertificateStore.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.CertificateStore.SubscribeEvents result 0` | 1 | notification |
 | `server.Clock.AfterFunc` | 1 | data provider |
 | `server.Clock.AfterFunc result 0` | 4 | data provider |
 | `server.Clock.Now` | 2 | data provider |
+| `server.Clock.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.Clock.SubscribeEvents result 0` | 1 | notification |
 | `server.ConditionConfig.OnAcknowledge` | 1 | authorization |
 | `server.ConditionConfig.OnAddComment` | 1 | authorization |
 | `server.ConditionConfig.OnConfirm` | 1 | authorization |
@@ -447,6 +505,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.DirectoryBackend.ReadDir` | 1 | data provider |
 | `server.DirectoryBackend.Remove` | 2 | data provider |
 | `server.DirectoryBackend.Rename` | 1 | data provider |
+| `server.DirectoryBackend.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.DirectoryBackend.SubscribeEvents result 0` | 1 | notification |
 | `server.EventAccessController.CheckReceiveEvents` | 1 | authorization |
 | `server.EventHistoryDeleter.DeleteEvents` | 1 | data provider |
 | `server.EventHistoryFields.EventHistoryFields` | 2 | data provider |
@@ -456,22 +516,30 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.EventSourceAccessController.CheckReceiveEventsFrom` | 1 | authorization |
 | `server.FileBackend.Open` | 1 | data provider |
 | `server.FileBackend.Size` | 1 | data provider |
+| `server.FileBackend.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.FileBackend.SubscribeEvents result 0` | 1 | notification |
 | `server.FileConfig.Authorize` | 2 | authorization |
 | `server.FileConfig.OnChange` | 1 | notification |
 | `server.FileContent.Close` | 5 | data provider |
 | `server.FileContent.ReadAt` | 2 | data provider |
 | `server.FileContent.Size` | 4 | data provider |
+| `server.FileContent.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.FileContent.SubscribeEvents result 0` | 1 | notification |
 | `server.FileContent.WriteAt` | 1 | data provider |
 | `server.FileDirectoryConfig.Authorize` | 1 | authorization |
 | `server.FileModTimer.ModTime` | 1 | data provider |
 | `server.Guard.CheckCall` | 1 | authorization |
 | `server.Guard.CheckWrite` | 1 | authorization |
+| `server.Guard.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.Guard.SubscribeEvents result 0` | 1 | notification |
 | `server.HistoryAccessController.CheckReadHistory` | 1 | authorization |
 | `server.HistoryAccessController.CheckUpdateHistory` | 1 | authorization |
 | `server.HistoryDataUpdater.UpdateData` | 1 | data provider |
 | `server.HistoryProvider.Encode` | 1 | data provider |
 | `server.HistoryProvider.ReadRaw` | 2 | data provider |
 | `server.HistoryProvider.ReleaseContinuation` | 8 | data provider |
+| `server.HistoryProvider.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.HistoryProvider.SubscribeEvents result 0` | 1 | notification |
 | `server.LDSRegistrationCallback param 0` | 1 | transport |
 | `server.MethodAccessController.CheckCallMethod` | 1 | authorization |
 | `server.ModifiedHistoryReader.ReadModified` | 2 | data provider |
@@ -486,6 +554,8 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.NameSpace.Root` | 3 | data provider |
 | `server.NameSpace.SetAttribute` | 5 | data provider |
 | `server.NameSpace.SetID` | 3 | data provider |
+| `server.NameSpace.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.NameSpace.SubscribeEvents result 0` | 1 | notification |
 | `server.NewNode param 3` | 4 | data provider |
 | `server.NodeManagementAccessController.CheckAddNodes` | 1 | authorization |
 | `server.NodeManagementAccessController.CheckAddReferences` | 1 | authorization |
@@ -496,11 +566,17 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.ProcessedHistoryReader.ReadProcessed` | 1 | data provider |
 | `server.ProcessedIntervalReader.ReadProcessedIntervals` | 1 | data provider |
 | `server.PubSubComponentOwner.OwnsPubSubComponent` | 1 | authorization |
+| `server.PubSubComponentOwner.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.PubSubComponentOwner.SubscribeEvents result 0` | 1 | notification |
 | `server.PubSubConfigurationHook.HeldPubSubIDs` | 1 | authorization |
 | `server.PubSubConfigurationHook.PubSubConfigurationChanged` | 2 | notification |
+| `server.PubSubConfigurationHook.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.PubSubConfigurationHook.SubscribeEvents result 0` | 1 | notification |
 | `server.PubSubConfigurationRestorer.PubSubConfigurationRestored` | 1 | notification |
 | `server.PubSubConfigurationStore.LoadPubSubConfiguration` | 1 | persistence |
 | `server.PubSubConfigurationStore.StorePubSubConfiguration` | 1 | persistence |
+| `server.PubSubConfigurationStore.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.PubSubConfigurationStore.SubscribeEvents result 0` | 1 | notification |
 | `server.PushManagement.Authorizer` | 1 | authorization |
 | `server.PushManagement.OnReset` | 1 | notification |
 | `server.PushManagement.PFXPassword` | 1 | data provider |
@@ -511,18 +587,26 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.RoleManagement.Authorizer` | 1 | authorization |
 | `server.RoleSetStore.LoadRoleSet` | 1 | persistence |
 | `server.RoleSetStore.StoreRoleSet` | 1 | persistence |
+| `server.RoleSetStore.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.RoleSetStore.SubscribeEvents result 0` | 1 | notification |
 | `server.SKSAuthorizer param 0` | 1 | authorization |
 | `server.SKSConfiguration param 0` | 1 | authorization |
 | `server.SecurityObserver.ObserveSecurity` | 1 | observational |
+| `server.SecurityObserver.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.SecurityObserver.SubscribeEvents result 0` | 1 | notification |
 | `server.ServerMetrics.OnError` | 1 | observational |
 | `server.ServerMetrics.OnRequest` | 1 | observational |
 | `server.ServerMetrics.OnResponse` | 1 | observational |
+| `server.ServerMetrics.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.ServerMetrics.SubscribeEvents result 0` | 1 | notification |
 | `server.SessionEndGuard.SessionEnded` | 1 | authorization |
 | `server.SessionObserver.OnConnectionClosed` | 1 | observational |
 | `server.SessionObserver.OnConnectionOpened` | 1 | observational |
 | `server.SessionObserver.OnRejected` | 1 | observational |
 | `server.SessionObserver.OnSessionActivated` | 1 | observational |
 | `server.SessionObserver.OnSessionClosed` | 1 | observational |
+| `server.SessionObserver.SubscribeAuditEvents result 0` | 1 | notification |
+| `server.SessionObserver.SubscribeEvents result 0` | 1 | notification |
 | `server.SnapshotFile.Content` | 2 | data provider |
 | `server.TrustListConfig.Authorize` | 1 | authorization |
 | `server.TrustListConfig.Load` | 1 | data provider |
@@ -541,31 +625,47 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.nodeEnumerator.Nodes` | 1 | data provider |
 | `ua.DataTypeEncodings.DataTypeOf` | 4 | data provider |
 | `ua.DataTypeEncodings.EncodingOf` | 4 | data provider |
+| `ua.DataTypeEncodings.SubscribeAuditEvents result 0` | 1 | notification |
+| `ua.DataTypeEncodings.SubscribeEvents result 0` | 1 | notification |
 | `ua.IdentityToken.Encode` | 1 | data provider |
 | `ua.IdentityToken.SetPolicyID` | 4 | data provider |
+| `ua.IdentityToken.SubscribeAuditEvents result 0` | 1 | notification |
+| `ua.IdentityToken.SubscribeEvents result 0` | 1 | notification |
 | `ua.Request.Encode` | 1 | data provider |
 | `ua.Request.Header` | 9 | data provider |
 | `ua.Request.SetHeader` | 6 | data provider |
+| `ua.Request.SubscribeAuditEvents result 0` | 1 | notification |
+| `ua.Request.SubscribeEvents result 0` | 1 | notification |
 | `ua.Response.Encode` | 1 | data provider |
 | `ua.Response.Header` | 3 | data provider |
+| `ua.Response.SubscribeAuditEvents result 0` | 1 | notification |
+| `ua.Response.SubscribeEvents result 0` | 1 | notification |
 | `ua.WithDynamicTypes param 0` | 2 | data provider |
 | `uacp.ReverseListenerConfig.Filter` | 1 | authorization |
 | `uafx/fxcm.ClientDialer.Options[]` | 2 | transport |
 | `uafx/fxcm.Dialer.Dial` | 2 | transport |
+| `uafx/fxcm.Dialer.SubscribeAuditEvents result 0` | 1 | notification |
+| `uafx/fxcm.Dialer.SubscribeEvents result 0` | 1 | notification |
 | `uafx/fxcm.IdentifiedSession.ServerIdentity` | 3 | transport |
 | `uafx/fxcm.Observer.Observe` | 1 | observational |
+| `uafx/fxcm.Observer.SubscribeAuditEvents result 0` | 1 | notification |
+| `uafx/fxcm.Observer.SubscribeEvents result 0` | 1 | notification |
 | `uafx/fxcm.SecurityGroupOptions.TakesSecurityGroupOptions` | 1 | transport |
 | `uafx/fxcm.SecurityKeyPushServer.AddPushTarget` | 1 | transport |
 | `uafx/fxcm.SecurityKeyPushServer.DisconnectSecurityGroups` | 1 | transport |
 | `uafx/fxcm.SecurityKeyPushServer.RemovePushTarget` | 1 | transport |
 | `uafx/fxcm.SecurityKeyServer.AddSecurityGroup` | 1 | transport |
 | `uafx/fxcm.SecurityKeyServer.RemoveSecurityGroup` | 1 | transport |
+| `uafx/fxcm.SecurityKeyServer.SubscribeAuditEvents result 0` | 1 | notification |
+| `uafx/fxcm.SecurityKeyServer.SubscribeEvents result 0` | 1 | notification |
 | `uafx/fxcm.Session.Browse` | 6 | transport |
 | `uafx/fxcm.Session.Call` | 6 | transport |
 | `uafx/fxcm.Session.Close` | 8 | transport |
 | `uafx/fxcm.Session.Encode` | 1 | transport |
 | `uafx/fxcm.Session.NamespaceArray` | 1 | transport |
 | `uafx/fxcm.Session.Read` | 12 | transport |
+| `uafx/fxcm.Session.SubscribeAuditEvents result 0` | 1 | notification |
+| `uafx/fxcm.Session.SubscribeEvents result 0` | 1 | notification |
 | `uafx/fxcm.Session.TranslateBrowsePaths` | 2 | transport |
 | `uafx/fxserver.ConnectionManagerOptions.Authorizer` | 1 | authorization |
 | `uafx/fxserver.ConnectionOptions.ApplyStoredValue` | 1 | persistence |
@@ -576,11 +676,15 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `uafx/fxstore.Store.Apply` | 9 | persistence |
 | `uafx/fxstore.Store.Close` | 9 | persistence |
 | `uafx/fxstore.Store.Load` | 9 | persistence |
+| `uafx/fxstore.Store.SubscribeAuditEvents result 0` | 1 | notification |
+| `uafx/fxstore.Store.SubscribeEvents result 0` | 1 | notification |
 | `uafx/fxstore/storetest.Faulty.OnApply` | 1 | persistence |
 | `uafx/fxstore/storetest.Run param 1` | 1 | persistence |
 | `uafx/fxstore/storetest.Run param 1 (result) result 1` | 1 | persistence |
 | `uamethod.Caller.Call` | 1 | data provider |
 | `uamethod.Caller.Encode` | 1 | data provider |
+| `uamethod.Caller.SubscribeAuditEvents result 0` | 1 | notification |
+| `uamethod.Caller.SubscribeEvents result 0` | 1 | notification |
 | `uasc.Config.ClientCertificateValidator` | 1 | authorization |
 | `uasc.Config.JSONTypes` | 1 | data provider |
 | `uasc.Config.LocalIdentity` | 1 | data provider |
@@ -647,7 +751,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | pubsub/nonce.go:213 | `pubsub.nonceSequence` | `pubsub/security.Policy.URI` | data provider | R2 |  | the transport's receive goroutine |
 | pubsub/nonce.go:213 | `pubsub.nonceSequence` | `pubsub/security.Policy.URI` | data provider | R2 |  | the transport's receive goroutine |
 | pubsub/nonce.go:497 | `pubsub.heldBy` | `pubsub/security.KeySource.KeysForToken` | data provider | R2 |  | the transport's receive goroutine |
-| pubsub/pubsub.go:262 | `(*pubsub.PubSub).protect` | `pubsub/security.KeySource.RequestKeys` | data provider | R1 R2 | `pubsub.PubSub.mu` d, `pubsub/sks.Puller.mu` s, `pubsub/uadp.rawTypes.mu` d, `server.configFile.mu` s, `server.pubsubState.mu` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +14 |
+| pubsub/pubsub.go:265 | `(*pubsub.PubSub).protect` | `pubsub/security.KeySource.RequestKeys` | data provider | R1 R2 | `pubsub.PubSub.mu` d, `pubsub/sks.Puller.mu` s, `pubsub/uadp.rawTypes.mu` d, `server.configFile.mu` s, `server.pubsubState.mu` s, `uafx/fxserver.persistence.mu` s | PubSub Action acknowledgement loop; PubSub broker link loop; PubSub connection loop; +14 |
 | pubsub/security/drbg.go:44 | `pubsub/security.readSeed` | `io.Reader.Read`, `net.Conn.Read` | transport | R1? R2 |  | SKS key push loop |
 | pubsub/security/keyring.go:301 | `(*pubsub/security.KeyRing).setKeys` | `pubsub/security.Policy.URI` | data provider | R1? R2 |  | SKS key source loop |
 | pubsub/security/keyring.go:302 | `(*pubsub/security.KeyRing).setKeys` | `pubsub/security.Policy.URI` | data provider | R1? R2 |  | SKS key source loop |
@@ -699,11 +803,11 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
-| pubsub/security/keypusher.go:331 | `(*pubsub/security.KeyPusher).notify` | `(*pubsub/security.KeyPusher).OnChange param 0` | notification | R1? R2 |  | SKS key push loop |
-| pubsub/security/keypusher.go:894 | `(*pubsub/security.KeyPusher).round` | `pubsub/security.KeyPusherConfig.Dial` | transport | R2 |  | SKS key push loop |
-| pubsub/security/keypusher.go:906 | `(*pubsub/security.KeyPusher).round` | `pubsub/security.PushSession.Close` | transport | R2 |  | SKS key push loop |
-| pubsub/security/keypusher.go:939 | `(*pubsub/security.KeyPusher).push` | `pubsub/security.PushSession.SetSecurityKeys` | transport | R2 |  | SKS key push loop |
-| pubsub/security/keypusher.go:995 | `(*pubsub/security.KeyPusher).lock` | `pubsub/security.WithClock param 0` | data provider | R1? R2 |  | SKS key push loop |
+| pubsub/security/keypusher.go:345 | `(*pubsub/security.KeyPusher).notify` | `(*pubsub/security.KeyPusher).OnChange param 0` | notification | R1? R2 |  | SKS key push loop |
+| pubsub/security/keypusher.go:908 | `(*pubsub/security.KeyPusher).round` | `pubsub/security.KeyPusherConfig.Dial` | transport | R2 |  | SKS key push loop |
+| pubsub/security/keypusher.go:920 | `(*pubsub/security.KeyPusher).round` | `pubsub/security.PushSession.Close` | transport | R2 |  | SKS key push loop |
+| pubsub/security/keypusher.go:953 | `(*pubsub/security.KeyPusher).push` | `pubsub/security.PushSession.SetSecurityKeys` | transport | R2 |  | SKS key push loop |
+| pubsub/security/keypusher.go:1009 | `(*pubsub/security.KeyPusher).lock` | `pubsub/security.WithClock param 0` | data provider | R1? R2 |  | SKS key push loop |
 | pubsub/security/keyservice.go:987 | `(*pubsub/security.KeyService).prepare` | `pubsub/security.WithClock param 0` | data provider | R1? R2 |  | SKS key push loop |
 | pubsub/security/store.go:422 | `(*pubsub/security.KeyService).storeLocked$2` | `pubsub/security.SecurityGroupStore.StoreSecurityGroups` | persistence | R1? R2 |  | SKS key push loop |
 | server/pubsub_store.go:207 | `(*server.Server).restorePubSubLocked` | `server.PubSubConfigurationStore.LoadPubSubConfiguration` | persistence | R1? R2 |  | UAFX connection monitor |

@@ -533,15 +533,28 @@ func (w serverTargetWriter) WriteMirror(_ context.Context, m *pubsub.MirrorWrite
 // pubsubEventSub is a PublishedEvents subscription to the server's events.
 type pubsubEventSub struct {
 	events  *ua.PublishedEventsDataType
-	deliver func([]*ua.Variant)
+	deliver func(fields []*ua.Variant, audit bool)
 	like    likePatterns // those of the Filter
 	since   uint64       // the position of the journal when it subscribed
 }
 
-// serverEventSource delivers the events emitted with EmitBaseEvent.
+// serverEventSource delivers the events emitted with EmitBaseEvent. It is a
+// pubsub.AuditEventSource: the queue of the DataSetWriter keeps room for the
+// audit events (OBS-R03).
 type serverEventSource struct{ s *Server }
 
+var _ pubsub.AuditEventSource = serverEventSource{}
+
 func (e serverEventSource) SubscribeEvents(_ context.Context, ev *ua.PublishedEventsDataType, deliver func([]*ua.Variant)) (func(), error) {
+	return e.subscribe(ev, func(fields []*ua.Variant, _ bool) { deliver(fields) })
+}
+
+func (e serverEventSource) SubscribeAuditEvents(_ context.Context, ev *ua.PublishedEventsDataType, deliver func([]*ua.Variant, bool)) (func(), error) {
+	return e.subscribe(ev, deliver)
+}
+
+// subscribe adds a PublishedEvents subscription for deliver.
+func (e serverEventSource) subscribe(ev *ua.PublishedEventsDataType, deliver func([]*ua.Variant, bool)) (func(), error) {
 	if ev == nil || ev.EventNotifier == nil {
 		return nil, errors.New("server: PublishedEvents without EventNotifier")
 	}
@@ -597,7 +610,7 @@ func (s *Server) deliverPubSubEvent(sub *pubsubEventSub, event *BaseEvent) {
 	if f := sub.events.Filter; f != nil && len(f.Elements) > 0 && !s.evalEventFilter(event, f, &sub.like) {
 		return
 	}
-	sub.deliver(s.selectEventFields(event, sub.events.SelectedFields))
+	sub.deliver(s.selectEventFields(event, sub.events.SelectedFields), event.isAudit())
 }
 
 // publishesAudit reports whether the filter of ev lets the AuditEventType or a

@@ -255,7 +255,10 @@ type dataSetWriter struct {
 	// evTail is closed when the last EventSource call of the writer
 	// (goWriterEvents) has returned; nil before the first. Under p.mu.
 	evTail chan struct{}
-	events [][]*ua.Variant
+	// events are the queued events of PublishedEvents (event_queue.go),
+	// evOrdinary the number of them that are not audit events.
+	events     []writerEvent
+	evOrdinary int
 }
 
 // placed reports whether the DataSetMessages of the writer have a static

@@ -73,6 +73,10 @@ func r(pattern, category, ordering, notes string) kindRule {
 // kindRules classify the application code a site can reach; the first
 // match wins.
 var kindRules = []kindRule{
+	// The cancel function of an EventSource: the analysis gives every
+	// application value with these methods (AuditEventSource is found by a
+	// type assertion) a kind of its own; they are one kind of notification.
+	r(`\.Subscribe(Audit)?Events result 0$`, catNotification, "message order per reader", "the cancel function of an EventSource"),
 	// Logging and observation.
 	r(`^log/slog\.Handler\.`, catObservational, "per logger call order", "the application's slog.Handler (WithLogger, WithSlogLogger, Logger fields); see open question Q1"),
 	r(`^(opcua|server|pubsub|uafx/fxcm)\.(Client|Server)?SecurityObserver\.|^(opcua\.ClientSecurityObserver|pubsub\.SecurityObserver|server\.SecurityObserver)\.`, catObservational, "queue order", "already isolated by internal/secobs (bounded queue, drops counted)"),
@@ -87,7 +91,7 @@ var kindRules = []kindRule{
 	r(`^server\.PubSubConfigurationHook\.PubSubConfigurationChanged|^server\.PubSubConfigurationRestorer\.|^\(\*server\.Server\)\.ChangePubSubConfigurationThen param 1|^\(\*server\.Server\)\.UndoPubSubConfiguration param 1|^\(\*server\.PubSubChange\)\.Unsettled param`, catNotification, "configuration version order", "PubSub configuration change notification"),
 	r(`^server\.FileConfig\.OnChange|^server\.TrustListConfig\.Update|^server\.PushManagement\.OnReset|^\(\*server\.FileObject\)\.CloseAndTake param 2|^pubsub/sks\.Config\.OnUpdate|^\(\*pubsub/security\.(KeyService|KeyPusher)\)\.OnChange param`, catNotification, "change order", "change notification"),
 	r(`^server\.ConditionConfig\.On`, catAuthorization, "per Condition", "Condition method callback (Acknowledge, Confirm, Shelve, ...): decides the method result"),
-	r(`^\(\*monitor\.NodeMonitor\)\.Subscribe param|^pubsub\.EventSource\.SubscribeEvents$|^pubsub\.WithDataSetHandler param|^pubsub\.WithEventHandler param|^pubsub\.TargetWriter\.|^pubsub\.MirrorWriter\.|^pubsub/transport\.Connection\.Subscribe result|^\(\*pubsub/transport/[a-z]+\.Conn\)\.Subscribe param|^pubsub\.EventSource\.SubscribeEvents result`, catNotification, "message order per reader", "received DataSetMessages, events and targets"),
+	r(`^\(\*monitor\.NodeMonitor\)\.Subscribe param|^pubsub\.EventSource\.SubscribeEvents$|^pubsub\.WithDataSetHandler param|^pubsub\.WithEventHandler param|^pubsub\.TargetWriter\.|^pubsub\.MirrorWriter\.|^pubsub/transport\.Connection\.Subscribe result|^\(\*pubsub/transport/[a-z]+\.Conn\)\.Subscribe param|^pubsub\.EventSource\.SubscribeEvents result|^pubsub\.AuditEventSource\.SubscribeAuditEvents( result|$)`, catNotification, "message order per reader", "received DataSetMessages, events and targets"),
 
 	// Authorization and validation.
 	r(`^server\.(AccessController|AttributeAccessController|HistoryAccessController|MethodAccessController|NodeManagementAccessController|Guard|OperationGuard|SessionEndGuard)\.`, catAuthorization, "per operation", ""),

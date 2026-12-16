@@ -321,3 +321,28 @@ func TestPubSubCov_StartFailures(t *testing.T) {
 	require.ErrorContains(t, err, "server: pubsub")
 	s2.closePubSub() // nothing to close
 }
+
+// TestPubSubEventSourceMarksAudits: the EventSource of the server is a
+// pubsub.AuditEventSource and marks its audit events, so that the queue of
+// the DataSetWriter keeps room for them (OBS-R03).
+func TestPubSubEventSourceMarksAudits(t *testing.T) {
+	s := newTestServer()
+	var got []bool
+	stop, err := serverEventSource{s}.SubscribeAuditEvents(context.Background(),
+		&ua.PublishedEventsDataType{EventNotifier: ua.NewNumericNodeID(0, id.Server)},
+		func(_ []*ua.Variant, audit bool) { got = append(got, audit) })
+	require.NoError(t, err)
+	defer stop()
+	sub := func() *pubsubEventSub {
+		s.ps.evMu.Lock()
+		defer s.ps.evMu.Unlock()
+		for sub := range s.ps.evSubs {
+			return sub
+		}
+		return nil
+	}()
+	require.NotNil(t, sub)
+	s.deliverPubSubEvent(sub, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType)})
+	s.deliverPubSubEvent(sub, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.AuditEventType), audit: true})
+	require.Equal(t, []bool{false, true}, got)
+}
