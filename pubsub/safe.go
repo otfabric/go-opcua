@@ -117,7 +117,7 @@ func (p *PubSub) source(securityGroupID string) security.KeySource {
 	if ks == nil {
 		return nil
 	}
-	return safeSource{p: p, ks: p.isolated(ks)}
+	return safeSource{p: p, ks: p.isolated(ks, securityGroupID)}
 }
 
 // Policy is nil after a panic, which makes the encoder or decoder fail.
@@ -165,7 +165,7 @@ func (p *PubSub) keysFor(securityGroupID string) *usedKeys {
 	if ks == nil {
 		return nil
 	}
-	return &usedKeys{safeSource: safeSource{p: p, ks: p.isolated(ks)}, group: securityGroupID}
+	return &usedKeys{safeSource: safeSource{p: p, ks: p.isolated(ks, securityGroupID)}, group: securityGroupID}
 }
 
 func (u *usedKeys) Policy() security.Policy {
@@ -182,7 +182,7 @@ func (u *usedKeys) KeysForToken(tokenID uint32) (*security.Keys, error) {
 // ungated is the KeySource without its restart gate.
 func (u *usedKeys) ungated() security.KeySource {
 	if g, ok := u.ks.(*gatedSource); ok {
-		return safeSource{p: u.p, ks: u.p.isolated(g.KeySource)}
+		return safeSource{p: u.p, ks: u.p.isolated(g.KeySource, g.group)}
 	}
 	return u.safeSource
 }

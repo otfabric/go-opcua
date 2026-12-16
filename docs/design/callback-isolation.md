@@ -448,22 +448,22 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 875 |
+| Application execution points | 877 |
 | Under an internal lock (static or dispatch path) | 86 |
 | On an essential worker (static or dispatch path) | 246 |
 | Violating R1 | 56 |
 | Violating R2 | 250 |
-| R1? (lock only on a function-value path, or reach possible; review) | 433 |
+| R1? (lock only on a function-value path, or reach possible; review) | 435 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 875 |
+| Category hand classified (kinds.go) | 877 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
 | infeasible | 60 |
-| bounded | 454 |
+| bounded | 456 |
 | open | 58 |
 | unreviewed | 0 |
 
@@ -473,8 +473,8 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|---|
 | authorization | 115 | 0 | 11 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 401 | 46 | 133 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
-| notification | 40 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
+| data provider | 402 | 46 | 133 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| notification | 41 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 217 | 10 | 84 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
@@ -484,13 +484,13 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 106 |
-| isolated execution with deadline | 347 |
+| isolated execution with deadline | 348 |
 | move out of lock; isolated decision + revalidation | 9 |
 | move out of lock; isolated execution with deadline | 54 |
 | move out of lock; transport deadlines | 19 |
 | none (construction time) | 1 |
 | observational lane | 36 |
-| post-commit dispatch | 40 |
+| post-commit dispatch | 41 |
 | staged persistence | 65 |
 | transport deadlines | 198 |
 
@@ -501,7 +501,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | 2 | 21 | 0 | 0 |
 | 3 | 5 | 0 | 0 |
 | 4 | 311 | 17 | 39 |
-| 5 | 137 | 4 | 60 |
+| 5 | 139 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
 | 7 | 318 | 34 | 140 |
 
@@ -2285,14 +2285,18 @@ models of §4 and §5, and adds these mechanisms:
   with the push;
 - authorization through the executor: `ClientCertificateValidator`, and
   the AccessController and OperationGuards asked for sampling and
-  publishing (`decideOffWorker`); event delivery already goes through the
-  authorization stage;
+  publishing (`decideOffWorker`, on an executor of its own so that the
+  sampler never competes with the validator and the stages for a
+  reservation); event delivery already goes through the authorization
+  stage;
 - data providers with a deadline: a KeySource of the application on the
-  PubSub workers (`isolatedSource`; the library's own sources are told
-  apart by `internal/keysrc`), and codec code of the application
-  (`internal/appcall`: a `BinaryEncoder` of a type outside the module,
-  `DataTypeEncodings`, `WithDynamicTypes`);
-- the `EventSource` of PubSub on a goroutine of the runtime;
+  PubSub workers and a `KeySourceLookup` of the application
+  (`isolatedSource`, the SecurityGroup as the resource; the library's own
+  sources are told apart by `internal/keysrc`), and codec code of the
+  application (`internal/appcall`: a `BinaryEncoder` or `BinaryDecoder` of
+  a type outside the module, `DataTypeEncodings`, `WithDynamicTypes`);
+- the `EventSource` of PubSub on goroutines of the runtime, in order per
+  writer;
 - a bounded Close: `KeyPusher`, `sks.KeySource` and `sks.Puller` wait at
   most 10 s and return `ErrCloseTimeout`.
 

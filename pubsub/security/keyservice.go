@@ -968,6 +968,7 @@ func (s *serviceSource) KeysForToken(tokenID uint32) (*Keys, error) {
 func (ks *KeyService) lock() time.Time {
 	pr := ks.prepare()
 	ks.mu.Lock()
+	ks.at.Store(&pr.t)
 	ks.applyLocked(pr)
 	return pr.t
 }
@@ -984,7 +985,6 @@ type prepared struct {
 // last one, with no lock of the KeyService held.
 func (ks *KeyService) prepare() prepared {
 	pr := prepared{t: ks.now()}
-	ks.at.Store(&pr.t)
 	if ks.rand.used.Load() {
 		pr.reseed = true
 		pr.seed, pr.err = readSeed(ks.src)
@@ -999,7 +999,9 @@ func (ks *KeyService) applyLocked(pr prepared) {
 	}
 }
 
-// clockAt is the time for the code under mu: the one lock read last.
+// clockAt is the time for the code under mu: the reading of the lock that
+// holds it, stored once mu is taken, so that a goroutine that read the
+// clock and waits for mu does not change the time of the holder.
 func (ks *KeyService) clockAt() time.Time {
 	return *ks.at.Load()
 }

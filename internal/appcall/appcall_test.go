@@ -19,7 +19,7 @@ func ownFunc() {}
 
 func TestCall(t *testing.T) {
 	old := Limit
-	Limit = 20 * time.Millisecond
+	Limit = 5 * time.Second
 	cleanup.Register(t, func() { Limit = old })
 	errApp := errors.New("app")
 
@@ -33,6 +33,7 @@ func TestCall(t *testing.T) {
 	_, err = Call(func() (int, error) { runtime.Goexit(); return 0, nil })
 	require.ErrorIs(t, err, ErrExited)
 
+	Limit = 20 * time.Millisecond // only for the calls that are late
 	release := make(chan struct{})
 	n := Late()
 	_, err = Call(func() (int, error) { <-release; return 0, nil })
@@ -75,4 +76,23 @@ func TestEncode(t *testing.T) {
 	d, err = Encode(encoder{[]byte{2}})
 	require.NoError(t, err)
 	require.Equal(t, []byte{2}, d)
+}
+
+type decoder struct{ got []byte }
+
+func (d *decoder) Decode(b []byte) (int, error) { d.got = append(d.got, b...); return len(b), nil }
+
+func TestDecode(t *testing.T) {
+	d := &decoder{}
+	n, err := Decode(d, []byte{1, 2})
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	cleanup.Register(t, AsApplication())
+	d = &decoder{}
+	b := []byte{3}
+	n, err = Decode(d, b)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	b[0] = 9
+	require.Equal(t, []byte{3}, d.got, "a copy")
 }

@@ -478,9 +478,9 @@ func TestMonitoredItemAccess_AccessLevel(t *testing.T) {
 
 	// Another Attribute, and a Variable of a namespace without Nodes.
 	f.add(2, node, func(mi *MonitoredItem) { mi.Req.ItemToMonitor.AttributeID = ua.AttributeIDBrowseName })
-	require.Equal(t, ua.StatusOK, f.svc.itemAccess(f.svc.Items[2]))
+	require.Equal(t, ua.StatusOK, f.svc.itemAccess(f.svc.Items[2], accessOnPublish))
 	f.add(3, ua.NewStringNodeID(77, "nowhere"), nil)
-	require.Equal(t, ua.StatusOK, f.svc.itemAccess(f.svc.Items[3]))
+	require.Equal(t, ua.StatusOK, f.svc.itemAccess(f.svc.Items[3], accessOnPublish))
 
 	// A node without a server.
 	require.NoError(t, NewVariableNode(ua.NewStringNodeID(1, "loose"), "loose", int32(1)).

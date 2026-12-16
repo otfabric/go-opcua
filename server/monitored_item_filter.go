@@ -481,7 +481,7 @@ func (s *MonitoredItemService) takeSample(p itemSample) {
 		s.endRead(p)
 	}()
 	var bound decisionBinding
-	switch p.access, bound = s.boundItemAccess(p.item); {
+	switch p.access, bound = s.boundItemAccess(p.item, accessOnSample); {
 	case p.access != ua.StatusOK:
 		p.dv = deniedValue(p.access)
 	case !s.resolveFilter(&p):

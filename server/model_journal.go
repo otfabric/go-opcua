@@ -867,4 +867,5 @@ func (s *Server) closeModelEvents() {
 	ctx, cancel := context.WithTimeout(context.Background(), journalCloseBound)
 	defer cancel()
 	_ = s.callbacks().Close(ctx)
+	s.closeWorkerDecisions(ctx)
 }

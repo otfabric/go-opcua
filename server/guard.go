@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"sync"
 
 	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/ua"
@@ -181,10 +180,12 @@ func (s *Server) guardSessionEnded(sess *session) {
 	if len(ends) == 0 {
 		return
 	}
-	s.sessionEnds.once.Do(func() {
-		s.sessionEnds.lane = callback.NewLane(sessionEndQueue, 0, s.tellSessionEnded)
+	lane := s.sessionEnds.get(func() *callback.Lane[sessionEnd] {
+		return callback.NewLane(sessionEndQueue, 0, s.tellSessionEnded)
 	})
-	s.sessionEnds.lane.Push(sessionEnd{guards: ends, session: sess.handle()}, 0)
+	if lane != nil {
+		lane.Push(sessionEnd{guards: ends, session: sess.handle()}, 0)
+	}
 }
 
 // sessionEnd is a session that ended, for its SessionEndGuards.
@@ -210,17 +211,4 @@ func (s *Server) tellSessionEnded(e sessionEnd) {
 			g.SessionEnded(e.session)
 		}()
 	}
-}
-
-// sessionEndLane is the lane of the SessionEndGuards, made when a session
-// first ends.
-type sessionEndLane struct {
-	once sync.Once
-	lane *callback.Lane[sessionEnd]
-}
-
-// close closes the lane, waiting at most callback.DefaultShutdownBound.
-func (l *sessionEndLane) close() {
-	l.once.Do(func() {})
-	_ = l.lane.Close(context.Background())
 }

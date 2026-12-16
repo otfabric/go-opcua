@@ -30,7 +30,7 @@ var securedChanges = []string{"secured", "replaced", "revoked"}
 // heldValue is what g holds as "value" in a value function.
 func (x *decisionFix) heldValue(nid *ua.NodeID, v any) server.ValueFunc {
 	return func() *ua.DataValue {
-		x.g.check("value", nid)
+		x.g.check(context.Background(), "value", nid)
 		return server.DataValueFromValue(v)
 	}
 }
@@ -173,7 +173,7 @@ func TestDecisionBinding_UpdateValue(t *testing.T) {
 				x.f.ns.Objects().AddRef(w, id.HasComponent, true)
 				x.f.srv.RegisterMethod(x.f.ns.Objects().ID(), w.ID(), func(ctx context.Context, _, _ *ua.NodeID, _ []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
 					return nil, x.f.srv.UpdateValue(ctx, x.v.ID(), func(*ua.Variant) (*ua.Variant, ua.StatusCode) {
-						x.g.check("update", x.v.ID())
+						x.g.check(context.Background(), "update", x.v.ID())
 						return ua.MustVariant(int32(7)), ua.StatusOK
 					})
 				})

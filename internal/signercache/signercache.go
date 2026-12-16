@@ -32,5 +32,21 @@ func Wrap(key crypto.Signer) crypto.Signer {
 	case nil, *rsa.PrivateKey, *ecdsa.PrivateKey, ed25519.PrivateKey, ed448.PrivateKey, *Signer:
 		return key
 	}
-	return &Signer{Signer: key, pub: key.Public()}
+	pub := publicOf(key)
+	if pub == nil {
+		// A key that has none yet (a token not connected) or panics is
+		// asked again where it is used, as before.
+		return key
+	}
+	return &Signer{Signer: key, pub: pub}
+}
+
+// publicOf returns key.Public(), nil if it panics.
+func publicOf(key crypto.Signer) (pub crypto.PublicKey) {
+	defer func() {
+		if recover() != nil {
+			pub = nil
+		}
+	}()
+	return key.Public()
 }

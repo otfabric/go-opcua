@@ -542,14 +542,28 @@ func TestKeyPusher_Remove(t *testing.T) {
 	r.clk.Advance(time.Hour)
 	r.await("no timer", func() bool { return r.clk.Pending() == 0 })
 	require.Len(t, r.net.pushes(), 2)
-	mu.Lock()
-	require.Subset(t, changes, []string{a, b})
-	n := len(changes)
-	mu.Unlock()
+	r.await("the changes of a and b", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(changes) >= 2 && slices.Contains(changes, a) && slices.Contains(changes, b)
+	})
 	cancel()
+	// The functions are called in order: once a function registered later
+	// is told about the folder, a cancelled one would have been told too.
+	marker := make(chan struct{}, 1)
+	stop := r.p.OnChange(func(uri string) {
+		if uri == "" {
+			select {
+			case marker <- struct{}{}:
+			default:
+			}
+		}
+	})
+	defer stop()
 	require.NoError(t, r.p.AddFolder("f"))
+	<-marker
 	mu.Lock()
-	require.Len(t, changes, n)
+	require.NotContains(t, changes, "", "a cancelled function is not called")
 	mu.Unlock()
 
 	_, err := r.p.ConnectSecurityGroup(b, "sg")

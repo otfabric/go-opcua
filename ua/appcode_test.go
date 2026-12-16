@@ -21,6 +21,14 @@ func (e appEncoder) Encode() ([]byte, error) {
 	return []byte{1, 2}, nil
 }
 
+// appDecoder is a BinaryDecoder of the application.
+type appDecoder struct{ v byte }
+
+func (d *appDecoder) Decode(b []byte) (int, error) {
+	d.v = b[0]
+	return 1, nil
+}
+
 // panicEncodings are DataTypeEncodings of the application that panic.
 type panicEncodings struct{}
 
@@ -42,6 +50,17 @@ func TestApplicationCodecCode(t *testing.T) {
 	d, err := Encode(struct{ E appEncoder }{})
 	require.NoError(t, err)
 	require.Equal(t, []byte{1, 2}, d)
+
+	var d1 appDecoder
+	b = NewBuffer([]byte{7})
+	b.ReadStruct(&d1)
+	require.NoError(t, b.Error())
+	require.Equal(t, byte(7), d1.v)
+	var d2 struct{ D *appDecoder }
+	d2.D = &appDecoder{}
+	_, err = Decode([]byte{8}, &d2)
+	require.NoError(t, err)
+	require.Equal(t, byte(8), d2.D.v)
 
 	s := dynSetJSON(t)
 	v, err := dynJSON(s, dtOuter, `"I":-7`)

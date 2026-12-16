@@ -6793,6 +6793,9 @@ type Server struct {
 
 	// cbExec runs the application code of the authorization stages.
 
+	// wdExec runs the decisions asked off the sampling and publishing
+	// workers (decision_worker.go), made at first use and after a restart.
+
 	// publishFaulted, when set, is told about every queued Publish request
 	// the server answers with a ServiceFault (tests).
 

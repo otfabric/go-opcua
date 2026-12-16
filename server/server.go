@@ -70,6 +70,10 @@ type Server struct {
 	// cbExec runs the application code of the authorization stages.
 	cbExec     *callback.Executor
 	cbExecOnce sync.Once
+	// wdExec runs the decisions asked off the sampling and publishing
+	// workers (decision_worker.go), made at first use and after a restart.
+	wdMu   sync.Mutex
+	wdExec *callback.Executor
 
 	url string
 
@@ -235,10 +239,10 @@ type Server struct {
 	// limits counts the limits the server reached (ResourceUsage).
 	limits *limitCounters
 	// sessionEnds tells the SessionEndGuards.
-	sessionEnds sessionEndLane
+	sessionEnds lazyLane[sessionEnd]
 	// metrics calls the ServerMetrics, off the requests, from Start (nil
 	// without).
-	metrics *callback.Lane[metricEvent]
+	metrics lazyLane[metricEvent]
 	// inflight bounds the requests in flight over all transports
 	// (WithMaxRequestsInFlight, WithMaxRequestBytesInFlight).
 	inflight *inflightLimiter
@@ -1201,10 +1205,9 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.ps.closed.Load() {
 		return fmt.Errorf("opcua: cannot start server: %w", pubsub.ErrClosed)
 	}
-	if s.metrics == nil {
-		// Before the first request: the lane is started with the server.
-		s.metrics = newMetricsLane(s.cfg.metrics)
-	}
+	// The lanes closed by a Close before are made again.
+	s.metrics.open()
+	s.sessionEnds.open()
 
 	if len(s.cfg.endpoints) == 0 {
 		return fmt.Errorf("opcua: cannot start server: no endpoints defined")
@@ -1409,7 +1412,7 @@ func (s *Server) Close() error {
 	s.secq.Close()
 	s.closeEvents()
 	s.endObserverCalls()
-	_ = s.metrics.Close(context.Background()) // at most callback.DefaultShutdownBound
+	s.metrics.close() // at most callback.DefaultShutdownBound
 	s.sessionEnds.close()
 	s.cfg.logger.Settle()
 	return err
@@ -1417,7 +1420,7 @@ func (s *Server) Close() error {
 
 // MetricsDropped returns the number of ServerMetrics calls dropped because
 // too many waited for one that did not return.
-func (s *Server) MetricsDropped() uint64 { return s.metrics.Dropped() }
+func (s *Server) MetricsDropped() uint64 { return s.metrics.droppedCount() }
 
 // sessionRemoved is called by the session broker after it forgot a session.
 //

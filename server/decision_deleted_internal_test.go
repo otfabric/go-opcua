@@ -256,8 +256,8 @@ func TestMonitoredItemOfNodeDeletedWhileDecided(t *testing.T) {
 				}
 			}
 		})
-		require.Equal(t, tc.want, f.svc.itemAccess(item), tc.name)
-		require.Equal(t, ua.StatusOK, f.svc.itemAccess(item), "%s: decided again, about what is there now", tc.name)
+		require.Equal(t, tc.want, f.svc.itemAccess(item, accessOnPublish), tc.name)
+		require.Equal(t, ua.StatusOK, f.svc.itemAccess(item, accessOnPublish), "%s: decided again, about what is there now", tc.name)
 	}
 	ac.read = nil
 }

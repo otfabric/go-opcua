@@ -26,5 +26,35 @@ func TestCloseBounded(t *testing.T) {
 
 	p := &Puller{stop: make(chan struct{}), done: make(chan struct{}), obs: lane(), sources: map[string]*KeySource{}, pending: map[string]*pullFetch{}}
 	require.ErrorIs(t, p.Close(), ErrCloseTimeout, "a loop that does not end")
-	require.NoError(t, p.Close(), "once")
+	require.ErrorIs(t, p.Close(), ErrCloseTimeout, "later calls return what the first returned")
+	require.Zero(t, p.Dropped())
+	require.Zero(t, p.ObserverPanics())
+
+	// An observer that does not return, with the loop ended.
+	release := make(chan struct{})
+	cleanup.Register(t, func() { close(release) })
+	for _, closer := range []func(obs *callback.Lane[func()]) func() error{
+		func(obs *callback.Lane[func()]) func() error {
+			s := &KeySource{stop: make(chan struct{}), done: make(chan struct{}), obs: obs}
+			close(s.done)
+			return s.Close
+		},
+		func(obs *callback.Lane[func()]) func() error {
+			p := &Puller{stop: make(chan struct{}), done: make(chan struct{}), obs: obs, sources: map[string]*KeySource{}, pending: map[string]*pullFetch{}}
+			close(p.done)
+			return p.Close
+		},
+	} {
+		obs := lane()
+		obs.Push(func() { <-release }, 0)
+		require.ErrorIs(t, closer(obs)(), ErrCloseTimeout)
+	}
+
+	// Panics and exits of the observers are counted.
+	obs := lane()
+	obs.Push(func() { panic("observer") }, 0)
+	s = &KeySource{stop: make(chan struct{}), done: make(chan struct{}), obs: obs}
+	close(s.done)
+	require.NoError(t, s.Close())
+	require.Equal(t, uint64(1), s.ObserverPanics())
 }

@@ -239,7 +239,8 @@ func (s *logStore) start() {
 		return
 	}
 	if s.onError != nil {
-		s.obs = callback.NewLane(logObserverQueue, 0, s.onError)
+		report := func(r any) { s.log.Error("fxserver: recovered from a panic of OnStoreError", "panic", r) }
+		s.obs = callback.NewLane(logObserverQueue, 0, callback.Logged(report, s.onError))
 	}
 	go s.run()
 }

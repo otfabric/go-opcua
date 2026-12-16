@@ -194,7 +194,7 @@ var reviewRules = []reviewRule{
 		"on the goroutine of the request, with no lock; deliverMu is released across a Republish (republishForGap)"),
 	rv(`^(client_diagnostics|client_security|uasc/secure_channel|uasc/https)\.go \S+ -> func value (t\d+ \((func\(ua\.Response\) error|uasc\.ResponseHandler)\)|parameter h) \[[^\]]*\] \{\}$`, verdictBounded,
 		"the response handler of the caller's request, with no lock, on the goroutine that waits for the response"),
-	rv(`^(config\.go opcua\.(ApplyConfig -> func value t\d+ \(opcua\.Option\)|applyPendingPolicyID -> ua\.IdentityToken\.SetPolicyID)|internal/signercache/signercache\.go internal/signercache\.Wrap -> crypto\.Signer\.Public|uasc/https\.go \S+ -> func value uasc\.Config\.JSONTypes) \[[^\]]*\] \{\}$`, verdictBounded,
+	rv(`^(config\.go opcua\.(ApplyConfig -> func value t\d+ \(opcua\.Option\)|applyPendingPolicyID -> ua\.IdentityToken\.SetPolicyID)|internal/signercache/signercache\.go internal/signercache\.(Wrap|publicOf) -> crypto\.Signer\.Public|uasc/https\.go \S+ -> func value uasc\.Config\.JSONTypes) \[[^\]]*\] \{\}$`, verdictBounded,
 		"configuration given by the application, run on its own goroutine (New, ApplyConfig, an Option) with no lock"),
 	rv(`^uasc/https\.go \(\*uasc\.SecureChannel\)\.postHTTPS(\$1)? -> (\(\*net/http\.Client\)\.Do|io\.ReadCloser\.Close|io\.ReadAll) `, verdictBounded,
 		"transport (§4.1): the request's own HTTP exchange with the context of the request, on its goroutine, no lock"),

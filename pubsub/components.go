@@ -252,7 +252,10 @@ type dataSetWriter struct {
 	changed  bool
 	evGen    uint64
 	evCancel func()
-	events   [][]*ua.Variant
+	// evTail is closed when the last EventSource call of the writer
+	// (goWriterEvents) has returned; nil before the first. Under p.mu.
+	evTail chan struct{}
+	events [][]*ua.Variant
 }
 
 // placed reports whether the DataSetMessages of the writer have a static

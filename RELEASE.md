@@ -44,49 +44,65 @@
     functions are called in order on a goroutine of the KeyPusher, after
     the change or push that reports them, not on the goroutine of the
     target or the caller; calls that wait for one that blocks are dropped
-    when too many wait (`KeyPusher.Dropped`). `KeyPusher.Close` waits at
-    most 10 s for a Dial or PushSession that ignores the cancellation and
-    then returns `ErrCloseTimeout`.
+    when too many wait (`KeyPusher.Dropped`); an OnChange function that
+    panics does not keep the others from being called
+    (`KeyPusher.ObserverPanics`). They must not call `Close`.
+    `KeyPusher.Close` waits at most 10 s in all for a Dial or PushSession
+    that ignores the cancellation and for the queued calls, and then
+    returns `ErrCloseTimeout`; later calls return what the first returned.
   - pubsub/sks: `Config.OnUpdate`, `Config.OnError` and
     `PullerOptions.OnError` are called in order on a goroutine of the
-    KeySource or Puller, off the refresh (`KeySource.Dropped`).
-    `KeySource.Close` and `Puller.Close` wait at most 10 s for application
-    code that does not return and then return `ErrCloseTimeout`.
+    KeySource or Puller, off the refresh (`Dropped`, `ObserverPanics` of
+    both). `KeySource.Close` and `Puller.Close` wait at most 10 s in all
+    for application code that does not return, the queued calls included,
+    and then return `ErrCloseTimeout`; later calls return what the first
+    returned.
   - server: `WithMetrics` (`ServerMetrics.OnRequest`, `OnResponse`) and
     the `SessionEndGuard`s are called in order on a goroutine of the
     server, after the request or the end of the session, not on the
     worker that served it; calls that wait for one that blocks are dropped
-    when too many wait (`Server.MetricsDropped`). A
+    when too many wait (`Server.MetricsDropped`); a panic of the
+    ServerMetrics is logged. They are called again after a restart. A
     `ClientCertificateValidator` runs through the authorization executor
-    of the server: one that does not decide within its limit, panics or
-    ends its goroutine refuses the channel.
+    of the server, for the channel, CreateSession, ActivateSession, the
+    recheck of a session and the certificates of UpdateCredential: one that
+    does not decide within its limit, panics or ends its goroutine refuses
+    the certificate.
   - uafx/fxserver: `OnStoreError` is called in order on a goroutine of
-    the store, after the write that failed.
+    the store, after the write that failed; a panic of it is logged.
   - pubsub: a `KeySource` of the application (anything other than a
     `security.KeyRing`, a source of `security.KeyService` or an
     `sks.KeySource` without a clock, random source or Policy of the
     application) is called with a deadline of one second, off the
-    publish and receive workers: one that does not answer in time, panics
-    or ends its goroutine fails the message as a source without keys.
+    publish and receive workers, at most 4 calls of one SecurityGroup at a
+    time: one that does not answer in time, panics or ends its goroutine
+    fails the message as a source without keys. So is a
+    `WithKeySourceLookup` of the application; one that fails finds no
+    source.
   - server: an AccessController (and the OperationGuards) asked for the
     sampling of a monitored item or the publishing and republishing of its
-    notifications runs through the authorization executor of the server,
-    off the sampling and publishing workers: one that does not decide within
+    notifications runs through an executor of its own (256 decisions at a
+    time, 64 of a session), off the sampling and publishing workers: one that does not decide within
     the authorization limit (5 s), finds no free reservation or panics
     denies the item (Bad_UserAccessDenied); one that ends its goroutine
     fails it (Bad_InternalError).
-  - ua, pubsub: codec code of the application (the `BinaryEncoder` of a
-    registered type of the application, the `DataTypeEncodings` of
+  - ua, pubsub: codec code of the application (the `BinaryEncoder` and
+    `BinaryDecoder` of a type of the application, the `DataTypeEncodings` of
     `ua.WithDataTypeEncodings` and `pubsub.WithDataTypeEncodings`, the
     function of `ua.WithDynamicTypes`) runs with a deadline of one second
     on a goroutine of its own, at most 64 at a time: the encoders run under
     the locks of their callers. A call that panics, ends its goroutine or
-    is late fails the encoding, or the type is not known. The types of
-    the library are encoded as before.
+    is late fails the encoding or decoding, or the type is not known; a
+    decoder decodes a copy of the bytes. A late encoder goes on reading the
+    value: the application must not change a value it handed to the
+    library. The types of the library are encoded as before.
   - pubsub: `EventSource.SubscribeEvents` and the cancel function it
     returns are called on a goroutine of the runtime, which `Close` waits
     for, not on the goroutine of the call that started or stopped the
-    writer.
+    writer; the calls for one writer are made in order, each after the
+    one before has returned.
+  - A `crypto.Signer` whose `Public` returns nil or panics when the
+    option is built is not cached, and is asked again where it is used.
 
 ### Changed
 

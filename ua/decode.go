@@ -14,6 +14,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/appcall"
 )
 
 var (
@@ -56,7 +57,7 @@ func decode(b []byte, val reflect.Value, name string, depth int, left *int) (n i
 			return v.decodeDepth(b, depth, left)
 		}
 		v := val.Interface().(BinaryDecoder)
-		return v.Decode(b)
+		return appcall.Decode(v, b)
 	case isTime(val):
 		val.Set(reflect.ValueOf(buf.ReadTime()).Convert(val.Type()))
 	default:

@@ -39,3 +39,24 @@ func TestWrap(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, sig)
 }
+
+// noPublic has no public key yet, or panics when asked for it.
+type noPublic struct {
+	crypto.Signer
+	panics bool
+}
+
+func (n *noPublic) Public() crypto.PublicKey {
+	if n.panics {
+		panic("not connected")
+	}
+	return nil
+}
+
+// A key without a public key, or one that panics, is not cached: it is
+// asked where it is used.
+func TestWrapNoPublic(t *testing.T) {
+	for _, k := range []*noPublic{{}, {panics: true}} {
+		require.Same(t, crypto.Signer(k), Wrap(k))
+	}
+}

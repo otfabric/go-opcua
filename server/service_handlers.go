@@ -155,11 +155,12 @@ func (s *Server) builtin(typeID uint16, h Handler) {
 // OnRequest is queued before the lock of the request is taken, OnResponse
 // and OnError once it is released.
 func (s *Server) serve(ctx context.Context, sc *uasc.SecureChannel, reqID uint32, req ua.Request) (resp ua.Response) {
-	if s.metrics == nil {
+	lane := s.metricsLane()
+	if lane == nil {
 		return s.serveLocked(ctx, sc, reqID, req, nil)
 	}
-	rm := &requestMetrics{svc: serviceName(req), start: time.Now()}
-	s.metrics.Push(metricEvent{svc: rm.svc}, 0)
+	rm := &requestMetrics{svc: serviceName(req), start: time.Now(), lane: lane}
+	lane.Push(metricEvent{svc: rm.svc}, 0)
 	defer s.reportMetrics(rm)
 	return s.serveLocked(ctx, sc, reqID, req, rm)
 }
@@ -177,11 +178,12 @@ type metricEvent struct {
 const metricsQueue = 4096
 
 // newMetricsLane returns the lane of the ServerMetrics m, nil without.
-func newMetricsLane(m ServerMetrics) *callback.Lane[metricEvent] {
+func newMetricsLane(m ServerMetrics, logger interface{ Error(string, ...any) }) *callback.Lane[metricEvent] {
 	if m == nil {
 		return nil
 	}
-	return callback.NewLane(metricsQueue, 0, func(ev metricEvent) {
+	report := func(r any) { logger.Error("recovered from a panic of the ServerMetrics", "panic", r) }
+	return callback.NewLane(metricsQueue, 0, callback.Logged(report, func(ev metricEvent) {
 		switch {
 		case !ev.done:
 			m.OnRequest(ev.svc)
@@ -190,13 +192,23 @@ func newMetricsLane(m ServerMetrics) *callback.Lane[metricEvent] {
 		default:
 			m.OnError(ev.svc, ev.d, ev.err)
 		}
-	})
+	}))
+}
+
+// metricsLane returns the lane of the ServerMetrics, nil without them or
+// while the server is closed.
+func (s *Server) metricsLane() *callback.Lane[metricEvent] {
+	if s.cfg.metrics == nil {
+		return nil
+	}
+	return s.metrics.get(func() *callback.Lane[metricEvent] { return newMetricsLane(s.cfg.metrics, s.cfg.logger) })
 }
 
 // requestMetrics is what serve tells the ServerMetrics about a request.
 type requestMetrics struct {
 	svc   string
 	start time.Time
+	lane  *callback.Lane[metricEvent]
 	// done: the request was handled with err.
 	done bool
 	err  error
@@ -212,7 +224,7 @@ func (rm *requestMetrics) report(err error) {
 // reportMetrics queues OnResponse or OnError for what rm recorded.
 func (s *Server) reportMetrics(rm *requestMetrics) {
 	if rm.done {
-		s.metrics.Push(metricEvent{svc: rm.svc, done: true, d: time.Since(rm.start), err: rm.err}, 0)
+		rm.lane.Push(metricEvent{svc: rm.svc, done: true, d: time.Since(rm.start), err: rm.err}, 0)
 	}
 }
 

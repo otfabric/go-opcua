@@ -55,10 +55,8 @@ func decisionServer(t *testing.T, ac AccessController, opts ...Option) (*Server,
 	for _, o := range opts {
 		require.NoError(t, o(s.cfg))
 	}
-	if s.metrics == nil {
-		s.metrics = newMetricsLane(s.cfg.metrics)
-		cleanup.Register(t, func() { _ = s.metrics.Close(context.Background()) })
-	}
+	cleanup.Register(t, s.metrics.close)
+	cleanup.Register(t, s.sessionEnds.close)
 	if ac != nil {
 		s.cfg.accessController = ac
 	}

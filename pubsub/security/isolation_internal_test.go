@@ -94,4 +94,34 @@ func TestKeyPusherCloseBounded(t *testing.T) {
 	defer func() { closeBound = old }()
 	close(blocked)
 	require.ErrorIs(t, p.Close(), ErrCloseTimeout)
+	require.ErrorIs(t, p.Close(), ErrCloseTimeout, "later calls return what the first returned")
+
+	// An observer that does not return, and one that panics.
+	stuck := make(chan struct{})
+	q, err := NewKeyPusher(NewKeyService(), KeyPusherConfig{Dial: func(context.Context, PushTarget) (PushSession, error) { return nil, errors.New("no") }})
+	require.NoError(t, err)
+	q.OnChange(func(string) { panic("observer") })
+	q.OnChange(func(string) { <-stuck })
+	require.NoError(t, q.AddPushTarget(tgt))
+	require.ErrorIs(t, q.Close(), ErrCloseTimeout)
+	close(stuck)
+	require.Eventually(t, func() bool { return q.ObserverPanics() == 1 }, 5*time.Second, time.Millisecond)
+}
+
+// The code under the locks uses the clock reading of the goroutine that
+// holds them, stored once it has them.
+func TestClockOfTheHolder(t *testing.T) {
+	t1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := t1
+	ks := NewKeyService(WithClock(func() time.Time { return now }))
+	ks.lock()
+	require.Equal(t, t1, ks.clockAt())
+	ks.mu.Unlock()
+	p, err := NewKeyPusher(ks, KeyPusherConfig{Dial: func(context.Context, PushTarget) (PushSession, error) { return nil, errors.New("no") }})
+	require.NoError(t, err)
+	defer func() { _ = p.Close() }()
+	now = t1.Add(time.Minute)
+	p.lock()
+	require.Equal(t, now, p.at)
+	p.mu.Unlock()
 }

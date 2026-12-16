@@ -127,7 +127,7 @@ func TestDecisionBinding_EventPublish(t *testing.T) {
 			x.report(src, "before")
 			require.Equal(t, "before", nextMessage(t, ctx, msgs))
 
-			x.g.arm("event", src.ID(), 0, "takeEvents")
+			x.g.arm("event", src.ID(), 0, "publishing an event")
 			x.report(src, "held")
 			<-x.g.entered
 			x.changeSource(t, src, kind)

@@ -29,7 +29,8 @@ import (
 // heldDecision is an AccessController that allows everything. Once armed, it
 // holds the check of one kind ("read", "write", "browse", "call", "event" for
 // the source node of an event) of one node, after skip such checks, and only
-// on a call stack with frame (if not ""). For a server without it as
+// on a call stack with frame, or for the decision off a worker of that
+// name (server.WorkerDecision), if not "". For a server without it as
 // AccessController, it holds the test stop "log <what>" of the node
 // (WithTestStop).
 type heldDecision struct {
@@ -61,9 +62,9 @@ func onStack(frame string) bool {
 	}
 }
 
-func (g *heldDecision) check(kind string, n *ua.NodeID) {
+func (g *heldDecision) check(ctx context.Context, kind string, n *ua.NodeID) {
 	g.mu.Lock()
-	hit := g.kind == kind && g.node.Equal(n) && (g.frame == "" || onStack(g.frame))
+	hit := g.kind == kind && g.node.Equal(n) && (g.frame == "" || onStack(g.frame) || server.WorkerDecision(ctx) == g.frame)
 	if hit && g.skip > 0 {
 		g.skip--
 		hit = false
@@ -77,28 +78,28 @@ func (g *heldDecision) check(kind string, n *ua.NodeID) {
 	}
 }
 
-func (g *heldDecision) CheckRead(_ context.Context, _ *server.Session, n *ua.NodeID) ua.StatusCode {
-	g.check("read", n)
+func (g *heldDecision) CheckRead(ctx context.Context, _ *server.Session, n *ua.NodeID) ua.StatusCode {
+	g.check(ctx, "read", n)
 	return ua.StatusOK
 }
 
-func (g *heldDecision) CheckWrite(_ context.Context, _ *server.Session, n *ua.NodeID) ua.StatusCode {
-	g.check("write", n)
+func (g *heldDecision) CheckWrite(ctx context.Context, _ *server.Session, n *ua.NodeID) ua.StatusCode {
+	g.check(ctx, "write", n)
 	return ua.StatusOK
 }
 
-func (g *heldDecision) CheckBrowse(_ context.Context, _ *server.Session, n *ua.NodeID) ua.StatusCode {
-	g.check("browse", n)
+func (g *heldDecision) CheckBrowse(ctx context.Context, _ *server.Session, n *ua.NodeID) ua.StatusCode {
+	g.check(ctx, "browse", n)
 	return ua.StatusOK
 }
 
-func (g *heldDecision) CheckCall(_ context.Context, _ *server.Session, n *ua.NodeID) ua.StatusCode {
-	g.check("call", n)
+func (g *heldDecision) CheckCall(ctx context.Context, _ *server.Session, n *ua.NodeID) ua.StatusCode {
+	g.check(ctx, "call", n)
 	return ua.StatusOK
 }
 
-func (g *heldDecision) CheckReceiveEventsFrom(_ context.Context, _ *server.Session, _, source *ua.NodeID) ua.StatusCode {
-	g.check("event", source)
+func (g *heldDecision) CheckReceiveEventsFrom(ctx context.Context, _ *server.Session, _, source *ua.NodeID) ua.StatusCode {
+	g.check(ctx, "event", source)
 	return ua.StatusOK
 }
 
@@ -224,7 +225,7 @@ func (x *decisionFix) how(controller bool) server.Option {
 	if controller {
 		return server.WithAccessController(x.g)
 	}
-	return server.WithTestStop(func(what string, n *ua.NodeID) { x.g.check("log "+what, n) })
+	return server.WithTestStop(func(what string, n *ua.NodeID) { x.g.check(context.Background(), "log "+what, n) })
 }
 
 func testCtx() (context.Context, context.CancelFunc) {
@@ -523,7 +524,7 @@ func TestDecisionBinding_MonitoredItemPublish(t *testing.T) {
 			}
 			require.Equal(t, int32(42), next().Value.Value())
 
-			x.g.arm("read", x.v.ID(), 0, "withoutDenied")
+			x.g.arm("read", x.v.ID(), 0, "publishing a monitored item")
 			require.NoError(t, x.v.SetAttribute(ua.AttributeIDValue, server.DataValueFromValue(int32(43))))
 			x.f.srv.ChangeNotification(x.v.ID())
 			<-x.g.entered

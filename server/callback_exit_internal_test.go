@@ -677,7 +677,7 @@ func TestCallbackExitSampling(t *testing.T) {
 				return slices.Contains(got, any(ua.StatusBadInternalError)) && slices.Contains(got, any(int32(42)))
 			}, 10*time.Second, 5*time.Millisecond)
 			asked := ac.asked.Load()
-			require.Equal(t, ua.StatusBadInternalError, f.svc.itemAccess(item))
+			require.Equal(t, ua.StatusBadInternalError, f.svc.itemAccess(item, accessOnPublish))
 			require.Equal(t, asked, ac.asked.Load(), "the AccessController is not asked about the item any more")
 		})
 	}
@@ -814,8 +814,7 @@ func TestCallbackExitAllocs(t *testing.T) {
 	reads := allocs(read)
 	call := allocs(&ua.CallRequest{RequestHeader: hdr, MethodsToCall: []*ua.CallMethodRequest{{ObjectID: ns.Objects().ID(), MethodID: ua.NewStringNodeID(ns.ID(), "nosuch")}}})
 	s.cfg.metrics = &countingMetrics{}
-	s.metrics = newMetricsLane(s.cfg.metrics)
-	cleanup.Register(t, func() { _ = s.metrics.Close(context.Background()) })
+	cleanup.Register(t, s.metrics.close)
 	metered := allocs(read)
 	t.Logf("allocations: Write %v, Read %v, Call %v, Read with ServerMetrics %v", write, reads, call, metered)
 	require.LessOrEqual(t, write, float64(writeAllocsV150))

@@ -117,7 +117,18 @@ func (s *Server) decideClientCertificate(der []byte) certCheck {
 	}
 }
 
-// checkClientCertificate validates the application certificate of a client.
+// checkClientCertificate validates the application certificate of a client:
+// with the trust list of the server, or a ClientCertificateValidator of the
+// application through the authorization executor (decideClientCertificate).
+func (s *Server) checkClientCertificate(der []byte) certCheck {
+	if s.cfg.clientCheck == nil && s.cfg.clientCertificateValidator != nil {
+		return s.decideClientCertificate(der)
+	}
+	return s.cfg.checkClientCertificate(der)
+}
+
+// checkClientCertificate validates the application certificate of a client
+// on the calling goroutine.
 func (s *serverConfig) checkClientCertificate(der []byte) certCheck {
 	if s.clientCheck != nil {
 		return s.clientCheck(der)
@@ -324,7 +335,7 @@ func (s *Server) recheckApplication(sess *session) (status ua.StatusCode) {
 			_ = s.CloseSession(sess.ID) // it may have ended
 		}
 	}()
-	c := s.cfg.checkClientCertificate(sess.remoteCertificate)
+	c := s.checkClientCertificate(sess.remoteCertificate)
 	returned = true
 	s.auditCheck(sess.remoteCertificate, c)
 	return c.status()

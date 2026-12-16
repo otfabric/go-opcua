@@ -370,7 +370,7 @@ func (m *pubsubModel) decryptSecret(c *credential, in *uamethod.KeyCredentialCon
 		secret, err = key.DecryptSecret(in.CredentialSecret, func(cert []byte) (crypto.PublicKey, error) {
 			pub, err := uapolicy.CertificatePublicKey(cert)
 			if err == nil {
-				err = cfg.checkClientCertificate(cert).err
+				err = m.s.checkClientCertificate(cert).err
 			}
 			untrusted = err != nil
 			return pub, err

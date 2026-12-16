@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -69,4 +70,11 @@ func WithTestStop(stop func(what string, n *ua.NodeID)) Option {
 		c.testStop = stop
 		return nil
 	}
+}
+
+// WorkerDecision returns what the decision of ctx, asked off a worker of the
+// server, is for; "" for one asked on the worker of a request.
+func WorkerDecision(ctx context.Context) string {
+	what, _ := ctx.Value(workerDecisionKey{}).(string)
+	return what
 }

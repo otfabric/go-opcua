@@ -225,3 +225,17 @@ func (l *Lane[T]) call(v T) {
 	l.deliver(v)
 	returned = true
 }
+
+// Logged returns deliver with a panic reported to report before the lane
+// counts it.
+func Logged[T any](report func(r any), deliver func(T)) func(T) {
+	return func(v T) {
+		defer func() {
+			if r := recover(); r != nil {
+				report(r)
+				panic(r)
+			}
+		}()
+		deliver(v)
+	}
+}

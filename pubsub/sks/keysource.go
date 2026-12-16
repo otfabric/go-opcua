@@ -105,6 +105,8 @@ type KeySource struct {
 	stop    chan struct{}
 	done    chan struct{}
 	once    sync.Once
+	// closeErr is the result of the first Close, for the later ones.
+	closeErr error
 	// obs calls OnUpdate and OnError, in order, off the refresh (§4.3).
 	obs *callback.Lane[func()]
 
@@ -249,20 +251,37 @@ func (s *KeySource) Refresh() {
 // the shutdown bound (10 s): a Dial of the application that ignores the
 // cancellation makes Close return ErrCloseTimeout, and the refresh ends
 // when Dial returns. The OnUpdate and OnError calls still queued are made
-// within the same bound. The keys held stay usable until they expire.
+// within the same bound; one that does not return makes Close return
+// ErrCloseTimeout too. The keys held stay usable until they expire. Later
+// calls return what the first returned. OnUpdate and OnError must not call
+// Close: it would wait for them the whole bound.
 func (s *KeySource) Close() error {
-	s.once.Do(func() { close(s.stop) })
-	done := waitDone(s.done, closeBound)
-	_ = s.obs.Close(context.Background())
-	if !done {
-		return ErrCloseTimeout
-	}
-	return nil
+	s.once.Do(func() {
+		close(s.stop)
+		ctx, cancel := context.WithTimeout(context.Background(), closeBound)
+		defer cancel()
+		done := waitDone(s.done, closeBound)
+		if s.obs.Close(ctx) != nil || !done {
+			s.closeErr = ErrCloseTimeout
+		}
+	})
+	return s.closeErr
 }
 
 // Dropped returns the number of OnUpdate and OnError calls dropped because
 // too many waited for one that did not return.
 func (s *KeySource) Dropped() uint64 { return s.obs.Dropped() }
+
+// ObserverPanics returns the number of OnUpdate and OnError calls that
+// panicked or ended their goroutine; the KeySource goes on.
+func (s *KeySource) ObserverPanics() uint64 { return observerPanics(s.obs) }
+
+// observerPanics is the number of calls of obs that panicked or ended their
+// goroutine.
+func observerPanics(obs *callback.Lane[func()]) uint64 {
+	st := obs.Stats()
+	return st.Panics + st.Exits
+}
 
 // observerQueue is the number of OnUpdate and OnError calls a KeySource or
 // Puller holds.

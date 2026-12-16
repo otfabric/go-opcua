@@ -130,7 +130,7 @@ func (s *SessionService) CreateSession(ctx context.Context, sc *uasc.SecureChann
 	checked := s.srv.cfg.clientCertificateValidator != nil && len(clientCert) > 0
 	if checked {
 		var check certCheck
-		outside(ctx, func(context.Context) { check = s.srv.cfg.checkClientCertificate(clientCert) })
+		outside(ctx, func(context.Context) { check = s.srv.checkClientCertificate(clientCert) })
 		reportCheck(ctx, check)
 		if check.err != nil {
 			s.srv.cfg.logger.Warn("client certificate rejected", "error", check.err)

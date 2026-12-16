@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/appcall"
 	"github.com/otfabric/go-opcua/internal/callback"
 	"github.com/otfabric/go-opcua/internal/keysrc"
 	"github.com/otfabric/go-opcua/pubsub/security"
@@ -20,8 +21,13 @@ import (
 var keyCallLimit = time.Second
 
 // keyCallWorkers is the number of calls of KeySources of the application
-// that may run at a time, late ones included.
-const keyCallWorkers = 16
+// that may run at a time, late ones included; keyCallsPerGroup of them for
+// one SecurityGroup, so that a source that does not return holds up only
+// its own.
+const (
+	keyCallWorkers   = 16
+	keyCallsPerGroup = 4
+)
 
 // errKeysLate is the error of a call of a KeySource of the application that
 // did not return within keyCallLimit, or found no free worker: the message
@@ -38,13 +44,14 @@ type keyCalls struct {
 func (k *keyCalls) executor() *callback.Executor {
 	k.once.Do(func() {
 		b := callback.DefaultBudgets()
-		b[callback.Data] = callback.Budget{Workers: keyCallWorkers, PerResource: keyCallWorkers, Limit: keyCallLimit}
+		b[callback.Data] = callback.Budget{Workers: keyCallWorkers, PerResource: keyCallsPerGroup, Limit: keyCallLimit}
 		k.exec = callback.New(callback.NewAccount(b), callback.Config{})
 	})
 	return k.exec
 }
 
-// close closes the executor, if it was made, within d.
+// close closes the executor, if it was made, within d. After it, the
+// executor is nil and the calls fail.
 func (k *keyCalls) close(d time.Duration) bool {
 	k.once.Do(func() {})
 	if k.exec == nil {
@@ -57,11 +64,11 @@ func (k *keyCalls) close(d time.Duration) bool {
 
 // isolated returns ks for the workers of the runtime: itself when it runs
 // only library code (keysrc), otherwise an isolatedSource.
-func (p *PubSub) isolated(ks security.KeySource) security.KeySource {
+func (p *PubSub) isolated(ks security.KeySource, group string) security.KeySource {
 	if keysrc.Native(ks) {
 		return ks
 	}
-	return isolatedSource{p: p, ks: ks}
+	return isolatedSource{p: p, ks: ks, group: group}
 }
 
 // isolatedSource runs a KeySource of the application with a deadline, off
@@ -69,14 +76,25 @@ func (p *PubSub) isolated(ks security.KeySource) security.KeySource {
 // that panics, ends its goroutine, does not return within keyCallLimit or
 // finds no free worker fails, and its late result is discarded.
 type isolatedSource struct {
-	p  *PubSub
-	ks security.KeySource
+	p     *PubSub
+	ks    security.KeySource
+	group string // the SecurityGroup, the resource of the executor
 }
 
 func (s isolatedSource) do(f func() error) error {
-	o := s.p.keys.executor().Do(context.Background(), callback.Data, "KeySource", "", func(context.Context) error {
+	return s.p.callKeys(s.group, "KeySource", f)
+}
+
+// callKeys runs f, application code that supplies the keys of group, with
+// the deadline keyCallLimit; what names it in the log.
+func (p *PubSub) callKeys(group, what string, f func() error) error {
+	e := p.keys.executor()
+	if e == nil {
+		return errKeysLate // the runtime is closed
+	}
+	o := e.Do(context.Background(), callback.Data, group, "", func(context.Context) error {
 		err := errKeysPanic
-		s.p.protect("KeySource", func() { err = f() }) // counted with the runtime's panics and exits
+		p.protect(what, func() { err = f() }) // counted with the runtime's panics and exits
 		return err
 	})
 	switch o.Kind {
@@ -128,6 +146,22 @@ func (s isolatedSource) RequestKeys() {
 	if r, ok := s.ks.(security.KeyRequester); ok {
 		_ = s.do(func() error { r.RequestKeys(); return nil })
 	}
+}
+
+// lookupKeySource asks l for the KeySource of group: inline when l is the
+// library's (a server's), with the deadline of the KeySources otherwise. A
+// lookup that fails finds none.
+func (p *PubSub) lookupKeySource(l KeySourceLookup, group string) security.KeySource {
+	var ks security.KeySource
+	if appcall.Library(l) {
+		p.protect("KeySourceLookup", func() { ks = l(group) })
+		return ks
+	}
+	ch := make(chan security.KeySource, 1)
+	if p.callKeys(group, "KeySourceLookup", func() error { ch <- l(group); return nil }) != nil {
+		return nil
+	}
+	return <-ch
 }
 
 // The wrappers of the runtime run only library code on the workers: their

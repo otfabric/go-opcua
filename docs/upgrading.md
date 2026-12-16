@@ -18,9 +18,11 @@ in minor releases, and most have no option to restore the behaviour before.
 | server: a `ClientCertificateValidator` that does not decide within the authorization limit (5 s) refuses the channel | Keep validators fast; fetch revocation data ahead of time |
 | uafx/fxserver: `OnStoreError` is called after the write, on a goroutine of the store | Nothing, unless a test reads what it recorded at once |
 | pubsub: a `KeySource` of the application that does not answer within one second fails the message | Answer from memory; fetch keys ahead of time, as `sks.KeySource` does |
-| pubsub/security, pubsub/sks: `KeyPusher`, `KeySource` and `Puller` observers are called on a goroutine of their own; `Close` waits at most 10 s | Read what they recorded once it is reported; handle `ErrCloseTimeout` |
+| pubsub/security, pubsub/sks: `KeyPusher`, `KeySource` and `Puller` observers are called on a goroutine of their own; `Close` waits at most 10 s in all and returns `ErrCloseTimeout` also for an observer that does not return | Read what they recorded once it is reported; handle `ErrCloseTimeout`; never call `Close` from an observer; watch `ObserverPanics` |
+| `PrivateKeySigner`, `server.ApplicationIdentity` and `PushManagement` ask a custom `crypto.Signer` for its public key once, when the option is built | Connect an HSM key before building the option; one that has no public key yet is asked where it is used |
+| pubsub: a `WithKeySourceLookup` of the application that does not answer within one second finds no source | Answer from memory |
 | server: an AccessController asked for sampling or publishing that does not decide within 5 s denies the item | Keep AccessControllers fast; answer from memory |
-| ua, pubsub: a `BinaryEncoder`, `DataTypeEncodings` or `WithDynamicTypes` function of the application that does not return within one second fails the encoding | Keep codec code pure and fast; it must not wait for the client, the server or the runtime |
+| ua, pubsub: a `BinaryEncoder`, `BinaryDecoder`, `DataTypeEncodings` or `WithDynamicTypes` function of the application that does not return within one second fails the encoding or decoding | Keep codec code pure and fast; it must not wait for the client, the server or the runtime |
 | pubsub: `EventSource.SubscribeEvents` is called after `Start` or `AddDataSetWriter` returns | Events published before the subscription is made are not seen; wait for the subscription in tests |
 | uafx/fxstore: `DomainOptions.Rand` is read by `OpenDomain` only | A source that fails makes `OpenDomain` fail, not a write |
 

@@ -88,6 +88,8 @@ type Puller struct {
 	stop chan struct{}
 	done chan struct{}
 	once sync.Once
+	// closeErr is the result of the first Close, for the later ones.
+	closeErr error
 	// obs calls OnError off the loop and the fetches (§4.3).
 	obs *callback.Lane[func()]
 }
@@ -337,9 +339,10 @@ func (p *Puller) SecurityGroups() []string {
 // all of it at most the shutdown bound (10 s): application code that does
 // not return (DefaultSecurityKeyServices, a Dial that ignores the
 // cancellation) makes it return ErrCloseTimeout, and its goroutine ends when
-// that code returns.
+// that code returns. A PullerOptions.OnError that does not return within
+// the bound makes it return ErrCloseTimeout too; it must not call Close.
+// Later calls return what the first returned.
 func (p *Puller) Close() error {
-	var err error
 	p.once.Do(func() {
 		deadline := time.Now().Add(closeBound)
 		left := func() time.Duration { return max(time.Until(deadline), time.Nanosecond) }
@@ -367,13 +370,23 @@ func (p *Puller) Close() error {
 			}()
 		}
 		late = !callback.WaitBounded(&closing, left()) || late
-		_ = p.obs.Close(context.Background())
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		defer cancel()
+		late = p.obs.Close(ctx) != nil || late
 		if late {
-			err = ErrCloseTimeout
+			p.closeErr = ErrCloseTimeout
 		}
 	})
-	return err
+	return p.closeErr
 }
+
+// Dropped returns the number of OnError calls dropped because too many
+// waited for one that did not return.
+func (p *Puller) Dropped() uint64 { return p.obs.Dropped() }
+
+// ObserverPanics returns the number of OnError calls that panicked or ended
+// their goroutine; the Puller goes on.
+func (p *Puller) ObserverPanics() uint64 { return observerPanics(p.obs) }
 
 // waitDone waits for done at most d and reports whether it was closed.
 func waitDone(done <-chan struct{}, d time.Duration) bool {

@@ -207,7 +207,7 @@ func (b *Buffer) ReadStruct(r interface{}) {
 	case depthDecoder:
 		n, err = x.decodeDepth(b.buf[b.pos:], b.depth, b.budget())
 	case BinaryDecoder:
-		n, err = x.Decode(b.buf[b.pos:])
+		n, err = appcall.Decode(x, b.buf[b.pos:])
 	default:
 		val := reflect.ValueOf(r)
 		n, err = decode(b.buf[b.pos:], val, val.Type().String(), b.depth, b.budget())

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/callback"
@@ -68,6 +69,7 @@ type KeyPusherConfig struct {
 	// called on a goroutine of the KeyPusher, in order with the OnChange
 	// functions, after the push; a call that blocks holds back the later
 	// ones only, which are dropped when too many wait (KeyPusher.Dropped).
+	// It must not call KeyPusher.Close, which waits for it.
 	OnError func(applicationURI, securityGroupID string, err error)
 }
 
@@ -92,6 +94,15 @@ type KeyPusherConfig struct {
 // does not answer does not delay another. Close stops and joins them. A
 // KeyPusher is safe for concurrent use.
 type KeyPusher struct {
+	// closeOnce, closeErr: the first Close and its result.
+	closeOnce sync.Once
+	closeErr  error
+	// at is the clock reading of the lock that holds mu (lock), for the
+	// code under mu.
+	at time.Time
+	// listenerPanics counts the OnChange functions that panicked.
+	listenerPanics atomic.Uint64
+
 	ks     *KeyService
 	cfg    KeyPusherConfig
 	after  func(time.Duration, func()) func() bool
@@ -216,24 +227,29 @@ func (p *KeyPusher) KeyService() *KeyService { return p.ks }
 // PushSession of the application ignores the cancellation for longer than
 // the shutdown bound (10 s): then Close returns ErrCloseTimeout and that
 // goroutine ends when the application code returns. The OnError and
-// OnChange calls still queued are delivered, for at most the same bound.
-// The targets can still be read.
+// OnChange calls still queued are delivered within the same bound; one that
+// does not return makes Close return ErrCloseTimeout too. They must not call
+// Close, which would wait for them the whole bound. The targets can still
+// be read. Later calls return what the first returned.
 func (p *KeyPusher) Close() error {
-	p.mu.Lock()
-	p.closed = true
-	p.mu.Unlock()
-	for _, detach := range p.detach {
-		detach()
-	}
-	p.cancel()
-	// A Dial or PushSession of the application that ignores the
-	// cancellation keeps only the goroutine of its target.
-	if !callback.WaitBounded(&p.wg, closeBound) {
-		_ = p.obs.Close(context.Background())
-		return ErrCloseTimeout
-	}
-	_ = p.obs.Close(context.Background()) // at most callback.DefaultShutdownBound
-	return nil
+	p.closeOnce.Do(func() {
+		p.mu.Lock()
+		p.closed = true
+		p.mu.Unlock()
+		for _, detach := range p.detach {
+			detach()
+		}
+		p.cancel()
+		ctx, cancel := context.WithTimeout(context.Background(), closeBound)
+		defer cancel()
+		// A Dial or PushSession of the application that ignores the
+		// cancellation keeps only the goroutine of its target.
+		late := !callback.WaitBounded(&p.wg, closeBound)
+		if p.obs.Close(ctx) != nil || late {
+			p.closeErr = ErrCloseTimeout
+		}
+	})
+	return p.closeErr
 }
 
 // closeBound is how long Close waits for the goroutines of the targets.
@@ -247,6 +263,13 @@ var ErrCloseTimeout = errors.New("pubsub/security: a push did not end within the
 // Dropped returns the number of observer calls (OnError, OnChange) dropped
 // because too many waited for an observer that did not return.
 func (p *KeyPusher) Dropped() uint64 { return p.obs.Dropped() }
+
+// ObserverPanics returns the number of observer calls (OnError, OnChange)
+// that panicked or ended their goroutine; the KeyPusher goes on.
+func (p *KeyPusher) ObserverPanics() uint64 {
+	st := p.obs.Stats()
+	return st.Panics + st.Exits + p.listenerPanics.Load()
+}
 
 // deliver calls the observers of ev, on the lane.
 func (p *KeyPusher) deliver(ev pushEvent) {
@@ -263,8 +286,19 @@ func (p *KeyPusher) deliver(ev pushEvent) {
 	}
 	p.mu.Unlock()
 	for _, fn := range fns {
-		fn(ev.applicationURI)
+		p.tell(fn, ev.applicationURI)
 	}
+}
+
+// tell calls one OnChange function: one that panics does not keep the
+// others from being called.
+func (p *KeyPusher) tell(fn func(string), applicationURI string) {
+	defer func() {
+		if r := recover(); r != nil {
+			p.listenerPanics.Add(1)
+		}
+	}()
+	fn(applicationURI)
 }
 
 // OnChange registers a function called after a push target or folder was
@@ -272,7 +306,7 @@ func (p *KeyPusher) deliver(ev pushEvent) {
 // ended; applicationURI is that of the target, "" for a folder. The
 // returned function unregisters it. The function must not block, and on a
 // server whose CloseAndUpdate changes push targets must not change the PubSub
-// configuration of the server.
+// configuration of the server. It must not call Close, which waits for it.
 func (p *KeyPusher) OnChange(fn func(applicationURI string)) (cancel func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -618,7 +652,7 @@ func (p *KeyPusher) ConnectSecurityGroup(applicationURI, securityGroupID string)
 // askLocked asks for a push of g to t now.
 func (p *KeyPusher) askLocked(t *pushTarget, g *pushGroup) {
 	g.gen++
-	g.due = p.ks.clockAt()
+	g.due = p.at
 	t.poke()
 }
 
@@ -806,7 +840,7 @@ func (p *KeyPusher) loop(ctx context.Context, t *pushTarget) {
 func (p *KeyPusher) schedule(t *pushTarget) (due []duePush, wait time.Duration) {
 	p.lock()
 	defer p.mu.Unlock()
-	now := p.ks.clockAt()
+	now := p.at
 	for id, g := range t.groups {
 		d := g.due.Sub(now)
 		if d <= 0 {
@@ -845,7 +879,7 @@ func (p *KeyPusher) safeRound(ctx context.Context, t *pushTarget, due []duePush)
 func (p *KeyPusher) retryLater(t *pushTarget, due []duePush) {
 	p.lock()
 	defer p.mu.Unlock()
-	now := p.ks.clockAt()
+	now := p.at
 	for _, d := range due {
 		if g, ok := t.groups[d.id]; ok && g.gen == d.gen && !g.due.After(now) {
 			g.due = now.Add(max(t.cfg.RetryInterval, minPushInterval))
@@ -913,7 +947,7 @@ func (p *KeyPusher) pushed(ctx context.Context, t *pushTarget, securityGroupID s
 		return
 	}
 	p.lock()
-	now := p.ks.clockAt()
+	now := p.at
 	if err == nil {
 		t.lastPush = now
 	} else {
@@ -959,6 +993,6 @@ func (ks *KeyService) untilPush(securityGroupID string, now time.Time) (time.Dur
 // lock reads the clock of the KeyService (KeyService.lock), then takes mu.
 func (p *KeyPusher) lock() {
 	t := p.ks.now()
-	p.ks.at.Store(&t)
 	p.mu.Lock()
+	p.at = t
 }

@@ -418,7 +418,7 @@ func TestMonitoredItemAccess_WithoutSession(t *testing.T) {
 	f, _ := accessFixture(t)
 	item := f.add(1, f.node("rw_int32"), nil)
 	f.sub.Session = &session{}
-	require.Equal(t, ua.StatusOK, f.svc.itemAccess(item))
+	require.Equal(t, ua.StatusOK, f.svc.itemAccess(item, accessOnPublish))
 }
 
 // TestNumericKey: the key of a numeric NodeId is its String, and is looked up

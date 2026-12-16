@@ -241,7 +241,7 @@ func (p *PubSub) SecurityGroupGate(securityGroupID string) (gated, open bool) {
 		return false, false
 	}
 	if ks != nil {
-		_, _ = g.observe(safeSource{p: p, ks: p.isolated(ks)}, gen) // a failure leaves the gate as it was
+		_, _ = g.observe(safeSource{p: p, ks: p.isolated(ks, securityGroupID)}, gen) // a failure leaves the gate as it was
 	}
 	return true, g.isOpen()
 }

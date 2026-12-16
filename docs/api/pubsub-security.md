@@ -351,6 +351,12 @@ GroupEvent tells a KeyService listener that a SecurityGroup was added, modified 
 
 ```go
 type KeyPusher struct {
+	// closeOnce, closeErr: the first Close and its result.
+
+	// at is the clock reading of the lock that holds mu (lock), for the
+	// code under mu.
+
+	// listenerPanics counts the OnChange functions that panicked.
 
 	// from the KeyService
 
@@ -416,7 +422,7 @@ CheckPushTarget returns the error AddPushTarget has for t, whatever push targets
 func (p *KeyPusher) Close() error
 ```
 
-Close stops the pushes: the sessions in progress are cancelled and the goroutines of the targets have ended when it returns, unless a Dial or PushSession of the application ignores the cancellation for longer than the shutdown bound (10 s): then Close returns ErrCloseTimeout and that goroutine ends when the application code returns. The OnError and OnChange calls still queued are delivered, for at most the same bound. The targets can still be read.
+Close stops the pushes: the sessions in progress are cancelled and the goroutines of the targets have ended when it returns, unless a Dial or PushSession of the application ignores the cancellation for longer than the shutdown bound (10 s): then Close returns ErrCloseTimeout and that goroutine ends when the application code returns. The OnError and OnChange calls still queued are delivered within the same bound; one that does not return makes Close return ErrCloseTimeout too. They must not call Close, which would wait for them the whole bound. The targets can still be read. Later calls return what the first returned.
 
 #### func (KeyPusher) ConnectSecurityGroup
 
@@ -458,13 +464,21 @@ func (p *KeyPusher) KeyService() *KeyService
 
 KeyService returns the KeyService whose keys are pushed.
 
+#### func (KeyPusher) ObserverPanics
+
+```go
+func (p *KeyPusher) ObserverPanics() uint64
+```
+
+ObserverPanics returns the number of observer calls (OnError, OnChange) that panicked or ended their goroutine; the KeyPusher goes on.
+
 #### func (KeyPusher) OnChange
 
 ```go
 func (p *KeyPusher) OnChange(fn func(applicationURI string)) (cancel func())
 ```
 
-OnChange registers a function called after a push target or folder was added or removed, a SecurityGroup connected or disconnected, or a push ended; applicationURI is that of the target, "" for a folder. The returned function unregisters it. The function must not block, and on a server whose CloseAndUpdate changes push targets must not change the PubSub configuration of the server.
+OnChange registers a function called after a push target or folder was added or removed, a SecurityGroup connected or disconnected, or a push ended; applicationURI is that of the target, "" for a folder. The returned function unregisters it. The function must not block, and on a server whose CloseAndUpdate changes push targets must not change the PubSub configuration of the server. It must not call Close, which waits for it.
 
 #### func (KeyPusher) PushTarget
 
@@ -537,6 +551,7 @@ type KeyPusherConfig struct {
 	// called on a goroutine of the KeyPusher, in order with the OnChange
 	// functions, after the push; a call that blocks holds back the later
 	// ones only, which are dropped when too many wait (KeyPusher.Dropped).
+	// It must not call KeyPusher.Close, which waits for it.
 	OnError func(applicationURI, securityGroupID string, err error)
 }
 ```

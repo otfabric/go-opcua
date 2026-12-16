@@ -11,6 +11,7 @@ import (
 	"errors"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -98,7 +99,14 @@ func inModule(path string) bool {
 }
 
 // Library reports whether v is a value of a type of this module (its
-// methods run library code), or a function of it.
+// methods run library code), or a function of it. A function literal of the
+// module counts as the library's even when it calls application code: the
+// code that makes it isolates what it calls (uasc's JSONTypes, for
+// example, runs on the goroutine of its own request with the request's
+// context, under no lock). A generic type of the module counts as the
+// library's whatever its type arguments; none with Encode or Decode takes
+// an application type. Unnamed types, slices and maps count as the
+// application's.
 func Library(v any) bool {
 	if v == nil {
 		return true
@@ -125,7 +133,21 @@ func Library(v any) bool {
 
 var types sync.Map // reflect.Type -> bool
 
-// Encode is x.Encode, with the deadline if x is of the application.
+// Decode is x.Decode(b), with the deadline if x is of the application. The
+// application decodes a copy of b: the caller may reuse b once Decode
+// returns, also when the call is late. A late call goes on writing into x,
+// which the caller discards with the error.
+func Decode(x interface{ Decode([]byte) (int, error) }, b []byte) (int, error) {
+	if Library(x) {
+		return x.Decode(b)
+	}
+	b = slices.Clone(b)
+	return Call(func() (int, error) { return x.Decode(b) })
+}
+
+// Encode is x.Encode, with the deadline if x is of the application. A late
+// call goes on reading the value of x: the application must not change a
+// value it handed to the library while it is encoded.
 func Encode(x interface{ Encode() ([]byte, error) }) ([]byte, error) {
 	if Library(x) {
 		return x.Encode()

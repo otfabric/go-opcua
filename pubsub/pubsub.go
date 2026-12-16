@@ -347,6 +347,22 @@ func (p *PubSub) goApp(what string, f func()) {
 	}()
 }
 
+// goWriterEvents runs f, a call of the EventSource for w, on a goroutine of
+// the runtime once the calls for w before it have returned: a cancel never
+// overtakes its subscription, nor a subscription the cancel before it.
+// Caller holds p.mu.
+func (p *PubSub) goWriterEvents(w *dataSetWriter, f func()) {
+	prev, done := w.evTail, make(chan struct{})
+	w.evTail = done
+	p.goApp("EventSource", func() {
+		defer close(done)
+		if prev != nil {
+			<-prev
+		}
+		f()
+	})
+}
+
 // later queues f to run after the lock is released.
 func (p *PubSub) later(f func()) { p.pending = append(p.pending, f) }
 
@@ -609,7 +625,7 @@ func (p *PubSub) KeySource(securityGroupID string) security.KeySource {
 		return nil
 	}
 	if g != nil {
-		return &gatedSource{KeySource: p.isolated(ks), g: g, gen: gen, group: securityGroupID}
+		return &gatedSource{KeySource: p.isolated(ks, securityGroupID), g: g, gen: gen, group: securityGroupID}
 	}
 	return ks
 }
@@ -632,7 +648,7 @@ func (p *PubSub) sourceOf(securityGroupID string) (security.KeySource, *keyGate,
 	// The lookups are fixed for the life of the runtime; a source set
 	// meanwhile starts a new generation, which refuses this one.
 	for _, l := range p.opts.keyLookups {
-		p.protect("KeySourceLookup", func() { ks = l(securityGroupID) })
+		ks = p.lookupKeySource(l, securityGroupID)
 		if ks != nil {
 			return ks, g, gen
 		}

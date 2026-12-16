@@ -476,7 +476,7 @@ func (p *KeyPusher) restore() error {
 			// One that the KeyService does not have was removed, also if
 			// another one with its id was added.
 			if instance, ok := p.ks.instanceOf(g); ok && (s.Instances == nil || s.Instances[g] == instance) {
-				t.groups[g] = &pushGroup{instance: instance, due: p.ks.clockAt()}
+				t.groups[g] = &pushGroup{instance: instance, due: p.at}
 			} else {
 				stale = true
 			}
