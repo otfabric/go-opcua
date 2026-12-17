@@ -161,7 +161,7 @@ For TCP-only reachability checks (e.g. connection diagnostics or "ping" without 
 - The caller owns the `*Client`: create with `NewClient`, `Connect` when ready, `Close` when finished.
 - After `Close`, do not reuse the client; create a new one.
 - A single `*Client` is safe for concurrent use from multiple goroutines for ordinary service calls (reads, writes, browse, method calls) once connected. Race tests cover concurrent reads and subscription create/cancel.
-- Subscription notification delivery and recovery handlers run on library goroutines; handlers must not block (see `WithSubscriptionRecoveryHandler`).
+- State, recovery and server-state handlers run in order on one goroutine of the client that the client never waits for; a blocking handler delays the other handlers, and their events beyond 64 are dropped and counted (see `WithConnStateHandler`). Subscription delivery has a queue per subscription (see [OBSERVABILITY.md](OBSERVABILITY.md#subscription-delivery-client)).
 - Auto-reconnect (default on) may recreate sessions and subscriptions after disconnect; observe `ConnState` / recovery events if your application needs to react.
 - The session keep-alive (default on, `SessionKeepAlive`) runs on a library goroutine from `Connect` to `Close`: an idle session gets a Read of the ServerStatus State after half its revised timeout, and a keep-alive without response makes the client `Disconnected`.
 
@@ -784,10 +784,11 @@ Applications observe the result via `WithSubscriptionRecoveryHandler`:
 func WithSubscriptionRecoveryHandler(f func(SubscriptionRecoveryEvent)) Option
 ```
 
-The handler is called synchronously from the reconnect goroutine and must not
-block — a slow handler stalls recovery for every remaining subscription. Prefer
-enqueueing work (channel / goroutine) and returning immediately. The handler is
-invoked once per subscription after each recovery attempt.
+The handler runs on the goroutine of the application's handlers (see
+`WithConnStateHandler`); the recovery does not wait for it. A slow handler
+delays only the other handlers of the application, and their events beyond the
+queue of 64 are dropped and counted. The handler is invoked once per
+subscription after each recovery attempt.
 
 The session is activated on the new secure channel. It is replaced only when
 the server refuses ActivateSession, or has not answered it 10 times in a row
@@ -1046,7 +1047,7 @@ All option functions return `Option` and are passed to `NewClient`:
 | `SendBufferSize(n uint32)` | TCP send buffer size |
 | `WithConnStateHandler(f func(ConnState))` | Connection state callback |
 | `WithConnStateChan(ch chan<- ConnState)` | Connection state channel |
-| `WithSubscriptionRecoveryHandler(f func(SubscriptionRecoveryEvent))` | Per-subscription reconnect recovery callback (must not block; see [Subscription recovery](#subscription-recovery)) |
+| `WithSubscriptionRecoveryHandler(f func(SubscriptionRecoveryEvent))` | Per-subscription reconnect recovery callback, on the goroutine of the application's handlers (see [Subscription recovery](#subscription-recovery)) |
 | `WithMetrics(m ClientMetrics)` | Metrics handler |
 | `WithSecurityObserver(o ClientSecurityObserver, queueSize int)` | Typed security events (`ClientSecurityEvent`) through a bounded queue of `queueSize` events (0: 1024); `Client.SecurityEventsDropped` counts what did not fit. See [OBSERVABILITY.md](OBSERVABILITY.md#security-events) |
 | `WithRetryPolicy(p RetryPolicy)` | Retry policy |
@@ -1059,7 +1060,8 @@ All option functions return `Option` and are passed to `NewClient`:
 | `TrustListValidation(o ua.TrustListValidationOptions)` | Suppress a missing revocation list |
 | `ServerCertificateCAFlag(p CAFlagPolicy)` | What to do with a server certificate whose cA flag is TRUE (Part 6 §6.2.2 Table 50): `CAFlagAcceptWithRevocation` (default: accepted with a warning when its revocation is checked, a `TrustList` without SuppressRevocationStatusUnknown), `CAFlagAccept` (also without), `CAFlagRefuse` |
 | `StrictServerCertificateUsage()` | Refuse a server certificate also for the errors of Certificate Usage that may be suppressed (a non-critical or missing keyUsage or extendedKeyUsage); by default they are logged and reported as `SecurityEventCertificateWarning` |
-| `OnUntrustedCertificate(h UntrustedCertificateHandler)` | Decide about a valid certificate that is not trusted |
+| `OnUntrustedCertificate(h UntrustedCertificateHandler)` | Decide about a valid certificate that is not trusted; the client waits at most `UntrustedCertificateWait` (default 30 s), then refuses with `Bad_Timeout` |
+| `UntrustedCertificateWait(d time.Duration)` | How long the client waits for the decision of `OnUntrustedCertificate` (default 30 s) |
 | `InsecureAcceptAnyValidCertificate()` | Accept every valid certificate (INSECURE) |
 | `TLSConfig(c *tls.Config)` | TLS of `opc.wss` and `opc.https` endpoints: `RootCAs` for the server's TLS certificate (system roots when nil), `Certificates` for mutual TLS. TLS 1.2 is the minimum. Separate from the application instance certificate |
 | `HTTPClient(c *http.Client)` | The `*http.Client` of `opc.https` endpoints (proxies, transports); `TLSConfig` is then not used for them |
@@ -2039,14 +2041,18 @@ server publishes it with `SetServerState`. Without one every request is
 | `ProductName(s string)` | Product name |
 | `SoftwareVersion(s string)` | Software version string |
 | `SetLogger(l *slog.Logger)`, `WithSlogLogger(l *slog.Logger)` | Logger (`*slog.Logger`; silent by default; `nil` restores silent) |
-| `WithResponseWriteTimeout(d time.Duration)` | Close the connection of a client that has not read a response for `d` (default 15 s) |
+| `WithResponseWriteTimeout(d time.Duration)` | Close the connection of a client that has not read a response for `d` (default 15 s, at most 60 s; larger is an error) |
 | `WithParallelSessions(enabled bool)` | Serve the requests of different sessions in parallel (default true); `false` serves all sessions from one goroutine, as v1.42 did |
 | `WithDefaultCertificate(certFile, keyFile string)` | Read the application instance certificate from these PEM files, or create a self-signed one there on the first start; ignored with a certificate or key of another option |
 | `WithMaxPendingResponses(n int)` | Stop reading a client's requests while `n` of its responses are unwritten (default 256; waiting Publish requests do not count) |
 | `WithMaxRequestsInFlight(n int)`, `WithMaxRequestBytesInFlight(n int64)` | Most requests received and not answered yet over all connections and transports (default `WithMaxConnections` × `WithMaxPendingResponses`), and about how many bytes of decoded requests (default 1 GiB); beyond them a request waits and its connection is not read, nothing is refused; a connection below its fair share is still admitted up to twice the limit |
 | `WithMaxQueuedBytes(n int64)` | About how many bytes the subscriptions hold together: item queues, items and NotificationMessages kept for Republish (default 3 GiB); beyond it queues overflow, and while it is used up CreateSubscription and the items of CreateMonitoredItems are `BadOutOfMemory` |
 | `WithHandshakeRate(perSecond float64, burst int)` | Paces the asymmetric cryptography of clients that have not authenticated yet: OpenSecureChannel chunks, CreateSession, ActivateSession, TLS handshakes of `opc.https` and `opc.wss` (default 200 a second, burst 2 per connection and 4 per session, 2400). New connections wait up to 10 s, then `BadTcpServerTooBusy` or `BadResourceUnavailable`; renewals and ActivateSession go first, waiting connections take turns by IP address (docs/security.md) |
-| `WithMaxSessions(n int)` | Most sessions the server keeps, activated or not (default 100); at the limit CreateSession closes the oldest session that is not activated (Part 4 §5.7.2), else one whose SecureChannel is gone, else fails with `BadTooManySessions`; published as ServerCapabilities `MaxSessions` |
+| `WithMaxSessions(n int)` | Most sessions the server keeps, activated or not (default 100); at the limit CreateSession closes the oldest session that is not activated (Part 4 §5.7.2) of its own source, one of another source only after 10 s, else one whose SecureChannel is gone, else fails with `BadTooManySessions`; published as ServerCapabilities `MaxSessions` |
+| `WithMaxSessionsPerSource(n int)` | Most sessions the clients of one source have together (an IPv4 address, an IPv6 /64, all clients without a usable address together); default max(1, `WithMaxSessions`/8); beyond it CreateSession closes a session of the same source that is not activated or fails with `BadTooManySessions` (`LimitSessionSourceRefused`) |
+| `WithMaxConnectionsPerSource(n int)` | Most connections of one source, of each kind `WithMaxConnections` limits; default max(1, `WithMaxConnections`/8); beyond it the unused connection of the source without a session goes, or the new one is refused with `BadTcpServerTooBusy` (`LimitConnectionSourceRefused`) |
+| `WithUnauthenticatedAuditRate(perSecond, perSource int)` | How many requests of clients before authentication are audited one by one (default 128 a second, a source max(1, perSecond/8)); beyond it they are counted and reported in summary audit events (`LimitAuditAggregated`) |
+| `WithMaxAuditsInFlight(n int64)` | Audit records the requests in flight may reserve (default 65536); beyond it a request waits (back pressure), it is not refused |
 | `WithMaxUnactivatedSessionsPerChannel(n int)` | Most sessions that are not activated on one SecureChannel (default 4); CreateSession beyond it closes the oldest of them. Not applied on `opc.https` and `opcua+uajson`, whose clients share a channel |
 | `WithMaxSubscriptions(n int)` | Most subscriptions over all sessions (default 1024); CreateSubscription beyond it fails with `BadTooManySubscriptions`; published as `MaxSubscriptions` |
 | `WithMaxSubscriptionsPerSession(n int)` | Most subscriptions one session owns (default 64); CreateSubscription and TransferSubscriptions beyond it give `BadTooManySubscriptions`; published as `MaxSubscriptionsPerSession`. A session queues max(100, n+1) Publish requests, more than it can have subscriptions (Part 4 §5.14.5.1); a new one beyond that answers the oldest with `BadTooManyPublishRequests` |
@@ -3181,9 +3187,11 @@ type ServerMetrics interface {
 }
 ```
 
-`OnResponse` and `OnError` are called after the handler returned and the request
-was audited, before the response is queued: the response is prepared, not yet
-sent. The calls change no outcome; a panic is recovered and logged, and
+The calls are queued when the handler returned and the request was audited
+(the response is prepared, not yet sent) and are made in order on a goroutine
+of the server, not by the request: a method that blocks holds up only the
+calls after it, and beyond 4096 waiting calls they are dropped and counted
+(`Server.MetricsDropped`). The calls change no outcome; a panic is recovered and logged, and
 `runtime.Goexit` after the handler returned leaves the request answered and
 audited as handled.
 
@@ -3235,9 +3243,12 @@ type Rejection struct {
 func WithSessionObserver(o SessionObserver) Option
 ```
 
-Synchronous, must not block; a panic is recovered and logged, and so is a
-method that ends its goroutine (`runtime.Goexit`): what the server was doing is
-completed. Sessions that
+Called after the event, in order, on a goroutine of the server; a slow method
+holds up no connection, session or request. At most 64 `OnRejected` and 64
+other calls wait, the rest are counted (`LimitRejectionNotReported`,
+`LimitSessionEventNotReported`); `Close` waits at most 5 s for them. A panic
+is recovered and logged, and so is a method that ends its goroutine
+(`runtime.Goexit`): what the server was doing is completed. Sessions that
 were never activated are not reported. See the
 [server guide](docs/server-guide.md#connection-and-session-events).
 

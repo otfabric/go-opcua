@@ -1250,7 +1250,7 @@ A local KeySource (`pubsub.WithKeySource`) does not change the result: neither i
 second SKS, nor does it allow two.
 
 The check is at every way into the configuration, before anything changes:
-`pubsub.Validate`, `pubsub.New` and the changes of a runtime (`pubsub.ErrConfig`),
+`pubsub.Validate`, `pubsub.New` and the changes of a runtime (`*pubsub.ConfigError`),
 `server.New`, the configuration Methods (`Bad_ConfigurationError`), CloseAndUpdate
 (`Bad_ConfigurationError` for the element, or for the Method when its
 DefaultSecurityKeyServices make the conflict), UAFX EstablishConnections, and what

@@ -295,6 +295,24 @@ in minor releases, and most have no option to restore the behaviour before.
 | server: GeneralModelChangeEvents, SemanticChangeEvents and the ModelChangeEvents of Views are delivered by a dispatcher of the server after the change is committed, in commit order, no longer on the goroutine of the change. An event can reach a MonitoredItem after the call that changed the address space returned. Under a burst the server merges the changes not yet delivered into one event per source, and past its bounds sends a BaseModelChangeEvent without Changes (Part 3 §9.32.5) | A client that refreshes its view of the address space on these events needs no change. A test that read the events right after a change waits for them: they arrive within the publishing interval as before, unless an `AccessController` or guard is slow to decide; one that does not decide within 5 seconds denies the event |
 | server: the server no longer reads or replaces the value function of a NodeVersion or ConfigurationVersion Property that the application set with `SetValueFunc`: the application owns that version and keeps it current. The server still advances the version it sets itself | Keep the version properties to the server (do not call `SetValueFunc` on them), or advance them in your value function when the model changes |
 
+## To v1.57.0
+
+| Change | What to do |
+|---|---|
+| GDS, FinishRequest: the client certificate must be the one that started the request (Part 12 §7.9.5); requests record its digest in `gdsserver.Request.ClientCertificateHash`, and FinishRequest with another certificate, or none, is `Bad_UserAccessDenied` | Requests stored by an earlier version have no digest and can no longer be finished (`Attach` logs them): make them again. A custom `Store` keeps the new field. A session over opc.https cannot start a certificate request |
+| server: CreateSession refuses a clientNonce shorter than 32 or longer than 128 bytes (`Bad_NonceInvalid`); AddReferences checks the NodeClasses of both ends (`Bad_ReferenceNotAllowed`, `Bad_InvalidSelfReference`); a TrimmedString with leading or trailing whitespace is `Bad_TypeMismatch`; SetTriggering is bounded by `WithMaxTriggeringLinksPerSubscription` | Clients that sent such requests correct them; each refusal is required by the cited clause and no option restores the old behaviour |
+| server, FindServersOnNetwork: the records after `startingRecordId` are returned, not that one as well, and record ids count from 1 | Page with the id of the last record you have |
+
+## To v1.55.0
+
+| Change | What to do |
+|---|---|
+| server: sessions per source (`WithMaxSessionsPerSource`, by default max(1, `WithMaxSessions`/8)) and connections per source (`WithMaxConnectionsPerSource`, by default max(1, `WithMaxConnections`/8)); at the limit of the server a session or connection of another source goes only after 10 s | Several clients behind one address (a gateway, NAT, a test bench on 127.0.0.1) with more sessions or connections than the share: raise `WithMaxSessions` / `WithMaxConnections` or set the per-source option up to one below it |
+| server, with `WithAuditing(true)`: the requests of clients before authentication are audited one by one only within `WithUnauthenticatedAuditRate` (128 a second, a source max(1, rate/8)); beyond it a summary audit event reports them | Tools that count audit events one by one read the `Aggregated*` fields of the summary events |
+| server: an `EventHistoryProvider` and the `Historian` are called on a goroutine of the server through bounded queues; a call that does not return within 5 s is abandoned | Code that reads the event history right after the event waits for it |
+| server: `OnRejected` is called after the response, on a bounded lane of the server | Code that reads its record of rejections right after the request waits for it |
+| server: `WithResponseWriteTimeout` above 60 s is an error | Use at most 60 s |
+
 ## To v1.54.0
 
 | Change | What to do |

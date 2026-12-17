@@ -1426,8 +1426,11 @@ every Interval and makes the ConnectionState of the diagnostics from it
 (§10.20; without it, ConnectionNotMonitored); with `Reestablish`, an
 endpoint that disappeared starts the last establish action again.
 The `Observer` receives the transitions, calls, endpoints, settles, retries
-and monitor findings; it must not block and is called from several
-goroutines at once. `Logger` logs the same at Debug and failures at Warn.
+and monitor findings. The Observers are called on one goroutine of the
+Manager, in the order of the Events, with no lock held; the Events wait in a
+queue of 256, and one that does not fit is dropped and counted
+(`ObserverStats`): a slow Observer delays the others and makes all of them
+lose Events. `FlushObservers` waits until the queued Events are delivered. `Logger` logs the same at Debug and failures at Warn.
 `Close` stops runs, retries and the monitor; a call in progress is left
 with an unknown outcome and its run ends in Error.
 

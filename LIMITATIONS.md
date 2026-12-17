@@ -391,10 +391,11 @@ behaviour you may notice, and the deviations of peers are in
   `DirectoryBackend` and `Authorize` of the Methods of a FileDirectory, the
   AccessController and the Guards of every service, value functions that are
   read, written, queried or monitored, the update of `UpdateValue`, and
-  history providers. Application code it still calls with the lock holds up
-  every session when it is slow: the methods of an application's `NameSpace`
-  that the modules of the server call for their own Nodes (PubSub, UAFX) or
-  that the where clause of an EventFilter asks for References. The changes of
+  history providers. The methods of an application's `NameSpace` that the
+  server calls outside a request (the sampler, PubSub, UAFX, the alarms, the
+  where clause of an EventFilter) run on the server's data executor: at most
+  16 calls per NameSpace, each waiting at most 5 s for its turn and 5 s for
+  its answer, else `Bad_Timeout`. The changes of
   the Nodes of the server and its modules are sampled later, on another
   goroutine, without their locks: a Node that changes again before is
   reported once, with its later value.

@@ -82,13 +82,16 @@ not log structures that hold secrets.
 
 ## Metrics
 
-Pluggable synchronous callbacks for service-level timing:
+Pluggable callbacks for service-level timing:
 
-- Client: [`ClientMetrics`](metrics.go) via `opcua.WithMetrics`
-- Server: [`ServerMetrics`](server/metrics.go) via server options
+- Client: [`ClientMetrics`](metrics.go) via `opcua.WithMetrics`, called
+  synchronously on the goroutine that sends the request: it must not block.
+- Server: [`ServerMetrics`](server/metrics.go) via `server.WithMetrics`,
+  called after the fact, in order, on a goroutine of the server. A method
+  that blocks holds up only the calls after it; beyond 4096 waiting calls
+  they are dropped and counted (`Server.MetricsDropped`).
 
-Callbacks run on the request path and must not block. See
-[`examples/metrics`](examples/metrics) for a sample adapter.
+See [`examples/metrics`](examples/metrics) for a sample adapter.
 
 | Hook | Client | Server |
 |------|--------|--------|
@@ -106,13 +109,16 @@ response answered later (Publish, a Write a `ValueWriter` takes) is sent after
 Absence of a metrics implementation is intentional for simple apps; attach one
 only when you have a concrete consumer (Prometheus, statsd, …).
 
-Client: `ClientMetrics`, the `ConnStateHandler` and the
-`SubscriptionRecoveryHandler` run on the goroutine that sends the request or
-changes the state: the caller's, the connection monitor's, the session
-keep-alive's. A panic is recovered and logged at Error with the callback name
-and changes nothing. A callback that ends the connection monitor's goroutine
-(`runtime.Goexit`) closes the session and the secure channel; then the client
-reports `Closed`.
+Client: `ClientMetrics` runs on the goroutine that sends the request. The
+`ConnStateHandler`, the `ConnStateChan`, the `SubscriptionRecoveryHandler` and
+the handler of `MonitorServerState` run in order on one goroutine of the
+client that the client never waits for: it holds 64 events, a state change
+replaces the one queued last (the latest state wins) and other events beyond
+that are dropped, counted in the expvars `StateChangesCoalesced` and
+`ObserverEventsDropped`. `Connect` and `Close` wait until the handler saw the
+state they leave the client in, at most 10 s. A panic is recovered and logged
+at Error with the callback name and changes nothing; a handler that ends its
+goroutine (`runtime.Goexit`) is logged and the next event runs on a new one.
 
 PubSub: `Counters.Panics` counts the application callbacks the runtime
 recovered from, `Counters.CallbackExits` those that ended a goroutine of the
@@ -122,9 +128,12 @@ with `pubsub.ErrCallbackExited` for its RetryInterval.
 ## Subscription delivery (client)
 
 `Client.Subscribe` hands notifications to the application's channel. By
-default the client waits for the channel, and a consumer that does not keep up
-holds up the Publish responses of every subscription of the client; no
-notification is dropped. The errors that Publish responses report for a
+default (`DeliveryBlock`) each subscription has a queue of NotificationMessages
+of its own: a consumer that does not keep up holds up only its subscription,
+whose publishing the client suspends on the server (SetPublishingMode) while
+the queue is nearly full, and no notification is dropped in the client. If
+the queue fills nevertheless, the delivery fails and the subscription is
+deleted (`Subscription.DeliveryState`, `WithDeliveryHandler`). The errors that Publish responses report for a
 subscription are handed to its channel one at a time, without holding up the
 client: an error that arrives while one waits replaces the one waiting after
 it, and `DeliveryStats().Dropped` counts those replaced. A subscription created with

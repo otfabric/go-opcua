@@ -87,6 +87,9 @@ Packages are tiered by intended audience and stability commitment:
 | `internal/mqtt/`, `internal/amqp/`, `internal/mdns/` | MQTT 3.1.1 / 5.0 and AMQP 1.0 clients of the PubSub transports; the mDNS responder of multicast discovery |
 | `internal/cmd/schemamanifest/` | Pins, downloads and verifies the schema inputs (`schema/manifest.json`) |
 | `internal/cmd/gen/` | Go-based code generation driver |
+| `internal/callback/` | The bounded execution of application code the library calls: Executor (workers with budgets per resource and deadlines), Lane (an ordered queue to one goroutine) and Stage, with recovered panics and counted drops ([design](design/callback-isolation.md)) |
+| `internal/secobs/` | Typed security observations to an observer of the application through a bounded queue with capacity kept for security facts |
+| `internal/appcall/` | Codec code of the application (BinaryEncoders, DataTypeEncodings, `WithDynamicTypes`) run with a deadline on a goroutine of its own |
 | `internal/nodeset/` | The one NodeSet2 reader (`Parse`: nodes, attributes with the XSD defaults, references, DataType definitions, Method arguments, models), used by the code generators and the server import; maps the namespace indexes of a document to those of a server (`Remap`) |
 
 ### Persistence
@@ -497,6 +500,7 @@ The library uses several concurrency patterns throughout:
 - **Go channels** — Request/response correlation, subscription notifications, connection events
 - **Goroutine-per-connection** — Server spawns a goroutine for each accepted TCP connection
 - **Central dispatch** — All server messages funnel through a single `msgChan` for ordered processing
+- **Callback isolation** — Application code (NameSpaces, value functions, handlers, observers, hooks, PubSub and UAFX callbacks) never runs under a lock of the library: it runs on bounded lanes and executors with deadlines, panics are recovered and drops counted; security and audit events have capacity of their own ([design/callback-isolation.md](design/callback-isolation.md), `internal/callback`)
 - **`sync.Once`** — Ensures the client's monitor goroutine starts exactly once
 - **Condition locker** — Pauses message sending during secure channel token renewal
 - **Builder pattern** — `SubscriptionBuilder` for fluent, safe subscription configuration

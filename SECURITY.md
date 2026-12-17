@@ -59,7 +59,8 @@ with `runtime.Goexit`, which `recover` does not see. Whichever way it fails:
   MonitoredItem (it reports `Bad_InternalError`).
 - An observer or a metric that fails changes no outcome.
 - An `EventHistoryProvider` other than the library's `Historian` is called on a
-  goroutine of its own, which the server waits for. One that panics or ends its
+  goroutine of its own, which the server waits for at most 5 s, then abandons
+  (`LimitEventHistoryAbandoned`). One that panics or ends its
   goroutine loses that event only, which is logged at Error with the provider
   and not recorded; the goroutine that reported the event goes on. An audit
   event is no exception: the operation it audits is answered as it was carried

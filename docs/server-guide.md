@@ -199,9 +199,7 @@ func (logObserver) OnSessionActivated(i server.SessionInfo) {
 s, err := server.New(server.EndPoint("localhost", 4840), server.WithSessionObserver(logObserver{}))
 ```
 
-The methods run synchronously, on the connection's goroutine or where a
-request is handled, and must not block: a slow session method delays every
-client. A panic in them is recovered and logged; so is a method that ends its
+A panic in the methods is recovered and logged; so is a method that ends its
 goroutine (`runtime.Goexit`), and what the server was doing is completed. A
 connection loss does not end a session: the session ends when the client
 closes it or its timeout elapses, so a lost client shows
@@ -835,7 +833,9 @@ data.SetValue("location", "Lab-2")       // string
 // Update a value (triggers change notifications to subscribers)
 data.SetValue("temperature", 24.1)
 
-// Listen for writes from OPC-UA clients
+// Listen for writes from OPC-UA clients. The channel is unbuffered and the
+// server sends without waiting: a write that arrives while this loop is busy
+// is not announced here (the value is still in the map).
 go func() {
     for key := range data.ExternalNotification {
         val := data.GetValue(key)
@@ -901,6 +901,17 @@ node := server.NewVariableNode(
 ns.AddNode(node)
 ```
 
+A Read or Write calls the value function on its own goroutine, without the
+lock of the request. When the server's own code calls it (the sampler,
+PubSub, UAFX, the alarms), it runs on a goroutine of its own with a limit of
+one second, at most 256 at a time in the process: one that does not return in
+time is `Bad_Timeout`, one that panics or ends its goroutine
+`Bad_InternalError`, and a panic is logged with its stack. Keep value
+functions fast; read slow sources in the background and return the latest
+value. The methods of a custom `NameSpace` the server calls outside a request
+have the same kind of bound: at most 16 calls per NameSpace, each waiting at
+most 5 s for its turn and 5 s for its answer.
+
 ### Folder Nodes
 
 Folder nodes organize the address space:
@@ -950,8 +961,8 @@ Writers run off the goroutine that handles the request, so a
 slow writer holds up only the Write request it serves; that request keeps its
 in-flight slot until every writer in it returned. The writes of one session
 reach the writers in the order the session sent them. `ctx` ends when the
-server closes or the request's TimeoutHint elapses; `Close` waits for the
-writers to return.
+server closes or the request's TimeoutHint elapses; `Close` waits at most
+5 s for the writers to return, and logs those that did not.
 
 ### Sessions in Parallel
 

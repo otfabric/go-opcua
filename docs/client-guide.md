@@ -581,7 +581,7 @@ if _, err := c.Read(ctx, req); err != nil {
 | `TrustListValidation(o)` | Suppress a missing revocation list of the `TrustList` |
 | `ServerCertificateCAFlag(p)` | Accept a server certificate with the cA flag TRUE also without a revocation check (`opcua.CAFlagAccept`), or never (`opcua.CAFlagRefuse`) ([security guide](security.md#certificate-usage)) |
 | `StrictServerCertificateUsage()` | Refuse a server certificate also for the usage errors that may be suppressed ([security guide](security.md#certificate-usage)) |
-| `OnUntrustedCertificate(h)` | Decide about a valid server certificate that is not trusted ([security guide](security.md#unknown-server-certificates)) |
+| `OnUntrustedCertificate(h)` | Decide about a valid server certificate that is not trusted, within `UntrustedCertificateWait` (default 30 s) ([security guide](security.md#unknown-server-certificates)) |
 | `InsecureAcceptAnyValidCertificate()` | Accept every valid server certificate, trusted or not (INSECURE) |
 | `ReverseConnect(listenAddr, opts...)` | Wait for the server to connect instead of dialling it ([reverse connect](#reverse-connect)) |
 | `ReverseConnectListener(l, opts...)` | Reverse connect through a shared `*uacp.ReverseListener` |
@@ -1487,8 +1487,13 @@ for msg := range ch {
     }
     fmt.Printf("%s: %v\n", msg.NodeID, msg.Value)
 }
+```
 
-// Or callback-based
+Or callback-based. The handler is called on a goroutine of the Subscription,
+one message after the other; a panic is recovered and handed to the
+`ErrHandler`:
+
+```go
 sub, err := m.Subscribe(ctx, &opcua.SubscriptionParameters{
     Interval: 500 * time.Millisecond,
 }, func(s *monitor.Subscription, msg *monitor.DataChangeMessage) {
@@ -1790,8 +1795,8 @@ c, _ := opcua.NewClient(endpoint,
 In the state Shutdown the client disconnects ("This ServerState is intended
 as an indication to Clients connected to the Server to orderly disconnect
 from the Server before the Server completes the shut down", Part 5 §12.6):
-when the handler returns it goes to `Disconnected` and closes its session and
-its secure channel.
+it goes to `Disconnected` (it does not wait for the handler) and closes its
+session and its secure channel.
 
 - Without `AutoReconnect` it goes to `Closed`.
 - With `AutoReconnect` it waits for SecondsTillShutdown (five minutes at
@@ -1811,8 +1816,9 @@ its secure channel.
   includes `MonitorServerState`, every 5 s unless that option is given. A
   server still in Shutdown then, whose time was extended, is left until the
   new one. Without a time, or after it, the client retries as above.
-- The handler runs in the connection monitor, one call at a time, and may
-  call `Close`. A read without a response is a lost connection, as a
+- The handler runs on the goroutine of the application's handlers, as
+  `WithConnStateHandler`, one call at a time; the connection monitor does not
+  wait for it. It may call `Close`. A read without a response is a lost connection, as a
   keep-alive is.
 
 ### Cancelling a request
@@ -2016,7 +2022,7 @@ IndexRange on current Values uses the same NumericRange grammar as servers:
 
 - Own the client: `NewClient` → `Connect` → use → `Close`. Do not reuse after `Close`.
 - One connected `*Client` is safe for concurrent ordinary service calls (see race tests).
-- Subscription and recovery callbacks run on library goroutines and must not block.
+- State, recovery and server-state handlers run in order on one goroutine of the client that the client never waits for; a blocking handler delays only the other handlers, whose events beyond 64 are dropped and counted. Each subscription delivers from a queue of its own.
 - Auto-reconnect is enabled by default; watch `ConnState` / recovery handlers if the app must react to session rebuilds.
 
 Internals (atomics, mutexes) are described in [architecture.md](architecture.md). Caller-facing contracts are also summarized in [API.md](../API.md).

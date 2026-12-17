@@ -1721,7 +1721,10 @@ A server certificate that is not trusted is refused. An administrator can
 decide otherwise (ConformanceUnit Security Administration) in two ways:
 
 - `opcua.OnUntrustedCertificate(h)` asks `h`, which can ask the user or
-  compare with a pinned certificate. An error refuses the certificate.
+  compare with a pinned certificate. An error refuses the certificate. The
+  client waits for the decision at most `UntrustedCertificateWait` (default
+  30 s), then refuses the certificate with `Bad_Timeout`; a handler that asks
+  a person sets a longer wait.
 - `opcua.InsecureAcceptAnyValidCertificate()` accepts it. **This does not
   authenticate the server**: anyone can make a valid certificate.
 

@@ -7992,7 +7992,7 @@ type ServerMetrics interface {
 }
 ```
 
-ServerMetrics receives callbacks for server-side OPC-UA service calls. All methods are called synchronously; implementations must be non-blocking (e.g. increment an atomic counter, send on a buffered channel). They are called without a lock of the server, for different requests concurrently: an implementation must be safe for concurrent use.
+ServerMetrics receives callbacks for server-side OPC-UA service calls. The calls are queued by the request and made in order on a goroutine of the server, without a lock of the server (see [WithMetrics](#func-withmetrics)): a method that blocks holds up only the calls after it, and those that do not fit are dropped and counted ([Server.MetricsDropped](#func-server-metricsdropped)).
 
 The calls change no outcome. A method that panics is recovered and logged. One that ends the goroutine (runtime.Goexit) is logged; after the handler returned the request is answered and audited as handled, in OnRequest it fails with Bad\_InternalError, as a panicking handler does.
 

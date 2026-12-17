@@ -1,5 +1,48 @@
 # go-opcua Releases
 
+## v1.96.1
+
+**Date:** 2026-12-17
+**Previous release:** v1.96.0
+
+Documentation and examples aligned with the callback isolation of v1.55.0 to
+v1.96.0. No code change of the library.
+
+### Documentation
+
+- OBSERVABILITY.md, API.md, the `ServerMetrics` doc comment: server metrics
+  are called in order on a goroutine of the server (4096 queued,
+  `Server.MetricsDropped`), not on the request path; the client's state,
+  recovery and server-state handlers run on one goroutine of the application's
+  handlers that the client never waits for; the default `DeliveryBlock` has a
+  queue per subscription and suspends publishing on the server.
+- Server guide and API.md: `SessionObserver` is called after the event on a
+  goroutine of the server; the bounds of value functions and of custom
+  NameSpaces called outside a request; `Close` waits at most 5 s for
+  ValueWriters; `ExternalNotification` sends without waiting.
+- API.md server options: `WithMaxSessionsPerSource`,
+  `WithMaxConnectionsPerSource`, `WithUnauthenticatedAuditRate`,
+  `WithMaxAuditsInFlight`, the 60 s bound of `WithResponseWriteTimeout`.
+  Client options: `UntrustedCertificateWait`.
+- Client guide: `MonitorServerState` handlers, the monitor example split in
+  two snippets that compile, the callback rules of `MsgHandler`.
+- uafx.md: fxcm Observers run in order on one goroutine (`ObserverStats`,
+  `FlushObservers`).
+- LIMITATIONS.md, SECURITY.md: NameSpace calls outside a request and event
+  history providers are bounded (5 s).
+- docs/upgrading.md: sections for v1.55.0 and v1.57.0.
+- docs/architecture.md: `internal/callback`, `internal/secobs`,
+  `internal/appcall` and the callback isolation pattern.
+- TESTING.md: the packages of the server job, the callback inventory tier.
+- docs/pubsub.md: a runtime change reports `*pubsub.ConfigError`.
+
+### Examples
+
+- `examples/reconnect`: `Close` gets a context of its own, so the handler is
+  told `Closed` after an interrupt.
+
+---
+
 ## v1.96.0
 
 **Date:** 2026-12-16

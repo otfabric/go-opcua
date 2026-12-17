@@ -45,7 +45,9 @@ func main() {
 		opcua.AutoReconnect(true),
 		opcua.ReconnectInterval(*interval),
 		opcua.WithConnStateHandler(func(state opcua.ConnState) {
-			// This callback fires on every state transition.
+			// This callback is told the state transitions, in order, on a
+			// goroutine of the client; states that follow each other
+			// quickly may be coalesced (the latest wins).
 			// Use it for monitoring, alerting, or coordinating application behavior.
 			switch state {
 			case opcua.Connecting:
@@ -61,7 +63,13 @@ func main() {
 			}
 		}),
 	)
-	defer func() { _ = c.Close(ctx) }()
+	defer func() {
+		// ctx is done after an interrupt: Close gets its own time, so the
+		// handler is told Closed before the program ends.
+		closeCtx, cancelClose := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelClose()
+		_ = c.Close(closeCtx)
+	}()
 
 	id, err := ua.ParseNodeID(*nodeID)
 	if err != nil {
