@@ -64,8 +64,12 @@ func TestLockReleasedAuditSinkFails(t *testing.T) {
 			require.NoError(t, a.Close(context.Background()))
 			// The history is written off the goroutine that ends the session.
 			require.Eventually(t, func() bool { return sink.failed.Load() == 1 }, 10*time.Second, time.Millisecond)
-			locked, _, _ = f.lockProps(t, l)
-			require.False(t, locked, "the Lock of the session is released")
+			// The end of the session releases the Lock alongside, not before,
+			// that write.
+			require.Eventually(t, func() bool {
+				locked, _, _ := f.lockProps(t, l)
+				return !locked
+			}, 10*time.Second, time.Millisecond, "the Lock of the session is released")
 			assert.Equal(t, int32(0), f.lockStatus(t, b, l, l+lockInit, ""), "another client gets it")
 		})
 	}

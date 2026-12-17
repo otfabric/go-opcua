@@ -8,7 +8,7 @@
 ### Tests
 
 - The interop suite pins opcua-interop v0.26.3 (the digests of its release manifest; was v0.26.1). v0.26.2 and v0.26.3 change no adapter behaviour: the Milo image now runs as a non-root user and runs its own unit tests in the build, and the reference servers of `compose.yaml` listen on loopback only. The ledgers and `interop/coverage.json` carry the new harness version; their entries are unchanged.
-- Two tests no longer race the callback lanes: `TestLogStoreFailures` (uafx/fxserver) waits until OnStoreError has every counted failure, and `TestConnStateHandlerExitsOnMonitor` until the ConnStateHandler has the reconnected state before it closes the client, which otherwise supersedes it.
+- Three tests no longer race the callback lanes: `TestLogStoreFailures` (uafx/fxserver) waits until OnStoreError has every counted failure, and `TestConnStateHandlerExitsOnMonitor` until the ConnStateHandler has the reconnected state before it closes the client, which otherwise supersedes it. `TestLockReleasedAuditSinkFails` waits for the release of the Lock, which the end of the session makes alongside the write of the audit history, not before it.
 
 No library code changed.
 
