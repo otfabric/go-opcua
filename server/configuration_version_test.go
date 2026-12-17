@@ -73,6 +73,17 @@ func TestConfigurationVersion(t *testing.T) {
 		}
 		last = v
 	}
+	// changedLater: the announcer of the server may change the version on
+	// its own goroutine after ChangeNotification returned.
+	changedLater := func(msg string) {
+		t.Helper()
+		var v uint32
+		require.Eventually(t, func() bool {
+			v, _ = configurationVersion(t, srv, ns.Name())
+			return v > last
+		}, 10*time.Second, time.Millisecond, msg)
+		last = v
+	}
 	require.NoError(t, con.SetAttribute(ua.AttributeIDValue, DataValueFromValue(int32(3))))
 	changed(true, "set")
 	require.NoError(t, con.SetAttribute(ua.AttributeIDValue, DataValueFromValue(int32(3))))
@@ -93,7 +104,7 @@ func TestConfigurationVersion(t *testing.T) {
 	changed(false, "announced without a change")
 	cur = 6
 	srv.ChangeNotification(con.ID())
-	changed(true, "announced")
+	changedLater("announced")
 	con.SetValueFunc(func() *ua.DataValue { return nil })
 	srv.ChangeNotification(con.ID())
 	changed(false, "no Value")
@@ -117,7 +128,7 @@ func TestConfigurationVersion(t *testing.T) {
 	// The announcer of the server reads the value after the change.
 	val.Store(4)
 	srv.ChangeNotification(sem.ID())
-	changed(true, "SemanticChange and Constant of a data source")
+	changedLater("SemanticChange and Constant of a data source")
 }
 
 // TestConfigurationVersionAfterStart: the first Constant Variable of a

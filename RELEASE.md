@@ -41,6 +41,11 @@ v1.96.0. No code change of the library.
 - `examples/reconnect`: `Close` gets a context of its own, so the handler is
   told `Closed` after an interrupt.
 
+### Tests
+
+- `TestConfigurationVersion` waits for the version a ChangeNotification
+  changes on the announcer's goroutine, instead of reading it at once.
+
 ---
 
 ## v1.96.0
