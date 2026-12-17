@@ -228,6 +228,7 @@ func AwaitValue(t *testing.T, ch <-chan *opcua.PublishNotificationData, handle u
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	deadline := time.After(WaitTimeout)
+	var got []string // the messages received while waiting
 	for {
 		if dv := b.take(handle, want); dv != nil {
 			return dv
@@ -235,14 +236,28 @@ func AwaitValue(t *testing.T, ch <-chan *opcua.PublishNotificationData, handle u
 		select {
 		case msg := <-ch:
 			require.NoError(t, msg.Error)
+			got = append(got, fmt.Sprintf("%T", msg.Value))
 			if dcn, ok := msg.Value.(*ua.DataChangeNotification); ok {
 				b.add(dcn)
 			}
 		case <-deadline:
-			t.Fatalf("timed out waiting for handle %d to report %v", handle, want)
+			t.Fatalf("timed out waiting for handle %d to report %v; received meanwhile: %v; pending: %v", handle, want, got, b.describe())
 			return nil
 		}
 	}
+}
+
+// describe lists the pending samples as handle=value, for a failure message.
+func (b *sampleBuffer) describe() []string {
+	var out []string
+	for _, s := range b.pending {
+		v := any(nil)
+		if s.dv != nil && s.dv.Value != nil {
+			v = s.dv.Value.Value()
+		}
+		out = append(out, fmt.Sprintf("%d=%v", s.handle, v))
+	}
+	return out
 }
 
 // ExpectNoDataChange asserts that no data-change sample for handle is pending
