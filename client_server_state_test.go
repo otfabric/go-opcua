@@ -310,7 +310,7 @@ func TestServerStateReadsAfterConnect(t *testing.T) {
 	t.Parallel()
 	var stateReads atomic.Int32
 	var early atomic.Bool
-	var nsAnswered atomic.Int64 // UnixNano when the namespace table was answered
+	reads := &readCounter{} // the Read requests the client has begun to send
 	values := readHandler(func(*ua.ReadValueID) *ua.DataValue {
 		return valueDV(ua.NewExtensionObject(&ua.ServerStatusDataType{
 			State: ua.ServerStateRunning, BuildInfo: &ua.BuildInfo{}, ShutdownReason: &ua.LocalizedText{},
@@ -321,20 +321,29 @@ func TestServerStateReadsAfterConnect(t *testing.T) {
 			n := r.(*ua.ReadRequest).NodesToRead[0].NodeID
 			switch {
 			case n.Namespace() == 0 && n.IntID() == id.ServerServerStatus:
-				// The server answers one request at a time: an early read
-				// arrives late, but was sent before the namespace answer.
-				if a := nsAnswered.Load(); a == 0 || r.Header().Timestamp.UnixNano() < a {
-					early.Store(true)
-				}
 				stateReads.Add(1)
 			case n.Namespace() == 0 && n.IntID() == id.ServerNamespaceArray:
-				time.Sleep(50 * time.Millisecond) // time for an early state read to be sent
-				nsAnswered.Store(time.Now().UnixNano())
+				// The server answers one request at a time: a state read sent
+				// before this answer shows as a second Read begun by now.
+				time.Sleep(50 * time.Millisecond) // time for such a read to be sent
+				early.Store(reads.n.Load() > 1)
 			}
 			return values(ctx, sc, r, reqID)
 		},
 	})
-	_ = connectCovClient(t, url, opcua.MonitorServerState(time.Millisecond, nil))
+	_ = connectCovClient(t, url, opcua.WithMetrics(reads), opcua.MonitorServerState(time.Millisecond, nil))
 	require.Eventually(t, func() bool { return stateReads.Load() > 0 }, recoveryTimeout, time.Millisecond)
 	require.False(t, early.Load(), "the server state was read while Connect read the namespace table")
 }
+
+// readCounter counts the Read requests a client begins to send.
+type readCounter struct{ n atomic.Int32 }
+
+func (c *readCounter) OnRequest(service string) {
+	if service == "Read" {
+		c.n.Add(1)
+	}
+}
+func (*readCounter) OnResponse(string, time.Duration)     {}
+func (*readCounter) OnError(string, time.Duration, error) {}
+func (*readCounter) OnTimeout(string, time.Duration)      {}
