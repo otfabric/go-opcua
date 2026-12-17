@@ -46,7 +46,7 @@ import (
 
 // defaultAsyncOpcuaImage is the async-opcua adapter of the opcua-interop release
 // named by interopVersion (multi-arch index digest; see harness_test.go).
-const defaultAsyncOpcuaImage = "ghcr.io/otfabric/opcua-interop-async-opcua@sha256:0fb9ca6314f912b444182f9c6ade4d85debfaf9c240f59aee69990e4180f9680"
+const defaultAsyncOpcuaImage = "ghcr.io/otfabric/opcua-interop-async-opcua@sha256:c9699e005c4ae64f9c74da9abdce5db768db9ecd8ed80c88d93f8a3bf8d5de91"
 
 // requireAsyncOpcuaImage skips (or fails with
 // OPCUA_INTEROP_REQUIRE_CAPABILITIES=1 when ASYNC_OPCUA_IMAGE is set) when

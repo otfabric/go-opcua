@@ -1,5 +1,18 @@
 # go-opcua Releases
 
+## v1.96.2
+
+**Date:** 2026-12-17
+**Previous release:** v1.96.1
+
+### Tests
+
+- The interop suite pins opcua-interop v0.26.3 (the digests of its release manifest; was v0.26.1). v0.26.2 and v0.26.3 change no adapter behaviour: the Milo image now runs as a non-root user and runs its own unit tests in the build, and the reference servers of `compose.yaml` listen on loopback only. The ledgers and `interop/coverage.json` carry the new harness version; their entries are unchanged.
+
+No library code changed.
+
+---
+
 ## v1.96.1
 
 **Date:** 2026-12-17

@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	interopVersionPin = "v0.26.1"
+	interopVersionPin = "v0.26.3"
 )
 
 var allowedStatuses = map[string]string{
