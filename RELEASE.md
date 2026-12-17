@@ -1,5 +1,24 @@
 # go-opcua Releases
 
+## v1.96.3
+
+**Date:** 2026-12-17
+**Previous release:** v1.96.2
+
+### Fixed
+
+- `Connect` reads the namespace table of the server before the connection monitor starts. With `MonitorServerState`, a first read of the state Shutdown could otherwise leave the session while `Connect` still read in it: `Connect` failed with Bad_SessionIdInvalid and closed the client. `TestServerStateReadsAfterConnect` checks the order.
+
+### Tests
+
+- The interop suite pins opcua-interop v0.27.0 (the digests of its release manifest; was v0.26.3). v0.27.0 adds the open62541 server flag `--no-none-endpoint` and makes the open62541 adapter's discovery commands reach a server that offers no None endpoint; no behaviour the suite relies on changes. The ledgers and `interop/coverage.json` carry the new harness version; their entries are unchanged.
+
+### Documentation
+
+- The image table in INTEROP.md shows the digests the suite pins; it still listed those of v0.26.1.
+
+---
+
 ## v1.96.2
 
 **Date:** 2026-12-17
