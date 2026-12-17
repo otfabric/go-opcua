@@ -205,7 +205,11 @@ func TestLogStoreFailures(t *testing.T) {
 			}
 			l.flush(t)
 			assert.Equal(t, []string{"3", "4", "5"}, l.messages())
-			require.NotEmpty(t, l.errors())
+			// OnStoreError runs on its own lane: flush does not wait for it.
+			require.Eventually(t, func() bool {
+				n := uint64(len(l.errors()))
+				return n > 0 && n == l.StoreStatus().Failures
+			}, 10*time.Second, time.Millisecond)
 			for _, err := range l.errors() {
 				require.ErrorIs(t, err, ErrLog)
 			}

@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"io"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -220,6 +221,13 @@ func TestConnStateHandlerExitsOnMonitor(t *testing.T) {
 	require.Eventually(t, func() bool { return c.State() == opcua.Connected && readCurrentTime(c) == nil },
 		recoveryTimeout, 20*time.Millisecond, "reconnected")
 	armed.Store(false)
+	// The handler gets the states on its own goroutine, the latest one
+	// winning: wait until it has Connected before Close can supersede it.
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return exited >= 0 && slices.Contains(seen[exited+1:], opcua.Connected)
+	}, recoveryTimeout, 5*time.Millisecond, "the handler saw the reconnect")
 	require.NoError(t, c.Close(context.Background()))
 	mu.Lock()
 	defer mu.Unlock()
