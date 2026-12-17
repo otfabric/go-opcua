@@ -47,7 +47,7 @@ import (
 
 // defaultO6PythonImage is the o6-python adapter of the opcua-interop release
 // named by interopVersion (multi-arch index digest; see harness_test.go).
-const defaultO6PythonImage = "ghcr.io/otfabric/opcua-interop-o6-python@sha256:e8516007bf97463e0221352d3293e653c5df4369e3302a1d7755f074edd64c19"
+const defaultO6PythonImage = "ghcr.io/otfabric/opcua-interop-o6-python@sha256:4d6156a631c1b61848da2e4dd10f4656725f03f01bd32e248970e8ba4f622fd5"
 
 // o6PythonEnv is the image env variable of the o6-python peer, see harness_test.go.
 const o6PythonEnv = "O6_PYTHON_IMAGE"

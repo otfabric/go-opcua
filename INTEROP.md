@@ -12,7 +12,7 @@ The suite uses a dual layout that mirrors [`interop/COVERAGE.md`](interop/COVERA
 2. **Capability companions** — smaller files grouped by COVERAGE.md section. `*_test.go` is Go↔Go semantics; `*_peer_test.go` is peer evidence that can earn ✅.
 
 ```
-opcua-interop v0.26.3
+opcua-interop v0.27.0
   open62541 adapter image     (C, open62541 1.5.10)
   milo adapter image          (Java, Eclipse Milo 1.1.8)
   async-opcua adapter image   (Rust, async-opcua 0.19.0)
@@ -144,7 +144,7 @@ MILO_IMAGE=ghcr.io/otfabric/opcua-interop-milo:dev \
 make interop
 
 # The security, ECC and secured reverse connect tests need the test PKI of
-# opcua-interop v0.26.3 (RSA identities of all seven adapters plus ecc-<curve>/ certificates):
+# opcua-interop v0.27.0 (RSA identities of all seven adapters plus ecc-<curve>/ certificates):
 (cd ../opcua-interop && certs/generate.sh)        # or: certs/generate.sh --add-ecc on an existing PKI
 export OPCUA_INTEROP_PKI_DIR=$PWD/../opcua-interop/certs/test-pki
 
@@ -159,13 +159,13 @@ OPCUA_INTEROP_REQUIRE_CAPABILITIES=1 make interop
 make interop-shard SHARD=2 SHARDS=16
 
 # CI — digest pinned (update interop.yml after each release)
-OPEN62541_IMAGE=ghcr.io/otfabric/opcua-interop-open62541@sha256:d2f945c546fce6d57290c27842af79f468edec4599e8864dcebc1f4f834dc2b8 \
-MILO_IMAGE=ghcr.io/otfabric/opcua-interop-milo@sha256:35cd4ab43e20f96c61b868fb200e69388f79b7c5efaa2152f9a60c10dfc63541 \
-ASYNC_OPCUA_IMAGE=ghcr.io/otfabric/opcua-interop-async-opcua@sha256:c9699e005c4ae64f9c74da9abdce5db768db9ecd8ed80c88d93f8a3bf8d5de91 \
-DOTNET_IMAGE=ghcr.io/otfabric/opcua-interop-dotnet@sha256:2d123013e2d3bfa3d132a3f9970492751a9412c280c231013269b0b7532bb8eb \
-NODE_OPCUA_IMAGE=ghcr.io/otfabric/opcua-interop-node-opcua@sha256:db9e8e65daa6e07b9640d1e06908ce4ed803196e25b4ebf716c55f0940aacf27 \
-ASYNCUA_IMAGE=ghcr.io/otfabric/opcua-interop-asyncua@sha256:4191e6d3505013b6ad6c7ba1021e200216550e0eafd2a9738b874dfca35e6130 \
-O6_PYTHON_IMAGE=ghcr.io/otfabric/opcua-interop-o6-python@sha256:e8516007bf97463e0221352d3293e653c5df4369e3302a1d7755f074edd64c19 \
+OPEN62541_IMAGE=ghcr.io/otfabric/opcua-interop-open62541@sha256:522daab03160949cf431548c9ae0199921dcdb5c7349dc14d5e215b9d6419340 \
+MILO_IMAGE=ghcr.io/otfabric/opcua-interop-milo@sha256:730862933259105061cadb6b3c3e659171fc215107725106d6208ec4a20ae40a \
+ASYNC_OPCUA_IMAGE=ghcr.io/otfabric/opcua-interop-async-opcua@sha256:846ab2c0ac6e07932680833cf811384354777fee585183a59d33bfdebb612794 \
+DOTNET_IMAGE=ghcr.io/otfabric/opcua-interop-dotnet@sha256:5051b8a65e14314c8528a1017fa55eeca818d53a16561f5b80ab3e80b0988423 \
+NODE_OPCUA_IMAGE=ghcr.io/otfabric/opcua-interop-node-opcua@sha256:a19754f099592397a7978b993a22731ce9b643747b46813cf0e37e6cecf4a109 \
+ASYNCUA_IMAGE=ghcr.io/otfabric/opcua-interop-asyncua@sha256:7919a6c60ac63b4ebeed0d685cfb855f67cbad568729c59aa2fdb5c60495317f \
+O6_PYTHON_IMAGE=ghcr.io/otfabric/opcua-interop-o6-python@sha256:4d6156a631c1b61848da2e4dd10f4656725f03f01bd32e248970e8ba4f622fd5 \
 make interop
 ```
 
@@ -209,12 +209,12 @@ go test -tags=interop -v ./interop/...
 |----------|-------------|---------|
 | `OPEN62541_IMAGE` | open62541 adapter image | digest pin in `harness_test.go` (see [Current status](#current-status)) |
 | `MILO_IMAGE` | Milo (Java) adapter image | digest pin in `harness_test.go` |
-| `ASYNC_OPCUA_IMAGE` | async-opcua (Rust) adapter image (see [go-opcua ↔ async-opcua](#go-opcua--async-opcua)) | the v0.26.3 digest `ghcr.io/otfabric/opcua-interop-async-opcua@sha256:0fb9ca63…180f9680` |
-| `DOTNET_IMAGE` | UA-.NETStandard (C#) adapter image (see [go-opcua ↔ UA-.NETStandard](#go-opcua--ua-netstandard)) | the v0.26.3 digest `ghcr.io/otfabric/opcua-interop-dotnet@sha256:5c8e5d41…bc88273e` |
-| `DOTNET_GDS_IMAGE` | UA-.NETStandard 2.0.3 GDS adapter image (dotnet-gds, opt-in; see [GDS pull model](#gds-pull-model-part-12-6-79)) | the v0.26.3 digest `ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:097066c5…55bf0afd`, used only if present locally |
-| `NODE_OPCUA_IMAGE` | node-opcua (TypeScript / Node.js) adapter image (see [go-opcua ↔ node-opcua](#go-opcua--node-opcua)) | the v0.26.3 digest `ghcr.io/otfabric/opcua-interop-node-opcua@sha256:e257c410…ba578c3c` |
-| `ASYNCUA_IMAGE` | opcua-asyncio (Python, `asyncua`) adapter image (see [go-opcua ↔ opcua-asyncio](#go-opcua--opcua-asyncio)) | the v0.26.3 digest `ghcr.io/otfabric/opcua-interop-asyncua@sha256:73f1cb5a…f87c4f65` |
-| `O6_PYTHON_IMAGE` | o6-python (Python over open62541) adapter image (see [go-opcua ↔ o6-python](#go-opcua--o6-python)) | the v0.26.3 digest `ghcr.io/otfabric/opcua-interop-o6-python@sha256:eed997e1…67087724` |
+| `ASYNC_OPCUA_IMAGE` | async-opcua (Rust) adapter image (see [go-opcua ↔ async-opcua](#go-opcua--async-opcua)) | the v0.27.0 digest `ghcr.io/otfabric/opcua-interop-async-opcua@sha256:0fb9ca63…180f9680` |
+| `DOTNET_IMAGE` | UA-.NETStandard (C#) adapter image (see [go-opcua ↔ UA-.NETStandard](#go-opcua--ua-netstandard)) | the v0.27.0 digest `ghcr.io/otfabric/opcua-interop-dotnet@sha256:5c8e5d41…bc88273e` |
+| `DOTNET_GDS_IMAGE` | UA-.NETStandard 2.0.3 GDS adapter image (dotnet-gds, opt-in; see [GDS pull model](#gds-pull-model-part-12-6-79)) | the v0.27.0 digest `ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:097066c5…55bf0afd`, used only if present locally |
+| `NODE_OPCUA_IMAGE` | node-opcua (TypeScript / Node.js) adapter image (see [go-opcua ↔ node-opcua](#go-opcua--node-opcua)) | the v0.27.0 digest `ghcr.io/otfabric/opcua-interop-node-opcua@sha256:e257c410…ba578c3c` |
+| `ASYNCUA_IMAGE` | opcua-asyncio (Python, `asyncua`) adapter image (see [go-opcua ↔ opcua-asyncio](#go-opcua--opcua-asyncio)) | the v0.27.0 digest `ghcr.io/otfabric/opcua-interop-asyncua@sha256:73f1cb5a…f87c4f65` |
+| `O6_PYTHON_IMAGE` | o6-python (Python over open62541) adapter image (see [go-opcua ↔ o6-python](#go-opcua--o6-python)) | the v0.27.0 digest `ghcr.io/otfabric/opcua-interop-o6-python@sha256:eed997e1…67087724` |
 | `OPCUA_INTEROP_OTFABRIC_IMAGE` | The image of go-opcua itself (see [Self-interop](#self-interop)) | unset (those tests skip) |
 | `OPCUA_INTEROP_FIXTURE_DIR` | Path to fixture directory containing `baseline.json` | `testdata/` |
 | `OPCUA_INTEROP_PKI_DIR` | Root of the test PKI tree generated by `opcua-interop/certs/generate.sh` of the pinned release (the identities of all seven adapters; the ECC tests need `<identity>/ecc-<curve>/cert.crt\|cert.key`) | `../../opcua-interop/certs/test-pki` |
@@ -524,7 +524,7 @@ Key: ✓ covered · — not yet tested · n/a not applicable · ⚠ known limita
 
 ### go-opcua ↔ async-opcua
 
-[async-opcua](https://github.com/FreeOpcUa/async-opcua) 0.19.0 (Rust) is a third peer, added with the opcua-interop **v0.9.0** adapter `ghcr.io/otfabric/opcua-interop-async-opcua`. Its tests (`interop/asyncopcua_*_test.go`, the async-opcua peers of `TestMulticast_GoAndPeers`) run with every interop run against the digest-pinned v0.26.3 image (`ASYNC_OPCUA_IMAGE` overrides it); a capability-gated test fails rather than skips when the image reports another opcua-interop release than `interopVersion`.
+[async-opcua](https://github.com/FreeOpcUa/async-opcua) 0.19.0 (Rust) is a third peer, added with the opcua-interop **v0.9.0** adapter `ghcr.io/otfabric/opcua-interop-async-opcua`. Its tests (`interop/asyncopcua_*_test.go`, the async-opcua peers of `TestMulticast_GoAndPeers`) run with every interop run against the digest-pinned v0.27.0 image (`ASYNC_OPCUA_IMAGE` overrides it); a capability-gated test fails rather than skips when the image reports another opcua-interop release than `interopVersion`.
 
 ```sh
 # in opcua-interop: build the adapter, generate (or extend) the test PKI
@@ -549,12 +549,12 @@ What async-opcua 0.19 does not provide is `unsupported` in the ledger, declared 
 - A Write with a SourceTimestamp is accepted (as Milo does), logged by `TestAsyncOpcuaServer_WriteEncodingMask`.
 - The IndexRange of a MonitoredItem is applied twice: `1:2` of `[0 1 -1 …]` reports `[-1]` (`subscription.client.index-range` C→ is `unsupported`).
 - The CurrentTime in the ServerStatus Structure is of the start of the server and some milliseconds before its StartTime; the assertions of `read.structure` and `subscription.client.structure` leave it a second.
-- Certificates are trusted by exact match only (no CA chains): the v0.26.3 test PKI lists the go-opcua consumer certificate in the async-opcua server's trust list.
+- Certificates are trusted by exact match only (no CA chains): the v0.27.0 test PKI lists the go-opcua consumer certificate in the async-opcua server's trust list.
 - `MaxByteStringLength` is 65535, so `TestAsyncOpcuaServer_ChunkedSecureMessages` writes and reads three ByteStrings of that size in one request (the messages are still split into four chunks).
 
 ### go-opcua ↔ node-opcua
 
-[node-opcua](https://github.com/node-opcua/node-opcua) 2.192.0 (TypeScript / Node.js) is another peer, added with the opcua-interop **v0.9.0** adapter `ghcr.io/otfabric/opcua-interop-node-opcua`. Its tests (`interop/nodeopcua_*_test.go`, the node-opcua peers of `TestMulticast_GoAndPeers`) run with every interop run against the digest-pinned v0.26.3 image (`NODE_OPCUA_IMAGE` overrides it).
+[node-opcua](https://github.com/node-opcua/node-opcua) 2.192.0 (TypeScript / Node.js) is another peer, added with the opcua-interop **v0.9.0** adapter `ghcr.io/otfabric/opcua-interop-node-opcua`. Its tests (`interop/nodeopcua_*_test.go`, the node-opcua peers of `TestMulticast_GoAndPeers`) run with every interop run against the digest-pinned v0.27.0 image (`NODE_OPCUA_IMAGE` overrides it).
 
 ```sh
 # in opcua-interop: build the adapter, generate (or extend) the test PKI
@@ -579,7 +579,7 @@ What node-opcua does not provide is `unsupported` in the ledger, declared by the
 
 ### go-opcua ↔ opcua-asyncio
 
-[opcua-asyncio](https://github.com/FreeOpcUa/opcua-asyncio) (PyPI `asyncua` 2.2.0, Python 3.15) is another peer, added with the opcua-interop **v0.9.0** adapter `ghcr.io/otfabric/opcua-interop-asyncua`. Its tests (`interop/asyncua_*_test.go`, the asyncua peers of `TestMulticast_GoAndPeers`) run with every interop run against the digest-pinned v0.26.3 image (`ASYNCUA_IMAGE` overrides it).
+[opcua-asyncio](https://github.com/FreeOpcUa/opcua-asyncio) (PyPI `asyncua` 2.2.0, Python 3.15) is another peer, added with the opcua-interop **v0.9.0** adapter `ghcr.io/otfabric/opcua-interop-asyncua`. Its tests (`interop/asyncua_*_test.go`, the asyncua peers of `TestMulticast_GoAndPeers`) run with every interop run against the digest-pinned v0.27.0 image (`ASYNCUA_IMAGE` overrides it).
 
 ```sh
 # in opcua-interop: build the adapter, generate (or extend) the test PKI
@@ -616,7 +616,7 @@ Two go-opcua bugs found by this peer are fixed in v1.8.1 (a superseded security 
 
 ### go-opcua ↔ o6-python
 
-[o6](https://github.com/o6-automation/o6-python-agpl) 3.1.1 (o6 Automation GmbH, the AGPL edition built from source, CPython 3.15.0) is a peer added with the opcua-interop **v0.24.0** adapter `ghcr.io/otfabric/opcua-interop-o6-python`. Its tests (`interop/o6python_*_test.go`, the o6-python peers of `TestCertMgmtPush_GoClient_PeerServers`, `TestCertMgmtPushGroups_GoClient_PeerServers` and `TestMulticast_GoAndPeers`, and the o6-python client cases of `alarms105_peer_test.go`, `alarms105_timing_peer_test.go` and `certmgmt_call_peer_test.go`) run with every interop run against the digest-pinned v0.26.3 image (`O6_PYTHON_IMAGE` overrides it).
+[o6](https://github.com/o6-automation/o6-python-agpl) 3.1.1 (o6 Automation GmbH, the AGPL edition built from source, CPython 3.15.0) is a peer added with the opcua-interop **v0.24.0** adapter `ghcr.io/otfabric/opcua-interop-o6-python`. Its tests (`interop/o6python_*_test.go`, the o6-python peers of `TestCertMgmtPush_GoClient_PeerServers`, `TestCertMgmtPushGroups_GoClient_PeerServers` and `TestMulticast_GoAndPeers`, and the o6-python client cases of `alarms105_peer_test.go`, `alarms105_timing_peer_test.go` and `certmgmt_call_peer_test.go`) run with every interop run against the digest-pinned v0.27.0 image (`O6_PYTHON_IMAGE` overrides it).
 
 **o6 is not independent of open62541.** It is a Python layer (address space and node API, access control and roles, its asyncio event loop) over an open62541 core that it bundles at master commit `c100bd57` (2026-11-18, after the v1.5.10 the open62541 adapter runs). Encoding, SecureChannel, Session, the services, the history database and push management are open62541's (opcua-interop `versions.yaml`: `engine: open62541`). A verified row of its ledger shows that go-opcua works with o6's Python layer over that core; it is not evidence from a second independent implementation of the capability. The independent evidence for the open62541 engine is the open62541 column of `coverage.json`.
 
@@ -648,7 +648,7 @@ The adapter's own findings against other peers (`async-opcua-null-session-nonce-
 
 ### go-opcua ↔ UA-.NETStandard
 
-The OPC Foundation [UA-.NETStandard](https://github.com/OPCFoundation/UA-.NETStandard) stack 2.0.3 (C#, .NET 10) is a fourth peer, added with the opcua-interop **v0.9.0** adapter `ghcr.io/otfabric/opcua-interop-dotnet`. Its tests (`interop/dotnet_*_test.go`, the dotnet peer of `TestMulticast_GoAndPeers`) run with every interop run against the digest-pinned v0.26.3 image (`DOTNET_IMAGE` overrides it).
+The OPC Foundation [UA-.NETStandard](https://github.com/OPCFoundation/UA-.NETStandard) stack 2.0.3 (C#, .NET 10) is a fourth peer, added with the opcua-interop **v0.9.0** adapter `ghcr.io/otfabric/opcua-interop-dotnet`. Its tests (`interop/dotnet_*_test.go`, the dotnet peer of `TestMulticast_GoAndPeers`) run with every interop run against the digest-pinned v0.27.0 image (`DOTNET_IMAGE` overrides it).
 
 ```sh
 # in opcua-interop: build the adapter, generate (or extend) the test PKI
@@ -697,19 +697,19 @@ Every `unverified` row must carry a controlled `reason`:
 
 `test-missing` · `adapter-command-missing` · `adapter-unreleased` (the adapter command exists on an opcua-interop branch and the test passes against a local build; verified once the release publishes the image) · `adapter-fixture-missing` · `test-not-run` (the named test exists, but has not run without skip against the pinned images yet; verified once the Interop workflow has passed) · `fault-harness-missing` · `consumer-demand-missing` · `peer-capability-unknown`
 
-Adapter images are pinned to [opcua-interop v0.26.3](https://github.com/otfabric/opcua-interop/releases/tag/v0.26.3) (digest-pinned below), the release the suite and the ledgers are written against (`interopVersion` in `harness_test.go`, `coverage.json`, `testdata/ledger-*.json`, `render-interop-coverage`). The peer versions are open62541 **1.5.10**, Eclipse Milo **1.1.8**, async-opcua **0.19.0**, UA-.NETStandard **2.0.3**, node-opcua **2.192.0**, opcua-asyncio **2.2.0** and o6-python **3.1.1** (open62541 at master commit `c100bd57`). CI sets `OPCUA_INTEROP_REQUIRE_CAPABILITIES=1` so that missing operations, features, security profiles or a missing test PKI fail rather than skip.
+Adapter images are pinned to [opcua-interop v0.27.0](https://github.com/otfabric/opcua-interop/releases/tag/v0.27.0) (digest-pinned below), the release the suite and the ledgers are written against (`interopVersion` in `harness_test.go`, `coverage.json`, `testdata/ledger-*.json`, `render-interop-coverage`). The peer versions are open62541 **1.5.10**, Eclipse Milo **1.1.8**, async-opcua **0.19.0**, UA-.NETStandard **2.0.3**, node-opcua **2.192.0**, opcua-asyncio **2.2.0** and o6-python **3.1.1** (open62541 at master commit `c100bd57`). CI sets `OPCUA_INTEROP_REQUIRE_CAPABILITIES=1` so that missing operations, features, security profiles or a missing test PKI fail rather than skip.
 
 | Image | Tag |
 |-------|-----|
-| `ghcr.io/otfabric/opcua-interop-open62541` | [`v0.26.3`](https://github.com/otfabric/opcua-interop/releases/tag/v0.26.3) / `@sha256:a12e8106…d40c1478` |
-| `ghcr.io/otfabric/opcua-interop-milo` | [`v0.26.3`](https://github.com/otfabric/opcua-interop/releases/tag/v0.26.3) / `@sha256:8fcfbdc7…c15a133a` |
-| `ghcr.io/otfabric/opcua-interop-async-opcua` | [`v0.26.3`](https://github.com/otfabric/opcua-interop/releases/tag/v0.26.3) / `@sha256:0fb9ca63…180f9680` |
-| `ghcr.io/otfabric/opcua-interop-dotnet` | [`v0.26.3`](https://github.com/otfabric/opcua-interop/releases/tag/v0.26.3) / `@sha256:5c8e5d41…bc88273e` |
-| `ghcr.io/otfabric/opcua-interop-node-opcua` | [`v0.26.3`](https://github.com/otfabric/opcua-interop/releases/tag/v0.26.3) / `@sha256:e257c410…ba578c3c` |
-| `ghcr.io/otfabric/opcua-interop-asyncua` | [`v0.26.3`](https://github.com/otfabric/opcua-interop/releases/tag/v0.26.3) / `@sha256:73f1cb5a…f87c4f65` |
-| `ghcr.io/otfabric/opcua-interop-o6-python` | [`v0.26.3`](https://github.com/otfabric/opcua-interop/releases/tag/v0.26.3) / `@sha256:eed997e1…67087724` |
+| `ghcr.io/otfabric/opcua-interop-open62541` | [`v0.27.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.27.0) / `@sha256:522daab0…d6419340` |
+| `ghcr.io/otfabric/opcua-interop-milo` | [`v0.27.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.27.0) / `@sha256:73086293…a20ae40a` |
+| `ghcr.io/otfabric/opcua-interop-async-opcua` | [`v0.27.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.27.0) / `@sha256:846ab2c0…bb612794` |
+| `ghcr.io/otfabric/opcua-interop-dotnet` | [`v0.27.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.27.0) / `@sha256:5051b8a6…b0988423` |
+| `ghcr.io/otfabric/opcua-interop-node-opcua` | [`v0.27.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.27.0) / `@sha256:a19754f0…ecf4a109` |
+| `ghcr.io/otfabric/opcua-interop-asyncua` | [`v0.27.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.27.0) / `@sha256:7919a6c6…0495317f` |
+| `ghcr.io/otfabric/opcua-interop-o6-python` | [`v0.27.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.27.0) / `@sha256:4d6156a6…4f622fd5` |
 
-> **Pins.** The default images in `harness_test.go` and `.github/workflows/interop.yml` are the multi-arch digests of the [v0.26.3 release run](https://github.com/otfabric/opcua-interop/actions/runs/48581392943) (the five newer peers' defaults are in their `*_harness_test.go` files). opcua-interop tags are immutable: on a new release update `interopVersion`, the digests, this table, `coverage.json` and `render-interop-coverage` in lockstep. A capability-gated test fails — it does not skip — when a default image is not the release named by `interopVersion`.
+> **Pins.** The default images in `harness_test.go` and `.github/workflows/interop.yml` are the multi-arch digests of the [v0.27.0 release run](https://github.com/otfabric/opcua-interop/actions/runs/50108189909) (the five newer peers' defaults are in their `*_harness_test.go` files). opcua-interop tags are immutable: on a new release update `interopVersion`, the digests, this table, `coverage.json` and `render-interop-coverage` in lockstep. A capability-gated test fails — it does not skip — when a default image is not the release named by `interopVersion`.
 
 > **Local dev images:** Override `OPEN62541_IMAGE`, `MILO_IMAGE`, `ASYNC_OPCUA_IMAGE`, `DOTNET_IMAGE`, `NODE_OPCUA_IMAGE`, `ASYNCUA_IMAGE` or `O6_PYTHON_IMAGE` when testing unreleased adapter builds.
 
@@ -835,10 +835,10 @@ The Milo adapter prints the elements of a ByteString array as the Java object `{
 
 ### GDS pull model (Part 12 §6, §7.9)
 
-Profiles `discovery` and `certificate-management`: `gds.pull.directory`, `gds.pull.certificate-request`, `gds.pull.trust-list`, `gds.pull.revocation`, `gds.pull.finish-request-client-certificate`, `gds.pull.revoke-replaced`. open62541 1.5.10, Milo 1.1.8, node-opcua 2.189, asyncua 2.1.0 and async-opcua 0.19.0 have no Global Discovery Server (`peer-capability-unknown` for their servers). Since opcua-interop v0.15.0 the open62541, Milo, asyncua, async-opcua and dotnet adapters have a `client gds-pull` built on plain method calls (CONTAINER_CONTRACT §16.2): `TestGDSPull_<Peer>Client_GoServer` runs it against `gds/gdsserver`, so their client rows are `verified`; node-opcua has none (`adapter-command-missing`). UA-.NETStandard's Global Discovery Server and GDS client (Opc.Ua.Gds.Server / .Gds.Client 2.0.3) run in the separate opcua-interop adapter **dotnet-gds** (CONTAINER_CONTRACT §16), an opt-in peer (`DOTNET_GDS_IMAGE`, default the v0.26.3 image by digest, `ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:097066c5…55bf0afd`; without the variable the tests run only when that image is present locally, and skip otherwise. The Interop workflow pulls it, so CI runs them). `TestDotnetGDSPull_GoClient_DotnetServer` drives `gds.PullClient` against its GlobalDiscoverySampleServer (register / find / update / query / unregister, a P-256 CSR, a new key pair delivered as PFX, the trust list, revocation and the CRL) and `TestDotnetGDSPull_DotnetClient_GoServer` its GlobalDiscoveryServerClient (`client gds-pull`) against `gds/gdsserver`. `TestDotnetGDSPull_GoClient_DotnetServerRequests` checks that the 2.0.3 GDS refuses FinishRequest over another application certificate than that of the request with `Bad_UserAccessDenied` (Part 12 §7.9.5; the second client is the same administrator with a certificate of the test CA that the test issues) and revokes a certificate that a renewal replaced (Part 12 §7.9.6; 2.0.2 answered `Bad_InvalidArgument`). Ten dotnet GDS ledger rows are `verified` against the published image; the two →S rows of the new capabilities wait for an option of `client gds-pull`:
+Profiles `discovery` and `certificate-management`: `gds.pull.directory`, `gds.pull.certificate-request`, `gds.pull.trust-list`, `gds.pull.revocation`, `gds.pull.finish-request-client-certificate`, `gds.pull.revoke-replaced`. open62541 1.5.10, Milo 1.1.8, node-opcua 2.189, asyncua 2.1.0 and async-opcua 0.19.0 have no Global Discovery Server (`peer-capability-unknown` for their servers). Since opcua-interop v0.15.0 the open62541, Milo, asyncua, async-opcua and dotnet adapters have a `client gds-pull` built on plain method calls (CONTAINER_CONTRACT §16.2): `TestGDSPull_<Peer>Client_GoServer` runs it against `gds/gdsserver`, so their client rows are `verified`; node-opcua has none (`adapter-command-missing`). UA-.NETStandard's Global Discovery Server and GDS client (Opc.Ua.Gds.Server / .Gds.Client 2.0.3) run in the separate opcua-interop adapter **dotnet-gds** (CONTAINER_CONTRACT §16), an opt-in peer (`DOTNET_GDS_IMAGE`, default the v0.27.0 image by digest, `ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:097066c5…55bf0afd`; without the variable the tests run only when that image is present locally, and skip otherwise. The Interop workflow pulls it, so CI runs them). `TestDotnetGDSPull_GoClient_DotnetServer` drives `gds.PullClient` against its GlobalDiscoverySampleServer (register / find / update / query / unregister, a P-256 CSR, a new key pair delivered as PFX, the trust list, revocation and the CRL) and `TestDotnetGDSPull_DotnetClient_GoServer` its GlobalDiscoveryServerClient (`client gds-pull`) against `gds/gdsserver`. `TestDotnetGDSPull_GoClient_DotnetServerRequests` checks that the 2.0.3 GDS refuses FinishRequest over another application certificate than that of the request with `Bad_UserAccessDenied` (Part 12 §7.9.5; the second client is the same administrator with a certificate of the test CA that the test issues) and revokes a certificate that a renewal replaced (Part 12 §7.9.6; 2.0.2 answered `Bad_InvalidArgument`). Ten dotnet GDS ledger rows are `verified` against the published image; the two →S rows of the new capabilities wait for an option of `client gds-pull`:
 
 ```bash
-docker pull ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:70366c6ba7491e442c7cd483b96c2031664de0f79ef5839bfdc5b052968a5040
+docker pull ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:463e73fb952e8e2b62014e962adfdb0a44e9ca5478b00ca71309423a87852878
 OPCUA_INTEROP_REQUIRE_CAPABILITIES=1 go test -tags=interop -run 'TestDotnetGDSPull' ./interop/
 ```
 

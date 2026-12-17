@@ -39,8 +39,8 @@ func TestCoverageManifestValid(t *testing.T) {
 		} `json:"entries"`
 	}](t, covPath)
 
-	if cov.InteropVersion != "v0.26.3" {
-		t.Fatalf("interopVersion = %q, want v0.26.3", cov.InteropVersion)
+	if cov.InteropVersion != "v0.27.0" {
+		t.Fatalf("interopVersion = %q, want v0.27.0", cov.InteropVersion)
 	}
 
 	allowedUnverifiedReasons := map[string]bool{
