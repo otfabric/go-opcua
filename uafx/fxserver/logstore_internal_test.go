@@ -341,9 +341,11 @@ func TestLogStoreLimits(t *testing.T) {
 	assert.Equal(t, uint64(2), st.Lost)
 	assert.NoError(t, st.Err)
 	assert.Zero(t, st.Pending)
-	errs := l.errors()
-	require.NotEmpty(t, errs)
-	assert.ErrorIs(t, errs[len(errs)-1], fxstore.ErrLimit)
+	// OnStoreError runs on its own lane: Flush does not wait for it.
+	require.Eventually(t, func() bool {
+		errs := l.errors()
+		return len(errs) > 0 && errors.Is(errs[len(errs)-1], fxstore.ErrLimit)
+	}, 10*time.Second, time.Millisecond)
 	// With a record of the Store that is deleted: the delete goes first.
 	note(l, 5*time.Second, strings.Repeat("y", 5000))
 	note(l, 6*time.Second, "6")
