@@ -302,3 +302,39 @@ func TestEstimatedReturnTimeConnectionLost(t *testing.T) {
 	rec.waitRecovered(t, c)
 	require.Equal(t, opcua.Connected, c.State())
 }
+
+// TestServerStateReadsAfterConnect: the reads of the server state start once
+// Connect has read the namespace table, so a state Shutdown cannot leave the
+// session while Connect still reads in it.
+func TestServerStateReadsAfterConnect(t *testing.T) {
+	t.Parallel()
+	var stateReads atomic.Int32
+	var early atomic.Bool
+	var nsAnswered atomic.Int64 // UnixNano when the namespace table was answered
+	values := readHandler(func(*ua.ReadValueID) *ua.DataValue {
+		return valueDV(ua.NewExtensionObject(&ua.ServerStatusDataType{
+			State: ua.ServerStateRunning, BuildInfo: &ua.BuildInfo{}, ShutdownReason: &ua.LocalizedText{},
+		}))
+	})
+	_, url := newScriptedServer(t, map[uint16]server.Handler{
+		id.ReadRequestEncodingDefaultBinary: func(ctx context.Context, sc *uasc.SecureChannel, r ua.Request, reqID uint32) (ua.Response, error) {
+			n := r.(*ua.ReadRequest).NodesToRead[0].NodeID
+			switch {
+			case n.Namespace() == 0 && n.IntID() == id.ServerServerStatus:
+				// The server answers one request at a time: an early read
+				// arrives late, but was sent before the namespace answer.
+				if a := nsAnswered.Load(); a == 0 || r.Header().Timestamp.UnixNano() < a {
+					early.Store(true)
+				}
+				stateReads.Add(1)
+			case n.Namespace() == 0 && n.IntID() == id.ServerNamespaceArray:
+				time.Sleep(50 * time.Millisecond) // time for an early state read to be sent
+				nsAnswered.Store(time.Now().UnixNano())
+			}
+			return values(ctx, sc, r, reqID)
+		},
+	})
+	_ = connectCovClient(t, url, opcua.MonitorServerState(time.Millisecond, nil))
+	require.Eventually(t, func() bool { return stateReads.Load() > 0 }, recoveryTimeout, time.Millisecond)
+	require.False(t, early.Load(), "the server state was read while Connect read the namespace table")
+}
