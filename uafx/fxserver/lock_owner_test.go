@@ -258,7 +258,12 @@ func TestLockOwnerSecured(t *testing.T) {
 	assert.Equal(t, ua.StatusBadUserAccessDenied, sc)
 	require.NoError(t, cm.Close(context.Background()))
 	assert.Equal(t, int32(0), f.lockStatus(t, app, block, block+lockInit, ""), "the application still controls")
+	// The Lock cm still held goes after its session, not with the answer.
 	restrict := uint32(controlID + restrictLock)
+	require.Eventually(t, func() bool {
+		locked, _, _ := f.lockProps(t, restrict)
+		return !locked
+	}, 5*time.Second, 20*time.Millisecond)
 	assert.Equal(t, int32(0), f.lockStatus(t, app, restrict, restrict+lockInit, ""))
 	assert.Equal(t, ua.StatusOK, f.writeValue(t, app, gainID, 4.0))
 	assert.Equal(t, ua.StatusBadLocked, f.writeValue(t, anon, gainID, 4.0))
