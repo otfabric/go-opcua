@@ -86,7 +86,7 @@ func psMQTT5GoPublishes(t *testing.T, p *psPeer) {
 			topic := fmt.Sprintf("go-opcua-interop/mqtt5/%s/%d", c.name, psFresh())
 			connURL := fmt.Sprintf("mqtt://127.0.0.1:%d", broker)
 			sub := startPubSubServer(t, pubsubServerOpts{peer: p, config: psSubscriberConfig(c.psLiveCase, c.profile(),
-				fmt.Sprintf("mqtt://host.docker.internal:%d", broker), eo("i=15670", jobj{"QueueName": topic}), c.json)})
+				fmt.Sprintf("mqtt://host.docker.internal:%d", broker), eo("i=15670", jobj{"QueueName": topic, "RequestedDeliveryGuarantee": 1}), c.json)})
 			listen := psListen(t, transport.Config{ProfileURI: c.profile(), URL: connURL, MQTTVersion: pubsub.MQTTVersion5}, topic)
 
 			pub := startGoPubSubServer(t, goPubSubOpts{}, func(p *pubsub.PubSub, ns uint16) {
