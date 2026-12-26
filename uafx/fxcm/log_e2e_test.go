@@ -127,13 +127,17 @@ func TestLogsE2E(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []ua.StatusCode{ua.StatusGood}, rs)
 	require.Eventually(t, func() bool { st, _ := m.Status(cfg2.Key()); return st.State == fxcm.StateError }, 30*time.Second, 10*time.Millisecond)
+	// The Observers are told of the transition after the state changed.
 	var failures []fxcm.RunFailure
-	for _, e := range events.of(fxcm.EventTransition) {
-		if e.Set.String() == cfg2.Key().String() {
-			failures = append(failures, e.Failures...)
+	require.Eventually(t, func() bool {
+		failures = nil
+		for _, e := range events.of(fxcm.EventTransition) {
+			if e.Set.String() == cfg2.Key().String() {
+				failures = append(failures, e.Failures...)
+			}
 		}
-	}
-	require.NotEmpty(t, failures)
+		return len(failures) != 0
+	}, 30*time.Second, 10*time.Millisecond, "the failures of the run are reported")
 	assert.Equal(t, "Motion", failures[0].Endpoint.Connection)
 
 	s.cm.Flush()

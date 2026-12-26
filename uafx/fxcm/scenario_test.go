@@ -490,6 +490,7 @@ func TestRetry(t *testing.T) {
 		st, _ := m.Status(cfg.Key())
 		return st.State == fxcm.StateReady
 	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, m.FlushObservers(context.Background()))
 	assert.Len(t, events.of(fxcm.EventRetry), 1)
 	assert.Equal(t, []string{"ToB"}, a.endpoints())
 }

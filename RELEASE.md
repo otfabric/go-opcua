@@ -14,6 +14,7 @@
 - `TestDialControlLateFailure` and `TestDialControlBounded` no longer panic when the last abandoned dial has taken its count away before the test looks.
 - `TestRegressionReactivatedSessionKeepsSubscriptions` waits until the subscriptions of every round deliver before it cancels them; it checked only the last one.
 - `TestPublish_SessionActivatedWhileSending` no longer takes a subscription that is being recreated for a forgotten one.
+- `TestLogsE2E` (`uafx/fxcm`) waits for the event with the failures of a run instead of reading it as soon as the state is Error.
 
 ### Documentation
 
