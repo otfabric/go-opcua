@@ -12,6 +12,7 @@
 ### Tests
 
 - `TestDialControlLateFailure` and `TestDialControlBounded` no longer panic when the last abandoned dial has taken its count away before the test looks.
+- `TestRegressionReactivatedSessionKeepsSubscriptions` waits until the subscriptions of every round deliver before it cancels them; it checked only the last one.
 
 ### Documentation
 
