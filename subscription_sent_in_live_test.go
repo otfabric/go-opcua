@@ -122,14 +122,18 @@ func TestPublish_SessionActivatedWhileSending(t *testing.T) {
 	status, ok := res.NotificationMessage.NotificationData[0].Value.(*ua.StatusChangeNotification)
 	require.True(t, ok)
 	require.Equal(t, ua.StatusGoodSubscriptionTransferred, status.Status)
-	require.Never(t, func() bool { return len(c.SubscriptionIDs()) == 0 }, 200*time.Millisecond, 5*time.Millisecond,
+	// The client has the subscription also after it worked on the answer. It
+	// is out of the client for a moment while it is recreated, which another
+	// answer may have started: only one that stays away was forgotten.
+	time.Sleep(200 * time.Millisecond)
+	require.Eventually(t, func() bool { return len(c.SubscriptionIDs()) != 0 }, 10*time.Second, 5*time.Millisecond,
 		"nobody took the subscription")
 
 	// What ActivateSession does last: the subscription is recreated, unless
 	// the answer to another Publish request (there is no subscription in the
 	// session) has had it recreated already.
 	c.TestingRecoverSubscription(before)
-	require.Eventually(t, func() bool { return c.SubscriptionIDs() != nil && c.SubscriptionIDs()[0] != before },
+	require.Eventually(t, func() bool { ids := c.SubscriptionIDs(); return len(ids) != 0 && ids[0] != before },
 		10*time.Second, 5*time.Millisecond, "the subscription is recreated in the session activated again")
 	for len(notify) > 0 {
 		if n := <-notify; n.Value != nil {
