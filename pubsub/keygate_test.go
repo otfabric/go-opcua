@@ -444,5 +444,46 @@ func TestKeyGateRotationBetweenReads(t *testing.T) {
 	k, err := current(p, "g")
 	require.NoError(t, err)
 	require.Equal(t, uint32(2), k.TokenID, "the key the gate observed, not the one after the rotation")
-	require.Equal(t, 1, src.reads, "one read of the current key")
+	require.Equal(t, 2, src.reads, "the second read only checks the keys ahead")
+}
+
+// installingSource, once armed, makes new keys current at once between a
+// read of its current key and the read of the key after it.
+type installingSource struct {
+	*gateSource
+	install func()
+}
+
+func (s *installingSource) KeysForToken(id uint32) (*security.Keys, error) {
+	if f := s.install; f != nil {
+		s.install = nil
+		f()
+	}
+	return s.gateSource.KeysForToken(id)
+}
+
+// TestKeyGateInstalledDuringObservation: a key that the source made current
+// at once, while the gate read the keys ahead, was no future key: it does
+// not open the gate, now or at a later look. The key after it does, once it
+// becomes current (design §4.10).
+func TestKeyGateInstalledDuringObservation(t *testing.T) {
+	t.Parallel()
+	p, err := New(nil)
+	require.NoError(t, err)
+	cleanup.Register(t, func() { _ = p.Close() })
+	src := &installingSource{gateSource: &gateSource{}}
+	p.SetKeySource("g", src)
+	p.GateSecurityGroup("g")
+	src.set(gkey(1, 1), nil)
+	src.install = func() { src.set(gkey(2, 2), gkey(3, 3)) }
+	for range 3 {
+		_, err = current(p, "g")
+		require.ErrorIs(t, err, security.ErrNoKeys)
+	}
+	_, open := p.SecurityGroupGate("g")
+	require.False(t, open, "key 2 was current at once")
+	src.set(gkey(3, 3), nil)
+	k, err := current(p, "g")
+	require.NoError(t, err)
+	require.Equal(t, uint32(3), k.TokenID)
 }
