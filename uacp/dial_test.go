@@ -33,6 +33,16 @@ func controlListener(t *testing.T) string {
 	return ln.Addr().String()
 }
 
+// waitNoAbandonedDials waits until no abandoned dial of dl is left. The last
+// one takes the count of dl away, possibly before the test looks.
+func waitNoAbandonedDials(t *testing.T, dl *net.Dialer) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		v, ok := controlDials.Load(dl)
+		return !ok || v.(*atomic.Int32).Load() == 0
+	}, 5*time.Second, time.Millisecond)
+}
+
 // A dial whose Control function blocks is waited for as long as the context
 // allows; its late connection is closed by its goroutine, which counts
 // against the dials of the net.Dialer until then.
@@ -52,8 +62,7 @@ func TestDialControlBounded(t *testing.T) {
 	_, err := dialTCP(context.Background(), dl, addr)
 	require.ErrorIs(t, err, ua.StatusBadResourceUnavailable)
 	close(release)
-	v, _ := controlDials.Load(dl)
-	require.Eventually(t, func() bool { return v.(*atomic.Int32).Load() == 0 }, 5*time.Second, time.Millisecond)
+	waitNoAbandonedDials(t, dl)
 
 	c, err := dialTCP(context.Background(), dl, addr)
 	require.NoError(t, err)
@@ -105,8 +114,7 @@ func TestDialControlLateFailure(t *testing.T) {
 	_, err := dialTCP(context.Background(), dl, addr)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	close(release)
-	v, _ := controlDials.Load(dl)
-	require.Eventually(t, func() bool { return v.(*atomic.Int32).Load() == 0 }, 5*time.Second, time.Millisecond)
+	waitNoAbandonedDials(t, dl)
 }
 
 // A connection a dial returns after its caller gave up is closed.

@@ -9,6 +9,10 @@
 
 - The restart gate of a SecurityGroup (`PubSub.GateSecurityGroup`, set for restored persistent UAFX connections) no longer opens for a key that its source made current at once. The gate reads the current key and the keys after it in separate calls; when the source installed new keys between two of them, the gate took the new current key for a future one and opened one key too early. It now checks that the current key is still the same, and otherwise does not count the keys read ahead. A `KeySource` of a gated group sees one more `CurrentKeys` call for each look. `TestKeyGateInstalledDuringObservation` forces the order.
 
+### Tests
+
+- `TestDialControlLateFailure` and `TestDialControlBounded` no longer panic when the last abandoned dial has taken its count away before the test looks.
+
 ### Documentation
 
 - [PROTOCOL.md](PROTOCOL.md) introduces OPC UA to readers who do not know it.
