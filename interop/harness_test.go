@@ -76,12 +76,12 @@ const (
 	// (the async-opcua, dotnet, node-opcua, asyncua, o6-python and awcullen defaults are in their
 	// *_harness_test.go files):
 	// https://github.com/otfabric/opcua-interop/releases/tag/v0.28.0
-	// https://github.com/otfabric/opcua-interop/actions/runs/50108189909
+	// https://github.com/otfabric/opcua-interop/actions/runs/52963701019
 	// A capability-gated test fails (it does not skip) when a default image
 	// is not the release named by interopVersion: see requirePinnedVersion.
 
-	defaultOpen62541Image = "ghcr.io/otfabric/opcua-interop-open62541@sha256:522daab03160949cf431548c9ae0199921dcdb5c7349dc14d5e215b9d6419340"
-	defaultMiloImage      = "ghcr.io/otfabric/opcua-interop-milo@sha256:730862933259105061cadb6b3c3e659171fc215107725106d6208ec4a20ae40a"
+	defaultOpen62541Image = "ghcr.io/otfabric/opcua-interop-open62541@sha256:b729c9c162113675661c027ee8e289e681d2dadf763461c9313f24c6c114a9d5"
+	defaultMiloImage      = "ghcr.io/otfabric/opcua-interop-milo@sha256:0b09ecd29b05d84a7bae42049b8c976a66e5469fdb86d92009ab1a5dbc8d9c70"
 	defaultFixtureDir     = "testdata"
 
 	interopNamespaceURI = "urn:otfabric:opcua-interop:model"
