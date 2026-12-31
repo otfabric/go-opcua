@@ -22,10 +22,10 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
-| infeasible | 63 |
+| infeasible | 66 |
 | bounded | 508 |
 | open | 0 |
-| unreviewed | 3 |
+| unreviewed | 0 |
 
 ## By category
 
@@ -33,12 +33,11 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|---|
 | authorization | 115 | 0 | 11 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 41 | 127 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 416 | 44 | 130 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 42 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 217 | 10 | 84 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
-| unclassified | 3 | 3 | 3 |  |
 
 ## By remediation
 
@@ -46,9 +45,8 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|
 | isolated decision + revalidation | 106 |
 | isolated execution with deadline | 364 |
-| move out of lock;  | 3 |
 | move out of lock; isolated decision + revalidation | 9 |
-| move out of lock; isolated execution with deadline | 49 |
+| move out of lock; isolated execution with deadline | 52 |
 | move out of lock; transport deadlines | 19 |
 | none (construction time) | 1 |
 | observational lane | 36 |
@@ -73,8 +71,8 @@ Static or dispatch paths only.
 
 | Lock | Sites | Categories reached |
 |---|---:|---|
-| `uasc.SecureChannel.openingMu` | 32 | authorization, data provider, transport, unclassified |
-| `uasc.channelInstance.Mutex` | 32 | authorization, data provider, transport, unclassified |
+| `uasc.SecureChannel.openingMu` | 32 | authorization, data provider, transport |
+| `uasc.channelInstance.Mutex` | 32 | authorization, data provider, transport |
 | `uafx/fxserver.ConnectionManager.amu` | 20 | authorization, data provider |
 | `server.Server.serviceMu` | 19 | authorization, data provider, transport |
 | `server.Condition.emitMu` | 17 | authorization, data provider |
@@ -274,9 +272,9 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `gds/gdsserver.Store.PutRequest` | 2 | persistence |
 | `gds/gdsserver.Store.SubscribeAuditEvents result 0` | 1 | notification |
 | `gds/gdsserver.Store.SubscribeEvents result 0` | 1 | notification |
-| `hash.Hash.Reset` | 1 | unclassified |
-| `hash.Hash.Sum` | 1 | unclassified |
-| `hash.Hash.Write` | 1 | unclassified |
+| `hash.Hash.Reset` | 1 | data provider |
+| `hash.Hash.Sum` | 1 | data provider |
+| `hash.Hash.Write` | 1 | data provider |
 | `interface{Durability() uafx/fxstore.Durability}.Durability` | 1 | persistence |
 | `interface{Encode() ([]byte, error)}.Encode` | 1 | data provider |
 | `interface{Ring() *pubsub/security.KeyRing}.Ring` | 1 | data provider |
@@ -914,9 +912,9 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uapolicy/crypto_eddsa.go:35 | `(*uapolicy.EdDSA).Signature` | `crypto.Signer.Sign` | data provider | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
 | uapolicy/crypto_eddsa.go:66 | `(uapolicy.ed25519Suite).signer` | `crypto.Signer.Public` | data provider | R1? R2 |  | client connection monitor (reconnect, recovery) |
 | uapolicy/crypto_eddsa.go:68 | `(uapolicy.ed25519Suite).signer` | `crypto.Signer.Public` | data provider | R1? R2 |  | client connection monitor (reconnect, recovery) |
-| uapolicy/crypto_hmac.go:37 | `(*uapolicy.HMAC).sum` | `hash.Hash.Reset` | unclassified | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
-| uapolicy/crypto_hmac.go:38 | `(*uapolicy.HMAC).sum` | `hash.Hash.Write` | unclassified | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
-| uapolicy/crypto_hmac.go:39 | `(*uapolicy.HMAC).sum` | `hash.Hash.Sum` | unclassified | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
+| uapolicy/crypto_hmac.go:37 | `(*uapolicy.HMAC).sum` | `hash.Hash.Reset` | data provider | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
+| uapolicy/crypto_hmac.go:38 | `(*uapolicy.HMAC).sum` | `hash.Hash.Write` | data provider | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
+| uapolicy/crypto_hmac.go:39 | `(*uapolicy.HMAC).sum` | `hash.Hash.Sum` | data provider | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
 | uapolicy/crypto_pkcs1v15.go:78 | `(*uapolicy.PKCS1v15).Encrypt` | `io.Reader.Read` | transport | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
 | uapolicy/crypto_rsaoaep.go:93 | `(*uapolicy.RSAOAEP).Encrypt` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |
 | uapolicy/crypto_rsapss.go:34 | `(*uapolicy.RSAPSS).Signature` | `io.Reader.Read`, `net.Conn.Read` | transport | R1 R2 | `uasc.SecureChannel.openingMu` d, `uasc.channelInstance.Mutex` d | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +9 |

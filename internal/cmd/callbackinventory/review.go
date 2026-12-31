@@ -74,6 +74,9 @@ var reviewRules = []reviewRule{
 	// application ecdsa key with another curve is refused (uapolicy).
 	rv(` -> (\(\*crypto/x509\.(Certificate|CertificateRequest)\)\.(CheckSignature|CheckSignatureFrom|Verify)|crypto/ecdsa\.(Verify|VerifyASN1|GenerateKey)|crypto/elliptic\.Curve\.\w+|crypto/x509\.(MarshalPKCS8PrivateKey|MarshalPKIXPublicKey|ParseCertificate|ParseCertificates|ParseCertificateRequest|ParsePKCS8PrivateKey|ParseECPrivateKey)|crypto/ecdh\.Curve\.GenerateKey) `, verdictInfeasible,
 		"the curves are the stdlib's named curves (x509 parsing) or the library's own (uapolicy brainpool, Curve448); uapolicy refuses an application ecdsa key with another curve, so no application elliptic.Curve runs"),
+	// The pooled states of a SecurityToken's HMAC.
+	rv(`^uapolicy/crypto_hmac\.go \(\*uapolicy\.HMAC\)\.sum -> hash\.Hash\.(Reset|Write|Sum) `, verdictInfeasible,
+		"the pool is unexported and has only what newHMAC puts there: a crypto/hmac state over a SHA-2 or SHA-1 hash that the security policy names, so no hash.Hash of the application runs"),
 	// The application's keys: read once where they are configured.
 	rv(`^uapolicy/(crypto_eddsa|ecc|ecc_curve448)\.go \(uapolicy\.\w+Suite\)\.signer -> crypto\.Signer\.Public \[[^\]]*\] \{\}$`, verdictBounded,
 		"the key of the channel: the client (PrivateKeySigner) and the server (ApplicationIdentity, PushManagement) keep a key of the application with its public key read where it is configured (internal/signercache), so Public is the library's; its Sign runs on a goroutine of its own (uasc/signer.go, WS7)"),

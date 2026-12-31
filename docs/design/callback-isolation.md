@@ -462,10 +462,10 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
-| infeasible | 63 |
+| infeasible | 66 |
 | bounded | 508 |
 | open | 0 |
-| unreviewed | 3 |
+| unreviewed | 0 |
 
 ### By category
 
@@ -473,12 +473,11 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|---|
 | authorization | 115 | 0 | 11 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 413 | 41 | 127 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 416 | 44 | 130 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 42 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 217 | 10 | 84 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
-| unclassified | 3 | 3 | 3 |  |
 
 ### By remediation
 
@@ -486,9 +485,8 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|
 | isolated decision + revalidation | 106 |
 | isolated execution with deadline | 364 |
-| move out of lock;  | 3 |
 | move out of lock; isolated decision + revalidation | 9 |
-| move out of lock; isolated execution with deadline | 49 |
+| move out of lock; isolated execution with deadline | 52 |
 | move out of lock; transport deadlines | 19 |
 | none (construction time) | 1 |
 | observational lane | 36 |
