@@ -1,19 +1,25 @@
 name: Self-interop
-run-name: "Self-interop against opcua-interop-otfabric:latest, by @${{ github.actor }} on ${{ github.ref_name }}"
+run-name: "Self-interop (${{ github.event_name }}) against opcua-interop-otfabric:latest, by @${{ github.actor }} on ${{ github.ref_name }}"
 
-# Manual only. This commit against the latest published image of go-opcua itself
-# (ghcr.io/otfabric/opcua-interop-otfabric:latest, from otfabric/opcua-interop),
-# in both roles. The e2e tests run both sides from one commit; this one finds a
+# Once a week on main, and by hand. This commit against the latest published
+# image of go-opcua itself (ghcr.io/otfabric/opcua-interop-otfabric:latest, from
+# otfabric/opcua-interop), in both roles. The e2e tests run both sides from one commit; this one finds a
 # change on the wire that breaks an earlier release.
 #
 # Not part of the Interop workflow, which runs against the independent references,
 # and never a required check. Nothing is pinned or committed, so it cannot ask for
 # a release. A pass is not independent verification (INTEROP.md).
 on:
+  schedule:
+    - cron: "0 6 * * 6"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: self-interop-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/otfabric/opcua-interop-otfabric:latest
