@@ -21,10 +21,10 @@ New to OPC UA? Start with [PROTOCOL.md](PROTOCOL.md).
 - **Secure by default.** RSA and ECC security policies, trust lists with
   revocation, certificate management (push, pull, a Global Discovery Server),
   roles and permissions. A connection without security has to be asked for.
-- **Tested against six other stacks**, as client and as server: open62541 (C),
+- **Tested against seven other stacks**, as client and as server: open62541 (C),
   Eclipse Milo (Java), async-opcua (Rust), UA-.NETStandard (C#), node-opcua
-  (TypeScript) and asyncua (Python), and also against o6-python, a Python
-  layer over open62541. Each result is in a [ledger](#interop-evidence), with
+  (TypeScript), asyncua (Python) and awcullen/opcua (Go), and also against
+  o6-python, a Python layer over open62541. Each result is in a [ledger](#interop-evidence), with
   what is not verified.
 - **Made for operation.** `context` on every call, reconnection that recovers
   subscriptions, retries, `slog` logging and metrics hooks.
@@ -241,7 +241,7 @@ functions that `go test` checks.
 | Encodings | UA Binary; JSON and XML of values; structures from Go types or from the server | [Encodings](docs/encodings.md) |
 
 [Features](docs/features.md) has the complete lists, the service matrix and the
-packages; the [comparison](docs/comparison.md) has the same for six other stacks, and
+packages; the [comparison](docs/comparison.md) has the same for seven other stacks, and
 when to choose one of them.
 
 ## Evidence
@@ -251,21 +251,22 @@ when to choose one of them.
 Each ledger row is one capability in one direction (go-opcua client to peer
 server, or peer client to go-opcua server), checked by a test against a pinned
 container of the peer from [opcua-interop](https://github.com/otfabric/opcua-interop)
-v0.27.0. `unsupported` rows record what the peer (or its adapter) lacks or where it
+v0.28.0. `unsupported` rows record what the peer (or its adapter) lacks or where it
 deviates from the specification; the test pins that behaviour or skips with the
 reason. `unverified` rows carry the reason they are still open
 ([`interop/GAPS.md`](interop/GAPS.md)).
 
 | Peer | Ledger | Verified | Unverified | Unsupported | Deferred | Not applicable |
 |---|---|---:|---:|---:|---:|---:|
-| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 573 | 16 | 289 | 52 | 94 |
-| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 196 | 8 | 237 | 24 | 47 |
+| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 575 | 16 | 287 | 52 | 94 |
+| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 197 | 8 | 236 | 24 | 47 |
 | UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 300 | 2 | 135 | 28 | 47 |
-| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 202 | 12 | 229 | 22 | 47 |
-| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 181 | 8 | 248 | 28 | 47 |
+| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 203 | 12 | 228 | 22 | 47 |
+| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 182 | 8 | 247 | 28 | 47 |
+| awcullen/opcua | [`ledger-awcullen.json`](interop/testdata/ledger-awcullen.json) | 171 | 9 | 261 | 24 | 47 |
 | o6-python ¹ | [`ledger-o6-python.json`](interop/testdata/ledger-o6-python.json) | 183 | 6 | 248 | 28 | 47 |
 
-¹ o6-python is a Python layer over open62541 (master commit `c100bd57`), not an
+¹ o6-python is a Python layer over open62541 (master commit `7a932c1d`), not an
 independent stack: its rows show that go-opcua works with that layer
 ([INTEROP.md](INTEROP.md#go-opcua--o6-python)).
 

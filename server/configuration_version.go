@@ -29,7 +29,7 @@ import (
 // constant reports whether n is a Variable with the Constant bit of its
 // AccessLevelEx (Part 3 §8.58).
 func (n *Node) constant() bool {
-	return n.NodeClass() == ua.NodeClassVariable && n.accessLevelEx()&uint32(ua.AccessLevelExTypeConstant) != 0
+	return n.accessLevelEx()&uint32(ua.AccessLevelExTypeConstant) != 0 && n.NodeClass() == ua.NodeClassVariable
 }
 
 // constantAdded provides the ConfigurationVersion of the namespace of n, a

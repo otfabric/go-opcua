@@ -721,7 +721,7 @@ func TestNodeOpcuaServer_EventQueueOverflow(t *testing.T) {
 		h := startNodeOpcuaServer(t)
 		requirePeerNode(t, h.endpoint, "Events.Source")
 		if revised := nodeOpcuaRevisedEventQueueSize(t, h.endpoint, 2); revised != 2 {
-			// node-opcua 2.189.0 (monitored_item.js _adjust_event_queue_size)
+			// node-opcua 2.198.5 (monitored_item _adjust_event_queue_size)
 			// raises every event queue to at least 100, although its own
 			// comment (and Part 4 v1.05.07 §7.21) says a size between 1 and
 			// MaxUInt32 is honoured as asked. With one fixture event every
@@ -977,7 +977,7 @@ func TestGoServer_NodeOpcuaClient_ReverseConnect_Subscribe(t *testing.T) {
 // TestNodeOpcuaServer_ReverseConnect_Secure: the node-opcua server dials
 // the listening Go client, which reads the endpoints over one reverse
 // connection and opens a Basic256Sha256/SignAndEncrypt channel on the next
-// (node-opcua 2.189 has no ECC policies, so only the RSA case applies).
+// (the node-opcua adapter offers no ECC policies, so only the RSA case applies).
 func TestNodeOpcuaServer_ReverseConnect_Secure(t *testing.T) {
 	requireNodeOpcuaImage(t)
 	requireAdapterFeature(t, nodeOpcuaEnv, defaultNodeOpcuaImage, "serverFeatures", "reverse-connect")
@@ -1088,7 +1088,7 @@ func TestGoServer_NodeOpcuaClient_ReverseConnect_Secure(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// PubSub: node-opcua 2.189 has no open-source Part 14 implementation
+// PubSub: node-opcua 2.198.5 has no open-source Part 14 implementation
 // ---------------------------------------------------------------------------
 
 // TestPubSub_NodeOpcuaHasNoPubSub pins the reason the PubSub rows of the
@@ -1138,9 +1138,10 @@ func TestPubSub_NodeOpcuaHasNoPubSub(t *testing.T) {
 }
 
 // TestNodeOpcuaServer_EccUnsupported pins the ledger rows of the ECC
-// capabilities: node-opcua 2.189.0 implements no ECC SecurityPolicy, so the
-// server offers no ECC endpoint even with --ecc-dir, and the adapter client
-// refuses an ECC policy with exit 2 / "input" instead of falling back.
+// capabilities: node-opcua 2.198.5 has its ECC SecurityPolicies as
+// experimental, and the adapter offers the RSA policies only. Its server
+// offers no ECC endpoint even with --ecc-dir, and the adapter client refuses
+// an ECC policy with exit 2 / "input" instead of falling back.
 func TestNodeOpcuaServer_EccUnsupported(t *testing.T) {
 	caps := requireNodeOpcuaImage(t)
 	for _, f := range append(caps.ClientFeatures, caps.ServerFeatures...) {

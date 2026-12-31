@@ -28,78 +28,87 @@ type DiagnosticInfo struct {
 	InnerDiagnosticInfo *DiagnosticInfo
 }
 
-func (d *DiagnosticInfo) Decode(b []byte) (int, error) {
-	return d.decodeDepth(b, 0, decodeBudget(len(b)))
-}
+func (d *DiagnosticInfo) Decode(b []byte) (int, error) { return decodeAll(d, b) }
 
 func (d *DiagnosticInfo) decodeDepth(b []byte, depth int, left *int) (int, error) {
-	buf, err := decodeBuffer(b, depth, left, diagnosticInfoMemory)
-	if err != nil {
-		return 0, err
+	return decodeNested(d, b, depth, left)
+}
+
+func (d *DiagnosticInfo) readBinary(b *Buffer) {
+	if !b.enter(diagnosticInfoMemory) {
+		return
 	}
-	d.EncodingMask = buf.ReadUint8()
+	d.readFields(b)
+	b.leave()
+}
+
+func (d *DiagnosticInfo) readFields(b *Buffer) {
+	d.EncodingMask = b.ReadUint8()
+	if d.EncodingMask == 0 {
+		return
+	}
 	if d.Has(DiagnosticInfoSymbolicID) {
-		d.SymbolicID = buf.ReadInt32()
+		d.SymbolicID = b.ReadInt32()
 	}
 	if d.Has(DiagnosticInfoNamespaceURI) {
-		d.NamespaceURI = buf.ReadInt32()
+		d.NamespaceURI = b.ReadInt32()
 	}
 	if d.Has(DiagnosticInfoLocale) {
-		d.Locale = buf.ReadInt32()
+		d.Locale = b.ReadInt32()
 	}
 	if d.Has(DiagnosticInfoLocalizedText) {
-		d.LocalizedText = buf.ReadInt32()
+		d.LocalizedText = b.ReadInt32()
 	}
 	if d.Has(DiagnosticInfoAdditionalInfo) {
-		d.AdditionalInfo = buf.ReadString()
+		d.AdditionalInfo = b.ReadString()
 	}
 	if d.Has(DiagnosticInfoInnerStatusCode) {
-		d.InnerStatusCode = StatusCode(buf.ReadUint32())
+		d.InnerStatusCode = StatusCode(b.ReadUint32())
 	}
 	if d.Has(DiagnosticInfoInnerDiagnosticInfo) {
 		d.InnerDiagnosticInfo = new(DiagnosticInfo)
-		buf.ReadStruct(d.InnerDiagnosticInfo)
+		readValue(b, d.InnerDiagnosticInfo)
 	}
-	return buf.Pos(), buf.Error()
 }
 
-func (d *DiagnosticInfo) Encode() ([]byte, error) {
-	return d.encodeDepth(0)
-}
+func (d *DiagnosticInfo) Encode() ([]byte, error) { return d.encodeDepth(0) }
 
-func (d *DiagnosticInfo) encodeDepth(depth int) ([]byte, error) {
-	buf, err := nestedBuffer(nil, depth)
+func (d *DiagnosticInfo) encodeDepth(depth int) ([]byte, error) { return encodeNested(d, depth) }
+
+func (d *DiagnosticInfo) appendBinary(b []byte, depth int) ([]byte, error) {
+	depth, err := nested(depth)
 	if err != nil {
-		return nil, err
+		return b, err
 	}
 	if d == nil {
 		// A nil pointer is the empty DiagnosticInfo: no field is present.
-		_ = buf.WriteByte(0)
-		return buf.Bytes(), buf.Error()
+		return append(b, 0), nil
 	}
-	_ = buf.WriteByte(d.EncodingMask)
+	b = append(b, d.EncodingMask)
 	if d.Has(DiagnosticInfoSymbolicID) {
-		buf.WriteInt32(d.SymbolicID)
+		b = appendUint32(b, uint32(d.SymbolicID))
 	}
 	if d.Has(DiagnosticInfoNamespaceURI) {
-		buf.WriteInt32(d.NamespaceURI)
+		b = appendUint32(b, uint32(d.NamespaceURI))
 	}
 	if d.Has(DiagnosticInfoLocale) {
-		buf.WriteInt32(d.Locale)
+		b = appendUint32(b, uint32(d.Locale))
 	}
 	if d.Has(DiagnosticInfoLocalizedText) {
-		buf.WriteInt32(d.LocalizedText)
+		b = appendUint32(b, uint32(d.LocalizedText))
 	}
 	if d.Has(DiagnosticInfoAdditionalInfo) {
-		buf.WriteString(d.AdditionalInfo)
+		if b, err = appendString(b, d.AdditionalInfo); err != nil {
+			return b, err
+		}
 	}
 	if d.Has(DiagnosticInfoInnerStatusCode) {
-		buf.WriteUint32(uint32(d.InnerStatusCode))
+		b = appendUint32(b, uint32(d.InnerStatusCode))
 	}
 	if d.Has(DiagnosticInfoInnerDiagnosticInfo) {
-		buf.WriteStruct(d.InnerDiagnosticInfo)
+		return d.InnerDiagnosticInfo.appendBinary(b, depth)
 	}
-	return buf.Bytes(), buf.Error()
+	return b, nil
 }
 
 func (d *DiagnosticInfo) Has(mask byte) bool {

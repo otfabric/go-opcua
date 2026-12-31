@@ -469,9 +469,9 @@ func TestAsyncuaServer_SubscribeTimestampsToReturn(t *testing.T) {
 	t.Run("coverage/subscription.timestamps/go-client-to-asyncua-server", func(t *testing.T) {
 		h := startAsyncuaServer(t)
 		// The same deviation as TestAsyncuaServer_TimestampsToReturn: the
-		// server never reads TimestampsToReturn, for Read or monitored items.
+		// server does not apply TimestampsToReturn, for Read or monitored items.
 		if mask := asyncuaReadNeitherMask(t, h.endpoint); mask != 0 {
-			asyncuaDeviation(t, "the server ignores TimestampsToReturn (asyncua/server never reads it; "+
+			asyncuaDeviation(t, "the server does not apply TimestampsToReturn ("+
 				"Read with Neither returned timestamp bits %#x): monitored items report both timestamps", mask)
 		}
 		assertPeerSubscribeTimestamps(t, h.endpoint)
@@ -511,13 +511,13 @@ func TestGoLDS_AsyncuaClient_RegisterServer(t *testing.T) {
 // the others are asserted.
 var peerDataChangeDeviation = map[string]map[string]string{
 	dirGoClientToAsyncuaServer: {
-		"sampling-interval": "asyncua 2.2.0 does not sample: it revises the SamplingInterval to the publishing interval (MonitoredItemService, RevisedSamplingInterval = RevisedPublishingInterval) and reports every write of the value",
+		"sampling-interval": "asyncua 3.0.1 does not sample: it revises the SamplingInterval to the publishing interval (MonitoredItemService, RevisedSamplingInterval = RevisedPublishingInterval) and reports every write of the value",
 	},
 }
 
 // TestAsyncuaServer_DataChangeFilter: the adapter advertises the "deadband"
-// server feature since opcua-interop v0.25.0: asyncua 2.2.0 compares an
-// absolute deadband with the last reported value (asyncua 2.1.0 compared it
+// server feature since opcua-interop v0.25.0: asyncua compares an
+// absolute deadband with the last reported value (2.1.0 compared it
 // with the previous sample), so the deadband and trigger cases are asserted.
 // It accepts but ignores percent deadbands (also on nodes without EURange;
 // no "percent-deadband" feature), and it does not sample at the requested
@@ -606,41 +606,31 @@ func TestAsyncuaServer_ClientRepublish(t *testing.T) {
 		}
 		cleanup.Register(t, func() { _ = sub.Cancel(ctx) })
 		_, err = c.Republish(ctx, sub.SubscriptionID, 4242)
-		if err == nil {
-			asyncuaDeviation(t, "Republish of unknown sequence number 4242 answered Good with an empty NotificationMessage "+
-				"(InternalSubscription.republish), want BadMessageNotAvailable")
-		}
 		if !errors.Is(err, ua.StatusBadMessageNotAvailable) {
 			t.Fatalf("Republish: %v, want BadMessageNotAvailable", err)
 		}
 	})
 }
 
-// TestAsyncuaServer_ClientTransferSubscriptions: a second session takes over
-// the first session's subscription.
+// TestAsyncuaServer_ClientTransferSubscriptions: a second session of the same
+// user takes over the first session's subscription. Two anonymous sessions
+// without message security are refused: Part 4 §5.14.7 allows a transfer
+// between anonymous sessions only for the same ApplicationUri with the
+// MessageSecurityMode Sign or SignAndEncrypt (that case is
+// subscription.client.transfer.anonymous).
 func TestAsyncuaServer_ClientTransferSubscriptions(t *testing.T) {
 	requireAsyncuaImage(t)
 	t.Run("coverage/subscription.client.transfer/go-client-to-asyncua-server", func(t *testing.T) {
-		h := startAsyncuaServer(t)
-		c1 := dialClient(t, h.endpoint)
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		notifyCh := make(chan *opcua.PublishNotificationData, 4)
-		sub, err := c1.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond}, notifyCh)
-		if err != nil {
-			t.Fatalf("Subscribe: %v", err)
+		endpoint := startAsyncuaSecureServer(t).endpoint
+		user := func() *opcua.Client { return dialSecureUser(t, endpoint, "test-user", "test-password") }
+		if got := transferBetween(t, user(), user()); got != ua.StatusOK {
+			t.Errorf("test-user → test-user: %v, want Good", got)
 		}
-		c2 := dialClient(t, h.endpoint)
-		resp, err := c2.TransferSubscriptions(ctx, []uint32{sub.SubscriptionID}, false)
-		if err != nil {
-			t.Fatalf("TransferSubscriptions: %v", err)
-		}
-		if len(resp.Results) != 1 || resp.Results[0].StatusCode != ua.StatusOK {
-			sc := ua.StatusBad
-			if len(resp.Results) == 1 {
-				sc = resp.Results[0].StatusCode
-			}
-			t.Fatalf("TransferSubscriptions result %v, want Good", sc)
+	})
+	t.Run("anonymous without message security", func(t *testing.T) {
+		endpoint := startAsyncuaServer(t).endpoint
+		if got := transferBetween(t, dialClient(t, endpoint), dialClient(t, endpoint)); got != ua.StatusBadUserAccessDenied {
+			t.Errorf("anonymous → anonymous on MessageSecurityMode None: %v, want BadUserAccessDenied", got)
 		}
 	})
 }
@@ -719,7 +709,7 @@ func TestAsyncuaServer_DiscoveryServer(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Deviation probes. Each checks for one documented asyncua 2.1.0
+// Deviation probes. Each checks for one documented asyncua
 // non-conformance and skips (asyncuaDeviation) when it is present; when the
 // server behaves, the shared assertion runs and decides the test.
 // ---------------------------------------------------------------------------
@@ -880,7 +870,7 @@ func TestAsyncuaServer_SetTriggering(t *testing.T) {
 			// asyncua/crypto/permission_rules.py lets the User and Anonymous
 			// roles call the request types in USER_TYPES only, and
 			// SetTriggeringRequest is not among them.
-			t.Skip("asyncua 2.2.0 serves SetTriggering only to its Admin role: Bad_UserAccessDenied")
+			t.Skip("asyncua 3.0.1 serves SetTriggering only to its Admin role: Bad_UserAccessDenied")
 		default:
 			t.Fatalf("SetTriggering refused: %v", sc)
 		}
@@ -893,17 +883,7 @@ func TestAsyncuaServer_TransferSubscriptionsIdentity(t *testing.T) {
 		assertPeerTransferAnonymous(t, startAsyncuaSecureServer(t).endpoint, ua.StatusOK)
 	})
 	t.Run("coverage/subscription.client.transfer.other-identity/go-client-to-asyncua-server", func(t *testing.T) {
-		// assertPeerTransferOtherIdentity, with the asyncua deviation told
-		// apart from any other result.
-		endpoint := startAsyncuaSecureServer(t).endpoint
-		switch got := transferBetween(t, dialSecureUser(t, endpoint, "test-user", "test-password"), dialSecureAnonymous(t, endpoint)); got {
-		case ua.StatusBadUserAccessDenied:
-		case ua.StatusOK:
-			asyncuaDeviation(t, "TransferSubscriptions moves a subscription of test-user to an anonymous session (Good); "+
-				"SubscriptionService.transfer_subscriptions checks no identity, Part 4 §5.14.7 requires BadUserAccessDenied")
-		default:
-			t.Fatalf("test-user → anonymous: %v, want BadUserAccessDenied", got)
-		}
+		assertPeerTransferOtherIdentity(t, startAsyncuaSecureServer(t).endpoint, ua.StatusBadUserAccessDenied)
 	})
 }
 

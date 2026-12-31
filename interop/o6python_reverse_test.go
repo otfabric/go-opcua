@@ -280,7 +280,7 @@ func TestGoServer_O6PythonClient_ReverseConnect_Secure(t *testing.T) {
 		// connection, then resets the next one the server opens and opens
 		// the secured channel to the EndpointUrl of the ReverseHello itself.
 		if n := counter.accepted.Load(); n != 0 && counter.reverse.Load() > 0 {
-			t.Skipf("o6-python 3.1.1 known difference: GetEndpoints went over the reverse connection, the secured "+
+			t.Skipf("o6-python 3.1.2 known difference: GetEndpoints went over the reverse connection, the secured "+
 				"session over %d connection(s) the client opened to the server itself; the secured session is not "+
 				"shown over reverse connect", n)
 		}

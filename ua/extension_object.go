@@ -3,6 +3,7 @@
 package ua
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"reflect"
@@ -85,38 +86,49 @@ func NewExtensionObject(value interface{}) *ExtensionObject {
 	return e
 }
 
-func (e *ExtensionObject) Decode(b []byte) (int, error) {
-	return e.decodeDepth(b, 0, decodeBudget(len(b)))
-}
+func (e *ExtensionObject) Decode(b []byte) (int, error) { return decodeAll(e, b) }
 
 func (e *ExtensionObject) decodeDepth(b []byte, depth int, left *int) (int, error) {
-	buf, err := decodeBuffer(b, depth, left, extensionObjectMemory)
-	if err != nil {
-		return 0, err
-	}
-	e.TypeID = new(ExpandedNodeID)
-	e.Value, e.RawBody = nil, nil
-	buf.ReadStruct(e.TypeID)
+	return decodeNested(e, b, depth, left)
+}
 
-	e.EncodingMask = buf.ReadUint8()
+func (e *ExtensionObject) readBinary(b *Buffer) {
+	if !b.enter(extensionObjectMemory) {
+		return
+	}
+	e.readFields(b)
+	b.leave()
+}
+
+func (e *ExtensionObject) readFields(b *Buffer) {
+	typeID, nodeID := newExpandedNodeID()
+	e.TypeID = typeID
+	e.Value, e.RawBody = nil, nil
+	pos := b.pos
+	if typeID.readInto(b, nodeID); b.err != nil {
+		b.pos = pos
+	}
+
+	e.EncodingMask = b.ReadUint8()
 	switch {
-	case buf.Error() != nil:
-		return buf.Pos(), buf.Error()
+	case b.err != nil:
+		return
 	case e.EncodingMask == ExtensionObjectEmpty:
-		return buf.Pos(), nil
+		return
 	case e.EncodingMask != ExtensionObjectBinary && e.EncodingMask != ExtensionObjectXML:
 		// Part 6 §5.2.2.15 defines no body, a ByteString and an
 		// XmlElement; any other encoding byte is malformed.
-		return buf.Pos(), fmt.Errorf("%w: extension object encoding 0x%02x", StatusBadDecodingError, e.EncodingMask)
+		b.err = fmt.Errorf("%w: extension object encoding 0x%02x", StatusBadDecodingError, e.EncodingMask)
+		return
 	}
 
-	length := buf.ReadUint32()
-	if length == null || buf.Error() != nil {
-		return buf.Pos(), buf.Error()
+	length := b.ReadUint32()
+	if length == null || b.err != nil {
+		return
 	}
-	raw := buf.readLen(length)
-	if buf.Error() != nil {
-		return buf.Pos(), buf.Error()
+	raw := b.readLen(length)
+	if b.err != nil {
+		return
 	}
 
 	if e.EncodingMask == ExtensionObjectXML {
@@ -125,88 +137,89 @@ func (e *ExtensionObject) decodeDepth(b []byte, depth int, left *int) (int, erro
 		// null terminator" (Part 6 §5.2.2.15 Table 25).
 		v := XMLElement(raw)
 		e.Value = &v
-		return buf.Pos(), nil
+		return
 	}
 
-	if buf.depth&keepForeign != 0 && e.TypeID.foreign() {
+	if b.depth&keepForeign != 0 && e.TypeID.foreign() {
 		e.RawBody = append([]byte{}, raw...)
-		return buf.Pos(), nil
+		return
 	}
 	v := eotypes.New(e.TypeID.localID())
 	if v == nil {
-		callback.DefaultLogger().Debug("unknown extension object", "type_id", e.TypeID.NodeID)
+		if b.depth&traceCodec != 0 {
+			callback.DefaultLogger().Debug("unknown extension object", "type_id", e.TypeID.NodeID)
+		}
 		e.RawBody = append([]byte{}, raw...)
-		return buf.Pos(), nil
+		return
 	}
 
-	if err := takeMemory(left, 1, decodedSize(reflect.TypeOf(v))); err != nil {
-		return buf.Pos(), err
+	if b.err = takeMemory(b.budget(), 1, decodedSize(reflect.TypeOf(v))); b.err != nil {
+		return
 	}
-	body := NewBuffer(raw)
-	body.depth, body.left = buf.depth, left
-	body.ReadStruct(v)
-	switch {
-	case body.Error() == nil:
-		e.Value = v
-	case length == 0:
+	// The body is read as a message that ends with it.
+	msg, end := b.buf, b.pos
+	b.buf, b.pos = msg[:end], end-len(raw)
+	b.readStruct(v)
+	b.buf, b.pos = msg, end
+	if b.err != nil && length == 0 {
 		// Not a body of the type, which has fields: an object without
 		// a value, as a body of the null length is.
+		b.err = nil
 		e.RawBody = []byte{}
-	default:
-		e.Value = v
-		return buf.Pos(), body.Error()
+		return
 	}
-	return buf.Pos(), nil
+	e.Value = v
 }
 
-func (e *ExtensionObject) Encode() ([]byte, error) {
-	return e.encodeDepth(0)
-}
+func (e *ExtensionObject) Encode() ([]byte, error) { return e.encodeDepth(0) }
 
-func (e *ExtensionObject) encodeDepth(depth int) ([]byte, error) {
-	buf, err := nestedBuffer(nil, depth)
+func (e *ExtensionObject) encodeDepth(depth int) ([]byte, error) { return encodeNested(e, depth) }
+
+func (e *ExtensionObject) appendBinary(b []byte, depth int) ([]byte, error) {
+	depth, err := nested(depth)
 	if err != nil {
-		return nil, err
+		return b, err
 	}
 	if e.isZero() {
-		e = &ExtensionObject{TypeID: NewTwoByteExpandedNodeID(0), EncodingMask: ExtensionObjectEmpty}
+		return append(b, 0, 0, ExtensionObjectEmpty), nil
 	}
 	if e.TypeID == nil {
 		// A body needs the type that tells what it is (Part 6 §5.2.2.15).
-		return nil, fmt.Errorf("%w: ExtensionObject without TypeID", errors.ErrInvalidNodeID)
+		return b, fmt.Errorf("%w: ExtensionObject without TypeID", errors.ErrInvalidNodeID)
 	}
-	buf.WriteStruct(e.TypeID)
+	if b, err = e.TypeID.appendBinary(b, depth); err != nil {
+		return b, err
+	}
 	if e.EncodingMask == ExtensionObjectEmpty {
-		_ = buf.WriteByte(ExtensionObjectEmpty)
-		return buf.Bytes(), buf.Error()
+		return append(b, ExtensionObjectEmpty), nil
 	}
 	if raw, _, ok := e.opaqueBody(); ok {
 		// The body as Decode, or the JSON or XML decoder, kept it. It is
 		// a ByteString (Part 6 §5.2.2.15): nil is the null length.
-		_ = buf.WriteByte(e.EncodingMask)
-		buf.WriteByteString(raw)
-		return buf.Bytes(), buf.Error()
+		return appendByteString(append(b, e.EncodingMask), raw)
 	}
 	if e.Value == nil {
 		// An encoding Part 6 does not define, and no Value.
-		_ = buf.WriteByte(ExtensionObjectEmpty)
-		return buf.Bytes(), buf.Error()
+		return append(b, ExtensionObjectEmpty), nil
 	}
-	_ = buf.WriteByte(e.EncodingMask)
+	b = appendUint32(append(b, e.EncodingMask), 0) // the length, below
+	start := len(b)
+	if b, err = appendStruct(b, e.Value, depth); err != nil {
+		return b, err
+	}
+	return b, setLength(b, start)
+}
 
-	body := NewBuffer(nil)
-	body.depth = buf.depth
-	body.WriteStruct(e.Value)
-	if body.Error() != nil {
-		return nil, body.Error()
+// setLength sets the length of the body of an ExtensionObject, which is all of b
+// from start on. The body is a ByteString (Part 6 §5.2.2.15), whose length is an
+// Int32.
+func setLength(b []byte, start int) error {
+	n := len(b) - start
+	if n > math.MaxInt32 {
+		return fmt.Errorf("%w: extension object body of %d bytes", errors.ErrArrayTooLarge, n)
 	}
-	// The body is a ByteString (Part 6 §5.2.2.15), whose length is an Int32.
-	if body.Len() > math.MaxInt32 {
-		return nil, fmt.Errorf("%w: extension object body of %d bytes", errors.ErrArrayTooLarge, body.Len())
-	}
-	buf.WriteUint32(uint32(body.Len()))
-	buf.Write(body.Bytes())
-	return buf.Bytes(), buf.Error()
+	binary.LittleEndian.PutUint32(b[start-4:], uint32(n))
+	return nil
 }
 
 // isZero reports whether e is nil or the zero ExtensionObject, which encode

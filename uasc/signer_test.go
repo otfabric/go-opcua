@@ -103,6 +103,32 @@ func TestCustomSignerFailures(t *testing.T) {
 	}
 }
 
+// A custom signer that returns after its limit reads the message it was given,
+// not what the channel writes to the buffer afterwards.
+func TestCustomSignerKeepsItsMessage(t *testing.T) {
+	pol := covCurve25519 // its signer gets the message itself
+	h := &hsmSigner{}
+	p := newCovPair(t, pol, covOpts{noOpen: true, tweakClient: func(c *Config) {
+		h.key = c.LocalPrivateKey
+		c.LocalPrivateKey = h
+		c.RequestTimeout = time.Millisecond
+	}})
+	release, got := make(chan struct{}), make(chan string, 1)
+	h.sign = func(msg []byte) ([]byte, error) {
+		<-release
+		got <- string(msg)
+		return nil, io.EOF
+	}
+	algo, err := uapolicy.AsymmetricKeys(pol.uri, h, nil)
+	require.NoError(t, err)
+	buf := []byte("chunk")
+	_, err = p.client.signAsymmetric(algo, buf)
+	require.ErrorIs(t, err, ua.StatusBadTimeout)
+	copy(buf, "other")
+	close(release)
+	require.Equal(t, "chunk", <-got)
+}
+
 // Without a RequestTimeout a custom signer is waited for defaultSignLimit.
 func TestCustomSignerDefaultLimit(t *testing.T) {
 	h := &hsmSigner{}

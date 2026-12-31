@@ -1,5 +1,65 @@
 # go-opcua Releases
 
+## v1.97.0
+
+**Date:** 2026-12-31
+**Previous release:** v1.96.4
+
+Performance of the server and the binary codec ([issue 252](https://github.com/otfabric/go-opcua/issues/252)). A server with 15,120 Variables that change every second and 3 clients that monitor all of them takes 7 to 10 % of a core instead of 72 to 98 %, and delivers the changes it dropped before under that load. No behaviour that a client sees on the wire changes, apart from the sampler timer below.
+
+### Performance
+
+- **Data changes in the server.** The load test and its results, also against awcullen/opcua v1.5.0, are in `benchmarks/`.
+  - Samples that wait for the end of a sampling interval are in a queue by due time and are taken in batches. The sampler no longer looks at all waiting items each time its timer fires.
+  - The access decision for a monitored data item is kept while the session, its user, Roles and SecureChannel, the permissions, the Node and its access attributes stay the same. Each sample and each Notification checks that. Nothing is kept when the application has an `AccessController` or a `Guard`.
+  - A sample is one allocation; looking up a Node by its NodeId allocates nothing, and a change of a Variable that nobody monitors costs little.
+- **Binary codec (`ua`).** Encoding and decoding use a plan per type that is made once, and one buffer per message. The encoding is the same, byte for byte.
+- **Secure channel (`uasc`, `uacp`, `uapolicy`).** The chunks of a message are encoded, signed and encrypted in one buffer. The keys of a SecurityToken are expanded once. Records of the debug log level are only built when the level is enabled.
+
+A PublishResponse with 1 and with 1,000 changes of a Double, v1.96.4 against v1.97.0 (medians of 12 alternating runs, benchstat p < 0.001 for each; Apple M1, macOS, Go 1.27.5, one CPU, other work on the machine; `BenchmarkPublishResponse` in `ua`, `BenchmarkMessage` in `uasc`):
+
+| Changes | Operation | Time | Memory | Allocations |
+|---|---|---|---|---|
+| 1 | encode | 5.89 µs → 0.18 µs | 3,184 B → 112 B | 107 → 1 |
+| 1 | decode | 6.29 µs → 0.78 µs | 2,944 B → 912 B | 81 → 13 |
+| 1,000 | encode | 843 µs → 34 µs | 849 KiB → 32 KiB | 18,848 → 1 |
+| 1,000 | decode | 778 µs → 105 µs | 602 KiB → 173 KiB | 18,801 → 2,011 |
+| 1 | send, Basic256Sha256 SignAndEncrypt | 8.33 µs → 0.99 µs | 5,752 B → 784 B | 136 → 10 |
+| 1 | receive, Basic256Sha256 SignAndEncrypt | 7.95 µs → 2.03 µs | 5.1 KiB → 2.0 KiB | 105 → 28 |
+| 1,000 | send, Basic256Sha256 SignAndEncrypt | 961 µs → 82 µs | 947 KiB → 0.9 KiB | 18,877 → 10 |
+| 1,000 | receive, Basic256Sha256 SignAndEncrypt | 873 µs → 174 µs | 700 KiB → 206 KiB | 18,826 → 2,026 |
+
+### Fixed
+
+- 32-bit platforms: the byte counters of a SecureChannel are aligned for atomic access; the first message that a client or server sent on it panicked there ("unaligned 64-bit atomic operation"). Found on an arm/v7 controller and fixed by [MatthewReed303](https://github.com/MatthewReed303) in [PR 250](https://github.com/otfabric/go-opcua/pull/250): thank you!
+- Encoding a Variant that has a type but no value returns Bad_EncodingError instead of panicking.
+- server: an event that follows a ConditionRefresh no longer discards refreshed conditions from the queue of an event item whose QueueSize is smaller than what the refresh reported.
+- ua: the least encoded size of a user-defined Structure with very many nested fields no longer overflows an int of 32 bits.
+- monitor: the counters of delivered and dropped messages are aligned for atomic access on 32-bit platforms whatever the order of the fields.
+
+### Added
+
+- `ua.NodeID.AppendText` appends the text of a NodeId to a buffer without an allocation.
+- `uapolicy.EncryptionAlgorithm` has `EncryptInPlace` and `DecryptInPlace`, which reuse the buffer of the message.
+
+### Changed
+
+- The sampler timer may fire up to 1 ms after the end of a sampling interval, to take what is due together in one run, while no item with an interval below 100 ms waits. The interval is a "best effort" rate (Part 4 §5.13.1.2), and values are still never closer together than it.
+- `server.Subscription.NotifyChannel` no longer receives the samples of a subscription that the server publishes for; they wait in the queues of the monitored items, as they did before.
+- The debug records of single values in the codec name the type and the field, not the full path from the message.
+
+### Tests
+
+- awcullen/opcua 1.5.0, an independent Go implementation, is a new interop peer, tested as client and as server (`interop/testdata/ledger-awcullen.json`: 171 verified, 9 unverified, 261 unsupported of 512 rows). The rows cover the RSA security policies, user names and X.509 user tokens, reverse connect, the Attribute, View and Method services, subscriptions, events and history in both directions, and node management, TransferSubscriptions and Alarms & Conditions with its client.
+- The interop suite pins opcua-interop v0.28.0 and runs against open62541 1.5.11, Eclipse Milo 1.2.0, async-opcua 0.20.1, UA-.NETStandard 2.0.4, node-opcua 2.198.5, asyncua 3.0.1 and o6-python 3.1.2. Five more rows of these peers are verified with the go-opcua client: JSON DataValues to Milo (compact and verbose), the type check of a Write on async-opcua, the identity check of TransferSubscriptions on asyncua, and GetCertificates on node-opcua. INTEROP.md and docs/interop-gaps.md list what each peer does not provide and where it deviates.
+- CI runs the tests of the library on linux/386 too, except those of `uafx/fxcm` and `uafx/fxserver`, which need more memory than a 32-bit process has. Until now it only built the library for a 32-bit platform.
+
+### Documentation
+
+- Server guide: large address spaces (default limits, what a change costs, `GOGC` and `GOMEMLIMIT`).
+
+---
+
 ## v1.96.4
 
 **Date:** 2026-12-26

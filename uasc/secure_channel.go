@@ -9,10 +9,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -587,11 +587,6 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 			hdr := chunk.Header
 			reqID := chunk.RequestID
 
-			strdat := string(chunk.Data)
-			if strings.Contains(strdat, "CurrentTime") {
-				s.log.Debug("requested CurrentTime")
-			}
-
 			msg := &MessageBody{
 				RequestID:       reqID,
 				SecureChannelID: chunk.SecureChannelID,
@@ -600,7 +595,9 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 			if f := receiveFault.Load(); f != nil {
 				(*f)(s)
 			}
-			s.log.Debug("recv", "channel_id", s.c.ID(), "request_id", reqID, "message_type", string(hdr.MessageType), "chunk_type", string([]byte{hdr.ChunkType}), "bytes", hdr.MessageSize)
+			if s.debug() {
+				s.log.Debug("recv", "channel_id", s.c.ID(), "request_id", reqID, "message_type", string(hdr.MessageType), "chunk_type", string([]byte{hdr.ChunkType}), "bytes", hdr.MessageSize)
+			}
 
 			s.chunksMu.Lock()
 
@@ -773,6 +770,10 @@ func (s *SecureChannel) openWait(reqID uint32) <-chan struct{} {
 	}
 	return s.openWaitCh
 }
+
+// debug reports whether the channel logs at slog.LevelDebug, for the records of
+// every message: their arguments cost memory also when they are not logged.
+func (s *SecureChannel) debug() bool { return s.log.Enabled(context.Background(), slog.LevelDebug) }
 
 func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 	// read a full message from the underlying conn.
@@ -1041,7 +1042,7 @@ func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *ch
 			if instances[i].securityTokenID != m.TokenID {
 				continue
 			}
-			if verified, err = instances[i].verifyAndDecrypt(m, b); err == nil {
+			if verified, err = instances[i].openMessage(m, b, len(instances) == 1); err == nil {
 				return verified, nil
 			}
 		}
@@ -1051,7 +1052,7 @@ func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *ch
 		if m.SymmetricSecurityHeader != nil && instances[i].securityTokenID == m.TokenID {
 			continue
 		}
-		if verified, err = instances[i].verifyAndDecrypt(m, b); err == nil {
+		if verified, err = instances[i].openMessage(m, b, len(instances) == 1); err == nil {
 			return verified, nil
 		}
 		s.log.Debug("attempting older channel state", "channel_id", s.c.ID())
@@ -1824,20 +1825,21 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 
 	// A request the server cannot take is not sent: the client aborts it
 	// with Bad_RequestTooLarge (Part 6 §7.1.2.4).
-	chunks, err := m.encodeChunks(instance.maxBodySize, s.c.PeerMaxMessageSize(), s.c.PeerMaxChunkCount())
+	out, err := m.encode(instance.maxBodySize, s.c.PeerMaxMessageSize(), s.c.PeerMaxChunkCount())
 	if err != nil {
 		if errors.Is(err, errors.ErrMessageTooLarge) {
 			err = fmt.Errorf("%w: %w", ua.StatusBadRequestTooLarge, err)
 		}
 		return fail(err)
 	}
+	defer out.release()
 
 	// A request that waits long for its response, such as Publish, is sent
 	// in the time of any other one.
 	if s.cfg.RequestTimeout > 0 {
 		timeout = min(timeout, s.cfg.RequestTimeout)
 	}
-	for i, chunk := range chunks {
+	for i := range out.count {
 		select {
 		case <-ctx.Done():
 			if i > 0 {
@@ -1849,6 +1851,7 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 			return fail(ctx.Err())
 		default:
 		}
+		chunk := out.chunk(i)
 		if i > 0 { // fix sequence number on subsequent chunks
 			number := instance.nextSequenceNumber()
 			binary.LittleEndian.PutUint32(chunk[16:], uint32(number))
@@ -1878,7 +1881,9 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 		instance.bytesSent.Add(uint64(n))
 		atomic.AddUint32(&instance.messagesSent, 1)
 
-		s.log.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", req), "bytes", len(chunk))
+		if s.debug() {
+			s.log.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", req), "bytes", len(chunk))
+		}
 	}
 
 	return resp, nil
@@ -1911,7 +1916,7 @@ func (s *SecureChannel) SendMsgWithContext(ctx context.Context, instance *channe
 	// contiguous.
 	prevSeq, prevStarted := instance.sequenceNumber, instance.seqStarted
 	m := instance.newMessage(resp, typeID, reqID)
-	chunks, err := m.encodeChunks(math.MaxUint32, s.c.PeerMaxMessageSize(), s.c.PeerMaxChunkCount())
+	out, err := m.encode(math.MaxUint32, s.c.PeerMaxMessageSize(), s.c.PeerMaxChunkCount())
 	if err != nil {
 		if errors.Is(err, errors.ErrMessageTooLarge) && m.MessageType == MessageTypeMessage {
 			return s.abortResponse(ctx, instance, m, resp, err)
@@ -1919,11 +1924,11 @@ func (s *SecureChannel) SendMsgWithContext(ctx context.Context, instance *channe
 		instance.sequenceNumber, instance.seqStarted = prevSeq, prevStarted
 		return err
 	}
-	b := chunks[0]
+	defer out.release()
 
 	// encrypt the message prior to sending it
 	// if SecurityMode == None, this returns the byte stream untouched
-	b, err = instance.signAndEncrypt(m, b)
+	b, err := instance.signAndEncrypt(m, out.chunk(0))
 	if err != nil {
 		return err
 	}
@@ -1942,7 +1947,9 @@ func (s *SecureChannel) SendMsgWithContext(ctx context.Context, instance *channe
 	instance.bytesSent.Add(uint64(n))
 	atomic.AddUint32(&instance.messagesSent, 1)
 
-	s.log.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", resp), "bytes", len(b))
+	if s.debug() {
+		s.log.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", resp), "bytes", len(b))
+	}
 
 	return nil
 }
@@ -1996,7 +2003,7 @@ func (s *SecureChannel) sendResponseWithContext(ctx context.Context, instance *c
 	// on the wire have to stay contiguous.
 	prevSeq, prevStarted := instance.sequenceNumber, instance.seqStarted
 	m := instance.newMessage(resp, typeID, reqID)
-	chunks, err := m.encodeChunks(maxBodySize, s.c.PeerMaxMessageSize(), s.c.PeerMaxChunkCount())
+	out, err := m.encode(maxBodySize, s.c.PeerMaxMessageSize(), s.c.PeerMaxChunkCount())
 	if err != nil {
 		if errors.Is(err, errors.ErrMessageTooLarge) && m.MessageType == MessageTypeMessage {
 			return s.abortResponse(ctx, instance, m, resp, err)
@@ -2005,6 +2012,7 @@ func (s *SecureChannel) sendResponseWithContext(ctx context.Context, instance *c
 		s.log.Warn("error encoding msg", "error", err)
 		return err
 	}
+	defer out.release()
 
 	// Set a write deadline from the context if one is available.
 	if deadline, ok := ctx.Deadline(); ok {
@@ -2012,7 +2020,7 @@ func (s *SecureChannel) sendResponseWithContext(ctx context.Context, instance *c
 		defer func() { _ = s.c.SetWriteDeadline(time.Time{}) }()
 	}
 
-	for i, chunk := range chunks {
+	for i := range out.count {
 		select {
 		case <-ctx.Done():
 			if i > 0 {
@@ -2024,6 +2032,7 @@ func (s *SecureChannel) sendResponseWithContext(ctx context.Context, instance *c
 		default:
 		}
 
+		chunk := out.chunk(i)
 		if i > 0 { // fix sequence number on subsequent chunks
 			number := instance.nextSequenceNumber()
 			binary.LittleEndian.PutUint32(chunk[16:], uint32(number))
@@ -2050,7 +2059,9 @@ func (s *SecureChannel) sendResponseWithContext(ctx context.Context, instance *c
 		instance.bytesSent.Add(uint64(n))
 		atomic.AddUint32(&instance.messagesSent, 1)
 
-		s.log.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", resp), "bytes", len(chunk))
+		if s.debug() {
+			s.log.Debug("send", "channel_id", s.c.ID(), "request_id", reqID, "type", fmt.Sprintf("%T", resp), "bytes", len(chunk))
+		}
 	}
 
 	return nil
@@ -2209,9 +2220,13 @@ const maxOpenChunks = 16
 // that empty chunks are bounded too.
 const chunkOverhead = 256
 
-// retained returns what is kept of the chunk of a partial message: a copy, so
-// that the buffer it was received in, with its certificates, is not kept.
+// retained returns what is kept of the chunk of a partial message: for an OPN a
+// copy, so that the buffer it was received in, with its certificates, is not
+// kept. That of another chunk has less than chunkOverhead besides the body.
 func (m *MessageChunk) retained() *MessageChunk {
+	if m.AsymmetricSecurityHeader == nil {
+		return m
+	}
 	return &MessageChunk{
 		MessageHeader: &MessageHeader{Header: m.Header, SequenceHeader: m.SequenceHeader},
 		Data:          bytes.Clone(m.Data),
@@ -2342,7 +2357,11 @@ func mergeChunks(chunks []*MessageChunk) []byte {
 		return chunks[0].Data
 	}
 
-	var b []byte
+	size := 0
+	for _, c := range chunks {
+		size += len(c.Data)
+	}
+	b := make([]byte, 0, size)
 	var seqnr uint32
 	for i, c := range chunks {
 		if i > 0 && c.SequenceNumber == seqnr {

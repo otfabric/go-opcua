@@ -117,10 +117,10 @@ type pushPeer struct {
 	pki       string // test PKI identity of the server
 	direction string
 	// roles: the peer grants SecurityAdmin by the fixture roles and refuses
-	// the methods to others; open62541 v1.5.10 has no roles and serves any
+	// the methods to others; open62541 v1.5.11 has no roles and serves any
 	// session on a SignAndEncrypt channel.
 	roles bool
-	// closesChannels: ApplyChanges closes the channels (open62541 v1.5.10
+	// closesChannels: ApplyChanges closes the channels (open62541 v1.5.11
 	// shuts them down after the response), so the test reconnects.
 	closesChannels bool
 	// applyIdle: the status of ApplyChanges without a pending change.
@@ -143,7 +143,7 @@ var pushPeers = []pushPeer{
 
 // pushApplicationCert is a self-signed application instance certificate
 // with the KeyUsage of Part 6 §6.2.2 for an RSA key, keyCertSign included
-// because it signs itself. open62541 after v1.5.10 (o6-python) checks the
+// because it signs itself. open62541 master (o6-python) checks the
 // KeyUsage of a certificate added to the DefaultApplicationGroup and refuses
 // one without these bits with Bad_CertificateUseNotAllowed.
 func pushApplicationCert(t *testing.T, cn, appURI string) []byte {

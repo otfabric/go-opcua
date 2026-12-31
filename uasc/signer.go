@@ -3,6 +3,7 @@
 package uasc
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -54,6 +55,9 @@ func (s *SecureChannel) signAsymmetric(algo *uapolicy.EncryptionAlgorithm, data 
 		err error
 	}
 	done := make(chan result, 1)
+	// The signer may still read what it signs after its limit, when the
+	// channel has the buffer of the message back for another one.
+	data = bytes.Clone(data)
 	go func() {
 		r := result{err: fmt.Errorf("sechan: the signer exited its goroutine: %w", errors.ErrInvalidSecurityConfig)}
 		defer func() {

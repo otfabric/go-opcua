@@ -4,6 +4,7 @@ package security
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -141,7 +142,7 @@ func TestKeyService_ReservationFailures(t *testing.T) {
 // across the wraparound.
 func TestReservedTokenIDsOption(t *testing.T) {
 	require.Equal(t, uint64(DefaultReservedTokenIDs), NewKeyService(WithReservedTokenIDs(0)).reserve)
-	require.Equal(t, uint64(MaxReservedTokenIDs), NewKeyService(WithReservedTokenIDs(1<<40)).reserve)
+	require.Equal(t, uint64(MaxReservedTokenIDs), NewKeyService(WithReservedTokenIDs(math.MaxInt)).reserve)
 	ks := NewKeyService(WithReservedTokenIDs(3))
 	g := &sksGroup{cfg: SecurityGroupConfig{SecurityGroupID: "a"}, entries: []sksKey{{id: 0xFFFFFFFE}}}
 	require.Equal(t, uint32(2), ks.reservation(g))

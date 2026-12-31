@@ -22,7 +22,7 @@
 //	async-opcua-server-to-go-lds      async-opcua server registers with a go-opcua LDS
 //	async-opcua-client-to-go-lds      async-opcua client registers a server with a go-opcua LDS
 //
-// async-opcua 0.19 trusts peer certificates by exact certificate only (no CA
+// async-opcua 0.20.1 trusts peer certificates by exact certificate only (no CA
 // chain validation in its CertificateStore), so the adapter server trusts the
 // certificates listed in <pki>/trusted/certs — the test PKI of opcua-interop
 // v0.24.0 lists the consumer certificate there for the async-opcua-server
@@ -46,7 +46,7 @@ import (
 
 // defaultAsyncOpcuaImage is the async-opcua adapter of the opcua-interop release
 // named by interopVersion (multi-arch index digest; see harness_test.go).
-const defaultAsyncOpcuaImage = "ghcr.io/otfabric/opcua-interop-async-opcua@sha256:846ab2c0ac6e07932680833cf811384354777fee585183a59d33bfdebb612794"
+const defaultAsyncOpcuaImage = "ghcr.io/otfabric/opcua-interop-async-opcua@sha256:8a85442d82dfcf02b3e094241e4e49c4b880dcfb525d8e12bc8b13bf8a8d7564"
 
 // requireAsyncOpcuaImage skips (or fails with
 // OPCUA_INTEROP_REQUIRE_CAPABILITIES=1 when ASYNC_OPCUA_IMAGE is set) when

@@ -4,6 +4,7 @@ package ua
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -88,7 +89,12 @@ func TestDynamicTypes_MemoryLimit(t *testing.T) {
 			return &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: &ExpandedNodeID{NodeID: dynID(601)},
 				RawBody: append([]byte{byte(n), byte(n >> 8), byte(n >> 16), 0}, make([]byte, n)...)}
 		}
-		require.ErrorIs(t, s.DecodeExtensionObject(eo(n)), StatusBadEncodingLimitsExceeded)
+		if dt == id.LocalizedText && strconv.IntSize == 32 {
+			// It is smaller there: the memory is within the budget.
+			require.NoError(t, s.DecodeExtensionObject(eo(n)))
+		} else {
+			require.ErrorIs(t, s.DecodeExtensionObject(eo(n)), StatusBadEncodingLimitsExceeded)
+		}
 		require.NoError(t, s.DecodeExtensionObject(eo(100_000)))
 	}
 }

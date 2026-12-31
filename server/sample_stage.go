@@ -43,6 +43,9 @@ func (s *Subscription) sampleStage(svc *MonitoredItemService) *callback.Stage[it
 // application for its value: a NameSpace of the application or a value
 // function of the application.
 func (s *MonitoredItemService) asksApplication(item *MonitoredItem) bool {
+	if n := item.keptNode(); n != nil {
+		return n.appValue()
+	}
 	srv := s.SubService.srv
 	nid := item.Req.ItemToMonitor.NodeID
 	if nid == nil {
@@ -57,27 +60,32 @@ func (s *MonitoredItemService) asksApplication(item *MonitoredItem) bool {
 
 // stageSamples hands the samples of ps that ask the application to the
 // stages of their subscriptions and returns the others, which the sampler
-// takes itself. A sample a stage refuses (full, or its subscription
-// deleted) is not taken: its item is sampled again an interval later.
+// takes itself, in the array of ps. A sample a stage refuses (full, or its
+// subscription deleted) is not taken: its item is sampled again an interval
+// later.
 func (s *MonitoredItemService) stageSamples(ps []itemSample) []itemSample {
-	own := ps[:0:0]
+	own := 0
 	var refused []itemSample
-	for _, p := range ps {
-		switch {
+	for i := range ps {
+		switch p := &ps[i]; {
 		case p.item.Sub == nil || !s.asksApplication(p.item):
-			own = append(own, p)
-		case !p.item.Sub.sampleStage(s).Append(p):
-			refused = append(refused, p)
+			if own < i {
+				ps[own] = *p
+			}
+			own++
+		case !p.item.Sub.sampleStage(s).Append(*p):
+			refused = append(refused, *p)
 		}
 	}
 	if len(refused) > 0 {
 		s.Mu.Lock()
 		now := time.Now()
-		for _, p := range refused {
-			s.endRead(p)
-			s.resume(p.item, now.Add(max(p.item.samplingInterval, sampleRetry)))
+		for i := range refused {
+			item := refused[i].item
+			s.endRead(&refused[i])
+			s.resume(item, now.Add(max(item.samplingInterval, sampleRetry)))
 		}
 		s.Mu.Unlock()
 	}
-	return own
+	return ps[:own]
 }

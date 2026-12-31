@@ -36,7 +36,7 @@ import (
 
 // defaultAsyncuaImage is the asyncua adapter of the opcua-interop release
 // named by interopVersion (multi-arch index digest; see harness_test.go).
-const defaultAsyncuaImage = "ghcr.io/otfabric/opcua-interop-asyncua@sha256:7919a6c60ac63b4ebeed0d685cfb855f67cbad568729c59aa2fdb5c60495317f"
+const defaultAsyncuaImage = "ghcr.io/otfabric/opcua-interop-asyncua@sha256:bf6784447949d500d7a046c76e7fb87c3c905e07e194dbf90bc32607e859fb1c"
 
 // asyncuaEnv is the image env variable of the asyncua peer, see harness_test.go.
 const asyncuaEnv = "ASYNCUA_IMAGE"
@@ -93,11 +93,11 @@ func runAsyncuaClientResult(t *testing.T, endpoint, subcmd string, args ...strin
 	return runAdapterClientResult(t, asyncuaEnv, defaultAsyncuaImage, endpoint, subcmd, args...)
 }
 
-// asyncuaDeviation skips a test whose capability asyncua 2.2.0 implements in
+// asyncuaDeviation skips a test whose capability asyncua 3.0.1 implements in
 // a way that does not conform to OPC UA (opcua-interop asyncua/README.md,
 // testdata/ledger-asyncua.json). It is a skip, not a pass: the ledger records
 // these rows as unsupported, never verified.
 func asyncuaDeviation(t *testing.T, format string, args ...any) {
 	t.Helper()
-	t.Skipf("asyncua 2.2.0 deviation: "+format, args...)
+	t.Skipf("asyncua 3.0.1 deviation: "+format, args...)
 }

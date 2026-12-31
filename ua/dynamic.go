@@ -631,7 +631,7 @@ func (s *DynamicTypes) structureMinSize(t *DynamicType, sizes map[*DynamicType]i
 				size = s.minSize(fc)
 			}
 		}
-		n = min(n+size, math.MaxInt32)
+		n += min(size, math.MaxInt32-n) // the sum may exceed an int of 32 bits
 	}
 	sizes[t] = n
 	return n
@@ -761,7 +761,7 @@ func (dec *dynDecoder) decodeField(f *StructureField, allowSubTypes bool, b []by
 	// dimension has a length <= 0, then no values are encoded" (OPC
 	// 10000-6 §5.2.5, Table 28).
 	var dims []int32
-	pos, err := decode(b, reflect.ValueOf(&dims), "Dimensions", depth, dec.left)
+	pos, err := decode(b, reflect.ValueOf(&dims), depth, dec.left)
 	if err != nil {
 		return nil, pos, err
 	}
@@ -847,7 +847,7 @@ func (dec *dynDecoder) decodeValue(c fieldCodec, b []byte, depth int) (any, int,
 		if t.Kind() == reflect.Pointer {
 			v.Set(reflect.New(t.Elem()))
 		}
-		n, err := decode(b, v, t.String(), depth, dec.left)
+		n, err := decode(b, v, depth, dec.left)
 		if err != nil {
 			return nil, n, err
 		}
@@ -863,7 +863,7 @@ func (dec *dynDecoder) decodeValue(c fieldCodec, b []byte, depth int) (any, int,
 		return v.Interface(), n, nil
 	default: // codecGo, codecOptionSet
 		v := reflect.New(c.goType.Elem())
-		n, err := decode(b, v, c.goType.String(), depth, dec.left)
+		n, err := decode(b, v, depth, dec.left)
 		if err != nil {
 			return nil, n, err
 		}
@@ -874,8 +874,8 @@ func (dec *dynDecoder) decodeValue(c fieldCodec, b []byte, depth int) (any, int,
 // --- encoding ------------------------------------------------------------
 
 func (s *DynamicTypes) encodeStructure(t *DynamicType, d *DynamicStructure, depth int) ([]byte, error) {
-	if depth >= MaxBinaryNestingDepth {
-		return nil, fmt.Errorf("ua: binary: nesting exceeds %d levels: %w", MaxBinaryNestingDepth, StatusBadEncodingLimitsExceeded)
+	if _, err := nested(depth); err != nil {
+		return nil, err
 	}
 	sd := t.structure()
 	var fields []any
@@ -1060,5 +1060,5 @@ func (s *DynamicTypes) encodeValue(c fieldCodec, v any, depth int) ([]byte, erro
 	case rv.Type() != t:
 		return nil, fmt.Errorf("%T for a field of %v: %w", v, t, StatusBadEncodingError)
 	}
-	return encode(rv, t.String(), depth)
+	return encode(rv, depth)
 }

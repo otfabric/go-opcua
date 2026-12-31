@@ -11,6 +11,7 @@ package interop
 
 import (
 	"context"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -1104,10 +1105,10 @@ func TestMiloServer_Access_ReadOnly_WriteRejected(t *testing.T) {
 
 	nodeID := ua.NewStringNodeID(nsIdx, "Access.ReadOnly")
 	sc, err := c.WriteNodeValue(ctx, nodeID, "should-fail")
-	if err == nil && sc == ua.StatusGood {
-		t.Fatal("write to Access.ReadOnly succeeded — access level not enforced")
+	// Part 4 §5.11.4: Bad_NotWritable when the AccessLevel does not allow it.
+	if err != nil || sc != ua.StatusBadNotWritable {
+		t.Fatalf("write to Access.ReadOnly: %v, err %v, want BadNotWritable", sc, err)
 	}
-	t.Logf("Access.ReadOnly write correctly rejected: err=%v sc=%v", err, sc)
 }
 
 func TestMiloServer_Access_WriteOnly_ReadRejected(t *testing.T) {
@@ -1117,10 +1118,10 @@ func TestMiloServer_Access_WriteOnly_ReadRejected(t *testing.T) {
 
 	nodeID := ua.NewStringNodeID(nsIdx, "Access.WriteOnly")
 	_, err := c.Node(nodeID).Value(ctx)
-	if err == nil {
-		t.Fatal("read from Access.WriteOnly succeeded — access level not enforced")
+	// Part 4 §5.11.2: Bad_NotReadable when the AccessLevel does not allow it.
+	if !errors.Is(err, ua.StatusBadNotReadable) {
+		t.Fatalf("read from Access.WriteOnly: %v, want BadNotReadable", err)
 	}
-	t.Logf("Access.WriteOnly read correctly rejected: %v", err)
 }
 
 // ---------------------------------------------------------------------------
@@ -1679,12 +1680,8 @@ func TestMiloServer_BatchWrite(t *testing.T) {
 	if resp.Results[0] != ua.StatusOK {
 		t.Errorf("Access.ReadWrite: got %v, want Good", resp.Results[0])
 	}
-	if resp.Results[1] != ua.StatusBadUserAccessDenied && resp.Results[1] != ua.StatusBadNotWritable {
-		// Milo may use BadUserAccessDenied or BadNotWritable for read-only
-		t.Logf("Access.ReadOnly status: %v (accepted as access denial)", resp.Results[1])
-		if resp.Results[1] == ua.StatusOK {
-			t.Errorf("Access.ReadOnly: unexpectedly Good")
-		}
+	if resp.Results[1] != ua.StatusBadNotWritable {
+		t.Errorf("Access.ReadOnly: got %v, want BadNotWritable", resp.Results[1])
 	}
 	if resp.Results[2] != ua.StatusBadNodeIDUnknown {
 		t.Errorf("DoesNotExist: got %v, want BadNodeIdUnknown", resp.Results[2])
@@ -1790,24 +1787,7 @@ func TestMiloServer_BrowseNextRelease(t *testing.T) {
 	if len(cp) == 0 {
 		t.Fatal("expected non-empty continuation point for BrowseNext release")
 	}
-	rel, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: true,
-	})
-	if err != nil {
-		t.Fatalf("BrowseNext release: %v", err)
-	}
-	if rel.Results[0].StatusCode != ua.StatusOK {
-		t.Errorf("release: got %v", rel.Results[0].StatusCode)
-	}
-	again, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp},
-	})
-	if err != nil {
-		t.Fatalf("BrowseNext after release: %v", err)
-	}
-	if again.Results[0].StatusCode != ua.StatusBadContinuationPointInvalid {
-		t.Errorf("after release: got %v, want BadContinuationPointInvalid", again.Results[0].StatusCode)
-	}
+	requireContinuationPointReleased(ctx, t, c, cp, false)
 }
 
 // TestMiloServer_BrowseResultMask verifies peer ResultMask handling.

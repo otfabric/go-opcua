@@ -309,6 +309,24 @@ func (e *EncryptionAlgorithm) Decrypt(ciphertext []byte) (cleartext []byte, err 
 	return e.decrypt.Decrypt(ciphertext)
 }
 
+// EncryptInPlace is Encrypt that may write the ciphertext in cleartext itself,
+// which is not to be used afterwards.
+func (e *EncryptionAlgorithm) EncryptInPlace(cleartext []byte) (ciphertext []byte, err error) {
+	if a, ok := e.encrypt.(*AES); ok {
+		return a.encrypt(cleartext, cleartext)
+	}
+	return e.Encrypt(cleartext)
+}
+
+// DecryptInPlace is Decrypt that may write the cleartext in ciphertext itself,
+// which is not to be used afterwards, also when it fails.
+func (e *EncryptionAlgorithm) DecryptInPlace(ciphertext []byte) (cleartext []byte, err error) {
+	if a, ok := e.decrypt.(*AES); ok {
+		return a.decrypt(ciphertext, ciphertext)
+	}
+	return e.Decrypt(ciphertext)
+}
+
 // Signature returns the cryptographic signature of message.
 func (e *EncryptionAlgorithm) Signature(message []byte) (signature []byte, err error) {
 	if e.signature == nil {

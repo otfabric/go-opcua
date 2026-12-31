@@ -55,10 +55,10 @@ func newBasic128Rsa15Symmetric(localNonce []byte, remoteNonce []byte) (*Encrypti
 	return &EncryptionAlgorithm{
 		blockSize:             AESBlockSize,
 		plainttextBlockSize:   AESBlockSize - AESMinPadding,
-		encrypt:               &AES{KeyLength: 128, IV: remoteKeys.iv, Secret: remoteKeys.encryption}, // AES128-CBC
-		decrypt:               &AES{KeyLength: 128, IV: localKeys.iv, Secret: localKeys.encryption},   // AES128-CBC
-		signature:             &HMAC{Hash: crypto.SHA1, Secret: remoteKeys.signing},                   // HMAC-SHA1
-		verifySignature:       &HMAC{Hash: crypto.SHA1, Secret: localKeys.signing},                    // HMAC-SHA1
+		encrypt:               newAES(128, remoteKeys.iv, remoteKeys.encryption), // AES128-CBC
+		decrypt:               newAES(128, localKeys.iv, localKeys.encryption),   // AES128-CBC
+		signature:             newHMAC(crypto.SHA1, remoteKeys.signing),          // HMAC-SHA1
+		verifySignature:       newHMAC(crypto.SHA1, localKeys.signing),           // HMAC-SHA1
 		signatureLength:       160 / 8,
 		remoteSignatureLength: 160 / 8,
 		encryptionURI:         "http://www.w3.org/2001/04/xmlenc#aes128-cbc",

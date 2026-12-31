@@ -12,7 +12,7 @@
 // and clientFeatures: ["reverse-listen"] (client flag --reverse-listen <port>).
 // A test is skipped when the image under test does not advertise its half.
 //
-// Milo 1.1.8 implements neither half (its transport knows no ReverseHello
+// Milo 1.2.0 implements neither half (its transport knows no ReverseHello
 // message), so there are no Milo tests.
 
 package interop

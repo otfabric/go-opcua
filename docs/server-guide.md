@@ -675,7 +675,7 @@ srv, err := server.New(
   This is a library interpretation: Part 4 §5.7.3.1 ties a session to its
   SecureChannel, Part 6 §7.4.1 makes all HTTPS communication via a URL one
   SecureChannel, and Part 6 §7.5 does not say whether an `opcua+uajson`
-  WebSocket is one. UA-.NETStandard 2.0.3 gives each WebSocket a channel of
+  WebSocket is one. UA-.NETStandard 2.0.4 gives each WebSocket a channel of
   its own instead ([interop gaps](interop-gaps.md)); a go-opcua client keeps a
   session on one WebSocket and works with both.
 - **Encoding.** Responses use the compact form; requests may use the compact
@@ -2159,7 +2159,10 @@ application reports a change, it does not poll.
 - With an interval above 0 an item is sampled at most once per interval. A
   value that changes faster is sampled at the end of the interval, so the queue
   holds the latest value of each interval. One timer serves all items; there is
-  no goroutine per monitored item.
+  no goroutine per monitored item. The interval is a "best effort" rate (Part 4
+  §5.13.1.2): while no item with an interval below 100 ms waits for its sample,
+  the timer fires up to 1 ms after the end of an interval, and samples the items
+  whose intervals end until then together.
 - Event items are not sampled; their revised interval is `0`.
 
 **AggregateFilter.** A monitored item on the Value of a Variable with an
@@ -2205,6 +2208,59 @@ DataChangeFilter starts from its current value.
 `"1,0:1"` for a matrix) reports only that part of the array, and a change
 outside the range does not trigger a notification. If the array has no data in
 the range the item reports `BadIndexRangeNoData` until it does.
+
+### Large address spaces
+
+A server whose clients monitor many Variables reaches the default limits first:
+
+| Default | Of | Change it with |
+|---|---|---|
+| 10,000 monitored items per subscription | server | `server.WithMaxMonitoredItemsPerSubscription` |
+| 20,000 monitored items in the subscriptions of a session | server | `server.WithMaxMonitoredItemsPerSession` |
+| 100,000 monitored items of the server | server | `server.WithMaxMonitoredItems` |
+| 10,000 notifications per Publish response (`MaxNotificationsPerPublish`) | go-opcua client | `SubscriptionParameters.MaxNotificationsPerPublish` |
+
+CreateMonitoredItems answers `Bad_TooManyMonitoredItems` for the items beyond a
+limit and creates the others: check the result of every item. More changes than
+one Publish response takes follow in the next ones (`MoreNotifications`), each of
+which answers a Publish request of its own. A response is limited to about 1 MiB
+of notifications as well
+([security.md](security.md#per-call-and-per-session-resource-limits)).
+
+What a change costs:
+
+- `Node.SetAttribute` and `Server.ChangeNotification` cost little for a Variable
+  that nobody monitors, and once per monitored item for the others.
+- The library checks the access of the session for every sample and every
+  notification. Without an `AccessController` or `Guard` of the application it
+  keeps the decision for a Node outside namespace 0 until something it depends on changes: the session, its user,
+  Roles or SecureChannel, the permissions of the namespaces and Roles, the Node or
+  its access attributes. With one, the application is asked every time.
+- A value function of the application (`SetValueFunc`, `NewNode`) is called for
+  each sample of each item, outside the timer that samples the others. A value
+  that is stored with `SetAttribute` is read at once.
+
+The garbage collector takes a part of the CPU time that depends on how much
+memory it may use. `GOGC` (default 100) sets how far the heap grows before the next
+collection: a larger value collects less often and holds more memory.
+`GOMEMLIMIT` is a soft limit that makes it collect more often near the limit; with
+`GOGC=off` it is the only trigger, and a live heap close to it costs much CPU
+time. Leave them as they are unless measurements of the application itself say
+otherwise. One server with 15,120 Variables that all change every second and 3
+clients that monitor all of them (`benchmarks/`; 100 % is one core, two runs each,
+Apple silicon, Go 1.27.5):
+
+| Environment | CPU | Resident memory |
+|---|---|---|
+| `GOGC=100` (default) | 9.7 %, 9.9 % | 284 MB, 279 MB |
+| `GOGC=200` | 5.2 %, 8.5 % | 361 MB, 358 MB |
+| `GOGC=400` | 9.0 %, 10.4 % | 319 MB, 328 MB |
+| `GOGC=off GOMEMLIMIT=400MiB` | 7.4 %, 11.3 % | 392 MB, 394 MB |
+| `GOGC=off GOMEMLIMIT=200MiB` | 19.3 %, 23.2 % | 214 MB, 214 MB |
+
+More memory gained little here, within what the runs differ by; a limit below
+what the default needs doubled the CPU time. Other machines and other loads give
+other numbers.
 
 ### Subscription Lifecycle
 
@@ -2706,7 +2762,7 @@ defer gd.Close() // before srv.Close; makes later calls fail with Bad_Shutdown
 | Persistence | `Config.Store` (`gdsserver.Store`): applications, requests, issuers with their keys and CRLs, the trust list additions; `NewMemoryStore` keeps them in memory, `NewFileStore(dir)` in a directory (one JSON file per record, written to a temporary file, synced and renamed; files 0600, directories 0700). A GDS attached again to the same Store continues with its state |
 
 The pull model is verified against the Global Discovery Server and the GDS
-client of UA-.NETStandard 2.0.2 (INTEROP.md).
+client of UA-.NETStandard 2.0.4 (INTEROP.md).
 [examples/gds-pull](../examples/gds-pull/main.go) runs a GDS and enrolls a
 server and a client.
 

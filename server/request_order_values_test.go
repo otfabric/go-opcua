@@ -134,7 +134,7 @@ func TestSample_SpacedByRead(t *testing.T) {
 	require.False(t, item.resample)
 	require.False(t, item.lastSampled.Before(start), "counted from the read")
 	require.Equal(t, item.lastSampled.Add(time.Hour), item.sampleDue)
-	require.Contains(t, f.svc.due, item.ID)
+	require.True(t, f.svc.due.has(item))
 }
 
 // TestSample_PanicLeavesNoRead: a value function that panics in

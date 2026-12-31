@@ -40,14 +40,15 @@ const asyncOpcuaEnv = "ASYNC_OPCUA_IMAGE"
 // does not apply an absolute deadband under the StatusValueTimestamp trigger
 // (consulted by assertPeerDataChangeFilter).
 //
-// async-opcua 0.19 (ParsedDataChangeFilter::is_changed in
+// async-opcua 0.20.1 (ParsedDataChangeFilter::is_changed in
 // async-opcua-types/src/data_change.rs) reports a sample under
 // StatusValueTimestamp whenever its SourceTimestamp changed, even when the
 // value stayed inside the deadband; open62541 and Milo apply the deadband.
 // Part 4 §7.22.2 does not spell out how the two combine, so this is recorded
 // as an interpretation difference, not asserted either way.
 var peerDeadbandSVTDeviation = map[string]string{
-	"go-client-to-async-opcua-server": "async-opcua 0.19 reports every SourceTimestamp change under StatusValueTimestamp, the deadband only filters StatusValue",
+	"go-client-to-async-opcua-server": "async-opcua 0.20.1 reports every SourceTimestamp change under StatusValueTimestamp, the deadband only filters StatusValue",
+	dirGoClientToAwcullenServer:       "awcullen/opcua 1.5.0 reports every SourceTimestamp change under StatusValueTimestamp, the deadband only filters StatusValue",
 }
 
 // ---------------------------------------------------------------------------
@@ -65,7 +66,7 @@ func TestAsyncOpcuaServer_DataChangeFilter(t *testing.T) {
 }
 
 // assertAsyncOpcuaPercentDeadband is assertPeerPercentDeadband with the
-// exact-boundary rounding deviation of async-opcua 0.19 logged, not failed.
+// exact-boundary rounding deviation of async-opcua 0.20.1 logged, not failed.
 func assertAsyncOpcuaPercentDeadband(t *testing.T, endpoint string) {
 	t.Helper()
 	c := dialClient(t, endpoint)
@@ -150,7 +151,7 @@ func assertAsyncOpcuaPercentDeadband(t *testing.T, endpoint string) {
 		t.Errorf("10 %% deadband: want the initial value and at least 3 changes, got %v", ten)
 	}
 	// Negative: nothing within it is. A step of exactly the deadband is
-	// reported by async-opcua 0.19: it compares differences of normalised
+	// reported by async-opcua 0.20.1: it compares differences of normalised
 	// values, (56-0)/100 - (46-0)/100 = 0.10000000000000009 > 0.1
 	// (Deadband::is_changed, async-opcua-types/src/data_change.rs). That
 	// rounding deviation is logged; any step really inside the deadband fails.
@@ -234,7 +235,7 @@ func TestGoServer_AsyncOpcuaClient_FindServers(t *testing.T) {
 
 // TestAsyncOpcuaServer_DiscoveryServerUnsupported pins why the directions
 // towards an async-opcua discovery server are unsupported: the async-opcua
-// 0.19 server answers FindServersOnNetwork, RegisterServer2 and
+// 0.20.1 server answers FindServersOnNetwork, RegisterServer2 and
 // RegisterServer with BadServiceUnsupported (docs/compatibility.md: "stub").
 func TestAsyncOpcuaServer_DiscoveryServerUnsupported(t *testing.T) {
 	requireAsyncOpcuaImage(t)
@@ -756,7 +757,7 @@ func TestAsyncOpcuaServer_EventFilterWhereClause(t *testing.T) {
 }
 
 // TestAsyncOpcuaServer_EventQueueOverflow is assertPeerEventQueueOverflow
-// with one difference: async-opcua 0.19 does not generate the
+// with one difference: async-opcua 0.20.1 does not generate the
 // EventQueueOverflowEventType event (its MonitoredItem only sets the overflow
 // bit of DataValue notifications, async-opcua-server/src/subscriptions/
 // monitored_item.rs), so a batch of exactly queueSize events without an
@@ -821,7 +822,7 @@ func TestAsyncOpcuaServer_EventQueueOverflow(t *testing.T) {
 					}
 				}
 				if len(enl.Events) == queueSize && overflows == 0 {
-					t.Skipf("async-opcua 0.19 discards the oldest events of a full queue without an EventQueueOverflowEventType event (batch of %d): stack deviation", len(enl.Events))
+					t.Skipf("async-opcua 0.20.1 discards the oldest events of a full queue without an EventQueueOverflowEventType event (batch of %d): stack deviation", len(enl.Events))
 				}
 				if len(enl.Events) != queueSize+1 || overflows != 1 {
 					t.Fatalf("batch of %d events with %d overflow events, want overflow event + %d queued", len(enl.Events), overflows, queueSize)
@@ -1054,7 +1055,7 @@ func TestGoServer_AsyncOpcuaClient_ReverseConnect_Subscribe(t *testing.T) {
 // TestAsyncOpcuaServer_ReverseConnect_Secure: the async-opcua server dials
 // the listening Go client, which reads the endpoints over one reverse
 // connection and opens a Basic256Sha256/SignAndEncrypt channel on the next
-// (async-opcua 0.19 has no ECC policies, so only the RSA case applies).
+// (async-opcua 0.20.1 has no ECC policies, so only the RSA case applies).
 func TestAsyncOpcuaServer_ReverseConnect_Secure(t *testing.T) {
 	requireAsyncOpcuaImage(t)
 	requireAdapterFeature(t, asyncOpcuaEnv, defaultAsyncOpcuaImage, "serverFeatures", "reverse-connect")
@@ -1165,7 +1166,7 @@ func TestGoServer_AsyncOpcuaClient_ReverseConnect_Secure(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// PubSub: async-opcua 0.19 has no Part 14 implementation
+// PubSub: async-opcua 0.20.1 has no Part 14 implementation
 // ---------------------------------------------------------------------------
 
 // TestPubSub_AsyncOpcuaHasNoPubSub pins the reason the PubSub rows of the
@@ -1292,7 +1293,7 @@ func TestGoServer_AsyncOpcuaClient_Units(t *testing.T) {
 // async-opcua server (units_c2peer_test.go).
 func TestAsyncOpcuaServer_Units(t *testing.T) {
 	h := startAsyncOpcuaServer(t)
-	// The CurrentTime in the ServerStatus of async-opcua 0.19.0 is of the start of
+	// The CurrentTime in the ServerStatus of async-opcua 0.20.1 is of the start of
 	// the server, some milliseconds before the StartTime.
 	t.Run("coverage/discovery.find-servers-uri/go-client-to-async-opcua-server", func(t *testing.T) { assertFindServersURI(t, h.endpoint) })
 	t.Run("coverage/session.client.keep-alive/go-client-to-async-opcua-server", func(t *testing.T) { assertSessionKeepAlive(t, h.endpoint) })
@@ -1301,7 +1302,7 @@ func TestAsyncOpcuaServer_Units(t *testing.T) {
 	t.Run("coverage/subscription.client.index-range/go-client-to-async-opcua-server", func(t *testing.T) {
 		monitorIndexRange(t, h.endpoint, func(t *testing.T, answer any) {
 			if v, ok := answer.([]int32); ok && slices.Equal(v, []int32{-1}) {
-				t.Skipf("async-opcua 0.19.0 deviation: a MonitoredItem applies the IndexRange to the elements it selected: 1:2 reports %v", v)
+				t.Skipf("async-opcua 0.20.1 deviation: a MonitoredItem applies the IndexRange to the elements it selected: 1:2 reports %v", v)
 			}
 		})
 	})

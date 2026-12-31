@@ -218,7 +218,7 @@ JSON profile whose scheme is not that of the URL fails `Connect` with
   request waiting for a notification holds up no other request at a server
   that serves the requests of a WebSocket concurrently, as go-opcua's does. A
   server that serves them one after the other answers a request sent behind a
-  waiting Publish only after that Publish (UA-.NETStandard 2.0.3,
+  waiting Publish only after that Publish (UA-.NETStandard 2.0.4,
   [interop gaps](interop-gaps.md)).
 - A request given up, by its context or its timeout, keeps its RequestHandle
   until its response comes, so that the late response cannot answer a later
@@ -235,7 +235,7 @@ JSON profile whose scheme is not that of the URL fails `Connect` with
   connecting.
 - A message is limited to `uasc.MaxWebSocketJSONMessageSize`; a larger one
   ends the WebSocket with status 1009 (Part 6 §7.5.2).
-- UA-.NETStandard 2.0.2 takes JSON over HTTPS only with the (non-standard)
+- UA-.NETStandard 2.0.4 takes JSON over HTTPS only with the (non-standard)
   Content-Type `application/opcua+uajson`. To talk to it, set that one with
   `HTTPSJSONContentType`:
 
@@ -393,7 +393,7 @@ for {
 
 The server returns the records with an id greater than `startingRecordId`
 (Part 4 §5.5.3.2), so the next page starts at the id of the last record. Some
-servers return that record again (open62541 1.5.10,
+servers return that record again (open62541 1.5.11,
 [interop gaps](interop-gaps.md)); the loop above skips it and ends when a page
 brings no greater id.
 
@@ -2009,7 +2009,7 @@ Annotations, is the error. A raw read (`HistoryReadRawModified`) of the Annotati
 Property returns the Annotations of a range; the processed Aggregate AnnotationCount
 counts them per interval.
 
-Peer-proven history is raw HistoryRead (`history.read.raw`) in both directions with all six
+Peer-proven history is raw HistoryRead (`history.read.raw`) in both directions with all seven
 peers, and its continuation points (`history.read.continuation`) in both directions with all
 of them but the asyncua server, which returns none (see [INTEROP.md](../INTEROP.md)).
 
@@ -2152,7 +2152,7 @@ selects another certificate group's TrustList. `EncodeTrustList` / `DecodeTrustL
 `Thumbprint` is the upper-case hexadecimal SHA-1 that every tested server
 accepts (UA-.NETStandard compares the case).
 
-Peers differ in details: open62541 1.5.10 serves the methods to any session on a
+Peers differ in details: open62541 1.5.11 serves the methods to any session on a
 SignAndEncrypt channel and answers ApplyChanges without a pending change with
 `Bad_NothingToDo` (as node-opcua and, since v1.43.0, go-opcua, Part 12 §7.10.9), and the endpoints of UA-.NETStandard and
 node-opcua carry the issuer chain after the certificate. Of the Part 12 1.05
@@ -2162,7 +2162,7 @@ CreateSelfSignedCertificate for an occupied slot (`Bad_InvalidState`: it wants
 DeleteCertificate first), as this library's server does since v1.43.0. It serves DeleteCertificate but refuses to delete
 its only application certificate, at once, with `Bad_InvalidState`; this
 library's server accepts the deletion and refuses it at ApplyChanges.
-open62541 1.5.10 and node-opcua serve the UserToken trust list only. See the interop ledgers.
+open62541 1.5.11 serves the UserToken trust list only, node-opcua 2.198.5 that and GetCertificates. See the interop ledgers.
 
 The pull model is described in the next section.
 
@@ -2236,7 +2236,7 @@ A server application asks for a TLS certificate in the DefaultHttpsGroup
 (`CertificateGroup` of the request, the group's NodeId from
 `GetCertificateGroups`) and reads the issuers of user certificates from the
 trust list of the DefaultUserTokenGroup. The pull model is verified against
-the Global Discovery Server of UA-.NETStandard 2.0.2.
+the Global Discovery Server of UA-.NETStandard 2.0.4.
 
 ---
 

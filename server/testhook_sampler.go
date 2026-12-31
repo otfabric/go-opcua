@@ -20,7 +20,7 @@ func (s *MonitoredItemService) samplerState() testhook.ServerSampler {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	r := testhook.ServerSampler{
-		Due:     len(s.due),
+		Due:     s.due.len(),
 		Running: int(s.samplerRuns.Load()),
 	}
 	if !s.samplerAt.IsZero() {

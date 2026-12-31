@@ -4,6 +4,7 @@ package server
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -139,8 +140,10 @@ func TestDecodeCheck_Values(t *testing.T) {
 		b, err := ua.Encode(d)
 		require.NoError(t, err)
 		_, err = ua.Decode(b, new(ua.DataChangeNotification))
-		require.ErrorIs(t, err, ua.StatusBadEncodingLimitsExceeded)
-		require.False(t, decodesBack(t, d))
+		if strconv.IntSize > 32 { // else the values are smaller, and just within the budget
+			require.ErrorIs(t, err, ua.StatusBadEncodingLimitsExceeded)
+		}
+		require.False(t, decodesBack(t, d), "the walk counts at least what the decoder does")
 	})
 
 	t.Run("dimensions", func(t *testing.T) {
@@ -187,7 +190,7 @@ func TestDecodeCheck_Walk(t *testing.T) {
 	require.True(t, emptyEncoding(reflect.TypeFor[*withEmpty](), 0))
 	require.Positive(t, upperSize(reflect.TypeFor[*chain]()))
 	require.Equal(t, upperSize(reflect.TypeFor[*chain]()), upperSize(reflect.TypeFor[*chain]()))
-	require.Equal(t, 8, upperSize(reflect.TypeFor[*ua.Variant]()), "counted where the walk meets it")
+	require.Equal(t, strconv.IntSize/8, upperSize(reflect.TypeFor[*ua.Variant]()), "counted where the walk meets it")
 }
 
 // TestRetransmissionQueue_CompactRawBody: a body that does not decode, which

@@ -80,6 +80,10 @@ func libraryPackages(root, module string) ([]string, error) {
 			if slices.Contains(skipAnywhere, name) || rel == "internal/testutil" || name[0] == '.' || name[0] == '_' {
 				return fs.SkipDir
 			}
+			// A module of its own is not part of this one.
+			if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil {
+				return fs.SkipDir
+			}
 			return nil
 		}
 		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || name[0] == '.' || name[0] == '_' {
@@ -189,6 +193,8 @@ func TestLibraryPackages(t *testing.T) {
 	} {
 		write(dir+"/x.go", statement)
 	}
+	write("nested/go.mod", "module n\n")
+	write("nested/x/x.go", statement)
 	pkgs, err := libraryPackages(root, "m")
 	require.NoError(t, err)
 	require.Equal(t, []string{"m", "m/a", "m/internal/b", "m/literal"}, pkgs)

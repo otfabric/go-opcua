@@ -3,6 +3,7 @@
 package uasc
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -156,7 +157,9 @@ func timeoutHint(timeout time.Duration) uint32 {
 
 func (c *channelInstance) newMessage(srv interface{}, typeID uint16, requestID uint32) *Message {
 	sequenceNumber := c.nextSequenceNumber()
-	c.sc.log.Debug("got sequence number", "sequence_number", sequenceNumber)
+	if c.sc.debug() {
+		c.sc.log.Debug("got sequence number", "sequence_number", sequenceNumber)
+	}
 
 	switch typeID {
 	case id.OpenSecureChannelRequestEncodingDefaultBinary, id.OpenSecureChannelResponseEncodingDefaultBinary:
@@ -238,7 +241,7 @@ func (c *channelInstance) SetMaximumBodySize(chunkSize int) {
 
 // signAndEncrypt encrypts the message bytes stored in b and returns the
 // data signed and encrypted per the security policy information from the
-// secure channel.
+// secure channel, in b itself if it has the room.
 func (c *channelInstance) signAndEncrypt(m *Message, b []byte) ([]byte, error) {
 	// Nothing to do
 	if c.sc.cfg.SecurityMode == ua.MessageSecurityModeNone {
@@ -322,12 +325,21 @@ func (c *channelInstance) signAndEncrypt(m *Message, b []byte) ([]byte, error) {
 	b = append(b, signature...)
 	p := b[headerLength:]
 	if encrypted {
-		p, err = c.algo.Encrypt(p)
+		p, err = c.algo.EncryptInPlace(p)
 		if err != nil {
 			return nil, ua.StatusBadSecurityChecksFailed
 		}
 	}
-	return append(b[:headerLength], p...), nil
+	return join(b, headerLength, p), nil
+}
+
+// join returns the first n bytes of b followed by p, which may be the next ones
+// of b.
+func join(b []byte, n int, p []byte) []byte {
+	if len(p) > 0 && len(b) >= n+len(p) && &p[0] == &b[n] {
+		return b[:n+len(p)]
+	}
+	return append(b[:n], p...)
 }
 
 // maxOpenBlocks is the number of blocks of an encrypted OpenSecureChannel
@@ -340,7 +352,14 @@ const maxOpenBlocks = 32
 // chunks that are filled by the SenderCertificate have some four each.
 const maxOpenMessageBlocks = 64
 
+// verifyAndDecrypt returns what the chunk r, whose headers m has, says.
 func (c *channelInstance) verifyAndDecrypt(m *MessageChunk, r []byte) ([]byte, error) {
+	return c.openMessage(m, r, false)
+}
+
+// openMessage is verifyAndDecrypt that writes in r if own is set, also when it
+// fails.
+func (c *channelInstance) openMessage(m *MessageChunk, r []byte, own bool) ([]byte, error) {
 	// OPC UA Part 6 §6.7.4: OPN messages (isAsymmetric) are always encrypted and
 	// signed even in Sign mode, to protect the client nonce. The SecurityMode field
 	// starts as None on the server until the first OPN is fully processed, so we
@@ -373,8 +392,10 @@ func (c *channelInstance) verifyAndDecrypt(m *MessageChunk, r []byte) ([]byte, e
 		return c.openChunk(m, r, headerLength)
 	}
 
-	b := make([]byte, len(r))
-	copy(b, r)
+	b := r
+	if !own {
+		b = bytes.Clone(r)
+	}
 
 	if encrypted {
 		// Anybody can encrypt an OpenSecureChannel request to the
@@ -386,11 +407,11 @@ func (c *channelInstance) verifyAndDecrypt(m *MessageChunk, r []byte) ([]byte, e
 				return nil, ua.StatusBadSecurityChecksFailed
 			}
 		}
-		p, err := c.algo.Decrypt(b[headerLength:])
+		p, err := c.algo.DecryptInPlace(b[headerLength:])
 		if err != nil {
 			return nil, ua.StatusBadSecurityChecksFailed
 		}
-		b = append(b[:headerLength], p...)
+		b = join(b, headerLength, p)
 	}
 
 	// A signature is required. Without a key to verify it with there is

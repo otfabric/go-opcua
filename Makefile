@@ -70,7 +70,7 @@ selfintegration: ## Run integration tests (Go client vs in-process Go server)
 	@go test -count=1 -race -v -tags=integration ./tests/go...
 
 interop: ## Run interop tests against opcua-interop adapter images (-tags=interop)
-	@echo "Running interop tests (the adapter images of the seven pinned peers)"
+	@echo "Running interop tests (the adapter images of the eight pinned peers)"
 	# Suite is ~10m locally / slower on CI GHA runners; keep headroom under the
 	# workflow job timeout-minutes (45). Do not use 600s — it flakes at the edge.
 	@go test -count=1 -tags=interop -timeout 45m ./interop/...
@@ -217,7 +217,7 @@ fuzz: ## Run every Fuzz target for FUZZTIME (targets discovered, never listed)
 	done
 
 bench: ## Benchmarks
-	@go test -count=1 -run '^$$' -bench . -benchmem . ./ua ./server ./pubsub/uadp
+	@go test -count=1 -run '^$$' -bench . -benchmem . ./ua ./uasc ./server ./pubsub/uadp
 
 e2e: selfintegration ## Alias of selfintegration: Go client against the in-process Go server
 

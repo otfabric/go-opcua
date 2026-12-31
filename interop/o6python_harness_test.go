@@ -8,8 +8,8 @@
 //
 // o6 is not an independent implementation. Its protocol core (encoding,
 // SecureChannel, Session, the services, the history database, push
-// management) is open62541, bundled at master commit c100bd57 (after
-// v1.5.10, the release the open62541 adapter runs); o6 adds a Python layer
+// management) is open62541, bundled at master commit 7a932c1d (the
+// open62541 adapter runs the release v1.5.11); o6 adds a Python layer
 // (address space and node API, access control, its event loop). A row of
 // testdata/ledger-o6-python.json is evidence that go-opcua interoperates
 // with o6's Python layer over that core, not a second independent
@@ -47,7 +47,7 @@ import (
 
 // defaultO6PythonImage is the o6-python adapter of the opcua-interop release
 // named by interopVersion (multi-arch index digest; see harness_test.go).
-const defaultO6PythonImage = "ghcr.io/otfabric/opcua-interop-o6-python@sha256:4d6156a631c1b61848da2e4dd10f4656725f03f01bd32e248970e8ba4f622fd5"
+const defaultO6PythonImage = "ghcr.io/otfabric/opcua-interop-o6-python@sha256:ecbfa311ed833f6c43a476290aa36b51c5214d87a4a8d0c4eee3a9d3d9a93a5f"
 
 // o6PythonEnv is the image env variable of the o6-python peer, see harness_test.go.
 const o6PythonEnv = "O6_PYTHON_IMAGE"

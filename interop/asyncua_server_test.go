@@ -1663,8 +1663,7 @@ func TestAsyncuaServer_BrowseNext(t *testing.T) {
 	refs := append([]*ua.ReferenceDescription{}, resp.Results[0].References...)
 	cp := resp.Results[0].ContinuationPoint
 	if len(cp) == 0 {
-		asyncuaDeviation(t, "Browse ignores RequestedMaxReferencesPerNode (ViewService.browse returns every "+
-			"reference, never a ContinuationPoint), so BrowseNext cannot be exercised")
+		t.Fatal("Browse with RequestedMaxReferencesPerNode returned no ContinuationPoint")
 	}
 
 	for len(cp) > 0 {
@@ -1746,10 +1745,6 @@ func TestAsyncuaServer_BatchWrite(t *testing.T) {
 	if resp.Results[1] != ua.StatusBadUserAccessDenied && resp.Results[1] != ua.StatusBadNotWritable {
 		t.Errorf("Access.ReadOnly: got %v, want BadNotWritable or BadUserAccessDenied", resp.Results[1])
 	}
-	if resp.Results[2] == ua.StatusBadUserAccessDenied {
-		asyncuaDeviation(t, "Write to an unknown node answers BadUserAccessDenied (AttributeService.write checks "+
-			"the AccessLevel of the missing node first), want BadNodeIdUnknown")
-	}
 	if resp.Results[2] != ua.StatusBadNodeIDUnknown {
 		t.Errorf("DoesNotExist: got %v, want BadNodeIdUnknown", resp.Results[2])
 	}
@@ -1798,8 +1793,7 @@ func TestAsyncuaServer_IndexRange(t *testing.T) {
 	}
 	st := resp.Results[0].Status
 	if st == ua.StatusOK {
-		asyncuaDeviation(t, "Read ignores ReadValueId.IndexRange (AttributeService.read): "+
-			"IndexRange on a scalar answers Good, want BadIndexRangeInvalid / BadIndexRangeNoData")
+		t.Error("IndexRange on a scalar answers Good, want BadIndexRangeInvalid or BadIndexRangeNoData")
 	} else {
 		t.Logf("IndexRange on scalar correctly rejected: %v", st)
 	}
@@ -1826,9 +1820,6 @@ func TestAsyncuaServer_IndexRangeSubset(t *testing.T) {
 		t.Fatalf("Array IndexRange(0:1) status=%v", arrResp.Results[0].Status)
 	}
 	got, ok := arrResp.Results[0].Value.Value().([]int32)
-	if ok && len(got) == 6 {
-		asyncuaDeviation(t, "Read ignores ReadValueId.IndexRange: IndexRange 0:1 returned the whole array %v", got)
-	}
 	if !ok || len(got) != 2 || got[0] != 0 || got[1] != 1 {
 		t.Errorf("Array IndexRange(0:1): got %v (%T), want [0 1]", arrResp.Results[0].Value.Value(), arrResp.Results[0].Value.Value())
 	}
@@ -1860,26 +1851,9 @@ func TestAsyncuaServer_BrowseNextRelease(t *testing.T) {
 	}
 	cp := resp.Results[0].ContinuationPoint
 	if len(cp) == 0 {
-		asyncuaDeviation(t, "Browse ignores RequestedMaxReferencesPerNode: no ContinuationPoint to release")
+		t.Fatal("Browse with RequestedMaxReferencesPerNode returned no ContinuationPoint to release")
 	}
-	rel, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: true,
-	})
-	if err != nil {
-		t.Fatalf("BrowseNext release: %v", err)
-	}
-	if rel.Results[0].StatusCode != ua.StatusOK {
-		t.Errorf("release: got %v", rel.Results[0].StatusCode)
-	}
-	again, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp},
-	})
-	if err != nil {
-		t.Fatalf("BrowseNext after release: %v", err)
-	}
-	if again.Results[0].StatusCode != ua.StatusBadContinuationPointInvalid {
-		t.Errorf("after release: got %v, want BadContinuationPointInvalid", again.Results[0].StatusCode)
-	}
+	requireContinuationPointReleased(ctx, t, c, cp, true)
 }
 
 // TestAsyncuaServer_BrowseResultMask verifies peer ResultMask handling.
@@ -1982,7 +1956,7 @@ func TestAsyncuaServer_TimestampsToReturn(t *testing.T) {
 	}
 	// Part 4 §7.39: Neither returns no SourceTimestamp and no ServerTimestamp.
 	if dv.EncodingMask&(ua.DataValueSourceTimestamp|ua.DataValueServerTimestamp) != 0 {
-		asyncuaDeviation(t, "the server ignores TimestampsToReturn (asyncua/server never reads it): "+
+		asyncuaDeviation(t, "the server does not apply TimestampsToReturn: "+
 			"Read with Neither returned mask=%#x (source and server timestamps)", dv.EncodingMask)
 	}
 }
@@ -2071,12 +2045,7 @@ func TestAsyncuaServer_InvalidNodeId(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Write: %v", err)
 		}
-		switch sc.Results[0] {
-		case ua.StatusBadNodeIDUnknown:
-		case ua.StatusBadUserAccessDenied:
-			asyncuaDeviation(t, "Write to an unknown node answers BadUserAccessDenied (AttributeService.write checks "+
-				"the AccessLevel of the missing node first), want BadNodeIdUnknown")
-		default:
+		if sc.Results[0] != ua.StatusBadNodeIDUnknown {
 			t.Errorf("Write unknown: got %v, want BadNodeIdUnknown", sc.Results[0])
 		}
 	})
@@ -2093,9 +2062,6 @@ func TestAsyncuaServer_InvalidNodeId(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatalf("Browse: %v", err)
-		}
-		if resp.Results[0].StatusCode == ua.StatusBadNodeIDInvalid {
-			asyncuaDeviation(t, "Browse of an unknown (well-formed) NodeId answers BadNodeIdInvalid, want BadNodeIdUnknown")
 		}
 		if resp.Results[0].StatusCode != ua.StatusBadNodeIDUnknown {
 			t.Errorf("Browse unknown: got %v", resp.Results[0].StatusCode)

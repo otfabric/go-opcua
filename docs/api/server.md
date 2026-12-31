@@ -3263,6 +3263,9 @@ type MonitoredItem struct {
 	// (runtime.Goexit): the item is not asked about any more and reports
 	// Bad_InternalError (itemFailed).
 
+	// kept is the last decision about the access to what a data item
+	// monitors, nil if none is kept (access_cache.go).
+
 	// lastSent is the last notification of the item a Publish response
 	// took, which ResendData repeats (server_methods.go).
 
@@ -3290,6 +3293,9 @@ type MonitoredItem struct {
 	// 0 = exception based
 
 	// non-zero while a postponed sample is pending
+	// its group in MonitoredItemService.due and its place there
+	// its sampling interval was below minSlackInterval then
+
 	// sampleSeq numbers the samples begun, sampleDone is the latest ended;
 	// see itemSample.
 
@@ -3333,6 +3339,12 @@ type MonitoredItemService struct {
 	// due holds the items whose next sample was postponed to the end of
 	// their sampling interval, and sampler is the one timer that serves
 	// them; see monitored_item_filter.go. Guarded by Mu.
+
+	// samplerLate is set when the timer may fire up to samplerSlack later
+	// than samplerAt.
+
+	// sampling is set while the sampler takes samples and looks for what is
+	// due by itself; batch is its buffer. Guarded by Mu.
 
 	// samplerRuns is the number of sampler callbacks in flight (for tests).
 
@@ -8345,6 +8357,9 @@ type Subscription struct {
 	NotifyChannel      chan *ua.MonitoredItemNotification
 	EventNotifyChannel chan *ua.EventFieldList
 	ModifyChannel      chan *ua.ModifySubscriptionRequest
+	// serving is set while run serves the subscription: it finds the samples
+	// in the queues of the items when the publishing interval ends, and is not
+	// woken for each of them (notifySample).
 
 	// loose is the retransmission queue of a subscription without a session
 	// (retransmission.go); deleted is set once the subscription is deleted.
@@ -8378,7 +8393,7 @@ type Subscription struct {
 
 Subscription is the type that with its run function works in the background fulfilling subscription publishes.
 
-MonitoredItems will send updates on the NotifyChannel to let the background task know that an event has occurred that needs to be published.
+NotifyChannel wakes the background task when its state changed other than by a sample: samples wait in the queues of the MonitoredItems, where it finds them when the publishing interval ends.
 
 #### func NewSubscription
 

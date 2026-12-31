@@ -24,23 +24,20 @@ func (q *QualifiedName) String() string {
 	return fmt.Sprintf("%d:%s", q.NamespaceIndex, q.Name)
 }
 
-func (q *QualifiedName) Encode() ([]byte, error) {
-	buf := NewBuffer(nil)
+func (q *QualifiedName) Encode() ([]byte, error) { return q.appendBinary(nil, 0) }
+
+func (q *QualifiedName) appendBinary(b []byte, _ int) ([]byte, error) {
 	if q == nil {
 		// OPC UA null QualifiedName: namespace 0, string length -1 (absent).
 		// Must emit fixed layout so struct field offsets are preserved.
-		buf.WriteUint16(0)
-		buf.WriteUint32(0xffffffff) // null string
-		return buf.Bytes(), buf.Error()
+		return appendUint32(appendUint16(b, 0), null), nil
 	}
-	buf.WriteUint16(q.NamespaceIndex)
-	buf.WriteString(q.Name)
-	return buf.Bytes(), buf.Error()
+	return appendString(appendUint16(b, q.NamespaceIndex), q.Name)
 }
 
-func (q *QualifiedName) Decode(b []byte) (int, error) {
-	buf := NewBuffer(b)
-	q.NamespaceIndex = buf.ReadUint16()
-	q.Name = buf.ReadString()
-	return buf.Pos(), buf.Error()
+func (q *QualifiedName) Decode(b []byte) (int, error) { return decodeAll(q, b) }
+
+func (q *QualifiedName) readBinary(b *Buffer) {
+	q.NamespaceIndex = b.ReadUint16()
+	q.Name = b.ReadString()
 }

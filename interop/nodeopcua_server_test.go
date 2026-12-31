@@ -1796,7 +1796,7 @@ func TestNodeOpcuaServer_IndexRange(t *testing.T) {
 	}
 	st := resp.Results[0].Status
 	if st == ua.StatusOK {
-		// node-opcua 2.189.0 deviation (Part 4 §7.27: an IndexRange on a
+		// node-opcua 2.198.5 deviation (Part 4 §7.27: an IndexRange on a
 		// scalar Value is Bad_IndexRangeNoData): the server ignores the range
 		// and returns the scalar with Good. Pinned here; the array subset
 		// claim (read.index-range) is carried by TestNodeOpcuaServer_IndexRangeSubset.
@@ -1861,24 +1861,7 @@ func TestNodeOpcuaServer_BrowseNextRelease(t *testing.T) {
 	if len(cp) == 0 {
 		t.Fatal("expected non-empty continuation point for BrowseNext release")
 	}
-	rel, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: true,
-	})
-	if err != nil {
-		t.Fatalf("BrowseNext release: %v", err)
-	}
-	if rel.Results[0].StatusCode != ua.StatusOK {
-		t.Errorf("release: got %v", rel.Results[0].StatusCode)
-	}
-	again, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp},
-	})
-	if err != nil {
-		t.Fatalf("BrowseNext after release: %v", err)
-	}
-	if again.Results[0].StatusCode != ua.StatusBadContinuationPointInvalid {
-		t.Errorf("after release: got %v, want BadContinuationPointInvalid", again.Results[0].StatusCode)
-	}
+	requireContinuationPointReleased(ctx, t, c, cp, true)
 }
 
 // TestNodeOpcuaServer_BrowseResultMask verifies peer ResultMask handling.

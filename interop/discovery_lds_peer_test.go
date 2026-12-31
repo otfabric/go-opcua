@@ -21,7 +21,7 @@
 // feature is missing, and fails instead when
 // OPCUA_INTEROP_REQUIRE_CAPABILITIES=1.
 //
-// Eclipse Milo 1.1.8 is no discovery server: it answers RegisterServer,
+// Eclipse Milo 1.2.0 is no discovery server: it answers RegisterServer,
 // RegisterServer2 and FindServersOnNetwork with Bad_ServiceUnsupported and
 // has no mDNS (TestMiloServer_DiscoveryServerUnsupported pins that down). It
 // registers with an LDS and its client calls the services, so the directions
@@ -794,7 +794,7 @@ func TestMulticast_GoAndPeers(t *testing.T) {
 			t.Fatalf("Dial: %v", err)
 		}
 		defer c.Close(ctx) //nolint:errcheck
-		// open62541 1.5.10 returns the record of startingRecordId as well,
+		// open62541 1.5.11 returns the record of startingRecordId as well,
 		// although "Only records with an identifier greater than this number
 		// will be returned" (Part 4 §5.5.3.2); open62541 master returns only
 		// greater ones (docs/interop-gaps.md).

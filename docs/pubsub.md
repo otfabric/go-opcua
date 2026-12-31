@@ -24,10 +24,10 @@ to variables.
 | Actions | PubSub Actions (request / response, Part 14 §6.2.11.2): Responder and Requestor over UDP, MQTT and AMQP, UADP (secured) and JSON (see below) |
 | Not implemented | AMQP over WebSockets (`wss://`) |
 
-Interoperability is tested in both directions against open62541 v1.5.10 and
-the Opc.Ua.PubSub runtime of UA-.NETStandard 2.0.2 (see the interop ledger,
+Interoperability is tested in both directions against open62541 v1.5.11 and
+the Opc.Ua.PubSub runtime of UA-.NETStandard 2.0.4 (see the interop ledger,
 profile `pubsub`); the AMQP transport is tested through RabbitMQ 4 and ActiveMQ
-Artemis. Eclipse Milo 1.1.8, async-opcua 0.19 and opcua-asyncio have no PubSub
+Artemis. Eclipse Milo 1.2.0, async-opcua 0.20.1 and opcua-asyncio have no PubSub
 in the interop suite (PubSub is a commercial add-on for node-opcua).
 
 ## Packages
@@ -2549,7 +2549,7 @@ object: the nodeset has no PublishedActionType.
 
 - UADP PublisherIds are matched with the same integer width: configure the
   same type (e.g. UInt16) on both sides.
-- open62541 1.5.10's JSON subscriber accepts only key frames and sequence
+- open62541 1.5.11's JSON subscriber accepts only key frames and sequence
   numbers up to 65535 (go-opcua wraps JSON sequence numbers at 16 bits), and
   takes a Variant by its UaType: leave FieldEncoding2 in the
   JsonDataSetMessageContentMask of the writer unset, or set FieldEncoding1 too.
@@ -2557,7 +2557,7 @@ object: the nodeset has no PublishedActionType.
   (about 1000 bytes).
 - open62541 publishes delta frames even with KeyFrameCount 1 and discards
   them as a subscriber; it has no events, chunking or discovery messages.
-- Its GetSecurityKeys returns a wrong (negative) TimeToNextKey; go-opcua's
+- Its GetSecurityKeys returns a wrong TimeToNextKey (0 or negative); go-opcua's
   key rings treat a non-positive TimeToNextKey as KeyLifetime.
 - Over Ethernet, open62541 sends no VLAN tag for VID 0 (go-opcua sends a
   priority tag) and only accepts MAC addresses (no host names), like

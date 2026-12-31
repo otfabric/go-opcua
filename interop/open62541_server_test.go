@@ -1893,24 +1893,7 @@ func TestOpen62541Server_BrowseNextRelease(t *testing.T) {
 	if len(cp) == 0 {
 		t.Fatal("expected non-empty continuation point for BrowseNext release")
 	}
-	rel, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: true,
-	})
-	if err != nil {
-		t.Fatalf("BrowseNext release: %v", err)
-	}
-	if rel.Results[0].StatusCode != ua.StatusOK {
-		t.Errorf("release: got %v", rel.Results[0].StatusCode)
-	}
-	again, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp},
-	})
-	if err != nil {
-		t.Fatalf("BrowseNext after release: %v", err)
-	}
-	if again.Results[0].StatusCode != ua.StatusBadContinuationPointInvalid {
-		t.Errorf("after release: got %v, want BadContinuationPointInvalid", again.Results[0].StatusCode)
-	}
+	requireContinuationPointReleased(ctx, t, c, cp, true)
 }
 
 // TestOpen62541Server_BrowseResultMask verifies peer ResultMask handling.

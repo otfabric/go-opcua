@@ -919,7 +919,7 @@ func (b *Broker) dispatch(q *queue) {
 func (b *Broker) pump(l *blink) {
 	s := l.s
 	c := s.c
-	chunk := int(c.maxFrame) - 64 // room for the transfer performative
+	chunk := int(min(c.maxFrame, math.MaxInt32)) - 64 // room for the transfer performative
 	for s.remoteIncomingWindow > 0 {
 		first := false
 		if l.out == nil {
@@ -941,7 +941,7 @@ func (b *Broker) pump(l *blink) {
 		// The frames the window allows, in one write.
 		var buf []byte
 		for s.remoteIncomingWindow > 0 && (first || l.outOff < len(m.payload)) {
-			end := min(l.outOff+chunk, len(m.payload))
+			end := l.outOff + min(chunk, len(m.payload)-l.outOff)
 			t := &amqp.Transfer{Handle: l.handle, More: end < len(m.payload)}
 			if first {
 				id, format, settled := l.outID, uint32(0), l.settled

@@ -592,7 +592,6 @@ type Conn struct {
 	peerMaxChunkCount  uint32
 
 	closeOnce sync.Once
-	bufPool   sync.Pool
 
 	// openMu guards the deadline a listener sets for the first
 	// OpenSecureChannel message (armOpenDeadline): openPending while it is
@@ -623,10 +622,6 @@ func newConn(nc net.Conn, ack *Acknowledge) *Conn {
 	conn := &Conn{nc: nc, id: nextid(), ack: &ackCopy}
 	if tc, ok := nc.(*net.TCPConn); ok {
 		conn.TCPConn = tc
-	}
-	conn.bufPool.New = func() any {
-		b := make([]byte, ackCopy.ReceiveBufSize)
-		return &b
 	}
 	return conn
 }
@@ -977,44 +972,40 @@ const hdrlen = 8
 // The size of b must be at least ReceiveBufSize. Otherwise,
 // the function returns an error.
 func (c *Conn) Receive() ([]byte, error) {
-	bp := c.bufPool.Get().(*[]byte)
-	defer c.bufPool.Put(bp)
-	b := *bp
-
-	if _, err := io.ReadFull(c, b[:hdrlen]); err != nil {
+	hdr := make([]byte, hdrlen)
+	if _, err := io.ReadFull(c, hdr); err != nil {
 		return nil, err // not wrapped to preserve io.EOF for errors.Is checks
 	}
 
 	var h Header
-	if _, err := h.Decode(b[:hdrlen]); err != nil {
-		return nil, fmt.Errorf("uacp: header decode failed: %w", err)
-	}
+	_, _ = h.Decode(hdr) // hdr has the hdrlen bytes of a whole header
 
-	if h.MessageSize > c.ack.ReceiveBufSize || int64(h.MessageSize) > int64(len(b)) {
+	if h.MessageSize > c.ack.ReceiveBufSize {
 		return nil, fmt.Errorf("%w: %d > %d bytes MsgType=%s ChunkType=%c", errors.ErrMessageTooLarge, h.MessageSize, c.ack.ReceiveBufSize, h.MessageType, h.ChunkType)
 	}
 	if h.MessageSize < hdrlen {
 		return nil, fmt.Errorf("%w: %d bytes MsgType=%s ChunkType=%c", errors.ErrMessageTooSmall, h.MessageSize, h.MessageType, h.ChunkType)
 	}
 
-	if _, err := io.ReadFull(c, b[hdrlen:h.MessageSize]); err != nil {
+	msg := make([]byte, h.MessageSize)
+	copy(msg, hdr)
+	if _, err := io.ReadFull(c, msg[hdrlen:]); err != nil {
 		return nil, err // not wrapped to preserve io.EOF for errors.Is checks
 	}
 
-	c.logDebug("received message", "conn_id", c.id, "msg_type", string(h.MessageType), "chunk_type", string(h.ChunkType), "size", h.MessageSize)
+	if c.logger.Enabled(context.Background(), slog.LevelDebug) {
+		c.logDebug("received message", "conn_id", c.id, "msg_type", string(h.MessageType), "chunk_type", string(h.ChunkType), "size", h.MessageSize)
+	}
 	c.sawMessage(h.MessageType, h.ChunkType)
 
 	if h.MessageType == "ERR" {
 		errf := new(Error)
-		if _, err := errf.Decode(b[hdrlen:h.MessageSize]); err != nil {
+		if _, err := errf.Decode(msg[hdrlen:]); err != nil {
 			return nil, fmt.Errorf("uacp: failed to decode ERRF message: %w", err)
 		}
 		return nil, errf
 	}
 
-	// Copy the message so the pool buffer can be reused safely.
-	msg := make([]byte, h.MessageSize)
-	copy(msg, b[:h.MessageSize])
 	return msg, nil
 }
 

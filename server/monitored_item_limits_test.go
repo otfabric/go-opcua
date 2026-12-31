@@ -293,3 +293,49 @@ func TestConditionRefreshEventsExceedQueueSize(t *testing.T) {
 	require.Len(t, evs, 5, "the events of a ConditionRefresh are all kept")
 	require.Equal(t, "a", eventMsg(evs[0]))
 }
+
+// TestEventsAfterConditionRefresh: the events after a ConditionRefresh fill
+// the QueueSize of the item, and do not discard what the refresh reported.
+func TestEventsAfterConditionRefresh(t *testing.T) {
+	for _, discardOldest := range []bool{true, false} {
+		srv := newTestServer()
+		sub, hdr := newItemTestSub(t, srv, 1)
+		item := newEventItem(t, srv, hdr, 1, 2, discardOldest)
+		deliver := func(msg string, refresh bool) {
+			srv.deliverToItem(item, &BaseEvent{EventType: ua.NewNumericNodeID(0, id.BaseEventType), Message: ua.NewLocalizedText(msg)}, refresh, refresh, &filterBudget{})
+		}
+		deliver("a", false)
+		for _, m := range []string{"r1", "r2", "r3", "r4"} {
+			deliver(m, true)
+		}
+		deliver("b", false)
+		deliver("c", false) // one too many
+		evs, _, _ := sub.takeAll()
+		var got []string
+		for _, e := range evs {
+			got = append(got, eventMsg(e))
+		}
+		want := []string{"Event queue overflow", "r1", "r2", "r3", "r4", "b", "c"}
+		if !discardOldest {
+			want = []string{"a", "r1", "r2", "r3", "r4", "b", "Event queue overflow"}
+		}
+		require.Equal(t, want, got, "DiscardOldest %v", discardOldest)
+	}
+}
+
+// TestRefreshEventsMakeRoomInTheBudget: without room in the budget of the
+// subscription, an event of a ConditionRefresh is discarded like any other.
+func TestRefreshEventsMakeRoomInTheBudget(t *testing.T) {
+	srv := newTestServer()
+	sub, hdr := newItemTestSub(t, srv, 1)
+	item := newEventItem(t, srv, hdr, 1, 2, true)
+	event := func(n int) *ua.EventFieldList { return &ua.EventFieldList{EventFields: make([]*ua.Variant, n)} }
+	sub.evWeight = maxSubscriptionEventFields - 2
+	sub.queueEvent(item, event(1), true, nil)
+	sub.queueEvent(item, event(1), true, nil)
+	sub.queueEvent(item, event(1), false, nil)
+	require.Len(t, item.events, 3)
+	require.True(t, item.events[0].overflow)
+	require.True(t, item.events[1].refresh)
+	require.False(t, item.events[2].refresh)
+}

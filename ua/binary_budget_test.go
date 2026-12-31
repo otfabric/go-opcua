@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -39,6 +40,9 @@ func TestDecodeBudget(t *testing.T) {
 	for range maxVariantArrayDimensions - 1 {
 		matrix = append(matrix, 1, 0, 0, 0)
 	}
+	// Values of these types are smaller where a pointer has 32 bits: the memory
+	// they take is within the budget there.
+	fit32 := map[string]bool{"LocalizedTexts": true, "ExtensionObjects": true, "structures": true}
 	for _, tt := range []struct {
 		name string
 		b    []byte
@@ -59,7 +63,9 @@ func TestDecodeBudget(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var err error
 			n := allocated(func() { _, err = Decode(tt.b, tt.v) })
-			require.ErrorIs(t, err, StatusBadEncodingLimitsExceeded)
+			if strconv.IntSize > 32 || !fit32[tt.name] {
+				require.ErrorIs(t, err, StatusBadEncodingLimitsExceeded)
+			}
 			require.Less(t, n, uint64(192<<20))
 		})
 	}
@@ -114,6 +120,13 @@ func TestDecodeBudgetOfABuffer(t *testing.T) {
 		require.Len(t, *v, 60000)
 	}
 	buf.ReadStruct(new([]*DataValue))
+	if strconv.IntSize == 32 { // smaller values: more of them are within the budget
+		for range 2 {
+			if buf.Error() == nil {
+				buf.ReadStruct(new([]*DataValue))
+			}
+		}
+	}
 	require.ErrorIs(t, buf.Error(), StatusBadEncodingLimitsExceeded)
 }
 

@@ -100,21 +100,32 @@ func NewByteStringExpandedNodeID(ns uint16, id []byte) *ExpandedNodeID {
 	}
 }
 
-func (e *ExpandedNodeID) Decode(b []byte) (int, error) {
-	buf := NewBuffer(b)
-	e.NodeID = new(NodeID)
-	n, err := e.NodeID.decode(b, nodeIDFlags)
-	if err != nil {
-		return n, err
+func (e *ExpandedNodeID) Decode(b []byte) (int, error) { return decodeAll(e, b) }
+
+func (e *ExpandedNodeID) readBinary(b *Buffer) { e.readInto(b, new(NodeID)) }
+
+// readInto is readBinary with n as the NodeID of e.
+func (e *ExpandedNodeID) readInto(b *Buffer, n *NodeID) {
+	e.NodeID = n
+	if n.read(b, nodeIDFlags); b.err != nil {
+		return
 	}
-	buf.ReadN(n)
 	if e.HasNamespaceURI() {
-		e.NamespaceURI = buf.ReadString()
+		e.NamespaceURI = b.ReadString()
 	}
 	if e.HasServerIndex() {
-		e.ServerIndex = buf.ReadUint32()
+		e.ServerIndex = b.ReadUint32()
 	}
-	return buf.Pos(), buf.Error()
+}
+
+// newExpandedNodeID returns an ExpandedNodeID that is allocated together with
+// the NodeID to read it with.
+func newExpandedNodeID() (*ExpandedNodeID, *NodeID) {
+	x := new(struct {
+		e ExpandedNodeID
+		n NodeID
+	})
+	return &x.e, &x.n
 }
 
 // Encode writes the NamespaceURI and the ServerIndex when they are there: the
@@ -122,33 +133,34 @@ func (e *ExpandedNodeID) Decode(b []byte) (int, error) {
 // 6 §5.2.2.10 Table 21), whatever the flags of the NodeID say. "If the
 // NamespaceUri is present, then the encoder shall encode the NamespaceIndex as
 // 0 in the stream".
-func (e *ExpandedNodeID) Encode() ([]byte, error) {
-	buf := NewBuffer(nil)
+func (e *ExpandedNodeID) Encode() ([]byte, error) { return e.appendBinary(nil, 0) }
+
+func (e *ExpandedNodeID) appendBinary(b []byte, _ int) ([]byte, error) {
 	if e == nil || e.NodeID == nil {
 		// The null ExpandedNodeId is i=0 (Part 6 §5.1.2 Table 1).
-		buf.WriteInt16(0)
-		return buf.Bytes(), buf.Error()
+		return append(b, 0, 0), nil
 	}
-	n, flags := *e.NodeID, NodeIDType(0)
+	ns, flags := e.NodeID.ns, NodeIDType(0)
 	if e.NamespaceURI != "" {
 		flags |= 0x80
-		n.ns = 0
+		ns = 0
 	}
 	if e.ServerIndex != 0 {
 		flags |= 0x40
 	}
-	b, err := n.encode(flags)
+	b, err := e.NodeID.append(b, ns, flags)
 	if err != nil {
-		return nil, err
+		return b, err
 	}
-	buf.Write(b)
 	if e.NamespaceURI != "" {
-		buf.WriteString(e.NamespaceURI)
+		if b, err = appendString(b, e.NamespaceURI); err != nil {
+			return b, err
+		}
 	}
 	if e.ServerIndex != 0 {
-		buf.WriteUint32(e.ServerIndex)
+		b = appendUint32(b, e.ServerIndex)
 	}
-	return buf.Bytes(), buf.Error()
+	return b, nil
 }
 
 // HasNamespaceURI checks if an ExpandedNodeID has NamespaceURI Flag.
