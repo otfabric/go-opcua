@@ -1849,7 +1849,8 @@ the backup as well): the server then starts with the configuration of
 
 What the library carries (the "Documentation - PubSub Capacities"
 ConformanceUnit of the Part 14 Profiles). Where no limit is given, memory,
-CPU and the network are the limit.
+CPU and the network are the limit. The limits of what a sender can make a
+Subscriber keep are in the [server guide](server-guide.md#gds-and-pubsub).
 
 | Capacity | Limit |
 |----------|-------|

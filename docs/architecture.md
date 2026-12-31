@@ -258,6 +258,9 @@ Server.acceptAndRegister()          ← One goroutine per connection
 ChannelBroker.RegisterConn()        ← Create SecureChannel, start receive loop
   │
   ▼
+Config.DecodeAdmission              ← A slot and the memory of the message, before
+  │                                    it is decoded; without room the loop waits
+  ▼
 Messages sent to central msgChan    ← All connections feed one channel
   │
   ▼
@@ -280,6 +283,8 @@ type Handler func(ctx context.Context, sc *uasc.SecureChannel, req ua.Request, r
 ```
 
 An `opc.https` request takes another path in: the HTTPS listener decodes the POST body (UA Binary or, with `EnableUAJSON`, UA JSON by its Content-Type) and hands the request to the same dispatch on a virtual secure channel per security policy, and writes the response as the HTTP answer. An `opcua+uajson` WebSocket is handed over by the `opc.wss` listener after the upgrade (`uacp.Listener.ServeWebSocketJSON`); `server/wss_json.go` reads its JSON messages and serves them concurrently on a virtual secure channel with the policy None. A decoded JSON message passes through UA Binary once, so that the fields the compact form leaves out get their defaults.
+
+A request holds its place among the requests in flight, and the memory it takes, from before it is decoded until it is answered (`server/inflight_limits.go`). The receive loop of its connection waits for them, so a connection is not read while there is no room and the order of its requests is kept. The estimate of an encoded message (`internal/decodemem`) is corrected once the message is decoded. What the sessions of one source of clients keep has a share of each total (`server/source_limits.go`); [Capacities](server-guide.md#capacities) lists every limit.
 
 Handlers receive a request-scoped `context.Context` for cancellation and timeouts; use it for downstream calls (e.g. access control, method handlers) where applicable.
 

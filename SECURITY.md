@@ -78,7 +78,8 @@ the queues cannot take is counted (`event_not_recorded`, `security_event_lost`,
 others. Requests made before authentication are audited one by one within
 `WithUnauthenticatedAuditRate` and summarized beyond it (`audit_aggregated`). One
 source of clients has a share of the sessions and connections
-(`session_source_refused`, `connection_source_refused`); see
+(`session_source_refused`, `connection_source_refused`), and of the subscriptions,
+monitored items, continuation points and file handles; see
 [docs/security.md](docs/security.md).
 
 `ResourceMetrics.OnLimit` is called after the fact, on a goroutine of its own and
