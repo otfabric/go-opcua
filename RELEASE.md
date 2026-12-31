@@ -50,6 +50,7 @@ A hardening release: no new protocol functionality. Requests with an unknown out
 - uacp: a client whose ReverseHello is refused gets the Error message; the connection was reset before it could read it.
 - uasc: a data race between the renewal of a channel and the configuration of the next one of the same client.
 - monitor: a subscription whose first nodes were refused stayed open at the server.
+- uafx: `Connections.Persistence` said that the store is no longer fenced a moment before `Quarantined` and the numbers of records followed what was settled.
 - uasc: the error of an `opc.https` certificate that is not accepted wraps that of crypto/tls (`errors.As` with `x509.UnknownAuthorityError`), as over `opc.wss`.
 
 ### Interoperability evidence

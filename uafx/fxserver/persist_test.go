@@ -1158,6 +1158,47 @@ func TestQuarantineUnknownOutcomes(t *testing.T) {
 	}
 }
 
+// TestFencedUntilReloaded: the store is fenced as long as the quarantine does
+// not follow what was settled.
+func TestFencedUntilReloaded(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := storetest.NewFaulty(&fxstore.MemoryStore{})
+	opts := fxserver.ConnectionOptions{Store: store}
+	f := newFX(t, opts)
+	f.persistent(t, "P")
+	udp := f.udp
+	f.stop(t)
+	f = newFXWith(t, func(srv *server.Server) (fxserver.Namespaces, uint16, error) {
+		ns, idx, err := fxtest.PrepareConnections(srv)
+		if err == nil {
+			_, err = srv.PubSub().AddConnection(pubsub.UDPConnection(pubConn, udp, uint16(99)))
+		}
+		return ns, idx, err
+	}, opts)
+	q := f.conns.Quarantined()
+	require.Len(t, q, 1)
+
+	type seen struct {
+		fenced bool
+		quar   int
+	}
+	during := make(chan seen, 1)
+	fxserver.SetBeforeReload(f.conns, func() {
+		during <- seen{f.conns.Persistence().Store.Fenced, len(f.conns.Quarantined())}
+	})
+	store.FailApply(storetest.FailApplied) // the discard is in the store, and its outcome unknown
+	require.Error(t, f.conns.Discard(ctx, q[0].ID))
+	select {
+	case s := <-during:
+		require.Equal(t, seen{true, 1}, s)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the store was not settled")
+	}
+	require.Eventually(t, func() bool { return !f.conns.Persistence().Store.Fenced }, 5*time.Second, time.Millisecond)
+	require.Empty(t, f.conns.Quarantined())
+}
+
 // rewrite applies f to the records of mem with the prefix (after "ac/")
 // and returns how many it changed.
 func rewrite(t *testing.T, mem *fxstore.MemoryStore, prefix string, f func(v []byte) ([]byte, bool)) int {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/stretchr/testify/require"
 
@@ -49,9 +50,10 @@ func TestHeldBytes(t *testing.T) {
 	}
 	require.Zero(t, heldBytes(nil))
 	require.Equal(t, 16, heldBytes(int32(1)))
-	require.Equal(t, 24, heldBytes([]time.Time(nil)))
-	require.Equal(t, 24+2*24, heldBytes(make([]time.Time, 2)), "the Location is shared")
-	require.Equal(t, 8, heldBytes((*ua.LocalizedText)(nil)))
+	word := int(unsafe.Sizeof(uintptr(0)))
+	require.Equal(t, 3*word, heldBytes([]time.Time(nil)))
+	require.Equal(t, 3*word+2*int(unsafe.Sizeof(time.Time{})), heldBytes(make([]time.Time, 2)), "the Location is shared")
+	require.Equal(t, word, heldBytes((*ua.LocalizedText)(nil)))
 	require.Positive(t, heldBytes(loop), "it ends for a value that refers to itself")
 	size, values := dataSetSize(&ReceivedDataSet{Changed: []int{0}, Fields: []ReceivedField{{Name: "a", Value: &ua.DataValue{Value: ua.MustVariant(int32(1))}}, {}}})
 	require.Equal(t, 256+8+64+1+64+16, size)
