@@ -28,6 +28,7 @@ const LedgerPath = "interop/coverage.json"
 var peerLedgers = []string{
 	"interop/testdata/ledger-async-opcua.json",
 	"interop/testdata/ledger-asyncua.json",
+	"interop/testdata/ledger-awcullen.json",
 	"interop/testdata/ledger-dotnet.json",
 	"interop/testdata/ledger-node-opcua.json",
 }

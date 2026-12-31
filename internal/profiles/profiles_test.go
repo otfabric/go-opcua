@@ -315,7 +315,7 @@ func TestReadLedgers(t *testing.T) {
 
 	_, err = ReadLedgers(testModule(t, map[string]*string{LedgerPath: nil}))
 	require.ErrorContains(t, err, "coverage.json")
-	_, err = ReadLedgers(testModule(t, map[string]*string{peerLedgers[2]: nil}))
+	_, err = ReadLedgers(testModule(t, map[string]*string{peerLedgers[3]: nil}))
 	require.ErrorContains(t, err, "ledger-dotnet.json")
 	_, err = ReadLedgers(testModule(t, map[string]*string{peerLedgers[1]: ptr(`{"interopVersion": "v8"}`)}))
 	require.EqualError(t, err, "profiles: interop/testdata/ledger-asyncua.json: opcua-interop v8, interop/coverage.json names v9")
@@ -382,6 +382,7 @@ func testModule(t *testing.T, change map[string]*string) string {
 		peerLedgers[1]:  `{"interopVersion": "v9"}`,
 		peerLedgers[2]:  testPeerLedger,
 		peerLedgers[3]:  `{"interopVersion": "v9"}`,
+		peerLedgers[4]:  `{"interopVersion": "v9"}`,
 		"pkg/a_test.go": "package pkg\n\nfunc TestA(t *testing.T) {}\n",
 		"docs/guide.md": testDoc,
 	}
@@ -440,7 +441,7 @@ func TestGenerateErrors(t *testing.T) {
 		"bad inventory": {map[string]*string{InventoryPath: ptr("{")}, "inventory"},
 		"no entry":      {map[string]*string{InventoryPath: ptr(`{"targets": [{"uri": "urn:root", "role": "server"}]}`)}, `no server entry for "A"`},
 		"no ledger":     {map[string]*string{LedgerPath: nil}, "coverage.json"},
-		"no peer":       {map[string]*string{peerLedgers[3]: nil}, "ledger-node-opcua.json"},
+		"no peer":       {map[string]*string{peerLedgers[4]: nil}, "ledger-node-opcua.json"},
 		"not verified":  {map[string]*string{LedgerPath: ptr(`{"interopVersion": "v9"}`)}, "read|a-client-to-go-server is no verified row of the interop ledgers"},
 		"renamed test":  {map[string]*string{"pkg/a_test.go": ptr("package pkg\n\nfunc TestRenamed(t *testing.T) {}\n")}, "no func TestA in pkg"},
 	} {
