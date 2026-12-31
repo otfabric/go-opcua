@@ -7,6 +7,7 @@ import (
 	stderrors "errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/otfabric/go-opcua"
@@ -124,6 +125,30 @@ func TestPumpCallbackAndClose(t *testing.T) {
 	// Closing the subscription ends the pump.
 	close(s.closed)
 	<-done
+}
+
+// TestPumpSlowCallback: a notification that is taken while the queue is still
+// full is dropped, and counted.
+func TestPumpSlowCallback(t *testing.T) {
+	s, col := pumpSub(t, 1)
+	synctest.Test(t, func(t *testing.T) {
+		s.internalNotifyCh = make(chan *opcua.PublishNotificationData, 1)
+		s.closed = make(chan struct{})
+		s.internalNotifyCh <- dataChange(7, 1)
+		go func() { s.internalNotifyCh <- dataChange(7, 1) }()
+		synctest.Wait() // it fills the queue again as soon as the first is taken
+		done := make(chan struct{})
+		go func() {
+			s.pump(context.Background(), nil, func(*Subscription, *DataChangeMessage) {})
+			close(done)
+		}()
+		synctest.Wait()
+		require.Equal(t, uint64(1), s.Dropped())
+		require.Equal(t, uint64(1), s.Delivered())
+		close(s.closed)
+		<-done
+	})
+	col.wait(t, ErrSlowConsumer)
 }
 
 func TestPumpWithoutConsumer(t *testing.T) {
