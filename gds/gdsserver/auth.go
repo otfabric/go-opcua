@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	"reflect"
 	"slices"
 
 	"github.com/otfabric/go-opcua/gds"
@@ -70,41 +71,46 @@ func (c *caller) channelCheck(encrypt bool) ua.StatusCode {
 func (g *GDS) isDiscoveryAdmin(c *caller) bool { return c.hasRole(g.DiscoveryAdminRole()) }
 func (g *GDS) isCAAdmin(c *caller) bool        { return c.hasRole(g.CertificateAuthorityAdminRole()) }
 
-// selfLocked reports whether the caller is the application app (the
+// selfLocked returns the application app, as it is now, if the caller is
+// that application, and nil if it is not (the
 // ApplicationSelfAdmin privilege of Part 12 §6.2): its channel
 // certificate carries the application URI of the record and is a
 // certificate the GDS issued to the application and did not revoke, or one
 // that the GDS did not issue and that Config.SelfAdmin accepts. A certificate
 // the GDS issued to the application and revoked (or that a CA of the GDS
 // revoked) is never one: Config.SelfAdmin is not asked about it.
-func (g *GDS) selfLocked(c *caller, app *Application) bool {
+func (g *GDS) selfLocked(c *caller, app *Application) *Application {
 	if c.cert == nil || app == nil || !c.signed() || !isNormal(app.Record.ApplicationURI) {
-		return false
+		return nil
 	}
 	if !slices.Contains(certURIs(c.cert), app.Record.ApplicationURI) {
-		return false
+		return nil
 	}
 	if g.issuedLocked(app, c.cert) {
-		return true
+		return app
 	}
 	if g.revokedLocked(app, c.cert) {
-		return false
+		return nil
 	}
 	if f := g.cfg.SelfAdmin; f != nil {
 		return g.askSelfAdminLocked(f, c, app)
 	}
-	return false
+	return nil
 }
 
 // askSelfAdminLocked asks Config.SelfAdmin without mu (callback isolation
 // §8: decide without locks, then revalidate): the caller holds mu, which is
 // held again when it returns, also when f panics or ends the goroutine. The
-// answer counts only if the application was not replaced or its
-// certificate revoked meanwhile; otherwise it is a refusal.
-func (g *GDS) askSelfAdminLocked(f func(*gds.ApplicationRecord, *x509.Certificate) bool, c *caller, app *Application) bool {
-	rec, at := cloneRecord(app.Record), g.at
+// answer is about the record and the certificate it was asked with: it
+// counts for the application as it is afterwards, which is returned, if that
+// still has this record and the certificate was not revoked meanwhile.
+// Another call that gave the application a certificate does not change the
+// answer; anything else is a refusal.
+func (g *GDS) askSelfAdminLocked(f func(*gds.ApplicationRecord, *x509.Certificate) bool, c *caller, app *Application) *Application {
+	at := g.at
 	ok := false
 	func() {
+		rec := cloneRecord(app.Record)
 		g.mu.Unlock()
 		defer func() {
 			g.mu.Lock()
@@ -112,7 +118,11 @@ func (g *GDS) askSelfAdminLocked(f func(*gds.ApplicationRecord, *x509.Certificat
 		}()
 		ok = f(rec, c.cert)
 	}()
-	return ok && g.apps[app.ID] == app && !g.revokedLocked(app, c.cert)
+	now := g.apps[app.ID]
+	if !ok || now == nil || g.revokedLocked(now, c.cert) || !reflect.DeepEqual(now.Record, app.Record) {
+		return nil
+	}
+	return now
 }
 
 // revokedLocked reports whether cert is a certificate the GDS issued to the
@@ -163,7 +173,10 @@ func (g *GDS) authorizeAppLocked(c *caller, appID string, admin bool) (*Applicat
 		}
 		return app, ua.StatusOK
 	}
-	if app == nil || !g.selfLocked(c, app) {
+	if app != nil {
+		app = g.selfLocked(c, app)
+	}
+	if app == nil {
 		return nil, ua.StatusBadUserAccessDenied
 	}
 	return app, ua.StatusOK
@@ -204,7 +217,7 @@ func (g *GDS) isSelf(mc *server.MethodCaller) bool {
 	g.lock()
 	defer g.mu.Unlock()
 	for _, u := range certURIs(c.cert) {
-		if app := g.apps[g.byURI[u]]; app != nil && g.selfLocked(c, app) {
+		if app := g.apps[g.byURI[u]]; app != nil && g.selfLocked(c, app) != nil {
 			return true
 		}
 	}

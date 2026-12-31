@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/gds"
@@ -189,4 +190,43 @@ func TestSelfAdmin_RevokedIssuedCertificate(t *testing.T) {
 	_, err = e.anonymous().GetCertificateGroups(ctx, appID)
 	require.NoError(t, err)
 	require.True(t, askedFor(pkiOf(t).ECC.Client[testpki.CurveP256].Cert))
+}
+
+// TestSelfAdmin_ApplicationChangedMeanwhile: Config.SelfAdmin is asked
+// without the lock. Its answer still counts when another call of the
+// application gave it a certificate in the meantime (the caller was refused
+// with Bad_UserAccessDenied), and is a refusal when its record changed or the
+// application is gone.
+func TestSelfAdmin_ApplicationChangedMeanwhile(t *testing.T) {
+	t.Parallel()
+	var meanwhile atomic.Pointer[func()]
+	e := newEnv(t, Config{AutoApprove: true, SelfAdmin: func(*gds.ApplicationRecord, *x509.Certificate) bool {
+		if f := meanwhile.Swap(nil); f != nil {
+			(*f)()
+		}
+		return true
+	}})
+	ctx := ctxT(t)
+	appID := e.registerClient()
+	c, other, admin := e.anonymous(), e.anonymous(), e.admin()
+	ask := func(f func()) error {
+		meanwhile.Store(&f)
+		_, err := c.GetCertificateGroups(ctx, appID)
+		require.Nil(t, meanwhile.Load(), "the hook was asked")
+		return err
+	}
+
+	reqID, err := other.StartNewKeyPairRequest(ctx, appID, nil)
+	require.NoError(t, err)
+	e.approve(reqID)
+	require.NoError(t, ask(func() {
+		_, err := other.FinishRequest(ctx, appID, reqID)
+		assert.NoError(t, err)
+	}))
+
+	rec, err := admin.GetApplication(ctx, appID)
+	require.NoError(t, err)
+	rec.ProductURI += ":changed"
+	require.ErrorIs(t, ask(func() { assert.NoError(t, admin.UpdateApplication(ctx, rec)) }), ua.StatusBadUserAccessDenied)
+	require.ErrorIs(t, ask(func() { assert.NoError(t, admin.UnregisterApplication(ctx, appID)) }), ua.StatusBadUserAccessDenied)
 }
