@@ -222,10 +222,43 @@ func (item *MonitoredItem) enqueue(n *ua.MonitoredItemNotification) {
 		}
 		item.push(n)
 	}
-	if marked.Value != nil {
-		marked.Value.Status = marked.Value.Status.WithOverflow()
-		marked.Value.EncodingMask |= ua.DataValueStatusCode
+	markOverflow(marked)
+}
+
+// markOverflow sets the Overflow InfoBit of the value of n.
+func markOverflow(n *ua.MonitoredItemNotification) {
+	if n.Value != nil {
+		n.Value.Status = n.Value.Status.WithOverflow()
+		n.Value.EncodingMask |= ua.DataValueStatusCode
 	}
+}
+
+// trimQueue discards the notifications beyond a new QueueSize by the configured
+// discard policy (Part 4 §5.13.3.2): the queue is then as if they had met that
+// size when they were queued (enqueue). With a size of 1 it has the newest one,
+// without the Overflow bit (§5.13.1.5). Caller must hold s.Mu.
+func (item *MonitoredItem) trimQueue() {
+	size := max(intOfUint32(item.queueSize), 1)
+	excess := len(item.queue) - size
+	if excess <= 0 {
+		return
+	}
+	defer item.settle()
+	at := 0 // the first of those discarded; the one after them tells of the loss
+	if size > 1 && !item.discardOldest {
+		at = size - 1
+	}
+	next := item.queue[at+excess]
+	for _, n := range item.queue[at : at+excess] {
+		dropSemantics(n, next)
+	}
+	item.drop(at, excess)
+	if size == 1 {
+		return
+	}
+	item.Sub.countSub(func(c *subscriptionCounters) *atomic.Uint32 { return &c.queueOverflows })
+	item.Sub.limitHit(limQueueOverflow)
+	markOverflow(next)
 }
 
 // DrainQueuedNotifications removes and returns queued notifications for
@@ -1160,11 +1193,7 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 				mi.queueSize = min(mi.queueSize, queueLimit)
 				mi.setEventQueue(mi.queueSize, mi.discardOldest)
 			}
-			if len(mi.queue) > int(mi.queueSize) {
-				// Keep the newest samples when shrinking the queue.
-				mi.drop(0, len(mi.queue)-int(mi.queueSize))
-				mi.settle()
-			}
+			mi.trimQueue()
 		}
 		mi.timestampsToReturn = ts
 		if sample {

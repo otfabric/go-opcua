@@ -278,7 +278,7 @@ func TestEventQueueTakeHonoursLimitAndOrder(t *testing.T) {
 	emitN(srv, 5, 0)
 	item.setEventQueue(2, true)
 	sub.evMu.Lock()
-	require.Len(t, item.events, 2)
+	require.Len(t, item.events, 3, "QueueSize events and the overflow event")
 	sub.evMu.Unlock()
 }
 
