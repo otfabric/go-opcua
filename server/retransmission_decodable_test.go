@@ -140,10 +140,10 @@ func TestDecodeCheck_Values(t *testing.T) {
 		b, err := ua.Encode(d)
 		require.NoError(t, err)
 		_, err = ua.Decode(b, new(ua.DataChangeNotification))
-		if strconv.IntSize > 32 { // the values are smaller there, and within the budget
+		if strconv.IntSize > 32 { // else the values are smaller, and just within the budget
 			require.ErrorIs(t, err, ua.StatusBadEncodingLimitsExceeded)
 		}
-		require.Equal(t, err == nil, decodesBack(t, d))
+		require.False(t, decodesBack(t, d), "the walk counts at least what the decoder does")
 	})
 
 	t.Run("dimensions", func(t *testing.T) {
