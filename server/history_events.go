@@ -727,8 +727,7 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 	if perform != ua.PerformUpdateTypeInsert && s.srv.auditsChanges() {
 		a.oldEvents = s.srv.oldEvents(h, d, stored, events)
 	}
-	if perform == ua.PerformUpdateTypeReplace && (slices.Contains(keys, "SourceNode") || slices.Contains(keys, "EventType")) {
-		// Who may read an event depends on these two.
+	if perform == ua.PerformUpdateTypeReplace && slices.ContainsFunc(keys, decidesReader) {
 		if events, index = s.withoutWithheld(ctx, sc, sess, h, d.NodeID, events, index, ops, fields); len(events) == 0 {
 			a.fields, a.fieldNames = fields, keys
 			return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
@@ -765,8 +764,14 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 	return &ua.HistoryUpdateResult{StatusCode: res.StatusCode, OperationResults: ops}
 }
 
+// decidesReader reports whether who may read an event depends on the field key
+// (mayReadEvent, seesChanges).
+func decidesReader(key string) bool {
+	return key == "SourceNode" || key == "EventType" || key == "Changes"
+}
+
 // withoutWithheld returns events and their index without those that replace an
-// event that HistoryRead does not give the session (mayReadEvent). They are
+// event that HistoryRead does not give the session. They are
 // Bad_NoEntryExists, as one that is not there.
 func (s *AttributeService) withoutWithheld(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, node *ua.NodeID, events []*HistoricalEvent, index []int, ops []ua.StatusCode, fields [][]int) ([]*HistoricalEvent, []int) {
 	ids := map[string]bool{}
@@ -778,8 +783,9 @@ func (s *AttributeService) withoutWithheld(ctx context.Context, sc *uasc.SecureC
 		return events, index // No client reads the events of h.
 	}
 	withheld := map[string]bool{}
+	access := changesAccess{ctx: ctx, sc: sc, sess: sess, known: true}
 	for _, e := range old {
-		if !s.srv.mayReadEvent(ctx, s.srv.requestSecurity(sess, sc), sess, e) {
+		if _, sees := s.srv.seesChanges(e, access); !sees || !s.srv.mayReadEvent(ctx, s.srv.requestSecurity(sess, sc), sess, e) {
 			withheld[string(e.EventID())] = true
 		}
 	}

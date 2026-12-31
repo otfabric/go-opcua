@@ -79,12 +79,24 @@ func TestHeldBytes_Shared(t *testing.T) {
 	require.GreaterOrEqual(t, got, 4*n)
 	require.Less(t, got, 4*n+1000)
 
-	// More parts than are followed without a look at which were counted.
-	many := make([]*ua.LocalizedText, maxPlainVisits+10)
-	for i := range many {
-		many[i] = ua.NewLocalizedText("0123456789")
+	// A long chain, and an array that has itself.
+	type link struct {
+		Next *link
+		Text string
 	}
-	require.GreaterOrEqual(t, heldBytes(many), len(many)*(8+10))
+	var chain *link
+	for range 10 * maxHeldDepth {
+		chain = &link{Next: chain, Text: root.Text[:100]}
+	}
+	got = heldBytes(chain)
+	require.GreaterOrEqual(t, got, 10*maxHeldDepth*100)
+	require.Less(t, got, 10*maxHeldDepth*150)
+	self := make([]any, n)
+	for i := range self {
+		self[i] = self
+	}
+	require.Less(t, heldBytes(self), 100*n)
+	require.Positive(t, heldBytes(map[string]any{"a": self}))
 }
 
 // localizedField is a field with a LocalizedText of n bytes.

@@ -112,7 +112,7 @@ const (
 	// LimitRequestRefused: a request on opc.https or opcua+uajson was
 	// refused before it was served: too many requests being read (HTTP
 	// 503), a body above 2 MiB (HTTP 413), or too many requests of its
-	// client waiting to be served (Bad_ResourceUnavailable).
+	// client waiting to be served (Bad_ServerTooBusy).
 	LimitRequestRefused LimitKind = "request_refused"
 	// LimitFileHandleRejected: Open of a FileType object failed with
 	// Bad_TooManyOperations: it has FileConfig.MaxHandles open.

@@ -1020,3 +1020,46 @@ func TestReplaceEvent_Withheld(t *testing.T) {
 	sess.setRoles([]*ua.NodeID{ua.RoleAnonymous.NodeID(), ua.RoleOperator.NodeID()})
 	require.Equal(t, []string{"part", "own"}, names())
 }
+
+// updateOnlyHistorian takes updates of events and does not give them.
+type updateOnlyHistorian struct{ *Historian }
+
+func (updateOnlyHistorian) ReadEvents(*ua.NodeID, time.Time, time.Time, uint32, func(*HistoricalEvent) bool, []byte) ([]*HistoricalEvent, []byte, ua.StatusCode) {
+	return nil, nil, ua.StatusBadHistoryOperationUnsupported
+}
+
+// TestReplaceEvent_WithheldChanges: the same for an event that is withheld for
+// the Nodes in its Changes, and where the events cannot be read.
+func TestReplaceEvent_WithheldChanges(t *testing.T) {
+	s, svc, h, src := eventHistoryServer(t)
+	ns := NewNodeNameSpace(s, "urn:test:restricted")
+	part := ns.AddNode(NewNode(ua.NewStringNodeID(ns.ID(), "part"), Attributes{ua.AttributeIDNodeClass: DataValueFromValue(uint32(ua.NodeClassObject))}, nil, nil))
+	require.NoError(t, s.SetNamespaceDefaults("urn:test:restricted", NamespaceDefaults{RolePermissions: []*ua.RolePermissionType{
+		{RoleID: ua.RoleSecurityAdmin.NodeID(), Permissions: ua.PermissionTypeBrowse}}}))
+	changes := func(n *ua.NodeID) *ua.Variant {
+		return ua.MustVariant([]*ua.ExtensionObject{ua.NewExtensionObject(&ua.ModelChangeStructureDataType{Affected: n, Verb: 1})})
+	}
+	require.NoError(t, s.EmitBaseEvent(src.ID(), &BaseEvent{EventID: []byte("change"), EventType: ua.NewNumericNodeID(0, id.GeneralModelChangeEventType),
+		SourceNode: src.ID(), Time: evAt(1), Severity: 1, Fields: map[string]*ua.Variant{"Changes": changes(part.ID())}}))
+	settle(s)
+	sess := s.sb.NewSession()
+	sess.setRoles([]*ua.NodeID{ua.RoleAnonymous.NodeID(), ua.RoleOperator.NodeID()})
+	replace := func() ua.StatusCode {
+		t.Helper()
+		resp, err := svc.HistoryUpdate(context.Background(), nil, &ua.HistoryUpdateRequest{RequestHeader: &ua.RequestHeader{AuthenticationToken: sess.AuthTokenID},
+			HistoryUpdateDetails: []*ua.ExtensionObject{ua.NewExtensionObject(&ua.UpdateEventDetails{NodeID: src.ID(), PerformInsertReplace: ua.PerformUpdateTypeReplace,
+				Filter:    ua.NewEventFilter().Select("EventId", "Changes").Build(),
+				EventData: []*ua.HistoryEventFieldList{{EventFields: []*ua.Variant{ua.MustVariant([]byte("change")), changes(src.ID())}}}})}}, 1)
+		require.NoError(t, err)
+		r := resp.(*ua.HistoryUpdateResponse).Results[0]
+		require.Equal(t, ua.StatusOK, r.StatusCode)
+		require.Len(t, r.OperationResults, 1)
+		return r.OperationResults[0]
+	}
+	require.Equal(t, ua.StatusBadNoEntryExists, replace())
+	s.SetHistorian(updateOnlyHistorian{h})
+	require.Equal(t, ua.StatusBadHistoryOperationUnsupported, replace())
+	s.SetHistorian(h)
+	sess.setRoles([]*ua.NodeID{ua.RoleSecurityAdmin.NodeID()})
+	require.Equal(t, ua.StatusGoodEntryReplaced, replace())
+}

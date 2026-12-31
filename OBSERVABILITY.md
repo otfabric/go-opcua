@@ -323,7 +323,7 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `queue_overflow` | A monitored item queue drops a notification (as MonitoringQueueOverflowCount and EventQueueOverflowCount count it), or the events sent on `EventNotifyChannel` drop their oldest |
 | `queue_starved` | A data item reports Bad_OutOfMemory: the queue budget (`WithMaxQueuedPerSession`) has no room for the value |
 | `retransmission_discarded` | The retransmission queue of a session drops an unacknowledged NotificationMessage |
-| `request_refused` | A request on `opc.https` or `opcua+uajson` is refused before it is served: HTTP 503 (too many being read), HTTP 413 (body above 2 MiB), Bad_ResourceUnavailable (too many of its client wait) |
+| `request_refused` | A request on `opc.https` or `opcua+uajson` is refused before it is served: HTTP 503 (too many being read), HTTP 413 (body above 2 MiB), Bad_ServerTooBusy (too many of its client wait) |
 | `file_handle_rejected` | Open of a FileType object fails with Bad_TooManyOperations (`FileConfig.MaxHandles`) |
 | `admission_rejected` | CreateSubscription, an item of CreateMonitoredItems, or a SetTriggering request that adds links (once per link), is Bad_OutOfMemory: the memory of the subscriptions (`WithMaxQueuedBytes`) is used up |
 | `request_backpressure` | A request waits before it is served because the requests in flight of the server reached `WithMaxRequestsInFlight` or `WithMaxRequestBytesInFlight`; its connection is not read meanwhile. Nothing is refused, but on `opc.https` after 10 s (HTTP 503) |

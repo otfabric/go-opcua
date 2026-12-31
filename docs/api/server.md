@@ -1815,6 +1815,8 @@ Semantics, per event (OperationResults):
   - Update: when an event has the EventId "the Event will be deleted and the new Event will be inserted (retaining the EventId)" (§6.9.4.4, Good\_EntryReplaced), else insert (Good\_EntryInserted)
   - Replace and Update of an event with Audit: it stays one, and keeps its EventType, SourceNode and AttributeId, on which depends who may read it and the values in it
 
+Before a Replace that gives a SourceNode, EventType or Changes the server reads the events with [EventHistoryProvider](#type-eventhistoryprovider): one that the session may not read is Bad\_NoEntryExists. It is Bad\_HistoryOperationUnsupported if they cannot be read.
+
 ### type EventMonitoredItem
 
 ```go
@@ -2785,7 +2787,7 @@ const (
 	// LimitRequestRefused: a request on opc.https or opcua+uajson was
 	// refused before it was served: too many requests being read (HTTP
 	// 503), a body above 2 MiB (HTTP 413), or too many requests of its
-	// client waiting to be served (Bad_ResourceUnavailable).
+	// client waiting to be served (Bad_ServerTooBusy).
 	LimitRequestRefused LimitKind = "request_refused"
 	// LimitFileHandleRejected: Open of a FileType object failed with
 	// Bad_TooManyOperations: it has FileConfig.MaxHandles open.

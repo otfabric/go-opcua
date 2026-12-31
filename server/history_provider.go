@@ -139,6 +139,10 @@ type EventHistoryProvider interface {
 //   - Replace and Update of an event with Audit: it stays one, and keeps its
 //     EventType, SourceNode and AttributeId, on which depends who may read it
 //     and the values in it
+//
+// Before a Replace that gives a SourceNode, EventType or Changes the server reads
+// the events with [EventHistoryProvider]: one that the session may not read is
+// Bad_NoEntryExists. It is Bad_HistoryOperationUnsupported if they cannot be read.
 type EventHistoryUpdater interface {
 	UpdateEvents(notifier *ua.NodeID, perform ua.PerformUpdateType, events []*HistoricalEvent) *ua.HistoryUpdateResult
 }
