@@ -197,6 +197,51 @@ jobs:
       - name: Test
         run: go test -count=1 -p 2 -timeout=10m $(go list ${{ matrix.part.packages }} | grep -v /internal/cmd/)
 
+  # The other platforms the library is used on. `make cross` only builds for
+  # them, and sockets, clocks, file permissions and certificates differ.
+  # internal/cmd holds the tools of this repository, which run on Linux.
+  platforms:
+    name: Test (${{ matrix.os }}, ${{ matrix.part.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-latest, windows-latest]
+        part:
+          - name: server
+            packages: ./server/... ./uafx/...
+          - name: library
+            packages: . ./ua ./uacp ./uasc ./uapolicy ./monitor ./gds/... ./pubsub/... ./internal/... ./chaos
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+      - name: Test
+        run: go test -count=1 -p 2 -timeout=15m $(go list ${{ matrix.part.packages }} | grep -v /internal/cmd/)
+
+  # The module of the comparison benchmarks, which nothing else builds.
+  benchmarks:
+    name: Benchmarks module
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: benchmarks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache-dependency-path: benchmarks/go.sum
+      - run: go vet ./...
+      - run: go mod tidy -diff
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
+
   # The shared coverage job no longer runs the tests of the root, server,
   # uafx/fxcm, uafx/fxserver and conformance/security packages, so this job
   # runs them with the same -coverpkg and uploads the profile to Codecov,
