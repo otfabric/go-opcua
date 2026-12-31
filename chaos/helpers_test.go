@@ -766,10 +766,15 @@ func (w *watchdog) do(name string, fn func() error) error {
 	return err
 }
 
-// wait waits for wg and reports a deadlock if it does not finish in time.
+// wait waits for wg and reports a deadlock if it does not finish in time. The
+// goroutines of wg may run for CHAOS_DURATION, which comes on top.
 func (w *watchdog) wait(what string, wg *sync.WaitGroup) bool {
 	w.t.Helper()
-	if waitGroupTimeout(wg, w.limit) {
+	limit := w.limit
+	if os.Getenv(envDuration) != "" {
+		limit += chaosDuration(w.t)
+	}
+	if waitGroupTimeout(wg, limit) {
 		return true
 	}
 	w.mu.Lock()
@@ -777,7 +782,7 @@ func (w *watchdog) wait(what string, wg *sync.WaitGroup) bool {
 	w.fired = true
 	w.mu.Unlock()
 	if !fired {
-		w.t.Errorf("DEADLOCK: %s did not finish within %v\n%s", what, w.limit, allStacks())
+		w.t.Errorf("DEADLOCK: %s did not finish within %v\n%s", what, limit, allStacks())
 	}
 	return false
 }
