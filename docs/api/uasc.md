@@ -712,6 +712,11 @@ type SecureChannel struct {
 
 	// instances maps secure channel IDs to a list to channel states
 
+	// successor is the token a server channel issued in a renewal and does
+	// not send with yet, nil without one, and successorUsed records that the
+	// client has sent with it (secure_channel_renew.go). Both are guarded by
+	// instancesMu.
+
 	// maxLifetime is the longest SecurityToken lifetime (ms) a server channel
 	// grants; captured from the configured lifetime on the first open.
 
@@ -1111,7 +1116,7 @@ SecurityPolicyURI returns the security policy URI configured for this channel.
 func (s *SecureChannel) SecurityTokenID() uint32
 ```
 
-SecurityTokenID returns the TokenId of the SecurityToken that secures the messages the channel sends (Part 6 §6.7.6), 0 while the channel is not open. A renewal of the token changes it; with SecureChannelID it names a generation of the keys of the channel. It is not a secret.
+SecurityTokenID returns the TokenId of the last SecurityToken of the channel (Part 6 §6.7.6), 0 while the channel is not open. A renewal of the token changes it, on a server before it sends with the new one (Part 4 §5.6.2.1); with SecureChannelID it names a generation of the keys of the channel. It is not a secret.
 
 #### func (SecureChannel) SendMsgWithContext
 

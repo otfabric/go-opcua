@@ -25,12 +25,69 @@ func (s *SecureChannel) activeInstanceOrNil() *channelInstance {
 	return s.activeInstance
 }
 
-// isActiveInstance reports whether instance is still the one securing outgoing
-// messages.
-func (s *SecureChannel) isActiveInstance(instance *channelInstance) bool {
+// A server that renewed its token has two: "Servers shall use the existing
+// SecurityToken to secure outgoing Messages until the SecurityToken expires or
+// the Server receives a Message secured with a new SecurityToken" (OPC 10000-4
+// §5.6.2.1). A client may refuse a Message with the new token that it reads
+// before it has processed the OpenSecureChannel response. The new token is the
+// successor until then; the next message that is sent takes it into use.
+
+// lockActive returns the instance that secures the next outgoing message with
+// its lock held. It takes the successor into use when it is time. A renewal can
+// replace the active instance while the caller waits for its lock: such a one
+// is not returned.
+func (s *SecureChannel) lockActive() (*channelInstance, error) {
+	for {
+		instance, err := s.getActiveChannelInstance()
+		if err != nil {
+			return nil, err
+		}
+		instance.Lock()
+		if s.handOver(instance) == instance {
+			return instance, nil
+		}
+		instance.Unlock()
+	}
+}
+
+// handOver returns the active instance, after the successor has become it if
+// the client has used that or the lifetime of outgoing is over. The lock of
+// outgoing must be held: the numbers of the channel go on after its last one.
+func (s *SecureChannel) handOver(outgoing *channelInstance) *channelInstance {
 	s.instancesMu.Lock()
 	defer s.instancesMu.Unlock()
-	return s.activeInstance == instance
+	next := s.successor
+	if s.activeInstance != outgoing || next == nil {
+		return s.activeInstance
+	}
+	lifetime := outgoing.revisedLifetime
+	if !s.successorUsed && (lifetime <= 0 || s.timeNow().Sub(outgoing.createdAt) < lifetime) {
+		return outgoing
+	}
+	next.sequenceNumber, next.seqStarted = outgoing.sequenceNumber, outgoing.seqStarted
+	s.activeInstance, s.successor, s.successorUsed = next, nil, false
+	return next
+}
+
+// tokenUsed records that a message of the peer was secured with instance.
+func (s *SecureChannel) tokenUsed(instance *channelInstance) {
+	if s.kind != server {
+		return
+	}
+	s.instancesMu.Lock()
+	defer s.instancesMu.Unlock()
+	if instance != nil && instance == s.successor {
+		s.successorUsed = true
+	}
+}
+
+// newestNeedsLock returns the instance of the token that was issued last, nil
+// before the channel is open. instancesMu must be held.
+func (s *SecureChannel) newestNeedsLock() *channelInstance {
+	if s.successor != nil {
+		return s.successor
+	}
+	return s.activeInstance
 }
 
 // beginServerRenewal prepares the instance that decodes and answers an
@@ -120,27 +177,28 @@ func (s *SecureChannel) removeInstanceNeedsLock(instance *channelInstance) {
 }
 
 // maxServerTokens is the number of SecurityTokens a server channel accepts at
-// a time: the active one, the one it replaced, and one more for a client that
+// a time: the newest one, the one it replaced, and one more for a client that
 // renews twice in a row.
 const maxServerTokens = 3
 
 // retireServerTokens drops the oldest SecurityTokens of a server channel above
-// maxServerTokens. instancesMu must be held.
+// maxServerTokens, but not the one it sends with. instancesMu must be held.
 func (s *SecureChannel) retireServerTokens(channelID uint32) {
-	instances := s.instances[channelID]
-	for len(instances) > maxServerTokens {
-		if t := instances[0].expiry; t != nil {
+	for len(s.instances[channelID]) > maxServerTokens {
+		oldest := s.instances[channelID][0]
+		if oldest == s.activeInstance {
+			oldest = s.instances[channelID][1]
+		}
+		if t := oldest.expiry; t != nil {
 			t.Stop()
 		}
-		instances[0] = nil
-		instances = instances[1:]
+		s.removeInstanceNeedsLock(oldest)
 	}
-	s.instances[channelID] = instances
 }
 
 // scheduleServerTokenExpiry retires a server-issued SecurityToken once its
 // lifetime plus the 25% grace period clients are allowed has elapsed. If the
-// token is still the active one by then the client never renewed it, so the
+// token is still the newest one by then the client never renewed it, so the
 // channel is closed.
 //
 // A renewal that has been received by then has been requested in time: the
@@ -159,7 +217,7 @@ func (s *SecureChannel) scheduleServerTokenExpiry(instance *channelInstance) {
 	}
 	instance.expiry = time.AfterFunc(tokenGrace(lifetime), func() {
 		s.instancesMu.Lock()
-		if s.renewing && s.activeInstance == instance {
+		if s.renewing && s.newestNeedsLock() == instance {
 			s.expiryDeferred = instance
 			s.instancesMu.Unlock()
 			s.log.Debug("security token expired while its renewal is processed",
@@ -167,16 +225,16 @@ func (s *SecureChannel) scheduleServerTokenExpiry(instance *channelInstance) {
 			return
 		}
 		s.removeInstanceNeedsLock(instance)
-		stillActive := s.activeInstance == instance
+		notRenewed := s.newestNeedsLock() == instance
 		s.instancesMu.Unlock()
 
-		if stillActive {
+		if notRenewed {
 			s.closeExpired(instance)
 		}
 	})
 }
 
-// closeExpired closes a server channel whose active token expired without
+// closeExpired closes a server channel whose newest token expired without
 // being renewed.
 func (s *SecureChannel) closeExpired(instance *channelInstance) {
 	s.log.Warn("security token expired without renewal, closing secure channel",
@@ -194,7 +252,7 @@ func (s *SecureChannel) beginRenewalProcessing() {
 
 // endRenewalProcessing ends what beginRenewalProcessing began, once the
 // renewal has been answered or has failed. A token that expired meanwhile is
-// retired now; if it is still the active one the renewal did not replace it,
+// retired now; if it is still the newest one the renewal did not replace it,
 // and the channel is closed as it would have been at its expiry.
 func (s *SecureChannel) endRenewalProcessing() {
 	if s.kind != server {
@@ -208,14 +266,14 @@ func (s *SecureChannel) endRenewalProcessing() {
 	s.renewing = false
 	expired := s.expiryDeferred
 	s.expiryDeferred = nil
-	stillActive := false
+	notRenewed := false
 	if expired != nil {
 		s.removeInstanceNeedsLock(expired)
-		stillActive = s.activeInstance == expired
+		notRenewed = s.newestNeedsLock() == expired
 	}
 	s.instancesMu.Unlock()
 
-	if stillActive {
+	if notRenewed {
 		s.closeExpired(expired)
 	}
 }

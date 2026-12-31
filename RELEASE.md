@@ -35,6 +35,7 @@ A hardening release: no new protocol functionality. Requests with an unknown out
 
 ### Fixed
 
+- server: after a renewal of the SecurityToken the server secured its messages with the new token at once. It now goes on with the existing one until that expires or the client has used the new one (OPC 10000-4 §5.6.2.1). A client that was still processing the renewal could refuse the next message and close the connection: with github.com/awcullen/opcua as the client, many notifications and short token lifetimes, each of 36 runs lost its connection to v1.97.0, and none to this version. uasc: on a server `SecureChannel.SecurityTokenID` is the token issued last.
 - client: `SubscriptionRecoveryEvent` reported a subscription as transferred when the session was only activated again. `SessionReactivated` and `Detail` now tell the two apart; the values of `Outcome` are unchanged.
 - ua: decoding into a variable that held another value kept parts of it: the optional fields of a `DataValue`, `Variant` (value of a null Variant, dimensions of an array), `DiagnosticInfo`, `NodeID` and `ExpandedNodeID`, null arrays and ByteStrings of structures, and the rest of a Go array. `Decode`, `Buffer.ReadStruct` and the `Decode` methods now set the variable to exactly the decoded value. The same for the security headers of `uasc.MessageHeader`.
 - docs: the retry backoff has no jitter (docs/features.md claimed it).

@@ -113,6 +113,13 @@ type SecureChannel struct {
 	activeInstance *channelInstance
 	instancesMu    sync.Mutex
 
+	// successor is the token a server channel issued in a renewal and does
+	// not send with yet, nil without one, and successorUsed records that the
+	// client has sent with it (secure_channel_renew.go). Both are guarded by
+	// instancesMu.
+	successor     *channelInstance
+	successorUsed bool
+
 	// maxLifetime is the longest SecurityToken lifetime (ms) a server channel
 	// grants; captured from the configured lifetime on the first open.
 	maxLifetime uint32
@@ -974,7 +981,8 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 	}
 
 	// Decrypt the block and put data back into m.Data
-	m.Data, err = s.verifyAndDecrypt(m, b, decryptWith)
+	var securedWith *channelInstance
+	m.Data, securedWith, err = s.verifyAndDecrypt(m, b, decryptWith)
 	if err != nil {
 		// "OpenSecureChannel returns Bad_CertificateInvalid in the case of a
 		// new Server ApplicationInstanceCertificate" (Part 4 §6.7): the
@@ -1006,6 +1014,7 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 	}
 	s.receivedAny = true
 	s.lastReceivedSequenceNumber.Store(m.SequenceNumber)
+	s.tokenUsed(securedWith)
 
 	return m, nil
 }
@@ -1044,14 +1053,17 @@ func (s *SecureChannel) checkSequenceNumber(got uint32) error {
 
 // verifyAndDecrypt verifies and optionally decrypts a message. if `instance` is given, then it will only use that
 // state. Otherwise it will look up states by channel ID and try each.
-func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *channelInstance) ([]byte, error) {
+// verifyAndDecrypt opens the chunk b with instance, or with the token of the
+// channel that fits when that is nil, and returns the one it was opened with.
+func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *channelInstance) ([]byte, *channelInstance, error) {
 	if instance != nil {
-		return instance.verifyAndDecrypt(m, b)
+		verified, err := instance.verifyAndDecrypt(m, b)
+		return verified, instance, err
 	}
 
 	instances := s.getInstancesBySecureChannelID(m.SecureChannelID)
 	if len(instances) == 0 {
-		return nil, fmt.Errorf("%w: SecureChannelID=%d", errors.ErrInvalidState, m.SecureChannelID)
+		return nil, nil, fmt.Errorf("%w: SecureChannelID=%d", errors.ErrInvalidState, m.SecureChannelID)
 	}
 
 	var (
@@ -1067,7 +1079,7 @@ func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *ch
 				continue
 			}
 			if verified, err = instances[i].openMessage(m, b, len(instances) == 1); err == nil {
-				return verified, nil
+				return verified, instances[i], nil
 			}
 		}
 	}
@@ -1077,7 +1089,7 @@ func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *ch
 			continue
 		}
 		if verified, err = instances[i].openMessage(m, b, len(instances) == 1); err == nil {
-			return verified, nil
+			return verified, instances[i], nil
 		}
 		s.log.Debug("attempting older channel state", "channel_id", s.c.ID())
 	}
@@ -1085,7 +1097,7 @@ func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *ch
 	if err == nil {
 		err = ua.StatusBadSecureChannelTokenUnknown
 	}
-	return nil, err
+	return nil, nil, err
 }
 
 func (s *SecureChannel) getInstancesBySecureChannelID(id uint32) []*channelInstance {
@@ -1416,15 +1428,17 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 	instance.sc.requestID = req.RequestHeader.RequestHandle
 	instance.sc.requestIDMu.Unlock()
 
-	// Renewal: issue a new token on the same channel. The outgoing token's
-	// send lock is held across the hand-over so sequence numbers stay
-	// contiguous and nothing is secured with the old token after the renewal
-	// response; senders blocked on it re-resolve the active instance once it
-	// is released (see sendResponseWithContext).
-	if outgoing := s.activeInstanceOrNil(); outgoing != nil && outgoing != instance {
-		outgoing.Lock()
+	// Renewal: issue a new token on the same channel. The send lock of the
+	// token in use is held until the response is out, so that the sequence
+	// numbers stay contiguous. The messages after the response are secured
+	// with the token in use until the client has the new one (lockActive).
+	var outgoing *channelInstance
+	if active := s.activeInstanceOrNil(); active != nil && active != instance {
+		if outgoing, err = s.lockActive(); err != nil {
+			return err
+		}
 		defer outgoing.Unlock()
-		instance.securityTokenID = outgoing.securityTokenID + 1
+		instance.securityTokenID = s.SecurityTokenID() + 1
 		instance.sequenceNumber = outgoing.sequenceNumber
 		instance.zeroBasedSeq = outgoing.zeroBasedSeq
 		instance.seqStarted = outgoing.seqStarted
@@ -1475,7 +1489,13 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 		s.instances[instance.secureChannelID],
 		instance,
 	)
-	s.activeInstance = instance
+	if outgoing == nil {
+		s.activeInstance = instance
+	} else {
+		// The numbers go on after that of the response.
+		outgoing.sequenceNumber, outgoing.seqStarted = instance.sequenceNumber, instance.seqStarted
+		s.successor, s.successorUsed = instance, false
+	}
 	s.retireServerTokens(instance.secureChannelID)
 	s.scheduleServerTokenExpiry(instance)
 	s.instancesMu.Unlock()
@@ -1945,16 +1965,15 @@ func (s *SecureChannel) SendMsgWithContext(ctx context.Context, instance *channe
 		return fmt.Errorf("%w: %T", errors.ErrUnknownService, resp)
 	}
 
-	var err error
+	// we need to get a lock on the sequence number so we are sure to send them in the correct order.
 	if instance == nil {
-		instance, err = s.getActiveChannelInstance()
-		if err != nil {
+		var err error
+		if instance, err = s.lockActive(); err != nil {
 			return err
 		}
+	} else {
+		instance.Lock()
 	}
-
-	// we need to get a lock on the sequence number so we are sure to send them in the correct order.
-	instance.Lock()
 	defer instance.Unlock()
 
 	// encode the message. If it cannot be encoded nothing is sent, so give
@@ -2013,21 +2032,14 @@ func (s *SecureChannel) sendResponseWithContext(ctx context.Context, instance *c
 	}
 
 	// Without an explicit instance the response is secured with the active
-	// token. A renewal can replace it while we wait for the send lock, in
-	// which case the token we resolved is stale and must not be used.
-	useActive := instance == nil
-	for {
-		if useActive {
-			var err error
-			if instance, err = s.getActiveChannelInstance(); err != nil {
-				return err
-			}
+	// token.
+	if instance == nil {
+		var err error
+		if instance, err = s.lockActive(); err != nil {
+			return err
 		}
+	} else {
 		instance.Lock()
-		if !useActive || s.isActiveInstance(instance) {
-			break
-		}
-		instance.Unlock()
 	}
 	defer instance.Unlock()
 

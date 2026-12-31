@@ -169,15 +169,17 @@ func TestReceive_PartialChunksBounded(t *testing.T) {
 	})
 }
 
-// A client that renews again and again keeps the last tokens only.
+// A client that renews again and again, and sends nothing else, has the server
+// keep the token it sends with and the last ones only.
 func TestServerRenewals_TokensBounded(t *testing.T) {
 	p := newCovPair(t, covNone, covOpts{})
 	for range 20 {
 		require.NoError(t, p.client.Renew(context.Background()))
 	}
 	require.Eventually(t, func() bool { _, tok := token(p.server); return tok == 29 }, covWait, time.Millisecond)
-	require.Equal(t, []uint32{27, 28, 29}, tokenIDs(p.server))
+	require.Equal(t, []uint32{9, 28, 29}, tokenIDs(p.server))
 	p.read(t, 1)
+	require.EqualValues(t, 29, p.server.activeInstanceOrNil().securityTokenID)
 }
 
 // Closing a server channel does not wait for a client that renews and does
