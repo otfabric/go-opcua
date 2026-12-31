@@ -70,10 +70,10 @@ func newAes256Sha256RsaPssSymmetric(localNonce []byte, remoteNonce []byte) (*Enc
 	return &EncryptionAlgorithm{
 		blockSize:             AESBlockSize,
 		plainttextBlockSize:   AESBlockSize - AESMinPadding,
-		encrypt:               &AES{KeyLength: 256, IV: remoteKeys.iv, Secret: remoteKeys.encryption}, // AES256-CBC
-		decrypt:               &AES{KeyLength: 256, IV: localKeys.iv, Secret: localKeys.encryption},   // AES256-CBC
-		signature:             &HMAC{Hash: crypto.SHA256, Secret: remoteKeys.signing},                 // HMAC-SHA2-256
-		verifySignature:       &HMAC{Hash: crypto.SHA256, Secret: localKeys.signing},                  // HMAC-SHA2-256
+		encrypt:               newAES(256, remoteKeys.iv, remoteKeys.encryption), // AES256-CBC
+		decrypt:               newAES(256, localKeys.iv, localKeys.encryption),   // AES256-CBC
+		signature:             newHMAC(crypto.SHA256, remoteKeys.signing),        // HMAC-SHA2-256
+		verifySignature:       newHMAC(crypto.SHA256, localKeys.signing),         // HMAC-SHA2-256
 		signatureLength:       256 / 8,
 		remoteSignatureLength: 256 / 8,
 		encryptionURI:         "http://opcfoundation.org/UA/security/rsa-oaep-sha2-256",
