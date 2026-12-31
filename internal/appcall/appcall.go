@@ -22,8 +22,24 @@ import (
 	"time"
 )
 
+// defaultLimit is how long a call waits for the application.
+const defaultLimit = time.Second
+
+// limit is how long a call waits for the application, a time.Duration. A call
+// that a test left behind may read it while the next test sets it.
+var limit atomic.Int64
+
+func init() { limit.Store(int64(defaultLimit)) }
+
 // Limit is how long a call waits for the application.
-var Limit = time.Second
+func Limit() time.Duration { return time.Duration(limit.Load()) }
+
+// SetLimit makes calls that begin from now on wait d for the application, for
+// tests, until restore is called. Not for parallel tests.
+func SetLimit(d time.Duration) (restore func()) {
+	old := limit.Swap(int64(d))
+	return func() { limit.Store(old) }
+}
 
 // maxRunning is the number of calls of the application that may run at a
 // time, late ones included; a call beyond them fails at once.
@@ -99,7 +115,7 @@ func call[T any](running chan struct{}, f func() (T, error)) (T, error) {
 		returned = true
 		ch <- result{v, err}
 	}()
-	t := time.NewTimer(Limit)
+	t := time.NewTimer(Limit())
 	defer t.Stop()
 	select {
 	case r := <-ch:

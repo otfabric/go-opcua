@@ -18,9 +18,7 @@ type own struct{}
 func ownFunc() {}
 
 func TestCall(t *testing.T) {
-	old := Limit
-	Limit = 5 * time.Second
-	cleanup.Register(t, func() { Limit = old })
+	cleanup.Register(t, SetLimit(5*time.Second))
 	errApp := errors.New("app")
 
 	v, err := Call(func() (int, error) { return 7, nil })
@@ -33,7 +31,7 @@ func TestCall(t *testing.T) {
 	_, err = Call(func() (int, error) { runtime.Goexit(); return 0, nil })
 	require.ErrorIs(t, err, ErrExited)
 
-	Limit = 20 * time.Millisecond // only for the calls that are late
+	defer SetLimit(20 * time.Millisecond)() // only for the calls that are late
 	release := make(chan struct{})
 	n := Late()
 	_, err = Call(func() (int, error) { <-release; return 0, nil })
@@ -47,6 +45,26 @@ func TestCall(t *testing.T) {
 	require.ErrorIs(t, err, ErrBusy)
 	close(release)
 	require.Eventually(t, func() bool { return len(running) == 0 }, 5*time.Second, time.Millisecond)
+}
+
+// TestSetLimit: a call that is left behind reads the limit while a test sets
+// it, and the limit is what it was afterwards.
+func TestSetLimit(t *testing.T) {
+	require.Equal(t, defaultLimit, Limit())
+	began, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		close(began)
+		for range 100 {
+			_, _ = Call(func() (int, error) { return 0, nil })
+		}
+	}()
+	<-began
+	restore := SetLimit(time.Minute)
+	require.Equal(t, time.Minute, Limit())
+	<-done
+	restore()
+	require.Equal(t, defaultLimit, Limit())
 }
 
 func TestLibrary(t *testing.T) {
