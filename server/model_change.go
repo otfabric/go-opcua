@@ -581,7 +581,8 @@ func (n *Node) seenValueChanged() bool {
 func (s *MonitoredItemService) semanticsChanged(nid *ua.NodeID) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	for _, item := range s.Nodes[nid.String()] {
+	var buf [nodeKeySize]byte
+	for _, item := range s.Nodes[string(nodeKey(buf[:0], nid))] {
 		if item != nil && !item.isEvent && item.Req != nil && item.Req.ItemToMonitor != nil &&
 			item.Req.ItemToMonitor.AttributeID == ua.AttributeIDValue {
 			item.semanticsPending = true

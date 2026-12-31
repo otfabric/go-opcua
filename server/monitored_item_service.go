@@ -391,7 +391,8 @@ func (s *MonitoredItemService) ChangeNotification(n *ua.NodeID) {
 func (s *MonitoredItemService) beginSamples(n *ua.NodeID) []itemSample {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	items, ok := s.Nodes[n.String()]
+	var buf [nodeKeySize]byte
+	items, ok := s.Nodes[string(nodeKey(buf[:0], n))]
 	if !ok {
 		// this node isn't monitored - don't have to do anything.
 		return nil
@@ -472,6 +473,9 @@ type MonitoredItem struct {
 	// (runtime.Goexit): the item is not asked about any more and reports
 	// Bad_InternalError (itemFailed).
 	exited atomic.Bool
+	// kept is the last decision about the access to what a data item
+	// monitors, nil if none is kept (access_cache.go).
+	kept atomic.Pointer[keptAccess]
 
 	queueSize          uint32
 	discardOldest      bool

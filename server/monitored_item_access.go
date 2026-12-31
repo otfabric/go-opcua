@@ -68,7 +68,8 @@ func (s *MonitoredItemService) itemAccess(item *MonitoredItem, what string) ua.S
 // as they were when it was asked (decision_binding.go); the item is denied
 // with Bad_UserAccessDenied when one of them changed meanwhile, and is
 // Bad_NodeIdUnknown when its Node was deleted meanwhile with no other in its
-// place, the status of a sample of a Node that does not exist.
+// place, the status of a sample of a Node that does not exist. A decision that
+// the library makes alone is kept (access_cache.go).
 func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem, what string) (st ua.StatusCode, bound decisionBinding) {
 	if s.SubService == nil || item.Sub == nil || item.Req == nil {
 		return ua.StatusOK, bound // a Subscription has a service, its items have it and a request
@@ -76,6 +77,10 @@ func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem, what string)
 	srv := s.SubService.srv
 	if item.exited.Load() {
 		return ua.StatusBadInternalError, bound
+	}
+	sess, sc := item.Sub.access()
+	if k := srv.keptAccessOf(item, sess, sc); k != nil {
+		return k.st, bound
 	}
 	returned := false
 	defer func() {
@@ -86,8 +91,8 @@ func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem, what string)
 			srv.itemExited(item, "checking the access of a monitored item")
 		}
 	}()
-	sess, sc := item.Sub.access()
 	rv := item.Req.ItemToMonitor
+	keep := srv.beginKept(item, sess, sc)
 	if srv.asksApplication() && rv != nil && rv.AttributeID != ua.AttributeIDEventNotifier {
 		bound = srv.bindDecision(srv.liveSession(sess), readPermission(rv.AttributeID), rv.NodeID)
 	}
@@ -105,6 +110,10 @@ func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem, what string)
 		default:
 			st = ua.StatusBadUserAccessDenied
 		}
+	}
+	if keep != nil {
+		keep.st = st
+		item.kept.Store(keep)
 	}
 	returned = true
 	return st, bound

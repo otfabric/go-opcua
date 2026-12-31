@@ -161,7 +161,8 @@ func TestSampler_WhileSampling(t *testing.T) {
 	item := f.add(1, node, func(mi *MonitoredItem) { mi.samplingInterval = time.Hour })
 	now := time.Now()
 	f.svc.Mu.Lock()
-	f.svc.deferSample(item, now.Add(-time.Second))
+	f.svc.deferSample(item, now.Add(time.Hour)) // the timer does not fire
+	f.svc.due.move(item, now.Add(-time.Second))
 	f.svc.Mu.Unlock()
 	batch, alone := f.svc.beginDueSamples(nil, true)
 	require.True(t, alone)
@@ -216,10 +217,9 @@ func TestTakeBatch_Fails(t *testing.T) {
 			after := f.add(3, f.node("rw_float64"), nil)
 			f.svc.Mu.Lock()
 			for _, x := range []*MonitoredItem{after, item, before} { // the last one added is taken first
-				f.svc.deferSample(x, time.Now().Add(-time.Second))
+				f.svc.deferSample(x, time.Now().Add(time.Hour)) // the timer does not fire
+				f.svc.due.move(x, time.Now().Add(-time.Second))
 			}
-			f.svc.samplerAt = time.Now().Add(-time.Second) // the timer fired
-			f.svc.sampler.Stop()
 			f.svc.Mu.Unlock()
 			onGoroutine(f.svc.runSampler)
 

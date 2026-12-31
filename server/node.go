@@ -172,11 +172,15 @@ func (n *Node) getAttr(a ua.AttributeID) *ua.DataValue {
 	return n.attr[a]
 }
 
-// setAttr stores the attribute a.
+// setAttr stores the attribute a. One that decides about the access to n starts
+// a new generation of them.
 func (n *Node) setAttr(a ua.AttributeID, dv *ua.DataValue) {
 	n.attrMu.Lock()
 	defer n.attrMu.Unlock()
 	n.attr[a] = dv
+	if accessAttribute(a) {
+		n.permissionsChanged()
+	}
 }
 
 // cloneAttr returns a copy of the stored attributes.
