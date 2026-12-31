@@ -236,6 +236,7 @@ var (
 	nodeOpcuaEventClient  = peerEventClient{"node-opcua", nodeOpcuaEnv, defaultNodeOpcuaImage, runNodeOpcuaClientResult}
 	asyncuaEventClient    = peerEventClient{"asyncua", asyncuaEnv, defaultAsyncuaImage, runAsyncuaClientResult}
 	asyncOpcuaEventClient = peerEventClient{"async-opcua", asyncOpcuaEnv, defaultAsyncOpcuaImage, runAsyncOpcuaClientResult}
+	awcullenEventClient   = peerEventClient{"awcullen", awcullenEnv, defaultAwcullenImage, runAwcullenClientResult}
 )
 
 // readEvents runs client history-read-events against the fixture of g and
@@ -538,7 +539,7 @@ func requireIDs(t *testing.T, what string, got, want []string) {
 // assertGoReadsPeerEvents: forward, reverse and an empty range. The
 // reverse range ends at 09:59:00, so that it holds the first event whether
 // the server includes EndTime or not; emptyStatus is the node status of the
-// empty range (Good_NoData; Good on asyncua 2.1.0, §17.4).
+// empty range (Good_NoData; Good on asyncua 3.0.1, §17.4).
 func assertGoReadsPeerEvents(t *testing.T, endpoint string, emptyStatus ua.StatusCode) {
 	t.Helper()
 	p := dialPeerEventServer(t, endpoint)
@@ -566,7 +567,7 @@ func assertGoReadsPeerEvents(t *testing.T, endpoint string, emptyStatus ua.Statu
 // assertGoContinuesPeerEvents: ReadEventHistoryAll pages of 2; a
 // continuation point released with HistoryReleaseContinuationPoints, then
 // reused. statefulCPs: the server forgets a released point (Part 4
-// §5.11.3); asyncua 2.1.0's points are stateless (§17.4), release and reuse
+// §5.11.3); asyncua 3.0.1's points are stateless (§17.4), release and reuse
 // are Good.
 func assertGoContinuesPeerEvents(t *testing.T, endpoint string, statefulCPs bool) {
 	t.Helper()

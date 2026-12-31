@@ -394,19 +394,19 @@ The complete list, with one test case per finding, is `corpusDivergences` in
 `ua/open62541_corpus_test.go`.
 
 The interop suite also exchanges encoded values live with the adapters of
-open62541, Eclipse Milo 1.1.8 and UA-.NETStandard 2.0.2, in both directions
+open62541, Eclipse Milo 1.2.0 and UA-.NETStandard 2.0.4, in both directions
 (go-opcua encodes and the peer decodes, and the reverse; ledger rows
 `encoding.json.*` and `encoding.xml.*`, see [INTEROP.md](../INTEROP.md)):
 
 | Peer | JSON Variant | JSON DataValue | XML Variant | XML DataValue |
 |------|:---:|:---:|:---:|:---:|
-| open62541 1.5.9 | ✅ | ✅ | ✅ | — open62541 has no XML DataValue |
-| Eclipse Milo 1.1.8 | ✅ | go-opcua → Milo: — ¹ | ✅ | ✅ |
-| UA-.NETStandard 2.0.2 | ✅ | ✅ | ✅ | ✅ |
+| open62541 1.5.11 | ✅ | ✅ | ✅ | — open62541 has no XML DataValue |
+| Eclipse Milo 1.2.0 | ✅ | ✅ ¹ | ✅ | ✅ |
+| UA-.NETStandard 2.0.4 | ✅ | ✅ | ✅ | ✅ |
 
-¹ Milo decodes a JSON DataValue only in its own form, with the Variant nested
-in `"Value"`; Part 6 1.05 inlines the Variant members. go-opcua reads Milo's
-form.
+¹ Milo up to 1.1.8 reads and writes a JSON DataValue only in its own form, with
+the Variant nested in `"Value"`; Part 6 1.05 inlines the Variant members, as Milo
+does since 1.2.0. go-opcua reads both forms.
 
 The UA-.NETStandard `XmlDecoder` reads namespace-qualified elements only: do
 not use `ua.WithoutXMLNamespace` with .NET peers. async-opcua and node-opcua

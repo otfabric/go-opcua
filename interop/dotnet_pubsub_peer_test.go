@@ -2,7 +2,7 @@
 
 // SPDX-License-Identifier: MIT
 
-// PubSub (Part 14) against UA-.NETStandard 2.0.2 (Opc.Ua.PubSub): the
+// PubSub (Part 14) against UA-.NETStandard 2.0.4 (Opc.Ua.PubSub): the
 // opcua-interop dotnet adapter as publisher and subscriber (server
 // --pubsub-config), its codec pubsub-* operations and its UADP discovery
 // (client pubsub-discover); opcua-interop docs/CONTAINER_CONTRACT.md §14.13.
@@ -10,7 +10,7 @@
 //
 // The transport, codec and runtime tests are those of open62541
 // (pubsub_*_peer_test.go) run with the dotnet peer. Chunked NetworkMessages
-// and discovery, which open62541 1.5.10 does not implement, are here:
+// and discovery, which open62541 1.5.11 does not implement, are here:
 //
 //   - chunks: the dotnet publisher's WriterGroup has a MaxNetworkMessageSize
 //     far below its NetworkMessages, go-opcua reassembles the chunks
@@ -188,7 +188,7 @@ func TestPubSubRuntime_DotnetPublishes_GoTargetVariables(t *testing.T) {
 // sends UADP to a multicast group, the go-opcua runtime joins it. Host
 // networking (Linux only), see pubsub_multicast_peer_test.go.
 //
-// UA-.NETStandard 2.0.2 turns IP_MULTICAST_LOOP off by default
+// UA-.NETStandard 2.0.4 turns IP_MULTICAST_LOOP off by default
 // (UdpTransportOptions.MulticastLoopback), so its multicast does not reach a
 // subscriber on the same host; the adapter turns it on from opcua-interop
 // v0.15.0 (serverFeatures "pubsub-multicast-loopback").
@@ -592,7 +592,7 @@ func TestPubSubChunk_GoPublishes_DotnetReassembles(t *testing.T) {
 // publisher's connection and decodes the announcements it answers with.
 //
 // The connection address is the prober, opc.udp://host.docker.internal:<port>
-// with the Go socket on host port <port>: UA-.NETStandard 2.0.2 sends these
+// with the Go socket on host port <port>: UA-.NETStandard sends these
 // answers to the connection's address (UdpDatagramTransport.BindForUnicast),
 // while 2.0.1 sent them to the last peer it received from. An empty
 // ReaderGroup makes the connection receive: the container binds

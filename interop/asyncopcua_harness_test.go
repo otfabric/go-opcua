@@ -22,7 +22,7 @@
 //	async-opcua-server-to-go-lds      async-opcua server registers with a go-opcua LDS
 //	async-opcua-client-to-go-lds      async-opcua client registers a server with a go-opcua LDS
 //
-// async-opcua 0.19 trusts peer certificates by exact certificate only (no CA
+// async-opcua 0.20.1 trusts peer certificates by exact certificate only (no CA
 // chain validation in its CertificateStore), so the adapter server trusts the
 // certificates listed in <pki>/trusted/certs — the test PKI of opcua-interop
 // v0.24.0 lists the consumer certificate there for the async-opcua-server

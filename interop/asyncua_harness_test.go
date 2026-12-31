@@ -93,11 +93,11 @@ func runAsyncuaClientResult(t *testing.T, endpoint, subcmd string, args ...strin
 	return runAdapterClientResult(t, asyncuaEnv, defaultAsyncuaImage, endpoint, subcmd, args...)
 }
 
-// asyncuaDeviation skips a test whose capability asyncua 2.2.0 implements in
+// asyncuaDeviation skips a test whose capability asyncua 3.0.1 implements in
 // a way that does not conform to OPC UA (opcua-interop asyncua/README.md,
 // testdata/ledger-asyncua.json). It is a skip, not a pass: the ledger records
 // these rows as unsupported, never verified.
 func asyncuaDeviation(t *testing.T, format string, args ...any) {
 	t.Helper()
-	t.Skipf("asyncua 2.2.0 deviation: "+format, args...)
+	t.Skipf("asyncua 3.0.1 deviation: "+format, args...)
 }

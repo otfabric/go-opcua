@@ -8,8 +8,8 @@
 //
 // o6 is not an independent implementation. Its protocol core (encoding,
 // SecureChannel, Session, the services, the history database, push
-// management) is open62541, bundled at master commit c100bd57 (after
-// v1.5.10, the release the open62541 adapter runs); o6 adds a Python layer
+// management) is open62541, bundled at master commit 7a932c1d (the
+// open62541 adapter runs the release v1.5.11); o6 adds a Python layer
 // (address space and node API, access control, its event loop). A row of
 // testdata/ledger-o6-python.json is evidence that go-opcua interoperates
 // with o6's Python layer over that core, not a second independent

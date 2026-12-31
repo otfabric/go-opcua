@@ -758,7 +758,7 @@ func dialSecureUserClient(t *testing.T, endpoint, policy, mode, user, pass strin
 }
 
 // TestPubSub_MiloHasNoPubSub is the evidence behind the "unsupported" Milo
-// rows of the pubsub profile: Eclipse Milo 1.1.8 has no PubSub (Part 14)
+// rows of the pubsub profile: Eclipse Milo 1.2.0 has no PubSub (Part 14)
 // implementation (only the generated DataTypes and ObjectType stubs), and the
 // Milo adapter declares pubsub.supported=false and refuses --pubsub-config
 // and the codec pubsub-* operations (contract §14.12).

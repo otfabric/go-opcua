@@ -2,7 +2,7 @@
 
 // SPDX-License-Identifier: MIT
 
-// The endpoint check of CreateSession against UA-.NETStandard 2.0.3, both ways.
+// The endpoint check of CreateSession against UA-.NETStandard 2.0.4, both ways.
 // "The Client shall verify this list with the list from a DiscoveryEndpoint if
 // it used a DiscoveryEndpoint to fetch the EndpointDescriptions" (OPC 10000-4
 // §5.7.2.2, serverEndpoints of CreateSession): the client compares the

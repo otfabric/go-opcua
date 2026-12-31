@@ -37,7 +37,7 @@ jobs:
       # opcua-interop release the suite and interop/coverage.json are written
       # against (interopVersion in interop/harness_test.go). Keep in step
       # with the image digests below.
-      OPCUA_INTEROP_REF: v0.27.0
+      OPCUA_INTEROP_REF: v0.28.0
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,9 +74,9 @@ jobs:
 
       - name: Run interop matrix
         env:
-          # Digest-pinned opcua-interop v0.27.0 multi-arch indexes, the same as
+          # Digest-pinned opcua-interop v0.28.0 multi-arch indexes, the same as
           # the harness defaults:
-          # https://github.com/otfabric/opcua-interop/releases/tag/v0.27.0
+          # https://github.com/otfabric/opcua-interop/releases/tag/v0.28.0
           # Release run: https://github.com/otfabric/opcua-interop/actions/runs/50108189909
           # Set the *_IMAGE variables in the env to test local builds.
           OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:522daab03160949cf431548c9ae0199921dcdb5c7349dc14d5e215b9d6419340
@@ -86,6 +86,7 @@ jobs:
           NODE_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-node-opcua@sha256:a19754f099592397a7978b993a22731ce9b643747b46813cf0e37e6cecf4a109
           ASYNCUA_IMAGE: ghcr.io/otfabric/opcua-interop-asyncua@sha256:7919a6c60ac63b4ebeed0d685cfb855f67cbad568729c59aa2fdb5c60495317f
           O6_PYTHON_IMAGE: ghcr.io/otfabric/opcua-interop-o6-python@sha256:4d6156a631c1b61848da2e4dd10f4656725f03f01bd32e248970e8ba4f622fd5
+          AWCULLEN_IMAGE: ghcr.io/otfabric/opcua-interop-awcullen@sha256:0000000000000000000000000000000000000000000000000000000000000000
           DOTNET_GDS_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:463e73fb952e8e2b62014e962adfdb0a44e9ca5478b00ca71309423a87852878
           OPCUA_INTEROP_REQUIRE_CAPABILITIES: "1"
         run: |
@@ -93,7 +94,7 @@ jobs:
           # first test that starts each of them.
           for image in "${OPEN62541_IMAGE}" "${MILO_IMAGE}" "${ASYNC_OPCUA_IMAGE}" \
               "${DOTNET_IMAGE}" "${NODE_OPCUA_IMAGE}" "${ASYNCUA_IMAGE}" \
-              "${O6_PYTHON_IMAGE}" "${DOTNET_GDS_IMAGE}"; do
+              "${O6_PYTHON_IMAGE}" "${AWCULLEN_IMAGE}" "${DOTNET_GDS_IMAGE}"; do
             docker pull --quiet "${image}" &
           done
           wait
@@ -142,7 +143,7 @@ jobs:
       - name: Run the Ethernet tests as root
         working-directory: interop
         env:
-          # Same digest as the shards (opcua-interop v0.27.0).
+          # Same digest as the shards (opcua-interop v0.28.0).
           OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:522daab03160949cf431548c9ae0199921dcdb5c7349dc14d5e215b9d6419340
           OPCUA_INTEROP_REQUIRE_CAPABILITIES: "1"
           GO_OPCUA_ETH_REQUIRE: "1"

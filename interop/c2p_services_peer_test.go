@@ -506,6 +506,33 @@ func TestMiloServer_SetTriggering(t *testing.T) {
 	})
 }
 
+// requireContinuationPointReleased releases cp with BrowseNext and checks that
+// the server no longer knows it. Part 4 §5.9.3: with releaseContinuationPoints
+// TRUE the continuation points are released and the results and diagnosticInfos
+// arrays are empty. sendsResult is for the peers that answer the release with
+// one result; it has to be Good.
+func requireContinuationPointReleased(ctx context.Context, t *testing.T, c *opcua.Client, cp []byte, sendsResult bool) {
+	t.Helper()
+	rel, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: true})
+	if err != nil {
+		t.Fatalf("BrowseNext with ReleaseContinuationPoints: %v", err)
+	}
+	switch {
+	case len(rel.Results) == 0:
+	case !sendsResult:
+		t.Errorf("release: %d results, want an empty array", len(rel.Results))
+	case len(rel.Results) != 1 || rel.Results[0].StatusCode != ua.StatusOK:
+		t.Errorf("release: %+v, want no result or a single Good", rel.Results)
+	}
+	again, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{ContinuationPoints: [][]byte{cp}})
+	if err != nil {
+		t.Fatalf("BrowseNext after the release: %v", err)
+	}
+	if len(again.Results) != 1 || again.Results[0].StatusCode != ua.StatusBadContinuationPointInvalid {
+		t.Errorf("BrowseNext after the release: %+v, want BadContinuationPointInvalid", again.Results)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // subscription.client.transfer.anonymous / .other-identity
 // ---------------------------------------------------------------------------
@@ -782,7 +809,7 @@ func diagnosticsEnabled(t *testing.T, ctx context.Context, c *opcua.Client) (boo
 	}
 	on, ok := dv.Value.Value().(bool)
 	if !ok {
-		// async-opcua 0.19 has the node, with a null value
+		// The node exists, but has a null or other value.
 		return false, fmt.Sprintf("EnabledFlag has no Boolean value (%T %v)", dv.Value.Value(), dv.Value.Value())
 	}
 	return on, fmt.Sprintf("EnabledFlag = %v", on)

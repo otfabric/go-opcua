@@ -5,7 +5,7 @@
 // The asyncua adapter's `client push` (CONTAINER_CONTRACT §1 "push flags", §15)
 // and `client gds-pull` (§16.2) of opcua-interop v0.15.0 (unreleased when
 // these tests were written; built from the opcua-interop branch
-// feat/asyncua-push). opcua-asyncio 2.1.0 has neither a push nor a GDS
+// feat/asyncua-push). opcua-asyncio 3.0.1 has neither a push nor a GDS
 // client, so the adapter builds both on plain Calls:
 //
 //	asyncua-client-to-go-server   `client push` (all the v0.15.0 flags)

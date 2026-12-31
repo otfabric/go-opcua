@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 // Historical events (Part 11 §6.5.2, §6.9.4, §6.9.7; CONTAINER_CONTRACT §17)
-// with asyncua 2.1.0: the asyncua client against the go-opcua fixture
+// with asyncua 3.0.1: the asyncua client against the go-opcua fixture
 // s=History.Events, the go-opcua client against the asyncua fixture (read
 // only; its deviations in §17.4).
 // The assertions are in history_events_test.go.
@@ -82,7 +82,7 @@ func TestAsyncuaServer_HistoryReadEventsFilter(t *testing.T) {
 }
 
 // TestAsyncuaServer_HistoryUpdateEvents pins the refusal of HistoryUpdate by
-// asyncua 2.1.0: Bad_UserAccessDenied, for UpdateEventDetails and
+// asyncua 3.0.1: Bad_UserAccessDenied, for UpdateEventDetails and
 // DeleteEventDetails alike (§17.4); the ledger rows are unsupported.
 func TestAsyncuaServer_HistoryUpdateEvents(t *testing.T) {
 	t.Run("coverage/history.update.events/go-client-to-asyncua-server", func(t *testing.T) {

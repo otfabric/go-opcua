@@ -1,0 +1,3729 @@
+{
+  "interopVersion": "v0.28.0",
+  "peer": {
+    "stack": "awcullen",
+    "version": "1.5.0"
+  },
+  "entries": [
+    {
+      "capability": "session.connect",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Connect",
+      "case": "coverage/session.connect/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.connect",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/session.connect/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.namespace",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Connect",
+      "case": "coverage/session.namespace/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.namespace",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/session.namespace/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.verify-server-endpoints",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_VerifyServerEndpoints",
+      "case": "coverage/session.verify-server-endpoints/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.verify-server-endpoints",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "the opcua-interop awcullen adapter (v0.28.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the awcullen/opcua 1.5.0 client is not exercised",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.endpoints",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Discovery",
+      "case": "coverage/discovery.endpoints/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.endpoints",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Discovery",
+      "case": "coverage/discovery.endpoints/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.find-servers",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Discovery",
+      "case": "coverage/discovery.find-servers/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.find-servers",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Discovery",
+      "case": "coverage/discovery.find-servers/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.find-servers-on-network",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_DiscoveryServerUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers FindServersOnNetwork and RegisterServer with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.find-servers-on-network",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 client has no FindServersOnNetwork (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.28.0) no command for it",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.lds-registration",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_DiscoveryServerUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers FindServersOnNetwork and RegisterServer with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.lds-registration",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server does not register with a Local Discovery Server (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter refuses --lds",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.objects",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Browse",
+      "case": "coverage/browse.objects/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.objects",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Browse",
+      "case": "coverage/browse.objects/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.namespace",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Browse",
+      "case": "coverage/browse.namespace/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.namespace",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Browse",
+      "case": "coverage/browse.namespace/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.scalars-folder",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Browse",
+      "case": "coverage/browse.scalars-folder/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.scalars-folder",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Browse",
+      "case": "coverage/browse.scalars-folder/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.next",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Browse",
+      "case": "coverage/browse.next/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.next",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Browse",
+      "case": "coverage/browse.next/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.next-release",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Browse",
+      "case": "coverage/browse.next-release/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.next-release",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "browse of the opcua-interop awcullen adapter (v0.28.0) has no option to release a continuation point; the awcullen/opcua 1.5.0 client has BrowseNext with ReleaseContinuationPoints",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.result-mask",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Browse",
+      "case": "coverage/browse.result-mask/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.result-mask",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "browse of the opcua-interop awcullen adapter (v0.28.0) has no --result-mask",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.filtering",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Browse",
+      "case": "coverage/browse.filtering/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "browse.filtering",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "browse of the opcua-interop awcullen adapter (v0.28.0) has no --node-class-mask",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.scalar",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Read",
+      "case": "coverage/read.scalar/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.scalar",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/read.scalar/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.array",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Read",
+      "case": "coverage/read.array/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.array",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/read.array/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.batch",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Read",
+      "case": "coverage/read.batch/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.batch",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/read.batch/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.dynamic",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Read",
+      "case": "coverage/read.dynamic/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.dynamic",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/read.dynamic/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.timestamps",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Read",
+      "case": "coverage/read.timestamps/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.timestamps",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "read of the opcua-interop awcullen adapter (v0.28.0) has no --timestamps; it asks for both",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.index-range",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Read",
+      "case": "coverage/read.index-range/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.index-range",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/read.index-range/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.invalid-node",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Read",
+      "case": "coverage/read.invalid-node/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.invalid-node",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/read.invalid-node/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.value",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Write",
+      "case": "coverage/write.value/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.value",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Write",
+      "case": "coverage/write.value/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.batch",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Write",
+      "case": "coverage/write.batch/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.batch",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "write of the opcua-interop awcullen adapter (v0.28.0) takes one --node",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.type-mismatch",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Write",
+      "case": "coverage/write.type-mismatch/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.type-mismatch",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Write",
+      "case": "coverage/write.type-mismatch/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.encoding-mask",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_Write",
+      "nextAction": "awcullen/opcua 1.5.0 accepts a Write with a SourceTimestamp (Good) and stores the value with its own timestamp; the row needs BadWriteNotSupported (Part 4 §5.11.4; https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server_service_set.go, writeValue)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.encoding-mask",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "write of the opcua-interop awcullen adapter (v0.28.0) sends a value without a timestamp or status",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "datavalue.timestamps",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Read",
+      "case": "coverage/datavalue.timestamps/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "datavalue.timestamps",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/datavalue.timestamps/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "datavalue.uncertain",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Read",
+      "case": "coverage/datavalue.uncertain/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "datavalue.uncertain",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/datavalue.uncertain/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "access.read-only",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Write",
+      "case": "coverage/access.read-only/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "access.read-only",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Write",
+      "case": "coverage/access.read-only/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "access.write-only",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Read",
+      "case": "coverage/access.write-only/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "access.write-only",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Read",
+      "case": "coverage/access.write-only/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "method.call",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_CallMethod",
+      "case": "coverage/method.call/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "method.call",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_CallMethod",
+      "case": "coverage/method.call/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "method.validation",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_CallMethod",
+      "case": "coverage/method.validation/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "method.validation",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_CallMethod",
+      "case": "coverage/method.validation/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.data-change",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Subscribe",
+      "case": "coverage/subscription.data-change/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.data-change",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Subscribe",
+      "case": "coverage/subscription.data-change/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.queue-window",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Subscribe",
+      "case": "coverage/subscription.queue-window/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.queue-window",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Subscribe",
+      "case": "coverage/subscription.queue-window/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.timestamps",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SubscriptionServices",
+      "case": "coverage/subscription.timestamps/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.timestamps",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SubscriptionServices",
+      "case": "coverage/subscription.timestamps/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.lifecycle.revise",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.lifecycle.revise",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SubscriptionServices",
+      "case": "coverage/subscription.lifecycle.revise/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.lifecycle.delete",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.lifecycle.delete",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SubscriptionServices",
+      "case": "coverage/subscription.lifecycle.delete/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.republish",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_ClientRepublish",
+      "case": "coverage/subscription.client.republish/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.republish",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.server.republish",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.server.republish",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SubscriptionServices",
+      "case": "coverage/subscription.server.republish/awcullen-client-to-go-server",
+      "nextAction": "the refusal of Republish for a subscription the session does not have; the republish command has a session of its own, so a successful Republish is not exercised",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.transfer",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_TransferUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers TransferSubscriptions with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.transfer",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.transfer.anonymous",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_TransferUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers TransferSubscriptions with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.transfer.anonymous",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.transfer.other-identity",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_TransferUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers TransferSubscriptions with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.transfer.other-identity",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.server.transfer",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.server.transfer",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_TransferSubscriptions",
+      "case": "coverage/subscription.server.transfer/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.recovery.reconnect",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_ClientRepublish",
+      "case": "coverage/subscription.recovery.reconnect/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.recovery.reconnect",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.modify",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SubscriptionServices",
+      "case": "coverage/subscription.modify/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.modify",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.publishing-mode",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SubscriptionServices",
+      "case": "coverage/subscription.publishing-mode/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.publishing-mode",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SubscriptionServices",
+      "case": "coverage/subscription.publishing-mode/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.modify",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SubscriptionServices",
+      "case": "coverage/monitoreditem.modify/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.modify",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.set-triggering",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SubscriptionServices",
+      "case": "coverage/monitoreditem.set-triggering/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.set-triggering",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.monitoring-mode",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SubscriptionServices",
+      "case": "coverage/monitoreditem.monitoring-mode/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.monitoring-mode",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SubscriptionServices",
+      "case": "coverage/monitoreditem.monitoring-mode/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.subscription",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Events",
+      "case": "coverage/event.subscription/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.subscription",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Events",
+      "case": "coverage/event.subscription/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.filter.select-clauses",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Events",
+      "case": "coverage/event.filter.select-clauses/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.filter.select-clauses",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Events",
+      "case": "coverage/event.filter.select-clauses/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.filter.of-type",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Events",
+      "case": "coverage/event.filter.of-type/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.filter.of-type",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Events",
+      "case": "coverage/event.filter.of-type/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.filter.where-clause",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_EventDeviations",
+      "nextAction": "the awcullen/opcua 1.5.0 server evaluates the filter operators Equals and OfType only; any other one selects no event (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/event_monitored_item.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.filter.where-clause",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.filter.severity-threshold",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_EventDeviations",
+      "nextAction": "the awcullen/opcua 1.5.0 server evaluates the filter operators Equals and OfType only; any other one selects no event (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/event_monitored_item.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.filter.severity-threshold",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Events",
+      "case": "coverage/event.filter.severity-threshold/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.notification.decode",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Events",
+      "case": "coverage/event.notification.decode/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.notification.decode",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.emission.base",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.emission.base",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Events",
+      "case": "coverage/event.emission.base/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.emission.custom",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.emission.custom",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.queue-overflow",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_EventDeviations",
+      "nextAction": "the awcullen/opcua 1.5.0 server gives every event queue a size of 1024 whatever was requested, and has no EventQueueOverflowEventType event (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/event_monitored_item.go, setQueueSize)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "event.queue-overflow",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.raw",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_HistoryReadRaw",
+      "case": "coverage/history.read.raw/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.raw",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_HistoryReadRaw",
+      "case": "coverage/history.read.raw/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.continuation",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_HistoryReadRaw",
+      "case": "coverage/history.read.continuation/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.continuation",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_HistoryReadRaw",
+      "case": "coverage/history.read.continuation/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.modified",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.modified",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.at-time",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.at-time",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.processed",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.processed",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.events",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_HistoryReadEvents",
+      "case": "coverage/history.read.events/go-client-to-awcullen-server",
+      "nextAction": "awcullen/opcua serves HistoryRead; the event store, its continuation points and the WhereClause evaluation are the adapter's (adapters/awcullen/history.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.events",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_HistoryEvents",
+      "case": "coverage/history.read.events/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.events.continuation",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_HistoryReadEvents",
+      "case": "coverage/history.read.events.continuation/go-client-to-awcullen-server",
+      "nextAction": "awcullen/opcua serves HistoryRead; the event store, its continuation points and the WhereClause evaluation are the adapter's (adapters/awcullen/history.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.events.continuation",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_HistoryEvents",
+      "case": "coverage/history.read.events.continuation/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.events.filter",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_HistoryReadEvents",
+      "case": "coverage/history.read.events.filter/go-client-to-awcullen-server",
+      "nextAction": "awcullen/opcua serves HistoryRead; the event store, its continuation points and the WhereClause evaluation are the adapter's (adapters/awcullen/history.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.read.events.filter",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_HistoryEvents",
+      "case": "coverage/history.read.events.filter/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.update.data",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.update.data",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.update.events",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_HistoryUpdateEvents",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers HistoryUpdate with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.update.events",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_HistoryEvents",
+      "case": "coverage/history.update.events/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.delete",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.delete",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.delete.events",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_HistoryUpdateEvents",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers HistoryUpdate with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "history.delete.events",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_HistoryEvents",
+      "case": "coverage/history.delete.events/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.basic256sha256.sign",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SecurityPolicies",
+      "case": "coverage/security.basic256sha256.sign/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.basic256sha256.sign",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SecurityPolicies",
+      "case": "coverage/security.basic256sha256.sign/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.basic256sha256.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SecurityPolicies",
+      "case": "coverage/security.basic256sha256.sign-encrypt/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.basic256sha256.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SecurityPolicies",
+      "case": "coverage/security.basic256sha256.sign-encrypt/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.aes128.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SecurityPolicies",
+      "case": "coverage/security.aes128.sign-encrypt/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.aes128.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SecurityPolicies",
+      "case": "coverage/security.aes128.sign-encrypt/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.aes256.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SecurityPolicies",
+      "case": "coverage/security.aes256.sign-encrypt/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.aes256.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SecurityPolicies",
+      "case": "coverage/security.aes256.sign-encrypt/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.cert.untrusted",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_ApplicationCertificates",
+      "case": "coverage/security.cert.untrusted/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.cert.untrusted",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_ApplicationCertificates",
+      "case": "coverage/security.cert.untrusted/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.cert.trusted",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_ApplicationCertificates",
+      "case": "coverage/security.cert.trusted/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.cert.trusted",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_ApplicationCertificates",
+      "case": "coverage/security.cert.trusted/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.username.valid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Username",
+      "case": "coverage/security.username.valid/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.username.valid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Username",
+      "case": "coverage/security.username.valid/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.username.invalid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Username",
+      "case": "coverage/security.username.invalid/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.username.invalid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Username",
+      "case": "coverage/security.username.invalid/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.x509-user-token.valid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_X509UserToken",
+      "case": "coverage/security.x509-user-token.valid/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.x509-user-token.valid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_X509UserToken",
+      "case": "coverage/security.x509-user-token.valid/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.x509-user-token.untrusted",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_X509UserToken",
+      "case": "coverage/security.x509-user-token.untrusted/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.x509-user-token.untrusted",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_X509UserToken",
+      "case": "coverage/security.x509-user-token.untrusted/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.issued-token",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.issued-token",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.cert.chains",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.cert.chains",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.cert.crl",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.cert.crl",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.channel.renewal",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SecureChannel",
+      "case": "coverage/security.channel.renewal/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.channel.renewal",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_SecureChannelRenewal",
+      "case": "coverage/security.channel.renewal/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "query.first",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers QueryFirst and QueryNext with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "query.first",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 client has no QueryFirst or QueryNext (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.28.0) no command for it",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "query.next",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers QueryFirst and QueryNext with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "query.next",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 client has no QueryFirst or QueryNext (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.28.0) no command for it",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.add-nodes",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_NodeManagementUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers AddNodes, DeleteNodes, AddReferences and DeleteReferences with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.add-nodes",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_View",
+      "case": "coverage/nodemgmt.add-nodes/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.delete-nodes",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_NodeManagementUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers AddNodes, DeleteNodes, AddReferences and DeleteReferences with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.delete-nodes",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_View",
+      "case": "coverage/nodemgmt.delete-nodes/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.add-references",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_NodeManagementUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers AddNodes, DeleteNodes, AddReferences and DeleteReferences with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.add-references",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.delete-references",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_NodeManagementUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers AddNodes, DeleteNodes, AddReferences and DeleteReferences with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.delete-references",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "translate.browse-path",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_View",
+      "case": "coverage/translate.browse-path/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "translate.browse-path",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_View",
+      "case": "coverage/translate.browse-path/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "view.register-nodes",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_View",
+      "case": "coverage/view.register-nodes/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "view.register-nodes",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_View",
+      "case": "coverage/view.register-nodes/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "custom.types.registered",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "custom.types.registered",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "custom.types.dynamic",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "custom.types.dynamic",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.condition-refresh",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.condition-refresh",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms",
+      "case": "coverage/alarms.condition-refresh/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.acknowledgeable",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.acknowledgeable",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms",
+      "case": "coverage/alarms.acknowledgeable/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.alarm-state-methods",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.alarm-state-methods",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms105",
+      "case": "coverage/alarms.alarm-state-methods/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.dialog",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.dialog",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms105",
+      "case": "coverage/alarms.dialog/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.branches",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.branches",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms105",
+      "case": "coverage/alarms.branches/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.alarm-groups",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.alarm-groups",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms105",
+      "case": "coverage/alarms.alarm-groups/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.audit-events",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.audit-events",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms105",
+      "case": "coverage/alarms.audit-events/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.alarm-timing",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.alarm-timing",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms105Timing",
+      "case": "coverage/alarms.alarm-timing/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.audible-sound",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.audible-sound",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms105Timing",
+      "case": "coverage/alarms.audible-sound/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.first-in-group",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.first-in-group",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms105Timing",
+      "case": "coverage/alarms.first-in-group/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.alarm-metrics",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server has no alarm or condition state behind its event service (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server), and the adapter does not declare the server feature alarms",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "alarms.alarm-metrics",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Alarms105Timing",
+      "case": "coverage/alarms.alarm-metrics/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodeset2.import",
+      "direction": "go-client-to-awcullen-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodeset2.import",
+      "direction": "awcullen-client-to-go-server",
+      "status": "deferred",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.deadband",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_DataChangeFilter",
+      "case": "coverage/monitoreditem.deadband/go-client-to-awcullen-server",
+      "nextAction": "with the trigger StatusValue; with StatusValueTimestamp the awcullen/opcua 1.5.0 server reports every change of the SourceTimestamp, whatever the deadband (peerDeadbandSVTDeviation)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.deadband",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_DataChangeFilter",
+      "case": "coverage/monitoreditem.deadband/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.percent-deadband",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_PercentDeadbandNotApplied",
+      "nextAction": "the awcullen/opcua 1.5.0 server accepts a percent deadband without checking the EURange and reports every change (OPC 10000-8 §7.2; https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/datachange_monitored_item.go, isDataChange); the adapter does not declare percent-deadband",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.percent-deadband",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_DataChangeFilter",
+      "case": "coverage/monitoreditem.percent-deadband/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.trigger",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_DataChangeFilter",
+      "case": "coverage/monitoreditem.trigger/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.trigger",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_DataChangeFilter",
+      "case": "coverage/monitoreditem.trigger/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.sampling-interval",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_DataChangeFilter",
+      "case": "coverage/monitoreditem.sampling-interval/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "monitoreditem.sampling-interval",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_DataChangeFilter",
+      "case": "coverage/monitoreditem.sampling-interval/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.sign",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.sign",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.subscription",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.subscription",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.username.valid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.username.valid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.username.invalid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.username.invalid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.renewal",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256.renewal",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.sign",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.sign",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.subscription",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.subscription",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.username.valid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.username.valid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.username.invalid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.username.invalid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.renewal",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp384.renewal",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.write",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.write",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.subscription",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.subscription",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.username.valid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.username.valid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.username.invalid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.username.invalid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.renewal",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-aesgcm.renewal",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.write",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.write",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.subscription",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.subscription",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.username.valid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.username.valid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.username.invalid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.username.invalid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.renewal",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-nistp256-chachapoly.renewal",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.write",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.write",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.subscription",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.subscription",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.username.valid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.username.valid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.username.invalid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.username.invalid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.renewal",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve25519.renewal",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.write",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.write",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.subscription",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.subscription",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.username.valid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.username.valid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.username.invalid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.username.invalid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.renewal",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp256r1.renewal",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.write",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.write",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.subscription",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.subscription",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.username.valid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.username.valid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.username.invalid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.username.invalid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.renewal",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-brainpoolp384r1.renewal",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.sign-encrypt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.sign-encrypt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.write",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.write",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.subscription",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.subscription",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.username.valid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.username.valid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.username.invalid",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.username.invalid",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.renewal",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.ecc-curve448.renewal",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 implements the RSA SecurityPolicies only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua/security_policy.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.reverse-connect",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_ReverseConnect",
+      "case": "coverage/transport.reverse-connect/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.reverse-connect",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_ReverseConnect",
+      "case": "coverage/transport.reverse-connect/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.reverse-connect.subscription",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_ReverseConnect",
+      "case": "coverage/transport.reverse-connect.subscription/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.reverse-connect.subscription",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_ReverseConnect",
+      "case": "coverage/transport.reverse-connect.subscription/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.reverse-connect.secure",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_ReverseConnect_Secure",
+      "case": "coverage/transport.reverse-connect.secure/go-client-to-awcullen-server/Basic256Sha256",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.reverse-connect.secure",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_ReverseConnect_Secure",
+      "case": "coverage/transport.reverse-connect.secure/awcullen-client-to-go-server/Basic256Sha256",
+      "nextAction": "without --trust-list: the awcullen/opcua client does not return the endpoints it reads on a reverse connection, so the adapter cannot check the server certificate and refuses the combination (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.chunking.secure",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_SecureChannel",
+      "case": "coverage/transport.chunking.secure/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.chunking.secure",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.wss",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the opc.tcp transport only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client.go, https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go); the adapter refuses --https-port and --wss-port",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.wss",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the opc.tcp transport only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client.go, https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go); the adapter refuses opc.https and opc.wss URLs",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.https",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the opc.tcp transport only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client.go, https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go); the adapter refuses --https-port and --wss-port",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.https",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the opc.tcp transport only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client.go, https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go); the adapter refuses opc.https and opc.wss URLs",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.wss-uajson",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the opc.tcp transport only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client.go, https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go); the adapter refuses --https-port and --wss-port",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.wss-uajson",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the opc.tcp transport only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client.go, https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go); the adapter refuses opc.https and opc.wss URLs",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.https-uajson",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the opc.tcp transport only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client.go, https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go); the adapter refuses --https-port and --wss-port",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "transport.https-uajson",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the opc.tcp transport only (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client.go, https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go); the adapter refuses opc.https and opc.wss URLs",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.json.variant",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.json.variant",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.json.datavalue",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.json.datavalue",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.json-verbose.variant",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.json-verbose.variant",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.json-verbose.datavalue",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.json-verbose.datavalue",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.xml.variant",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.xml.variant",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.xml.datavalue",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "encoding.xml.datavalue",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has the UA Binary encoding only (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/ua), so the adapter has no codec command",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.register-server",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.register-server",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 client has no RegisterServer (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.28.0) no command for it",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.register-server2.mdns",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_DiscoveryServerUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers RegisterServer and RegisterServer2 and no mDNS with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.register-server2.mdns",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 client has no RegisterServer2 (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.28.0) no command for it",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.multicast",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no mDNS (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.multicast",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no mDNS (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.codec",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.codec",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.delta-frame",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.delta-frame",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.keep-alive-message",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.keep-alive-message",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.security-header",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.security-header",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.json.codec",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.json.codec",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.field.variant",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.field.variant",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.field.datavalue",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.field.datavalue",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.field.rawdata",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.field.rawdata",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.udp",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.udp",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.udp-multicast",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.udp-multicast",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.chunk",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.chunk",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.discovery",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.discovery",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.eth",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.eth",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.mqtt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.mqtt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.json.mqtt",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.json.mqtt",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.mqtt5",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.mqtt5",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.mqtt5.gzip",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.mqtt5.gzip",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.actions",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.actions",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.amqp",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.amqp",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.security.sign",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.security.sign",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.security.aes128-ctr",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.security.aes128-ctr",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.security.aes256-ctr",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.security.aes256-ctr",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.security.reject",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.security.reject",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.sks.get-security-keys",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.sks.get-security-keys",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.sks.pull",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.sks.pull",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.sks.push",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.sks.push",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.sks.security-groups",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.sks.security-groups",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.runtime",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.runtime",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.runtime.target-variables",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.runtime.target-variables",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.runtime.sks-pull",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.runtime.sks-pull",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.keepalive",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.keepalive",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.receive-timeout",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.receive-timeout",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.infomodel.methods",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.infomodel.methods",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.infomodel.browse",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.infomodel.browse",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "diagnostics.server-summary",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_Diagnostics",
+      "nextAction": "a Read of the ServerDiagnosticsSummary structure returns no value from the awcullen/opcua 1.5.0 server; the counters below it can be read one by one (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "diagnostics.server-summary",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/diagnostics.server-summary/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "diagnostics.return-diagnostics",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_Diagnostics",
+      "nextAction": "the awcullen/opcua 1.5.0 server returns no DiagnosticInfos for a failed operation; the case skips",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "diagnostics.return-diagnostics",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.trust-list",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.trust-list",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no push-management client (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client), so the adapter has no push command; the rows that need only Call are verified by TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.certificate-update",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.certificate-update",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no push-management client (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client), so the adapter has no push command; the rows that need only Call are verified by TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.rejected-list",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.rejected-list",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "case": "coverage/certmgmt.push.rejected-list/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.access",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.access",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "case": "coverage/certmgmt.push.access/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.get-certificates",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.get-certificates",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "case": "coverage/certmgmt.push.get-certificates/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.create-self-signed",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.create-self-signed",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no push-management client (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client), so the adapter has no push command; the rows that need only Call are verified by TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.delete-certificate",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.delete-certificate",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no push-management client (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client), so the adapter has no push command; the rows that need only Call are verified by TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.reset-to-defaults",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.reset-to-defaults",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "case": "coverage/certmgmt.push.reset-to-defaults/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.https-group",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.https-group",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no push-management client (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client), so the adapter has no push command; the rows that need only Call are verified by TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.usertoken-group",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.usertoken-group",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no push-management client (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client), so the adapter has no push command; the rows that need only Call are verified by TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.pfx",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.pfx",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no push-management client (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client), so the adapter has no push command; the rows that need only Call are verified by TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.transaction-diagnostics",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.transaction-diagnostics",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no push-management client (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client), so the adapter has no push command; the rows that need only Call are verified by TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.alarms",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server implements no ServerConfiguration Methods (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "certmgmt.push.alarms",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestCertMgmtPush_AwcullenClientCall_GoServer",
+      "case": "coverage/certmgmt.push.alarms/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.directory",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.directory",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.certificate-request",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.certificate-request",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.trust-list",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.trust-list",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.revocation",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.revocation",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.finish-request-client-certificate",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "gds.pull.revoke-replaced",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no Global Discovery Server and no client of one (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.server-capabilities",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.server-capabilities",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/info.server-capabilities/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.parallel",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.parallel",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/session.parallel/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.semantics-changed",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.semantics-changed",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/subscription.semantics-changed/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.full-array-only",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "write.full-array-only",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/write.full-array-only/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.server.publish-queue",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.server.publish-queue",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "subscribe of the opcua-interop awcullen adapter (v0.28.0) keeps one Publish request outstanding, so the server queues no second one",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.role-permissions",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.role-permissions",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/security.role-permissions/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.default-certificate",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.default-certificate",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_DefaultCertificate",
+      "case": "coverage/security.default-certificate/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.get-endpoints",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Discovery",
+      "case": "coverage/discovery.get-endpoints/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.get-endpoints",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.find-servers-uri",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Discovery",
+      "case": "coverage/discovery.find-servers-uri/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.find-servers-uri",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.watch-servers",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_DiscoveryServerUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers RegisterServer with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go), so no server can appear in its FindServers response",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "discovery.watch-servers",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.client.keep-alive",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unverified",
+      "reason": "test-missing",
+      "nextAction": "the awcullen/opcua 1.5.0 server revises a session timeout to at least two minutes (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go), so the test has to idle for three; assertSessionKeepAlive takes at most 20 s",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "session.client.keep-alive",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.structure",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Values",
+      "case": "coverage/read.structure/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "read.structure",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.structure",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Values",
+      "case": "coverage/subscription.client.structure/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.structure",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.index-range",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Values",
+      "case": "coverage/subscription.client.index-range/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.index-range",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.multiple",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Values",
+      "case": "coverage/subscription.client.multiple/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.multiple",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.get-monitored-items",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Values",
+      "case": "coverage/subscription.client.get-monitored-items/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.get-monitored-items",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.resend-data",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_Values",
+      "case": "coverage/subscription.client.resend-data/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "subscription.client.resend-data",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.nodeid-types",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "test": "TestAwcullenServer_NodeManagementUnsupported",
+      "nextAction": "the awcullen/opcua 1.5.0 server answers AddNodes, DeleteNodes, AddReferences and DeleteReferences with BadServiceUnsupported: its request dispatch has no such service (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/server/server.go)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "nodemgmt.nodeid-types",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.views-folder",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.views-folder",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/info.views-folder/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.locations",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.locations",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/info.locations/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.namespace-metadata",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.namespace-metadata",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/info.namespace-metadata/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.custom-types",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.custom-types",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/info.custom-types/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.engineering-units",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.engineering-units",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/info.engineering-units/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.estimated-return-time",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "info.estimated-return-time",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/info.estimated-return-time/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "diagnostics.sampling-intervals",
+      "direction": "go-client-to-awcullen-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "diagnostics.sampling-intervals",
+      "direction": "awcullen-client-to-go-server",
+      "status": "verified",
+      "test": "TestGoServer_AwcullenClient_Units",
+      "case": "coverage/diagnostics.sampling-intervals/awcullen-client-to-go-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.client.default-certificate",
+      "direction": "go-client-to-awcullen-server",
+      "status": "verified",
+      "test": "TestAwcullenServer_ClientDefaultCertificate",
+      "case": "coverage/security.client.default-certificate/go-client-to-awcullen-server",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "security.client.default-certificate",
+      "direction": "awcullen-client-to-go-server",
+      "status": "not-applicable",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.periodic-fixed",
+      "direction": "go-client-to-awcullen-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    },
+    {
+      "capability": "pubsub.uadp.periodic-fixed",
+      "direction": "awcullen-client-to-go-server",
+      "status": "unsupported",
+      "nextAction": "awcullen/opcua 1.5.0 has no PubSub (https://github.com/awcullen/opcua/tree/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29)",
+      "fixture": "baseline"
+    }
+  ]
+}

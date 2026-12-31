@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 // X.509 user identity tokens (X509IdentityToken, OPC 10000-4 §7.40.5) against
-// UA-.NETStandard 2.0.3, both ways (opcua-interop v0.26.0, serverFeatures and
+// UA-.NETStandard 2.0.4, both ways (opcua-interop v0.26.0, serverFeatures and
 // clientFeatures x509-user-token). The user certificate is the consumer
 // identity of the test PKI, which the test CA issued; the untrusted identity
 // is self-signed and trusted by no one. The client proves that it holds the
@@ -25,7 +25,7 @@
 // A user certificate the server does not trust is refused by ActivateSession
 // with Bad_IdentityTokenRejected, "The user identity token is valid but the
 // Server has rejected it" (Part 4 §5.7.3.3, Service results of ActivateSession):
-// UA-.NETStandard 2.0.3 X509Authenticator answers it for every validation
+// UA-.NETStandard 2.0.4 X509Authenticator answers it for every validation
 // error but Bad_CertificateUseNotAllowed (Bad_IdentityTokenInvalid), go-opcua
 // for every refusal of the user certificate by its trust list
 // (SessionService.validateX509UserToken).
