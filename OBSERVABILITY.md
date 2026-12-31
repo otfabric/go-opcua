@@ -234,7 +234,9 @@ the check that decided it (`DecisionDiagnostics`, `DecisionRolePermissions`,
 `DecisionMandated`, `DecisionAccessController`, `DecisionGuard`) and, with
 `SecurityObserverOptions.Decisions`, each operation of Read, Write,
 HistoryRead, HistoryUpdate, Browse and Call that every check allowed
-(`DecisionAllowed`). `SecurityObserverOptions.Responses` adds
+(`DecisionAllowed`). What the address space refuses after the decision points
+(`UserAccessLevel`, `UserWriteMask`, a node that does not exist) is
+`DecisionMandated` too, and never `DecisionAllowed`. `SecurityObserverOptions.Responses` adds
 `SecurityResponsePrepared` (the stage of `ServerMetrics.OnResponse`) and
 `SecurityResponseSent` (the response was written to the connection, or handed to
 the HTTP request of opc.https) for every request.
@@ -333,6 +335,7 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `security_event_lost` | An audit event did not reach the event history, or a monitored item's full event queue discarded it; counted apart from the other events |
 | `event_history_abandoned` | A call of the `EventHistoryProvider` did not return within 5 s; the server stopped waiting for it |
 | `rejection_not_reported` | An `OnRejected` report was not made: its lane was full |
+| `session_event_not_reported` | A call of the `SessionObserver` was not made: 64 of them already waited for one that did not return |
 | `session_source_refused` | CreateSession failed with Bad_TooManySessions: its source had `WithMaxSessionsPerSource` sessions and none could make room |
 | `connection_source_refused` | A connection was refused: its source had `WithMaxConnectionsPerSource` connections and none could make room (`Bad_TcpServerTooBusy` on opc.tcp and opc.wss) |
 

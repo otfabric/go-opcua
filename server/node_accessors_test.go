@@ -3,6 +3,8 @@
 package server
 
 import (
+	"math/rand"
+	"slices"
 	"testing"
 
 	"github.com/otfabric/go-opcua/id"
@@ -225,4 +227,31 @@ func TestNode_RemoveRef(t *testing.T) {
 	require.False(t, hasReference(n, target, id.HasComponent, true))
 	require.True(t, hasReference(n, ua.NewNumericNodeID(1, 10), id.HasComponent, true), "other references are kept")
 	require.False(t, n.RemoveRef(exp, hasComponent, true), "already removed")
+}
+
+// The references are removed wherever they are, those of one thing together or
+// not, and the others keep their order.
+func TestNode_RemoveRefAnyOrder(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	hasComponent := ua.NewNumericNodeID(0, id.HasComponent)
+	n := NewNode(ua.NewNumericNodeID(1, 1), nil, nil, nil)
+	var want []uint32
+	for i := range uint32(300) {
+		n.AddRef(NewNode(ua.NewNumericNodeID(1, 1000+i), nil, nil, nil), id.HasComponent, true)
+		want = append(want, 1000+i)
+	}
+	for len(want) > 0 {
+		at, run := rng.Intn(len(want)), 1+rng.Intn(20)
+		for ; run > 0 && at < len(want); run-- {
+			target := ua.NewExpandedNodeID(ua.NewNumericNodeID(1, want[at]), "", 0)
+			require.True(t, n.RemoveRef(target, hasComponent, true))
+			require.False(t, n.RemoveRef(target, hasComponent, true))
+			want = slices.Delete(want, at, at+1)
+		}
+		got := []uint32{}
+		for _, r := range n.refsSnapshot() {
+			got = append(got, r.NodeID.NodeID.IntID())
+		}
+		require.Equal(t, want, got)
+	}
 }

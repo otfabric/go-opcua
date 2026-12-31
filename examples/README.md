@@ -58,11 +58,12 @@ their own, and the programs they name replace them.
 | Methods | [`method`](method/method.go); `ExampleClient_CallMethod` |
 | Subscriptions, deadband, triggering | [`subscribe`](subscribe/subscribe.go), [`monitor`](monitor/monitor.go), [`trigger`](trigger/trigger.go); `ExampleClient_NewSubscription`, `ExampleSubscriptionBuilder_DeliveryQueue`, `ExampleClient_WatchValues`, `monitor.ExampleNodeMonitor_ChanSubscribe` |
 | Events, alarms, acknowledgement | [`subscribe -event`](subscribe/subscribe.go); `ExampleSubscriptionBuilder_MonitorEvents`, `ExampleClient_Acknowledge` |
-| History: raw, processed, annotations, events | [`history-read`](history-read/history-read.go), [`history-read-simple`](history-read-simple/history-read-simple.go); `ExampleClient_ReadHistoryAll`, `ExampleClient_HistoryReadProcessed`, `ExampleClient_UpdateAnnotations` |
+| History: raw, processed, annotations, events | [`history-read`](history-read/history-read.go), [`history-read-simple`](history-read-simple/history-read-simple.go); `ExampleClient_ReadHistoryAll`, `ExampleClient_HistoryReadProcessed`, `ExampleClient_UpdateAnnotations`, `ExampleClient_ReadEventHistory` |
 | Structures: registered types, types read from the server | [`udt`](udt/udt.go); `ExampleDynamicTypeDecoding` |
 | Server status, namespaces, time | [`serverstatus`](serverstatus/serverstatus.go), [`datetime`](datetime/datetime.go) |
 | Files | `filetransfer.Example` |
 | Nodes: AddNodes, DeleteNodes | `ExampleClient_AddNodes` |
+| Query: the values of all nodes of a type | `ExampleClient_QueryFirst` |
 | NodeIds, Variants, StatusCodes, the JSON and XML encodings | `ua.ExampleParseNodeID`, `ua.ExampleNewVariant`, `ua.ExampleStatusCode`, `ua.ExampleEncodeJSON`, `ua.ExampleEncodeXML` |
 
 ## Server
@@ -75,6 +76,8 @@ their own, and the programs they name replace them.
 | Methods | [`server/method_server`](server/method_server/server.go) |
 | Roles and permissions | `server.ExampleWithRoleMapper`, `server.ExampleNode_SetAttribute_rolePermissions`, `server.ExampleServer_SetNamespaceDefaults`, `rolemgmt.Example` |
 | Sessions: who connects | `server.ExampleWithSessionObserver` |
+| Security events: what was refused | `server.ExampleWithSecurityObserver` |
+| Files | `filetransfer.Example` |
 | Certificates from a GDS (pull), certificates given by a manager (push) | [`gds-pull`](gds-pull/main.go); `gds.Example_push` |
 
 ## PubSub

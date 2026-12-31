@@ -154,11 +154,15 @@ func (e *connEnv) closeAll(t *testing.T, c *opcua.Client) {
 			eps = append(eps, n)
 		}
 	}
-	ctx, cancel := chaoskit.OpCtx()
-	defer cancel()
-	sc, res, err := uafx.CloseConnections(ctx, c, e.id(fxtest.ConnCtl), eps, true)
-	require.NoError(t, err)
-	require.Equal(t, ua.StatusOK, sc, "%v", res)
+	// A long run leaves hundreds, more than one call closes in the time OpCtx
+	// gives an operation.
+	for part := range slices.Chunk(eps, 10) {
+		ctx, cancel := chaoskit.OpCtx()
+		sc, res, err := uafx.CloseConnections(ctx, c, e.id(fxtest.ConnCtl), part, true)
+		cancel()
+		require.NoError(t, err)
+		require.Equal(t, ua.StatusOK, sc, "%v", res)
+	}
 }
 
 // TestConnectionsParallel runs EstablishConnections and CloseConnections

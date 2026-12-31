@@ -66,6 +66,7 @@ func (s *AttributeService) Read(ctx context.Context, sc *uasc.SecureChannel, r u
 			pre = func() ua.StatusCode { return s.srv.readMandated(sc, n) }
 		}
 		s.srv.outsideAccess(ctx, func(ctx context.Context) {
+			ctx = s.srv.withServiceCheck(ctx, func() ua.StatusCode { return s.srv.readStatus(sc, n) })
 			allowed = s.srv.checkReadAttributeAfter(ctx, sess, n.NodeID, n.AttributeID, pre)
 		})
 		if allowed == ua.StatusOK {
@@ -647,6 +648,7 @@ func (s *AttributeService) Write(ctx context.Context, sc *uasc.SecureChannel, r 
 		// the request; bound tells below whether the decision still holds.
 		done := noDone
 		s.srv.outsideAccess(ctx, func(ctx context.Context) {
+			ctx = s.srv.withServiceCheck(ctx, func() ua.StatusCode { return s.srv.writeStatus(sc, n) })
 			st, done = s.srv.checkWriteAttributeAfter(ctx, sess, n.NodeID, n.AttributeID, pre)
 		})
 		dones = append(dones, done)

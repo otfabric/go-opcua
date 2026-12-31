@@ -118,3 +118,41 @@ func ExampleClient_UpdateAnnotations() {
 	fmt.Println(annotations[0].Annotation.Message)
 	// Output: burner replaced
 }
+
+// The events of an Object that the server keeps, and a client reads later (OPC
+// 10000-11 §5.4).
+func ExampleClient_ReadEventHistory() {
+	plant := examplekit.New()
+	h := server.NewHistorian() // in memory; server.EventHistoryProvider is the interface of another store
+	h.EnableEvents(plant.ID("Boiler"), 1000)
+	plant.Server.SetHistorian(h)
+	if err := plant.Server.EnableEventHistory(plant.ID("Boiler"), server.EventHistoryOptions{}); err != nil {
+		log.Fatal(err)
+	}
+	plant.Start()
+	defer plant.Close()
+	c, ctx := plant.Connect(), context.Background()
+
+	for i, text := range []string{"burner on", "burner off"} {
+		plant.Server.ReportEvent(&server.BaseEvent{
+			SourceNode: plant.ID("Boiler"), SourceName: "Boiler", Severity: 300,
+			Time: historyStart.Add(time.Duration(i) * time.Minute), Message: ua.NewLocalizedText(text),
+		})
+	}
+
+	// The server stores an event after ReportEvent has returned.
+	filter := ua.NewEventFilter().Select("Time", "Message").Build()
+	var events []*ua.HistoryEventFieldList
+	for len(events) < 2 {
+		var err error
+		if events, err = c.ReadEventHistory(ctx, plant.ID("Boiler"), historyStart, historyStart.Add(time.Hour), filter, 0); err != nil {
+			log.Fatal(err)
+		}
+	}
+	for _, e := range events {
+		fmt.Println(e.EventFields[0].Value().(time.Time).Format(time.TimeOnly), e.EventFields[1].Value().(*ua.LocalizedText).Text)
+	}
+	// Output:
+	// 12:00:00 burner on
+	// 12:01:00 burner off
+}

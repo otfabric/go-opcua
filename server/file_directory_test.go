@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -693,7 +694,8 @@ func TestOSDirectory(t *testing.T) {
 	_, err = os.Stat(filepath.Join(dir, "etc3"))
 	require.ErrorIs(t, err, fs.ErrNotExist)
 
-	// What cannot be read is not copied (as root everything can be).
+	// What cannot be read is not copied (as root everything can be, and
+	// Windows has no mode that forbids it).
 	require.NoError(t, d.Mkdir("locked"))
 	require.NoError(t, d.CreateFile("locked/f"))
 	require.NoError(t, os.Chmod(filepath.Join(dir, "locked", "f"), 0))
@@ -702,7 +704,7 @@ func TestOSDirectory(t *testing.T) {
 	require.NoError(t, os.Chmod(filepath.Join(dir, "locked"), 0o300))
 	errDir := d.Copy("locked", "locked3")
 	require.NoError(t, os.Chmod(filepath.Join(dir, "locked"), 0o700))
-	if os.Geteuid() == 0 {
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
 		require.NoError(t, errFile)
 		require.NoError(t, errDir)
 	} else {

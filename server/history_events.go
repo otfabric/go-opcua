@@ -488,7 +488,7 @@ func (s *Server) eventHistoryNodeBound(ctx context.Context, sc *uasc.SecureChann
 	if s.asksApplication() {
 		pre = func() ua.StatusCode { return s.checkAccessRestrictions(sc, n) }
 	}
-	if st := s.checkHistory(ctx, sess, nodeID, required, over, pre); st != ua.StatusOK {
+	if st := s.checkHistory(s.withServiceCheck(ctx, func() ua.StatusCode { return s.checkAccessRestrictions(sc, n) }), sess, nodeID, required, over, pre); st != ua.StatusOK {
 		return nil, st
 	}
 	if st := s.stillAsked(ctx, sess); st != ua.StatusOK {

@@ -1528,9 +1528,10 @@ const (
 	// DecisionRolePermissions: the RolePermissions of the node or its
 	// namespace (Part 3 §4.9, §8.55).
 	DecisionRolePermissions DecisionCheck = "role_permissions"
-	// DecisionMandated: what the specification makes the result for every
-	// user: the node does not exist, its AccessRestrictions, its AccessLevel,
-	// WriteMask or Executable.
+	// DecisionMandated: what the address space itself refuses: the node does
+	// not exist, its AccessRestrictions, its AccessLevel, WriteMask or
+	// Executable, for every user, and its UserAccessLevel or UserWriteMask,
+	// for this one.
 	DecisionMandated DecisionCheck = "mandated"
 	// DecisionAccessController: the AccessController or one of its optional
 	// interfaces.
@@ -3590,6 +3591,9 @@ NamespaceDefaults are the default permissions of the nodes of a namespace that h
 type Node struct {
 	// valueMu is reserved from the read of the Value to its write by a write
 	// of a part of it, and by every other write of it (writeNodeValue).
+
+	// removedAt is where the last reference was removed from refs: a hint for
+	// removeRefEnd, which may be past the end.
 
 	// remoteRefs are the References to Nodes of other servers that
 	// AddReferences added (addRemoteRef).

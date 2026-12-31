@@ -273,3 +273,28 @@ func ExampleWithLocalDiscoveryServer() {
 	// urn:example:plant:server
 	// urn:example:machine
 }
+
+// What was refused, and why: a security observer is told about channels,
+// sessions and the operations that the server did not allow. Its events have no
+// values and no credentials.
+func ExampleWithSecurityObserver() {
+	refused := make(chan server.SecurityEvent, 16)
+	plant := examplekit.New(server.WithSecurityObserver(server.SecurityObserverFunc(func(e server.SecurityEvent) {
+		if e.Kind == server.SecurityDecision {
+			refused <- e
+		}
+	}), server.SecurityObserverOptions{})) // Decisions: true reports the allowed operations too
+	n := plant.Variable("SerialNumber", "A-1")
+	if err := n.SetAttribute(ua.AttributeIDAccessLevel, server.DataValueFromValue(byte(ua.AccessLevelTypeCurrentRead))); err != nil {
+		log.Fatal(err)
+	}
+	plant.Start()
+	defer plant.Close()
+
+	if _, err := plant.Connect().WriteNodeValue(context.Background(), plant.ID("SerialNumber"), "B-2"); err != nil {
+		log.Fatal(err)
+	}
+	e := <-refused
+	fmt.Println(e.Service, e.NodeID, e.Check, errors.Is(e.Status, ua.StatusBadNotWritable))
+	// Output: Write ns=1;s=SerialNumber mandated true
+}

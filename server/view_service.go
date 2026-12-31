@@ -253,6 +253,7 @@ func (s *Server) boundBrowseAccess(ctx context.Context, sc *uasc.SecureChannel, 
 // request: the callers bind the decision (bindDecision) and check that it
 // still holds afterwards. No caller holds another lock of the server.
 func (s *Server) browseAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) (st ua.StatusCode) {
+	ctx = s.withServiceCheck(ctx, func() ua.StatusCode { return s.browseStatus(sc, node) })
 	if s.asksApplication() || s.ofApplication(node) {
 		s.outsideAccess(ctx, func(ctx context.Context) {
 			st = s.checkBrowse(ctx, sess, node, func() ua.StatusCode { return s.browseRestricted(sc, node) })

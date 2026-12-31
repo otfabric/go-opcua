@@ -161,10 +161,12 @@ func writeFile(path string, v any) error {
 }
 
 // syncDir makes a rename in dir durable. Windows refuses to flush a directory:
-// there a rename survives a crash of the process, not necessarily a power loss.
+// there a rename survives a crash of the process, not necessarily a power loss,
+// and only a directory that is gone is an error.
 func syncDir(dir string) error {
 	if runtime.GOOS == "windows" {
-		return nil
+		_, err := os.Stat(dir)
+		return err
 	}
 	d, err := os.Open(dir)
 	if err != nil {

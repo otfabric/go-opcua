@@ -95,7 +95,10 @@ func newAnonymousRecoveryRig(t *testing.T, opts ...opcua.Option) *recoveryRig {
 	r.proxy.SetBackend(fmt.Sprintf("localhost:%d", r.srv.Port()))
 	r.proxy.SetFrameMangle(testutil.ClientToServer, r.message)
 	r.proxy.SetFrameMangle(testutil.ServerToClient, r.message)
-	r.c = connectCovClient(t, r.proxy.EndpointURL(), append(r.rec.options(), opts...)...)
+	r.c = newCovClient(t, r.proxy.EndpointURL(), append(r.rec.options(), opts...)...)
+	if err := r.c.Connect(context.Background()); err != nil {
+		t.Fatalf("connect: %v (proxy to server: %v)", err, r.proxy.DialErr())
+	}
 	return r
 }
 

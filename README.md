@@ -296,7 +296,8 @@ are listed in [Interop gaps and workarounds](docs/interop-gaps.md).
 
 - The server samples a Variable when the application reports a change; it does not
   poll ([server guide](docs/server-guide.md)).
-- Tests run on Linux amd64 in CI; other platforms are cross-built only
+- CI runs the race detector, the chaos tests and the peers of the interop suite on Linux
+  amd64 only; the other tests also on Linux 386 and arm64, macOS and Windows
   ([platforms](docs/FEATURE-STATUS.md#versions-and-platforms)).
 - Ethernet PubSub has no TSN scheduling, and the Brainpool curves are not constant time.
 - What is not implemented or not verified: [LIMITATIONS.md](LIMITATIONS.md). Deviations

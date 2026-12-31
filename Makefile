@@ -8,6 +8,8 @@ export GOWORK := off
 
 # docsync release of docs-check (DOC-008).
 DOCSYNC_VERSION := v0.6.1
+# The version of the shared CI workflow.
+GOVULNCHECK_VERSION := v1.9.0
 # The version that the release workflow pins (gorelease-version of
 # go-package-release.yml): move it with that workflow.
 GORELEASE_VERSION := v0.0.0-20261014143641-f0251eb4aa3e
@@ -48,7 +50,7 @@ lint-ci: ## Run golangci-lint
 
 vuln: ## Run govulncheck
 	@echo "Running govulncheck"
-	@govulncheck ./...
+	@go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
 fmt: ## Format Go code with go fmt
 	@echo "Running go fmt"

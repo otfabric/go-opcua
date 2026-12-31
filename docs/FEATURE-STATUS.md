@@ -1,6 +1,6 @@
 # Feature status
 
-What go-opcua implements and how each area is verified. Status: v1.43.0, interop ledger pinned to opcua-interop v0.24.0. The sources of truth are the service matrix in the [features](features.md#service-support-matrix) and the ledger [interop/COVERAGE.md](../interop/COVERAGE.md); this page summarises them per area. What is out of scope or unverified is in [LIMITATIONS.md](../LIMITATIONS.md).
+What go-opcua implements and how each area is verified. The sources of truth are the service matrix in the [features](features.md#service-support-matrix) and the ledger [interop/COVERAGE.md](../interop/COVERAGE.md); this page summarises them per area. What is out of scope or unverified is in [LIMITATIONS.md](../LIMITATIONS.md).
 
 Nothing here is a conformance claim: no OPC Foundation certification has been attempted.
 
@@ -10,12 +10,14 @@ Nothing here is a conformance claim: no OPC Foundation certification has been at
 |---|---|
 | Go | 1.26 or later; CI runs 1.26 and 1.27 |
 | Tested in CI | Linux amd64, with the race detector; real AF_PACKET sockets on a veth pair for the Ethernet PubSub transport |
-| Other platforms | `make cross` builds them; no test runs there |
+| Tested in CI without the race detector | Linux 386 (without `uafx`), Linux arm64, macOS arm64 and Windows amd64: the unit tests and the tests of Go client against Go server. No fuzzing, no interop, no conformance suite |
+| Long runs | nightly on Linux amd64: 30 minutes of client turnover, each chaos scenario for 5 minutes, and the tests on a quarter of a processor (`soak.yml`) |
+| Other platforms | `make cross` builds them, by hand; no test runs there |
 | Real mDNS multicast | Verified on Linux only |
 
 ## How to read the table
 
-The columns count ledger capabilities against open62541 and Eclipse Milo, the two peers of `interop/coverage.json`. A capability counts for **Client** when go-opcua's client has a verified direction against either peer, and for **Server** when either peer's client has one against go-opcua's server. **Not verified** counts capabilities with no verified direction there: the peers cannot exercise them, or they are deferred. Go-to-Go tests never count. async-opcua, UA-.NETStandard, node-opcua, asyncua and o6-python keep ledgers of their own in `interop/testdata/ledger-*.json`; totals per peer are in the [README](../README.md#interop-evidence).
+The columns count ledger capabilities against open62541 and Eclipse Milo, the two peers of `interop/coverage.json`. A capability counts for **Client** when go-opcua's client has a verified direction against either peer, and for **Server** when either peer's client has one against go-opcua's server. **Not verified** counts capabilities with no verified direction there: the peers cannot exercise them, or they are deferred. Go-to-Go tests never count. async-opcua, UA-.NETStandard, node-opcua, asyncua, awcullen/opcua and o6-python keep ledgers of their own in `interop/testdata/ledger-*.json`; totals per peer are in the [README](../README.md#interop-evidence).
 
 | Area | Capabilities | Client verified | Server verified | Not verified |
 |---|---:|---:|---:|---:|

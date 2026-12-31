@@ -468,6 +468,11 @@ behaviour you may notice, and the deviations of peers are in
   A session there has no certificate of its channel: no registration with a
   discovery server, no ApplicationSelfAdmin of a GDS, and no SetSecurityKeys where
   the configuration names the SKS.
+- Dialers of the application: the client takes one for `opc.tcp`, `opc.wss` and
+  `opc.https` (`Dialer`, `HTTPClient`). The connections to an MQTT or AMQP
+  broker (`pubsub/transport/mqtt`, `pubsub/transport/amqp`) and those of
+  `server.WithReverseConnect` use the dialer of the `net` package: a broker or a
+  client that is reached only through a proxy needs a tunnel of the system.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in
   [docs/profiles.md](docs/profiles.md), in its default ServerProfileArray. It
