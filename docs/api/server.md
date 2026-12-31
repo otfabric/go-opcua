@@ -4683,7 +4683,8 @@ What finds no token waits for one; nothing that was accepted is withdrawn:
 
   - A new connection waits up to 10 s, the time it has to open its secure channel. Then OpenSecureChannel is refused with Bad\_TcpServerTooBusy (OPC 10000-6 §7.1.5: "A Server can control the how frequently a Client reconnects by waiting to return this error"), a TLS handshake fails, and CreateSession fails with Bad\_ResourceUnavailable (OPC 10000-4 §7.38.2), waiting at most its TimeoutHint.
   - The renewal of an open secure channel and ActivateSession go first: they may use the last eighth of the burst, which new connections cannot, and wait before them. A renewal is never refused: after 10 s it goes ahead. ActivateSession fails with Bad\_ResourceUnavailable after up to 10 s (or its TimeoutHint); the session stays.
-  - New connections that wait get their tokens in turn by remote address (IP address, port ignored): an address with many waiting connections gets no more of them than an address with one.
+  - While new connections wait too, they get every second token, so that no number of ActivateSession requests keeps them out.
+  - Those that wait get their tokens in turn by source, among the new connections and among the others: an IPv4 address or an IPv6 /64 with many that wait gets no more of them than one with a single one.
 
 With WithParallelSessions(false) a CreateSession or ActivateSession that finds no token fails at once, so that it does not hold up the requests of every other session.
 

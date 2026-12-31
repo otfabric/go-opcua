@@ -79,8 +79,11 @@ func (w *wssJSONServer) close() {
 }
 
 // add registers a connection being served; it reports false once the server
-// is closing, or when it has as many connections as it keeps and each has a
-// request in flight. Otherwise the one without for the longest time goes.
+// is closing, or when there is no room for it. As makeRoomLocked of the
+// channels: a source at its share (WithMaxConnectionsPerSource) makes room from
+// its own connections, and at the limit of the server a connection of another
+// source goes only once it has been open for channelReclaimAge. Only one without
+// a request in flight goes, the one without for the longest time.
 func (w *wssJSONServer) add(cc *wssJSONConn) bool {
 	hit := numLimits
 	defer func() { // after w.mu
@@ -93,11 +96,19 @@ func (w *wssJSONServer) add(cc *wssJSONConn) bool {
 	if w.closed {
 		return false
 	}
-	if n := w.srv.cfg.connectionLimit(); len(w.conns) >= n {
-		victim := w.unusedLocked()
-		w.srv.cfg.logger.Warn("wss json: too many connections", "max_connections", n, "refused", victim == nil)
+	full, refused, may := false, limConnectionRefused, func(o *wssJSONConn) bool {
+		return o.source == cc.source || cc.opened.Sub(o.opened) >= channelReclaimAge
+	}
+	if share := w.srv.cfg.connectionSourceShare(); share > 0 && w.ofSourceLocked(cc.source) >= share {
+		full, refused, may = true, limConnectionSourceRefused, func(o *wssJSONConn) bool { return o.source == cc.source }
+	} else if len(w.conns) >= w.srv.cfg.connectionLimit() {
+		full = true
+	}
+	if full {
+		victim := w.unusedLocked(may)
+		w.srv.cfg.logger.Warn("wss json: too many connections", "source", cc.source, "refused", victim == nil)
 		if victim == nil {
-			hit = limConnectionRefused
+			hit = refused
 			return false
 		}
 		hit = limConnectionEvicted
@@ -110,12 +121,27 @@ func (w *wssJSONServer) add(cc *wssJSONConn) bool {
 	return true
 }
 
-// unusedLocked returns the connection without a request in flight for the
-// longest time, nil if there is none. The caller holds w.mu.
-func (w *wssJSONServer) unusedLocked() *wssJSONConn {
+// ofSourceLocked returns how many connections source has. The caller holds
+// w.mu.
+func (w *wssJSONServer) ofSourceLocked(source string) int {
+	n := 0
+	for _, cc := range w.conns {
+		if cc.source == source {
+			n++
+		}
+	}
+	return n
+}
+
+// unusedLocked returns the connection that may go and is without a request in
+// flight for the longest time, nil if there is none. The caller holds w.mu.
+func (w *wssJSONServer) unusedLocked(may func(*wssJSONConn) bool) *wssJSONConn {
 	var oldest *wssJSONConn
 	var since time.Time
 	for _, cc := range w.conns {
+		if !may(cc) {
+			continue
+		}
 		cc.mu.Lock()
 		if cc.inFlight == 0 && (oldest == nil || cc.idleSince.Before(since)) {
 			oldest, since = cc, cc.idleSince
@@ -143,6 +169,10 @@ func (w *wssJSONServer) remove(c uacp.MessageConn) {
 // wssJSONConn is the state of one connection.
 type wssJSONConn struct {
 	c uacp.MessageConn
+	// source is the source of the connection (auditSource), opened when it
+	// came.
+	source string
+	opened time.Time
 
 	// slots limits the requests in flight.
 	slots chan struct{}
@@ -224,7 +254,8 @@ func (cc *wssJSONConn) end() {
 // serve serves the requests of one connection until it closes. It runs in a
 // goroutine of the listener.
 func (w *wssJSONServer) serve(c uacp.MessageConn) {
-	cc := &wssJSONConn{c: c, slots: make(chan struct{}, wssJSONMaxInFlight), idleSince: time.Now()}
+	now := time.Now()
+	cc := &wssJSONConn{c: c, source: auditSource(c.RemoteAddr()), opened: now, slots: make(chan struct{}, wssJSONMaxInFlight), idleSince: now}
 	if !w.add(cc) {
 		_ = c.Close()
 		return

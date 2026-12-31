@@ -175,9 +175,10 @@ func requireIdle(t *testing.T, l *handshakeLimiter) {
 	t.Helper()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	require.Empty(t, l.prio)
-	require.Empty(t, l.queues)
-	require.Empty(t, l.ring)
+	for _, turns := range []*hsTurns{&l.prio, &l.others} {
+		require.Empty(t, turns.queues)
+		require.Empty(t, turns.ring)
+	}
 	require.Nil(t, l.stop)
 }
 
@@ -233,21 +234,61 @@ func TestHandshakeLimiter_AddressShare(t *testing.T) {
 
 	// One that gives up in the middle of a queue leaves the others queued.
 	w, other := &hsWaiter{addr: "a"}, &hsWaiter{addr: "a"}
-	l.queues["a"] = []*hsWaiter{w, other}
-	l.ring = []string{"a"}
-	l.remove(w, false)
-	require.Equal(t, []*hsWaiter{other}, l.queues["a"])
-	require.Equal(t, []string{"a"}, l.ring)
+	turns := &hsTurns{}
+	turns.add(w)
+	turns.add(other)
+	turns.remove(w)
+	require.Equal(t, []*hsWaiter{other}, turns.queues["a"])
+	require.Equal(t, []string{"a"}, turns.ring)
 }
 
-// TestHandshakeRate_HostOfAddr: connections take turns by IP address.
-func TestHandshakeRate_HostOfAddr(t *testing.T) {
-	require.Equal(t, "", hostOfAddr(nil))
-	require.Equal(t, "192.0.2.1", hostOfAddr(&net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 4840}))
-	require.Equal(t, "2001:db8::1", hostOfAddr(&net.TCPAddr{IP: net.ParseIP("2001:db8::1"), Port: 4840}))
-	c1, c2 := net.Pipe()
-	defer func() { _ = c1.Close(); _ = c2.Close() }()
-	require.Equal(t, "pipe", hostOfAddr(c1.RemoteAddr()))
+// TestHandshakeLimiter_PriorityTurns: priority operations take turns by source
+// too, and while new connections wait these get every second token: one source
+// that asks for nothing but priority operations keeps nobody out.
+func TestHandshakeLimiter_PriorityTurns(t *testing.T) {
+	l, clk := testLimiter(10, 8) // reserve 1
+	ctx := context.Background()
+	for range 8 {
+		require.Equal(t, admitted, l.acquire(ctx, true, "flood", 0))
+	}
+	flood := make([]<-chan admission, 0, 20)
+	for i := range 20 {
+		flood = append(flood, acquireAsync(t, l, clk, ctx, true, "flood", time.Duration(100+i)*time.Second))
+	}
+	activate := acquireAsync(t, l, clk, ctx, true, "b", 10*time.Second)
+	first := acquireAsync(t, l, clk, ctx, false, "b", 20*time.Second)
+	second := acquireAsync(t, l, clk, ctx, false, "c", 30*time.Second)
+	tick := func() { clk.Advance(100 * time.Millisecond) }
+	tick()
+	require.Equal(t, delayed, <-flood[0])
+	tick()
+	require.Equal(t, delayed, <-first, "a new connection has the next token")
+	tick()
+	require.Equal(t, delayed, <-activate, "before the rest of the source with many")
+	tick()
+	require.Equal(t, delayed, <-second)
+	// Without new connections every token is for the priority operations.
+	for i := range 3 {
+		tick()
+		require.Equal(t, delayed, <-flood[i+1])
+	}
+}
+
+// TestHandshakeLimiter_PriorityOneByOne: the same when the priority operations
+// come one after the other and never wait: none passes by the new connection
+// twice.
+func TestHandshakeLimiter_PriorityOneByOne(t *testing.T) {
+	l, clk := testLimiter(10, 16) // reserve 2
+	ctx := context.Background()
+	for range 14 {
+		require.Equal(t, admitted, l.acquire(ctx, false, "a", 0))
+	}
+	waits := acquireAsync(t, l, clk, ctx, false, "a", time.Second)
+	require.Equal(t, admitted, l.acquire(ctx, true, "flood", 0))
+	require.Empty(t, waits, "the reserve is not for new connections alone")
+	require.Equal(t, refused, l.acquire(ctx, true, "flood", 0), "the other token of the reserve is owed")
+	require.Equal(t, delayed, <-waits)
+	requireIdle(t, l)
 }
 
 // TestHandshakeRate_Admission: the server counts the handshakes that waited
@@ -327,7 +368,7 @@ func TestHandshakeLimiter_GrantedWhileGivingUp(t *testing.T) {
 		l.mu.Lock()
 		// A priority waiter keeps the next one from taking a token at
 		// once; serving it serves the next one too.
-		l.prio = []*hsWaiter{{ready: make(chan struct{})}}
+		l.prio.add(&hsWaiter{ready: make(chan struct{})})
 		l.mu.Unlock()
 		require.Equal(t, delayed, l.acquire(ctx, false, "a", time.Second))
 		requireIdle(t, l)

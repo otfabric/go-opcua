@@ -449,11 +449,11 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 | | Sites |
 |---|---:|
 | Application execution points | 895 |
-| Under an internal lock (static or dispatch path) | 84 |
+| Under an internal lock (static or dispatch path) | 85 |
 | On an essential worker (static or dispatch path) | 245 |
-| Violating R1 | 54 |
-| Violating R2 | 249 |
-| R1? (lock only on a function-value path, or reach possible; review) | 438 |
+| Violating R1 | 55 |
+| Violating R2 | 250 |
+| R1? (lock only on a function-value path, or reach possible; review) | 437 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
 | Category hand classified (kinds.go) | 895 |
@@ -463,9 +463,9 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | Verdict | Sites |
 |---|---:|
 | infeasible | 66 |
-| bounded | 511 |
+| bounded | 510 |
 | open | 0 |
-| unreviewed | 0 |
+| unreviewed | 1 |
 
 ### By category
 
@@ -473,7 +473,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|---|
 | authorization | 116 | 0 | 12 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 417 | 44 | 130 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 417 | 45 | 131 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 42 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -484,9 +484,9 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 107 |
-| isolated execution with deadline | 365 |
+| isolated execution with deadline | 364 |
 | move out of lock; isolated decision + revalidation | 9 |
-| move out of lock; isolated execution with deadline | 52 |
+| move out of lock; isolated execution with deadline | 53 |
 | move out of lock; transport deadlines | 19 |
 | none (construction time) | 1 |
 | observational lane | 36 |
@@ -500,7 +500,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|
 | 2 | 21 | 0 | 0 |
 | 3 | 5 | 0 | 0 |
-| 4 | 321 | 12 | 33 |
+| 4 | 321 | 13 | 34 |
 | 5 | 141 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
 | 7 | 324 | 37 | 145 |

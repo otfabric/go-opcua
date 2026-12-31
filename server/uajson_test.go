@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -327,6 +328,8 @@ type closedConn struct {
 	mu     sync.Mutex
 	closed bool
 }
+
+func (c *closedConn) RemoteAddr() net.Addr { return nil }
 
 func (c *closedConn) Close() error {
 	c.mu.Lock()
