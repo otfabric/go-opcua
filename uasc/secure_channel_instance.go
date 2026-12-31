@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
@@ -57,7 +58,7 @@ type channelInstance struct {
 	// than requestedAt plus its lifetime.
 	requestedAt time.Time
 
-	bytesSent uint64 // atomic.Load/Store - needs to be aligned for 32bit systems
+	bytesSent atomic.Uint64 // 64-bit aligned on 32-bit systems too, where a plain uint64 field is not and sync/atomic panics
 	// bytesReceived    uint64
 	messagesSent uint32 // atomic.Load/Store
 	// messagesReceived uint32
