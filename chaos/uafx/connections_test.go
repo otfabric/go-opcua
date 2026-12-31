@@ -145,13 +145,9 @@ func (e *connEnv) checkBaseline(t *testing.T) {
 	require.Equal(t, uint32(1), oh&0xffff, "CommInitial of Preset alone")
 }
 
-// closeAll closes every endpoint but Preset with Remove through a new client
-// with opts. A session times out by the time since its last request (Part 4
-// §5.7.2), also while a call runs: a call that closes ten of hundreds of
-// endpoints may take longer than the timeout that client gives.
-func (e *connEnv) closeAll(t *testing.T, opts ...opcua.Option) {
+// closeAll closes every endpoint but Preset with Remove through c.
+func (e *connEnv) closeAll(t *testing.T, c *opcua.Client) {
 	t.Helper()
-	c := client(t, e.url, append(slices.Clone(opts), opcua.SessionTimeout(2*time.Minute))...)
 	var eps []*ua.NodeID
 	for _, n := range e.conns.Endpoints() {
 		if n.String() != e.id(fxtest.ConnPreset).String() {
@@ -269,7 +265,7 @@ func TestConnectionsParallel(t *testing.T) {
 	sink.Report(t)
 	require.Positive(t, good.Load())
 
-	e.closeAll(t)
+	e.closeAll(t, client(t, e.url))
 	e.checkBaseline(t)
 }
 
@@ -368,6 +364,6 @@ func TestConnectionsUnderFaults(t *testing.T) {
 	t.Logf("fault phase: %s, %d aborted calls", &tally, uncertain.Load())
 	sink.Report(t)
 
-	e.closeAll(t, secure...)
+	e.closeAll(t, client(t, e.url, secure...))
 	e.checkBaseline(t)
 }

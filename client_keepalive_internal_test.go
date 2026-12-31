@@ -109,37 +109,38 @@ func TestKeepAliveStep(t *testing.T) {
 	c, err := NewClient("opc.tcp://example.com:4840", InsecureNoSecurity(), WithMetrics(m), SessionKeepAlive(time.Minute))
 	require.NoError(t, err)
 	ctx := context.Background()
+	send := func(s *Session) { c.sendKeepAlive(ctx, s) }
 
 	// no session
-	assert.Equal(t, keepAlivePoll, c.keepAliveStep(ctx))
+	assert.Equal(t, keepAlivePoll, c.keepAliveStep(send))
 
 	// a session without a revised timeout
 	c.setSession(keepAliveTestSession(0))
-	assert.Equal(t, keepAlivePoll, c.keepAliveStep(ctx))
+	assert.Equal(t, keepAlivePoll, c.keepAliveStep(send))
 
 	// not Connected: looks again after the interval, at most keepAlivePoll
 	c.setSession(keepAliveTestSession(2 * time.Hour))
 	for _, s := range []ConnState{Closed, Connecting, Disconnected, Reconnecting} {
 		c.atomicState.Store(s)
-		assert.Equal(t, keepAlivePoll, c.keepAliveStep(ctx), s)
+		assert.Equal(t, keepAlivePoll, c.keepAliveStep(send), s)
 	}
 	c.setSession(keepAliveTestSession(400 * time.Millisecond))
 	c.atomicState.Store(Reconnecting)
-	assert.Equal(t, 200*time.Millisecond, c.keepAliveStep(ctx))
+	assert.Equal(t, 200*time.Millisecond, c.keepAliveStep(send))
 	assert.Zero(t, m.count("Read"), "nothing is sent unless Connected")
 
 	// Connected and recently used: waits for the rest of the interval
 	c.setSession(keepAliveTestSession(2 * time.Hour))
 	c.atomicState.Store(Connected)
 	c.noteSessionRequest()
-	wait := c.keepAliveStep(ctx)
+	wait := c.keepAliveStep(send)
 	assert.Greater(t, wait, 59*time.Second)
 	assert.LessOrEqual(t, wait, time.Minute)
 	assert.Zero(t, m.count("Read"))
 
 	// Connected and idle for the interval: sends, and waits a whole one
 	c.lastSessionRequest.Store(int64(time.Since(keepAliveEpoch) - 2*time.Minute))
-	assert.Equal(t, time.Minute, c.keepAliveStep(ctx))
+	assert.Equal(t, time.Minute, c.keepAliveStep(send))
 	assert.Equal(t, 1, m.count("Read"))
 	select {
 	case err := <-c.secureChannelErrors():
