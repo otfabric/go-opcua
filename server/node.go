@@ -4,8 +4,8 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -172,11 +172,15 @@ func (n *Node) getAttr(a ua.AttributeID) *ua.DataValue {
 	return n.attr[a]
 }
 
-// setAttr stores the attribute a.
+// setAttr stores the attribute a. One that decides about the access to n starts
+// a new generation of them.
 func (n *Node) setAttr(a ua.AttributeID, dv *ua.DataValue) {
 	n.attrMu.Lock()
 	defer n.attrMu.Unlock()
 	n.attr[a] = dv
+	if accessAttribute(a) {
+		n.permissionsChanged()
+	}
 }
 
 // cloneAttr returns a copy of the stored attributes.
@@ -374,6 +378,20 @@ func callValue(val ValueFunc) *ua.DataValue {
 		return nil
 	}
 	return val()
+}
+
+// storedValue is the Value of n when it is the server's, which returns it at
+// once, and the same for every session; nil when the value function is the
+// application's, the Value is reduced to the Roles of the session, or there is
+// none.
+func (n *Node) storedValue() *ua.DataValue {
+	n.mu.RLock()
+	val, app := n.val, n.appVal || n.sessionRoles
+	n.mu.RUnlock()
+	if app {
+		return nil
+	}
+	return callValue(val)
 }
 
 // valueOutside is the Value of n for a request: a value function of the
@@ -615,10 +633,8 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue, before valueOf
 			if cur := n.currentLocked(app); cur != nil && cur.Value != nil {
 				oldVal := cur.Value.Value()
 				newVal := val.Value.Value()
-				if oldVal != nil && newVal != nil {
-					if fmt.Sprintf("%T", oldVal) != fmt.Sprintf("%T", newVal) {
-						return nil, ua.StatusBadTypeMismatch
-					}
+				if oldVal != nil && newVal != nil && !sameType(oldVal, newVal) {
+					return nil, ua.StatusBadTypeMismatch
 				}
 			}
 		}
@@ -662,6 +678,13 @@ func (n *Node) setAttribute(id ua.AttributeID, val *ua.DataValue, before valueOf
 		n.setAttr(id, val)
 		return change, nil
 	}
+}
+
+// sameType reports whether a and b, which are not nil, have the same Go type, or
+// types of the same name.
+func sameType(a, b any) bool {
+	x, y := reflect.TypeOf(a), reflect.TypeOf(b)
+	return x == y || x.String() == y.String()
 }
 
 // setOtherValue sets the Value to one of another type (takesOtherValue).
@@ -1243,32 +1266,19 @@ func (n *Node) lookup(id *ua.NodeID) *Node {
 // is presently.  Will need functioning user authentication first, and then a way to
 // pass it into the nodes user access attribute so it can be checked properly.
 func (n *Node) access(flag ua.AccessLevelType) bool {
+	return n.grantsLevel(ua.AttributeIDUserAccessLevel, flag) && n.grantsLevel(ua.AttributeIDAccessLevel, flag)
+}
 
-	access, err := n.attribute(ua.AttributeIDUserAccessLevel)
-	if err == nil { // if we have a user access level, we need to check it.
-		val0 := access.Value.Value.Value()
-		val, ok := val0.(uint8)
-		if !ok {
-			return false
-		}
-		if val&uint8(flag) == 0 {
-			return false
-		}
+// grantsLevel reports whether the attribute attr of n, its AccessLevel or
+// UserAccessLevel, has the bits flag. One that n does not have grants all, one
+// that is no Byte nothing.
+func (n *Node) grantsLevel(attr ua.AttributeID, flag ua.AccessLevelType) bool {
+	dv := n.getAttr(attr)
+	if dv == nil {
+		return true
 	}
-	access, err = n.attribute(ua.AttributeIDAccessLevel)
-	if err == nil { // if we have an access level, we need to check it.
-		val0 := access.Value.Value.Value()
-		val, ok := val0.(uint8)
-		if !ok {
-			return false
-		}
-
-		if val&uint8(flag) == 0 {
-			return false
-		}
-	}
-	return true
-
+	level, ok := dv.Value.Value().(uint8)
+	return ok && level&uint8(flag) != 0
 }
 
 // Access returns true if the node has the access level requested.
@@ -1282,8 +1292,8 @@ func (n *Node) Access(flag ua.AccessLevelType) bool {
 // BadNotReadable or BadNotWritable when AccessLevel rules it out for everyone,
 // BadUserAccessDenied when only UserAccessLevel does.
 func (n *Node) accessStatus(flag ua.AccessLevelType) ua.StatusCode {
-	if a, err := n.attribute(ua.AttributeIDAccessLevel); err == nil {
-		if val, ok := a.Value.Value.Value().(uint8); ok && val&uint8(flag) == 0 {
+	if dv := n.getAttr(ua.AttributeIDAccessLevel); dv != nil {
+		if val, ok := dv.Value.Value().(uint8); ok && val&uint8(flag) == 0 {
 			if flag&ua.AccessLevelTypeCurrentRead != 0 {
 				return ua.StatusBadNotReadable
 			}

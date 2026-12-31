@@ -4235,16 +4235,6 @@
     }
   ],
   "lock_paths": {
-    "P00494a75": {
-      "acquired": "uafx/fxserver/endpoint.go:383 locked in (*uafx/fxserver.Connections).writeHealth",
-      "calls": [
-        "uafx/fxserver/endpoint.go:415 in (*uafx/fxserver.Connections).writeHealth",
-        "uafx/fxserver/endpoint.go:483 in (*uafx/fxserver.Connections).setAggregated",
-        "... 2 calls ...",
-        "server/node.go:535 in (*server.Node).setAttributeKnowing",
-        "server/node.go:615 in (*server.Node).setAttribute"
-      ]
-    },
     "P0164620c": {
       "acquired": "server/server_config.go:153 locked in (*server.serverConfig).identityFor",
       "calls": [
@@ -4290,10 +4280,14 @@
         "server/diagnostics_nodes.go:239 in (*server.serverDiagnostics).components"
       ]
     },
-    "P056b0dc7": {
-      "acquired": "server/node.go:602 locked in (*server.Node).setAttribute",
+    "P06be71ae": {
+      "acquired": "server/alarms_branches.go:170 locked in (*server.Condition).DeleteBranch",
       "calls": [
-        "server/node.go:615 in (*server.Node).setAttribute"
+        "server/alarms_branches.go:186 in (*server.Condition).DeleteBranch",
+        "server/alarms.go:1338 in (*server.Condition).notifyChanges",
+        "... 5 calls ...",
+        "ua/node_id.go:376 in (*ua.NodeID).encode",
+        "ua/buffer.go:356 in (*ua.Buffer).WriteStruct"
       ]
     },
     "P0773637c": {
@@ -4315,6 +4309,16 @@
         "uapolicy/x509_ext.go:169 in uapolicy.parseExtendedPublicKey"
       ]
     },
+    "P090257be": {
+      "acquired": "server/service_handlers.go:268 locked in (*server.Server).serveLocked",
+      "calls": [
+        "server/service_handlers.go:340 in (*server.Server).serveLocked",
+        "server/diagnostics.go:612 in (*server.serverDiagnostics).afterRequest",
+        "... 5 calls ...",
+        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
+        "server/node.go:633 in (*server.Node).setAttribute"
+      ]
+    },
     "P09290318": {
       "acquired": "server/subscription_service.go:689 locked in (*server.SubscriptionService).transfer",
       "calls": [
@@ -4325,30 +4329,10 @@
         "uapolicy/x509_ext.go:169 in uapolicy.parseExtendedPublicKey"
       ]
     },
-    "P0b33806d": {
-      "acquired": "server/monitored_item_service.go:1012 locked in (*server.MonitoredItemService).modifyItems",
-      "calls": [
-        "server/monitored_item_service.go:1109 in (*server.MonitoredItemService).modifyItems",
-        "server/value_budget.go:172 in (*server.MonitoredItem).drop",
-        "... 3 calls ...",
-        "ua/encode.go:34 in ua.Encode",
-        "ua/encode.go:49 in ua.encode"
-      ]
-    },
     "P0c31f7bb": {
       "acquired": "uafx/fxserver/cm.go:485 locked in (*uafx/fxserver.ConnectionManager).editSet",
       "calls": [
         "uafx/fxserver/cm.go:508 in (*uafx/fxserver.ConnectionManager).editSet"
-      ]
-    },
-    "P0c62b759": {
-      "acquired": "server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode",
-      "calls": [
-        "server/pubsub_sks.go:1041 in (*server.SecurityKeyService).moveGroupNode",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 2 calls ...",
-        "server/view_events.go:134 in (*server.Server).lookAtView",
-        "server/view.go:98 in (*server.Server).viewContent"
       ]
     },
     "P0cbabb2d": {
@@ -4446,6 +4430,16 @@
         "server/event_monitor.go:185 in (*server.Server).completeEvent"
       ]
     },
+    "P1aca878c": {
+      "acquired": "server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode",
+      "calls": [
+        "server/pubsub_sks.go:1041 in (*server.SecurityKeyService).moveGroupNode",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 1 calls ...",
+        "server/model_change.go:355 in (*server.Server).bumpNodeVersion",
+        "server/model_change.go:342 in (*server.Server).bumpNodeVersion$1"
+      ]
+    },
     "P1ade4be7": {
       "acquired": "pubsub/uadp/rawtypes.go:274 locked in (*pubsub/uadp.rawTypes).field",
       "calls": [
@@ -4505,16 +4499,6 @@
         "server/datatype_definition.go:120 in (server.dataTypeEncodings).EncodingOf"
       ]
     },
-    "P21ae5bc4": {
-      "acquired": "server/alarms_groups.go:205 locked in (*server.Server).RemoveAlarmGroup",
-      "calls": [
-        "server/alarms_groups.go:217 in (*server.Server).RemoveAlarmGroup",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 1 calls ...",
-        "server/model_change.go:355 in (*server.Server).bumpNodeVersion",
-        "server/model_change.go:342 in (*server.Server).bumpNodeVersion$1"
-      ]
-    },
     "P226083c0": {
       "acquired": "server/alarms_groups.go:260 locked in (*server.AlarmGroup).AddMember",
       "calls": [
@@ -4541,16 +4525,6 @@
         "pubsub/action.go:1293 in (*pubsub.PubSub).actionDone"
       ]
     },
-    "P24aa88c6": {
-      "acquired": "server/service_handlers.go:268 locked in (*server.Server).serveLocked",
-      "calls": [
-        "server/service_handlers.go:340 in (*server.Server).serveLocked",
-        "server/diagnostics.go:612 in (*server.serverDiagnostics).afterRequest",
-        "... 3 calls ...",
-        "server/node.go:499 in (*server.Node).Attribute",
-        "server/node.go:368 in (*server.Node).Value"
-      ]
-    },
     "P2507e2c2": {
       "acquired": "uafx/fxserver/cm.go:690 locked in (*uafx/fxserver.ConnectionManager).drain",
       "calls": [
@@ -4569,6 +4543,16 @@
         "... 4 calls ...",
         "uapolicy/x509_ext.go:373 in uapolicy.ParseCertificates",
         "uapolicy/x509_ext.go:340 in uapolicy.ParseCertificate"
+      ]
+    },
+    "P25cb221d": {
+      "acquired": "uafx/fxserver/cm.go:690 locked in (*uafx/fxserver.ConnectionManager).drain",
+      "calls": [
+        "uafx/fxserver/cm.go:697 in (*uafx/fxserver.ConnectionManager).drain",
+        "uafx/fxserver/cm.go:733 in (*uafx/fxserver.ConnectionManager).apply",
+        "... 5 calls ...",
+        "server/node.go:553 in (*server.Node).setAttributeKnowing",
+        "server/node.go:633 in (*server.Node).setAttribute"
       ]
     },
     "P2617ebdf": {
@@ -4609,6 +4593,16 @@
         "internal/websocket/websocket.go:407 in (*internal/websocket.Conn).writeFrameLocked"
       ]
     },
+    "P2a0b7668": {
+      "acquired": "server/alarms_groups.go:260 locked in (*server.AlarmGroup).AddMember",
+      "calls": [
+        "server/alarms_groups.go:288 in (*server.AlarmGroup).AddMember",
+        "server/alarms_groups.go:411 in (*server.Server).applyGroupSuppression",
+        "... 8 calls ...",
+        "ua/node_id.go:376 in (*ua.NodeID).encode",
+        "ua/buffer.go:356 in (*ua.Buffer).WriteStruct"
+      ]
+    },
     "P2a301074": {
       "acquired": "server/push_file.go:279 locked in (*server.pushManager).addCertificate",
       "calls": [
@@ -4647,16 +4641,6 @@
         "uapolicy/cert_utils.go:19 in uapolicy.LeafCertificate"
       ]
     },
-    "P2da475b6": {
-      "acquired": "server/diagnostics.go:939 locked in (*server.serverDiagnostics).sessionRemoved",
-      "calls": [
-        "server/diagnostics.go:942 in (*server.serverDiagnostics).sessionRemoved",
-        "server/diagnostics_nodes.go:292 in (*server.serverDiagnostics).dropNodesLocked",
-        "... 3 calls ...",
-        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
-        "server/node.go:615 in (*server.Node).setAttribute"
-      ]
-    },
     "P2dfc3c1b": {
       "acquired": "uasc/secure_channel.go:1906 locked in (*uasc.SecureChannel).SendMsgWithContext",
       "calls": [
@@ -4674,16 +4658,6 @@
         "... 2 calls ...",
         "ua/encode.go:34 in ua.Encode",
         "ua/encode.go:49 in ua.encode"
-      ]
-    },
-    "P2fba5554": {
-      "acquired": "server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode",
-      "calls": [
-        "server/pubsub_sks.go:1041 in (*server.SecurityKeyService).moveGroupNode",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 4 calls ...",
-        "server/typetree.go:118 in server.getSubRefs",
-        "server/typetree.go:135 in (*server.Server).subtypesOf"
       ]
     },
     "P3051a846": {
@@ -4723,14 +4697,23 @@
         "uapolicy/securitypolicy.go:318 in (*uapolicy.EncryptionAlgorithm).Signature"
       ]
     },
-    "P35129499": {
+    "P32535d5d": {
       "acquired": "server/alarms_groups.go:205 locked in (*server.Server).RemoveAlarmGroup",
       "calls": [
         "server/alarms_groups.go:217 in (*server.Server).RemoveAlarmGroup",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 4 calls ...",
-        "server/typetree.go:118 in server.getSubRefs",
-        "server/typetree.go:135 in (*server.Server).subtypesOf"
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 1 calls ...",
+        "server/model_change.go:355 in (*server.Server).bumpNodeVersion",
+        "server/model_change.go:342 in (*server.Server).bumpNodeVersion$1"
+      ]
+    },
+    "P3512bc2f": {
+      "acquired": "uafx/fxserver/endpoint.go:383 locked in (*uafx/fxserver.Connections).writeHealth",
+      "calls": [
+        "uafx/fxserver/endpoint.go:415 in (*uafx/fxserver.Connections).writeHealth",
+        "uafx/fxserver/endpoint.go:466 in (*uafx/fxserver.Connections).setAggregated",
+        "uafx/fxserver/connections.go:790 in (*uafx/fxserver.Connections).value",
+        "server/node.go:372 in (*server.Node).Value"
       ]
     },
     "P36e2ccfa": {
@@ -4741,16 +4724,6 @@
     },
     "P36f0bb61": {
       "acquired": "internal/websocket/websocket.go:452 locked in (*internal/websocket.Conn).Close$1"
-    },
-    "P38a57667": {
-      "acquired": "server/alarms_groups.go:260 locked in (*server.AlarmGroup).AddMember",
-      "calls": [
-        "server/alarms_groups.go:288 in (*server.AlarmGroup).AddMember",
-        "server/alarms_groups.go:411 in (*server.Server).applyGroupSuppression",
-        "... 8 calls ...",
-        "ua/node_id.go:391 in (*ua.NodeID).encode",
-        "ua/buffer.go:356 in (*ua.Buffer).WriteStruct"
-      ]
     },
     "P38faf044": {
       "acquired": "server/subscription_service.go:686 locked in (*server.SubscriptionService).transfer",
@@ -4766,16 +4739,6 @@
       "acquired": "uacp/conn.go:524 locked in (*uacp.Conn).armOpenDeadline",
       "calls": [
         "uacp/conn.go:530 in (*uacp.Conn).armOpenDeadline"
-      ]
-    },
-    "P39a68bbc": {
-      "acquired": "uafx/fxserver/persist.go:772 locked in (*uafx/fxserver.call).persist",
-      "calls": [
-        "uafx/fxserver/persist.go:859 in (*uafx/fxserver.call).persist",
-        "uafx/fxserver/persist.go:1225 in (*uafx/fxserver.Connections).touch",
-        "... 3 calls ...",
-        "server/node.go:535 in (*server.Node).setAttributeKnowing",
-        "server/node.go:615 in (*server.Node).setAttribute"
       ]
     },
     "P3ab7876a": {
@@ -4864,16 +4827,6 @@
       "calls": [
         "uasc/secure_channel.go:1844 in (*uasc.SecureChannel).sendAsyncWithTimeout",
         "uacp/conn.go:670 in (*uacp.Conn).SetWriteDeadline"
-      ]
-    },
-    "P4661e346": {
-      "acquired": "uafx/fxserver/cm.go:883 locked in (*uafx/fxserver.ConnectionManager).dropAll",
-      "calls": [
-        "uafx/fxserver/cm.go:889 in (*uafx/fxserver.ConnectionManager).dropAll",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 4 calls ...",
-        "server/typetree.go:118 in server.getSubRefs",
-        "server/typetree.go:135 in (*server.Server).subtypesOf"
       ]
     },
     "P466e547f": {
@@ -5020,15 +4973,6 @@
         "server/historian_read.go:129 in (*server.Historian).storeContinuationLocked"
       ]
     },
-    "P52a57156": {
-      "acquired": "server/roleset.go:1179 locked in (*server.Server).deleteRolePermissions",
-      "calls": [
-        "server/roleset.go:1192 in (*server.Server).deleteRolePermissions",
-        "server/namespace_metadata.go:475 in (*server.Server).publishNamespaceMetadata",
-        "server/namespace_metadata.go:525 in (*server.Server).namespaceMetadataNode",
-        "server/node.go:368 in (*server.Node).Value"
-      ]
-    },
     "P54256746": {
       "acquired": "server/push_file.go:279 locked in (*server.pushManager).addCertificate",
       "calls": [
@@ -5066,6 +5010,16 @@
         "... 4 calls ...",
         "server/view_events.go:262 in (*server.Server).viewsWith",
         "server/view.go:98 in (*server.Server).viewContent"
+      ]
+    },
+    "P59bf40ac": {
+      "acquired": "server/monitored_item_service.go:255 locked in (*server.MonitoredItemService).drain",
+      "calls": [
+        "server/monitored_item_service.go:285 in (*server.MonitoredItemService).drain",
+        "server/notification_limits.go:124 in server.notificationSize",
+        "... 2 calls ...",
+        "ua/encode.go:34 in ua.Encode",
+        "ua/encode.go:49 in ua.encode"
       ]
     },
     "P5a2d6b43": {
@@ -5123,14 +5077,14 @@
         "uapolicy/x509_csr.go:310 in uapolicy.placeholderSPKI$1"
       ]
     },
-    "P5eecdfe4": {
-      "acquired": "server/alarms_groups.go:205 locked in (*server.Server).RemoveAlarmGroup",
+    "P5dd72d19": {
+      "acquired": "server/push_alarms.go:214 locked in (*server.certAlarms).evaluate",
       "calls": [
-        "server/alarms_groups.go:217 in (*server.Server).RemoveAlarmGroup",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 2 calls ...",
-        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
-        "server/node.go:615 in (*server.Node).setAttribute"
+        "server/push_alarms.go:218 in (*server.certAlarms).evaluate",
+        "server/push_alarms.go:264 in (*server.certAlarms).evaluateExpiry",
+        "... 10 calls ...",
+        "server/node.go:517 in (*server.Node).Attribute",
+        "server/node.go:372 in (*server.Node).Value"
       ]
     },
     "P5f39ad34": {
@@ -5238,16 +5192,6 @@
         "server/model_change.go:342 in (*server.Server).bumpNodeVersion$1"
       ]
     },
-    "P693a06b7": {
-      "acquired": "server/push_alarms.go:214 locked in (*server.certAlarms).evaluate",
-      "calls": [
-        "server/push_alarms.go:218 in (*server.certAlarms).evaluate",
-        "server/push_alarms.go:264 in (*server.certAlarms).evaluateExpiry",
-        "... 9 calls ...",
-        "ua/node_id.go:391 in (*ua.NodeID).encode",
-        "ua/buffer.go:356 in (*ua.Buffer).WriteStruct"
-      ]
-    },
     "P694ec137": {
       "acquired": "server/https.go:583 locked in (*server.httpsServer).start",
       "calls": [
@@ -5256,6 +5200,16 @@
         "... 2 calls ...",
         "uapolicy/x509_chains.go:176 in uapolicy.CertificateChain",
         "uapolicy/x509_chains.go:156 in uapolicy.IsSelfSigned"
+      ]
+    },
+    "P6a058a41": {
+      "acquired": "uafx/fxserver/endpoint.go:383 locked in (*uafx/fxserver.Connections).writeHealth",
+      "calls": [
+        "uafx/fxserver/endpoint.go:415 in (*uafx/fxserver.Connections).writeHealth",
+        "uafx/fxserver/endpoint.go:483 in (*uafx/fxserver.Connections).setAggregated",
+        "... 2 calls ...",
+        "server/node.go:553 in (*server.Node).setAttributeKnowing",
+        "server/node.go:633 in (*server.Node).setAttribute"
       ]
     },
     "P6a5895e0": {
@@ -5324,16 +5278,6 @@
         "uacp/conn.go:646 in (*uacp.Conn).RemoteAddr"
       ]
     },
-    "P6f3d6a1a": {
-      "acquired": "uafx/fxserver/txn.go:132 locked in (*uafx/fxserver.Connections).followMoved",
-      "calls": [
-        "uafx/fxserver/txn.go:174 in (*uafx/fxserver.Connections).followMoved",
-        "uafx/fxserver/endpoint.go:695 in (*uafx/fxserver.Connections).setLink",
-        "... 3 calls ...",
-        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
-        "server/node.go:615 in (*server.Node).setAttribute"
-      ]
-    },
     "P6f6a3807": {
       "acquired": "internal/appcert/appcert.go:76 locked in internal/appcert.Load",
       "calls": [
@@ -5350,6 +5294,12 @@
         "server/typetree.go:135 in (*server.Server).subtypesOf"
       ]
     },
+    "P70250c73": {
+      "acquired": "server/node.go:620 locked in (*server.Node).setAttribute",
+      "calls": [
+        "server/node.go:633 in (*server.Node).setAttribute"
+      ]
+    },
     "P7046e3b8": {
       "acquired": "server/service_handlers.go:268 locked in (*server.Server).serveLocked",
       "calls": [
@@ -5358,6 +5308,33 @@
         "... 2 calls ...",
         "uapolicy/cert_utils.go:19 in uapolicy.LeafCertificate",
         "uapolicy/x509_ext.go:373 in uapolicy.ParseCertificates"
+      ]
+    },
+    "P707228f5": {
+      "acquired": "server/historian.go:200 locked in (*server.Server).SetHistorian",
+      "calls": [
+        "server/historian.go:203 in (*server.Server).SetHistorian",
+        "server/history_processed.go:258 in (*server.Server).syncAggregateFunctions",
+        "... 3 calls ...",
+        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
+        "server/node.go:633 in (*server.Node).setAttribute"
+      ]
+    },
+    "P710f2749": {
+      "acquired": "server/model_change.go:331 locked in (*server.Server).bumpNodeVersion$1",
+      "calls": [
+        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
+        "server/node.go:633 in (*server.Node).setAttribute"
+      ]
+    },
+    "P71397148": {
+      "acquired": "server/subscription_service.go:689 locked in (*server.SubscriptionService).transfer",
+      "calls": [
+        "server/subscription_service.go:754 in (*server.SubscriptionService).transfer",
+        "server/server_methods.go:139 in (*server.MonitoredItemService).resendLocked",
+        "... 5 calls ...",
+        "ua/encode.go:34 in ua.Encode",
+        "ua/encode.go:49 in ua.encode"
       ]
     },
     "P71aced83": {
@@ -5399,18 +5376,18 @@
         "ua/encode.go:49 in ua.encode"
       ]
     },
-    "P73dca4a1": {
-      "acquired": "server/push_alarms.go:214 locked in (*server.certAlarms).evaluate",
-      "calls": [
-        "server/push_alarms.go:218 in (*server.certAlarms).evaluate",
-        "server/push_alarms.go:264 in (*server.certAlarms).evaluateExpiry",
-        "... 10 calls ...",
-        "server/node.go:499 in (*server.Node).Attribute",
-        "server/node.go:368 in (*server.Node).Value"
-      ]
-    },
     "P73e22840": {
       "acquired": "internal/websocket/websocket.go:472 locked in (*internal/websocket.Conn).SetDeadline"
+    },
+    "P74a029fa": {
+      "acquired": "server/service_handlers.go:268 locked in (*server.Server).serveLocked",
+      "calls": [
+        "server/service_handlers.go:340 in (*server.Server).serveLocked",
+        "server/diagnostics.go:612 in (*server.serverDiagnostics).afterRequest",
+        "... 3 calls ...",
+        "server/node.go:517 in (*server.Node).Attribute",
+        "server/node.go:372 in (*server.Node).Value"
+      ]
     },
     "P76946bee": {
       "acquired": "internal/websocket/websocket.go:384 locked in (*internal/websocket.Conn).writeControl",
@@ -5460,6 +5437,16 @@
         "server/event_monitor.go:206 in (*server.Server).completeEvent"
       ]
     },
+    "P7c6bface": {
+      "acquired": "server/diagnostics.go:939 locked in (*server.serverDiagnostics).sessionRemoved",
+      "calls": [
+        "server/diagnostics.go:942 in (*server.serverDiagnostics).sessionRemoved",
+        "server/diagnostics_nodes.go:292 in (*server.serverDiagnostics).dropNodesLocked",
+        "... 3 calls ...",
+        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
+        "server/node.go:633 in (*server.Node).setAttribute"
+      ]
+    },
     "P7d9350e3": {
       "acquired": "uasc/secure_channel.go:1115 locked in (*uasc.SecureChannel).open",
       "calls": [
@@ -5477,22 +5464,32 @@
         "server/typetree.go:135 in (*server.Server).subtypesOf"
       ]
     },
+    "P801544a4": {
+      "acquired": "server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode",
+      "calls": [
+        "server/pubsub_sks.go:1041 in (*server.SecurityKeyService).moveGroupNode",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 2 calls ...",
+        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
+        "server/node.go:633 in (*server.Node).setAttribute"
+      ]
+    },
+    "P80a8a7a7": {
+      "acquired": "server/service_handlers.go:268 locked in (*server.Server).serveLocked",
+      "calls": [
+        "server/service_handlers.go:342 in (*server.Server).serveLocked",
+        "server/service_handlers.go:368 in (*server.Server).requestDone",
+        "... 6 calls ...",
+        "ua/node_id.go:376 in (*ua.NodeID).encode",
+        "ua/buffer.go:356 in (*ua.Buffer).WriteStruct"
+      ]
+    },
     "P8105e134": {
       "acquired": "uasc/secure_channel.go:1598 locked in (*uasc.SecureChannel).renew",
       "calls": [
         "uasc/secure_channel.go:1601 in (*uasc.SecureChannel).renew",
         "uasc/secure_channel.go:1153 in (*uasc.SecureChannel).open",
         "uapolicy/securitypolicy.go:174 in uapolicy.NewKeyExchange"
-      ]
-    },
-    "P82526451": {
-      "acquired": "server/pubsub_credentials_push.go:465 locked in (*server.pubsubModel).deleteCredential",
-      "calls": [
-        "server/pubsub_credentials_push.go:467 in (*server.pubsubModel).deleteCredential",
-        "server/pubsub_model.go:810 in (*server.pubsubModel).drop",
-        "... 3 calls ...",
-        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
-        "server/node.go:615 in (*server.Node).setAttribute"
       ]
     },
     "P83066cb6": {
@@ -5528,6 +5525,16 @@
         "... 3 calls ...",
         "uapolicy/x509_ext.go:419 in uapolicy.parseBrainpoolCertificate",
         "uapolicy/x509_ext.go:423 in uapolicy.parseBrainpoolCertificate$1"
+      ]
+    },
+    "P85a6cd65": {
+      "acquired": "server/alarms_groups.go:205 locked in (*server.Server).RemoveAlarmGroup",
+      "calls": [
+        "server/alarms_groups.go:217 in (*server.Server).RemoveAlarmGroup",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 2 calls ...",
+        "server/view_events.go:134 in (*server.Server).lookAtView",
+        "server/view.go:98 in (*server.Server).viewContent"
       ]
     },
     "P88d6f781": {
@@ -5571,6 +5578,16 @@
         "uapolicy/securitypolicy.go:300 in (*uapolicy.EncryptionAlgorithm).Encrypt"
       ]
     },
+    "P8e76c5f2": {
+      "acquired": "uafx/fxserver/cm.go:883 locked in (*uafx/fxserver.ConnectionManager).dropAll",
+      "calls": [
+        "uafx/fxserver/cm.go:889 in (*uafx/fxserver.ConnectionManager).dropAll",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 2 calls ...",
+        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
+        "server/node.go:633 in (*server.Node).setAttribute"
+      ]
+    },
     "P9067ae55": {
       "acquired": "uasc/secure_channel.go:1115 locked in (*uasc.SecureChannel).open",
       "calls": [
@@ -5589,14 +5606,14 @@
         "uapolicy/cert_utils.go:19 in uapolicy.LeafCertificate"
       ]
     },
-    "P9331b641": {
-      "acquired": "server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode",
+    "P93832995": {
+      "acquired": "server/pubsub_credentials_push.go:465 locked in (*server.pubsubModel).deleteCredential",
       "calls": [
-        "server/pubsub_sks.go:1041 in (*server.SecurityKeyService).moveGroupNode",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 1 calls ...",
-        "server/model_change.go:355 in (*server.Server).bumpNodeVersion",
-        "server/model_change.go:342 in (*server.Server).bumpNodeVersion$1"
+        "server/pubsub_credentials_push.go:467 in (*server.pubsubModel).deleteCredential",
+        "server/pubsub_model.go:810 in (*server.pubsubModel).drop",
+        "... 3 calls ...",
+        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
+        "server/node.go:633 in (*server.Node).setAttribute"
       ]
     },
     "P945425e5": {
@@ -5657,6 +5674,34 @@
         "server/file.go:1002 in server.fileHandleStatus",
         "internal/methodargs/methodargs.go:55 in internal/methodargs.OutOfRange",
         "uamethod/method.go:193 in (*uamethod.Method).InputArguments"
+      ]
+    },
+    "P9940dbfa": {
+      "acquired": "uafx/fxserver/txn.go:132 locked in (*uafx/fxserver.Connections).followMoved",
+      "calls": [
+        "uafx/fxserver/txn.go:174 in (*uafx/fxserver.Connections).followMoved",
+        "uafx/fxserver/endpoint.go:695 in (*uafx/fxserver.Connections).setLink",
+        "... 3 calls ...",
+        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
+        "server/node.go:633 in (*server.Node).setAttribute"
+      ]
+    },
+    "P9bc40a39": {
+      "acquired": "server/roleset.go:1179 locked in (*server.Server).deleteRolePermissions",
+      "calls": [
+        "server/roleset.go:1192 in (*server.Server).deleteRolePermissions",
+        "server/namespace_metadata.go:475 in (*server.Server).publishNamespaceMetadata",
+        "server/namespace_metadata.go:525 in (*server.Server).namespaceMetadataNode",
+        "server/node.go:372 in (*server.Node).Value"
+      ]
+    },
+    "P9d5d2745": {
+      "acquired": "uafx/fxserver/storedvars.go:323 locked in (*uafx/fxserver.Connections).clearLocked",
+      "calls": [
+        "uafx/fxserver/storedvars.go:333 in (*uafx/fxserver.Connections).clearLocked",
+        "uafx/fxserver/storedvars.go:225 in (*uafx/fxserver.Connections).nonVolatile",
+        "server/node.go:517 in (*server.Node).Attribute",
+        "server/node.go:372 in (*server.Node).Value"
       ]
     },
     "P9f79bca1": {
@@ -5742,16 +5787,6 @@
         "uafx/fxserver/cmnodes.go:314 in (*uafx/fxserver.ConnectionManager).dropSetLocked"
       ]
     },
-    "Pa3f22db1": {
-      "acquired": "server/historian.go:200 locked in (*server.Server).SetHistorian",
-      "calls": [
-        "server/historian.go:203 in (*server.Server).SetHistorian",
-        "server/history_processed.go:258 in (*server.Server).syncAggregateFunctions",
-        "... 3 calls ...",
-        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
-        "server/node.go:615 in (*server.Node).setAttribute"
-      ]
-    },
     "Pa3f96e6e": {
       "acquired": "uasc/secure_channel.go:1115 locked in (*uasc.SecureChannel).open",
       "calls": [
@@ -5788,16 +5823,6 @@
         "pubsub/components.go:419 in (*pubsub.PubSub).AddPublishedDataSet",
         "pubsub/components.go:522 in (*pubsub.PubSub).addPublishedDataSetLocked",
         "pubsub/components.go:659 in (*pubsub.PubSub).completeMetaData"
-      ]
-    },
-    "Pa8664ec5": {
-      "acquired": "uafx/fxserver/cm.go:883 locked in (*uafx/fxserver.ConnectionManager).dropAll",
-      "calls": [
-        "uafx/fxserver/cm.go:889 in (*uafx/fxserver.ConnectionManager).dropAll",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 2 calls ...",
-        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
-        "server/node.go:615 in (*server.Node).setAttribute"
       ]
     },
     "Pa888e78a": {
@@ -5874,15 +5899,6 @@
         "server/model_change.go:342 in (*server.Server).bumpNodeVersion$1"
       ]
     },
-    "Pac8a35c5": {
-      "acquired": "uafx/fxserver/storedvars.go:323 locked in (*uafx/fxserver.Connections).clearLocked",
-      "calls": [
-        "uafx/fxserver/storedvars.go:333 in (*uafx/fxserver.Connections).clearLocked",
-        "uafx/fxserver/storedvars.go:225 in (*uafx/fxserver.Connections).nonVolatile",
-        "server/node.go:499 in (*server.Node).Attribute",
-        "server/node.go:368 in (*server.Node).Value"
-      ]
-    },
     "Pac9dda73": {
       "acquired": "server/alarms_methods.go:425 locked in (*server.Condition).shelveMethod$1",
       "calls": [
@@ -5891,6 +5907,36 @@
         "... 3 calls ...",
         "uapolicy/x509_ext.go:387 in uapolicy.completeCertificate",
         "uapolicy/x509_ext.go:169 in uapolicy.parseExtendedPublicKey"
+      ]
+    },
+    "Pad6ec958": {
+      "acquired": "server/alarms_groups.go:205 locked in (*server.Server).RemoveAlarmGroup",
+      "calls": [
+        "server/alarms_groups.go:217 in (*server.Server).RemoveAlarmGroup",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 4 calls ...",
+        "server/typetree.go:118 in server.getSubRefs",
+        "server/typetree.go:135 in (*server.Server).subtypesOf"
+      ]
+    },
+    "Pade70900": {
+      "acquired": "uafx/fxserver/cm.go:883 locked in (*uafx/fxserver.ConnectionManager).dropAll",
+      "calls": [
+        "uafx/fxserver/cm.go:889 in (*uafx/fxserver.ConnectionManager).dropAll",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 2 calls ...",
+        "server/view_events.go:134 in (*server.Server).lookAtView",
+        "server/view.go:98 in (*server.Server).viewContent"
+      ]
+    },
+    "Pb11b2ebb": {
+      "acquired": "server/alarms_groups.go:205 locked in (*server.Server).RemoveAlarmGroup",
+      "calls": [
+        "server/alarms_groups.go:217 in (*server.Server).RemoveAlarmGroup",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 2 calls ...",
+        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
+        "server/node.go:633 in (*server.Node).setAttribute"
       ]
     },
     "Pb17f1ce5": {
@@ -5907,6 +5953,36 @@
         "... 4 calls ...",
         "server/alarms.go:1104 in (*server.Condition).annunciateLocked",
         "server/alarms_branches.go:91 in (*server.Condition).newBranchLocked"
+      ]
+    },
+    "Pb32554a0": {
+      "acquired": "uafx/fxserver/persist.go:772 locked in (*uafx/fxserver.call).persist",
+      "calls": [
+        "uafx/fxserver/persist.go:859 in (*uafx/fxserver.call).persist",
+        "uafx/fxserver/persist.go:1225 in (*uafx/fxserver.Connections).touch",
+        "... 3 calls ...",
+        "server/node.go:553 in (*server.Node).setAttributeKnowing",
+        "server/node.go:633 in (*server.Node).setAttribute"
+      ]
+    },
+    "Pb38d4957": {
+      "acquired": "uafx/fxserver/cm.go:883 locked in (*uafx/fxserver.ConnectionManager).dropAll",
+      "calls": [
+        "uafx/fxserver/cm.go:889 in (*uafx/fxserver.ConnectionManager).dropAll",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 4 calls ...",
+        "server/typetree.go:118 in server.getSubRefs",
+        "server/typetree.go:135 in (*server.Server).subtypesOf"
+      ]
+    },
+    "Pb39c53f8": {
+      "acquired": "server/alarms.go:799 locked in (*server.Server).RemoveCondition",
+      "calls": [
+        "server/alarms.go:823 in (*server.Server).RemoveCondition",
+        "server/namespace_node.go:179 in (*server.NodeNameSpace).DeleteNode",
+        "... 2 calls ...",
+        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
+        "server/node.go:633 in (*server.Node).setAttribute"
       ]
     },
     "Pb4b4eb3a": {
@@ -5937,16 +6013,6 @@
         "server/typetree.go:135 in (*server.Server).subtypesOf"
       ]
     },
-    "Pb653d31b": {
-      "acquired": "server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode",
-      "calls": [
-        "server/pubsub_sks.go:1041 in (*server.SecurityKeyService).moveGroupNode",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 2 calls ...",
-        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
-        "server/node.go:615 in (*server.Node).setAttribute"
-      ]
-    },
     "Pb6b369d3": {
       "acquired": "server/alarms_groups.go:260 locked in (*server.AlarmGroup).AddMember",
       "calls": [
@@ -5955,16 +6021,6 @@
         "... 2 calls ...",
         "server/alarms.go:1275 in (*server.Condition).newEventLocked",
         "server/alarms.go:1285 in (*server.Condition).newEventOfLocked"
-      ]
-    },
-    "Pb7f2fb96": {
-      "acquired": "uafx/fxserver/cm.go:690 locked in (*uafx/fxserver.ConnectionManager).drain",
-      "calls": [
-        "uafx/fxserver/cm.go:697 in (*uafx/fxserver.ConnectionManager).drain",
-        "uafx/fxserver/cm.go:733 in (*uafx/fxserver.ConnectionManager).apply",
-        "... 3 calls ...",
-        "uafx/fxserver/cmlock.go:151 in (*uafx/fxserver.ConnectionManager).methodOf",
-        "server/node.go:368 in (*server.Node).Value"
       ]
     },
     "Pbc3c0012": {
@@ -5984,16 +6040,6 @@
         "gds/gdsserver/certdir.go:193 in gds/gdsserver.parseCSR"
       ]
     },
-    "Pbcac0d3f": {
-      "acquired": "uafx/fxserver/cm.go:883 locked in (*uafx/fxserver.ConnectionManager).dropAll",
-      "calls": [
-        "uafx/fxserver/cm.go:889 in (*uafx/fxserver.ConnectionManager).dropAll",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 1 calls ...",
-        "server/model_change.go:355 in (*server.Server).bumpNodeVersion",
-        "server/model_change.go:342 in (*server.Server).bumpNodeVersion$1"
-      ]
-    },
     "Pbfa08df8": {
       "acquired": "server/alarms.go:799 locked in (*server.Server).RemoveCondition",
       "calls": [
@@ -6002,6 +6048,16 @@
         "... 1 calls ...",
         "server/model_change.go:355 in (*server.Server).bumpNodeVersion",
         "server/model_change.go:342 in (*server.Server).bumpNodeVersion$1"
+      ]
+    },
+    "Pc1445c79": {
+      "acquired": "uafx/fxserver/cm.go:690 locked in (*uafx/fxserver.ConnectionManager).drain",
+      "calls": [
+        "uafx/fxserver/cm.go:697 in (*uafx/fxserver.ConnectionManager).drain",
+        "uafx/fxserver/cm.go:733 in (*uafx/fxserver.ConnectionManager).apply",
+        "... 3 calls ...",
+        "uafx/fxserver/cmlock.go:151 in (*uafx/fxserver.ConnectionManager).methodOf",
+        "server/node.go:372 in (*server.Node).Value"
       ]
     },
     "Pc1c3335e": {
@@ -6060,25 +6116,6 @@
         "server/view.go:98 in (*server.Server).viewContent"
       ]
     },
-    "Pc5410f6a": {
-      "acquired": "server/diagnostics_nodes.go:144 locked in (*server.serverDiagnostics).addSession",
-      "calls": [
-        "server/diagnostics_nodes.go:146 in (*server.serverDiagnostics).addSession",
-        "server/diagnostics_nodes.go:204 in (*server.serverDiagnostics).addSessionLocked",
-        "... 1 calls ...",
-        "server/node.go:499 in (*server.Node).Attribute",
-        "server/node.go:368 in (*server.Node).Value"
-      ]
-    },
-    "Pc56ed3a8": {
-      "acquired": "uafx/fxserver/endpoint.go:383 locked in (*uafx/fxserver.Connections).writeHealth",
-      "calls": [
-        "uafx/fxserver/endpoint.go:415 in (*uafx/fxserver.Connections).writeHealth",
-        "uafx/fxserver/endpoint.go:466 in (*uafx/fxserver.Connections).setAggregated",
-        "uafx/fxserver/connections.go:790 in (*uafx/fxserver.Connections).value",
-        "server/node.go:368 in (*server.Node).Value"
-      ]
-    },
     "Pc7d7e70b": {
       "acquired": "internal/appcert/appcert.go:76 locked in internal/appcert.Load",
       "calls": [
@@ -6086,23 +6123,6 @@
         "uapolicy/x509_ext.go:340 in uapolicy.ParseCertificate",
         "uapolicy/x509_ext.go:419 in uapolicy.parseBrainpoolCertificate",
         "uapolicy/x509_ext.go:423 in uapolicy.parseBrainpoolCertificate$1"
-      ]
-    },
-    "Pc7f4dc3a": {
-      "acquired": "server/alarms_groups.go:205 locked in (*server.Server).RemoveAlarmGroup",
-      "calls": [
-        "server/alarms_groups.go:217 in (*server.Server).RemoveAlarmGroup",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 2 calls ...",
-        "server/view_events.go:134 in (*server.Server).lookAtView",
-        "server/view.go:98 in (*server.Server).viewContent"
-      ]
-    },
-    "Pc9182efd": {
-      "acquired": "server/model_change.go:331 locked in (*server.Server).bumpNodeVersion$1",
-      "calls": [
-        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
-        "server/node.go:615 in (*server.Node).setAttribute"
       ]
     },
     "Pc9483fb2": {
@@ -6134,6 +6154,16 @@
         "uapolicy/ecc.go:392 in uapolicy.NewEphemeralKey"
       ]
     },
+    "Pcb214ee6": {
+      "acquired": "uafx/fxserver/cm.go:883 locked in (*uafx/fxserver.ConnectionManager).dropAll",
+      "calls": [
+        "uafx/fxserver/cm.go:889 in (*uafx/fxserver.ConnectionManager).dropAll",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 1 calls ...",
+        "server/model_change.go:355 in (*server.Server).bumpNodeVersion",
+        "server/model_change.go:342 in (*server.Server).bumpNodeVersion$1"
+      ]
+    },
     "Pcb6337a3": {
       "acquired": "server/session_observer.go:171 locked in (*server.sessionObs).activate",
       "calls": [
@@ -6146,6 +6176,16 @@
       "acquired": "uafx/fxserver/cm.go:883 locked in (*uafx/fxserver.ConnectionManager).dropAll",
       "calls": [
         "uafx/fxserver/cm.go:891 in (*uafx/fxserver.ConnectionManager).dropAll"
+      ]
+    },
+    "Pce39c5f1": {
+      "acquired": "server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode",
+      "calls": [
+        "server/pubsub_sks.go:1041 in (*server.SecurityKeyService).moveGroupNode",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 4 calls ...",
+        "server/typetree.go:118 in server.getSubRefs",
+        "server/typetree.go:135 in (*server.Server).subtypesOf"
       ]
     },
     "Pceb60945": {
@@ -6168,42 +6208,12 @@
         "ua/encode.go:49 in ua.encode"
       ]
     },
-    "Pcf41b954": {
-      "acquired": "server/service_handlers.go:268 locked in (*server.Server).serveLocked",
-      "calls": [
-        "server/service_handlers.go:342 in (*server.Server).serveLocked",
-        "server/service_handlers.go:368 in (*server.Server).requestDone",
-        "... 6 calls ...",
-        "ua/node_id.go:391 in (*ua.NodeID).encode",
-        "ua/buffer.go:356 in (*ua.Buffer).WriteStruct"
-      ]
-    },
-    "Pcf81e189": {
-      "acquired": "uafx/fxserver/cm.go:690 locked in (*uafx/fxserver.ConnectionManager).drain",
-      "calls": [
-        "uafx/fxserver/cm.go:697 in (*uafx/fxserver.ConnectionManager).drain",
-        "uafx/fxserver/cm.go:733 in (*uafx/fxserver.ConnectionManager).apply",
-        "... 5 calls ...",
-        "server/node.go:535 in (*server.Node).setAttributeKnowing",
-        "server/node.go:615 in (*server.Node).setAttribute"
-      ]
-    },
     "Pcf92707d": {
       "acquired": "uasc/secure_channel.go:1115 locked in (*uasc.SecureChannel).open",
       "calls": [
         "uasc/secure_channel.go:1140 in (*uasc.SecureChannel).open",
         "uapolicy/keys.go:28 in uapolicy.CertificatePublicKey",
         "uapolicy/cert_utils.go:19 in uapolicy.LeafCertificate"
-      ]
-    },
-    "Pd00abbe6": {
-      "acquired": "server/service_handlers.go:268 locked in (*server.Server).serveLocked",
-      "calls": [
-        "server/service_handlers.go:340 in (*server.Server).serveLocked",
-        "server/diagnostics.go:612 in (*server.serverDiagnostics).afterRequest",
-        "... 5 calls ...",
-        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
-        "server/node.go:615 in (*server.Node).setAttribute"
       ]
     },
     "Pd0d4d28a": {
@@ -6302,6 +6312,16 @@
         "uapolicy/x509_ext.go:169 in uapolicy.parseExtendedPublicKey"
       ]
     },
+    "Pdba5a642": {
+      "acquired": "server/pubsub_sks.go:1025 locked in (*server.SecurityKeyService).moveGroupNode",
+      "calls": [
+        "server/pubsub_sks.go:1041 in (*server.SecurityKeyService).moveGroupNode",
+        "server/node.go:1168 in (*server.Node).RemoveRef",
+        "... 2 calls ...",
+        "server/view_events.go:134 in (*server.Server).lookAtView",
+        "server/view.go:98 in (*server.Server).viewContent"
+      ]
+    },
     "Pdceb42e5": {
       "acquired": "uasc/secure_channel.go:1906 locked in (*uasc.SecureChannel).SendMsgWithContext",
       "calls": [
@@ -6372,16 +6392,6 @@
         "uapolicy/cert_utils.go:19 in uapolicy.LeafCertificate"
       ]
     },
-    "Pe24ff845": {
-      "acquired": "server/alarms_branches.go:170 locked in (*server.Condition).DeleteBranch",
-      "calls": [
-        "server/alarms_branches.go:186 in (*server.Condition).DeleteBranch",
-        "server/alarms.go:1338 in (*server.Condition).notifyChanges",
-        "... 5 calls ...",
-        "ua/node_id.go:391 in (*ua.NodeID).encode",
-        "ua/buffer.go:356 in (*ua.Buffer).WriteStruct"
-      ]
-    },
     "Pe322c6a6": {
       "acquired": "pubsub/sks/puller.go:173 locked in (*pubsub/sks.Puller).Sync",
       "calls": [
@@ -6446,16 +6456,6 @@
         "uapolicy/cert_utils.go:19 in uapolicy.LeafCertificate"
       ]
     },
-    "Ped5be453": {
-      "acquired": "server/subscription_service.go:689 locked in (*server.SubscriptionService).transfer",
-      "calls": [
-        "server/subscription_service.go:754 in (*server.SubscriptionService).transfer",
-        "server/server_methods.go:139 in (*server.MonitoredItemService).resendLocked",
-        "... 4 calls ...",
-        "ua/encode.go:34 in ua.Encode",
-        "ua/encode.go:49 in ua.encode"
-      ]
-    },
     "Ped9ea0f8": {
       "acquired": "uafx/fxserver/cm.go:690 locked in (*uafx/fxserver.ConnectionManager).drain",
       "calls": [
@@ -6486,16 +6486,6 @@
         "uapolicy/x509_ext.go:340 in uapolicy.ParseCertificate"
       ]
     },
-    "Pf0ab1393": {
-      "acquired": "uafx/fxserver/cm.go:883 locked in (*uafx/fxserver.ConnectionManager).dropAll",
-      "calls": [
-        "uafx/fxserver/cm.go:889 in (*uafx/fxserver.ConnectionManager).dropAll",
-        "server/node.go:1145 in (*server.Node).RemoveRef",
-        "... 2 calls ...",
-        "server/view_events.go:134 in (*server.Server).lookAtView",
-        "server/view.go:98 in (*server.Server).viewContent"
-      ]
-    },
     "Pf1920411": {
       "acquired": "pubsub/publisher.go:266 locked in (*pubsub.PubSub).publishLayout",
       "calls": [
@@ -6511,6 +6501,16 @@
       "calls": [
         "pubsub/transport/udp/udp.go:588 in (*pubsub/transport/udp.Conn).Subscribe",
         "pubsub/transport/udp/udp.go:519 in (*pubsub/transport/udp.Conn).openRecv"
+      ]
+    },
+    "Pf42cb376": {
+      "acquired": "server/diagnostics_nodes.go:144 locked in (*server.serverDiagnostics).addSession",
+      "calls": [
+        "server/diagnostics_nodes.go:146 in (*server.serverDiagnostics).addSession",
+        "server/diagnostics_nodes.go:204 in (*server.serverDiagnostics).addSessionLocked",
+        "... 1 calls ...",
+        "server/node.go:517 in (*server.Node).Attribute",
+        "server/node.go:372 in (*server.Node).Value"
       ]
     },
     "Pf462d44e": {
@@ -6535,16 +6535,6 @@
     },
     "Pf4f84815": {
       "acquired": "server/continuation_points.go:328 locked in (*server.cpRequest[server.queryContinuation]).put"
-    },
-    "Pf50b68d8": {
-      "acquired": "server/alarms.go:799 locked in (*server.Server).RemoveCondition",
-      "calls": [
-        "server/alarms.go:823 in (*server.Server).RemoveCondition",
-        "server/namespace_node.go:179 in (*server.NodeNameSpace).DeleteNode",
-        "... 2 calls ...",
-        "server/model_change.go:349 in (*server.Server).bumpNodeVersion$1",
-        "server/node.go:615 in (*server.Node).setAttribute"
-      ]
     },
     "Pf5a019c2": {
       "acquired": "server/alarms_methods.go:425 locked in (*server.Condition).shelveMethod$1",
@@ -6692,6 +6682,16 @@
         "uapolicy/x509_crl.go:69 in uapolicy.CheckRevocationListSignature"
       ]
     },
+    "Pffc0cef8": {
+      "acquired": "server/push_alarms.go:214 locked in (*server.certAlarms).evaluate",
+      "calls": [
+        "server/push_alarms.go:218 in (*server.certAlarms).evaluate",
+        "server/push_alarms.go:264 in (*server.certAlarms).evaluateExpiry",
+        "... 9 calls ...",
+        "ua/node_id.go:376 in (*ua.NodeID).encode",
+        "ua/buffer.go:356 in (*ua.Buffer).WriteStruct"
+      ]
+    },
     "Pfff1a3a0": {
       "acquired": "uafx/fxserver/cm.go:690 locked in (*uafx/fxserver.ConnectionManager).drain",
       "calls": [
@@ -6833,7 +6833,7 @@
     {"id":"internal/amqp/frame.go:175:26","file":"internal/amqp/frame.go","line":175,"function":"internal/amqp.ReadFrame","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*internal/amqp.Client).run"],"application_api_count":0,"essential_workers":["AMQP connection loop"]},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go","review":{"verdict":"bounded","reason":"a broker connection's own loop and writer, with no lock (§4.1 custom net.Conn and dialer): it stalls only its connection; PubSub opens and closes a transport on the connection's own goroutine and waits for it at most teardownTimeout (pubsub/lifecycle.go)"}},
     {"id":"internal/amqp/frame.go:187:26","file":"internal/amqp/frame.go","line":187,"function":"internal/amqp.ReadFrame","call":"io.ReadFull","via_external":["io.ReadFull"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["(*internal/amqp.Client).run"],"application_api_count":0,"essential_workers":["AMQP connection loop"]},"cancellation":"none: reached through external code","panic":"unrecovered on 1 goroutine root(s): process exits","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go","review":{"verdict":"bounded","reason":"a broker connection's own loop and writer, with no lock (§4.1 custom net.Conn and dialer): it stalls only its connection; PubSub opens and closes a transport on the connection's own goroutine and waits for it at most teardownTimeout (pubsub/lifecycle.go)"}},
     {"id":"internal/appcall/appcall.go:98:14","file":"internal/appcall/appcall.go","line":98,"function":"internal/appcall.call[[]byte]$1","call":"func value t3 (func() ([]byte, error))","reach":"direct","application_code":["crypto.Signer.Encode","io.ReadCloser.Encode","net.Addr.Encode","net.Conn.Encode","net/http.RoundTripper.Encode","server.HistoryProvider.Encode","ua.IdentityToken.Encode","ua.Request.Encode","ua.Response.Encode","uafx/fxcm.Session.Encode","uamethod.Caller.Encode"],"category":"data provider","workstream":7,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["internal/appcall.call[[]byte]$1"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"internal/appcall/appcall.go:182:18","file":"internal/appcall/appcall.go","line":182,"function":"internal/appcall.Encode","call":"interface{Encode() ([]byte, error)}.Encode","reach":"direct","application_code":["interface{Encode() ([]byte, error)}.Encode"],"category":"data provider","workstream":7,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["gds/gdsserver.GDS.mu","pubsub.PubSub.mu","pubsub/security.KeyPusher.mu","server.Condition.emitMu","server.Historian.mu","server.MonitoredItemService.Mu","server.Server.serviceMu","server.Subscription.evMu","server.SubscriptionService.Mu","server.certAlarms.evalMu","server.configFile.mu","server.groupState.evalMu","server.pubsubState.mu","server.pushManager.mu","server.retransmissionQueue.mu","uafx/fxcm.Manager.mu","uafx/fxcm.persistence.mu","uafx/fxcm.set.mu","uafx/fxserver.ConnectionManager.amu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.persistence.mu","uasc.SecureChannel.openingMu","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds/gdsserver.GDS.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P739850ba"},{"lock":"pubsub.PubSub.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P3d7590a4"},{"lock":"pubsub/security.KeyPusher.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P50bf68bc"},{"lock":"server.Condition.emitMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pe24ff845"},{"lock":"server.Historian.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P3e928ba6"},{"lock":"server.MonitoredItemService.Mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P0b33806d"},{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pcf41b954"},{"lock":"server.Subscription.evMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2e9fae98"},{"lock":"server.SubscriptionService.Mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Ped5be453"},{"lock":"server.certAlarms.evalMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P693a06b7"},{"lock":"server.configFile.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc9550167"},{"lock":"server.groupState.evalMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P38a57667"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pfef50436"},{"lock":"server.pushManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pebd01f30"},{"lock":"server.retransmissionQueue.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P424bb675"},{"lock":"uafx/fxcm.Manager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P5c555cd9"},{"lock":"uafx/fxcm.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P48068f72"},{"lock":"uafx/fxcm.set.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P48068f72"},{"lock":"uafx/fxserver.ConnectionManager.amu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa606d5cc"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"Pcf11c2da"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa9de143a"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P5818e00c"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd87ffb31"}],"possible_lock_count":14,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub/sks.Puller.mu","pubsub/uadp.rawTypes.mu"],"goroutines":{"goroutine_root_count":206,"goroutine_root_examples":["internal/appcall.call[*ua.DataValue]$1","internal/appcall.call[*ua.DynamicTypes]$1","internal/appcall.call[*ua.NodeID]$1"],"application_api_count":481,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["PubSub Action acknowledgement loop","PubSub broker link loop","PubSub connection loop","PubSub publish loop (WriterGroup)","PubSub reader key watch","PubSub receive loop","PubSub runtime supervisor","SKS key pull loop","SKS key source loop","UAFX connection manager verify loop","UAFX connection monitor","UAFX log store writer","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server certificate expiry alarms","server channel writer","server connection receive loop","server request dispatcher (handles requests inline with WithParallelSessions(false))","server reverse connect loop","server session reaper","server subscription publish loop","uacp listener handshake"],"possible_essential_worker_count":6},"cancellation":"none: no context parameter","panic":"unrecovered on 159 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: uafx/fxserver.ConnectionManager.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":751,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1","R2"],"resources_held":["client delivery order (deliverMu, also needed by republish)","the transport's receive goroutine","the MonitoredItemService's single sampling timer (server-wide)","server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"infeasible","reason":"the inline call is taken only for a type of this module (appcall.Library); an Encode of the application runs through appcall.Call"}},
+    {"id":"internal/appcall/appcall.go:182:18","file":"internal/appcall/appcall.go","line":182,"function":"internal/appcall.Encode","call":"interface{Encode() ([]byte, error)}.Encode","reach":"direct","application_code":["interface{Encode() ([]byte, error)}.Encode"],"category":"data provider","workstream":7,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["gds/gdsserver.GDS.mu","pubsub.PubSub.mu","pubsub/security.KeyPusher.mu","server.Condition.emitMu","server.Historian.mu","server.MonitoredItemService.Mu","server.Server.serviceMu","server.Subscription.evMu","server.SubscriptionService.Mu","server.certAlarms.evalMu","server.configFile.mu","server.groupState.evalMu","server.pubsubState.mu","server.pushManager.mu","server.retransmissionQueue.mu","uafx/fxcm.Manager.mu","uafx/fxcm.persistence.mu","uafx/fxcm.set.mu","uafx/fxserver.ConnectionManager.amu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.persistence.mu","uasc.SecureChannel.openingMu","uasc.channelInstance.Mutex"],"locks_held":[{"lock":"gds/gdsserver.GDS.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P739850ba"},{"lock":"pubsub.PubSub.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P3d7590a4"},{"lock":"pubsub/security.KeyPusher.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P50bf68bc"},{"lock":"server.Condition.emitMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P06be71ae"},{"lock":"server.Historian.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P3e928ba6"},{"lock":"server.MonitoredItemService.Mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P59bf40ac"},{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P80a8a7a7"},{"lock":"server.Subscription.evMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2e9fae98"},{"lock":"server.SubscriptionService.Mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P71397148"},{"lock":"server.certAlarms.evalMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"Pffc0cef8"},{"lock":"server.configFile.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc9550167"},{"lock":"server.groupState.evalMu","mode":"write","released_by_defer":true,"path_confidence":"dispatch","path":"P2a0b7668"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pfef50436"},{"lock":"server.pushManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pebd01f30"},{"lock":"server.retransmissionQueue.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P424bb675"},{"lock":"uafx/fxcm.Manager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P5c555cd9"},{"lock":"uafx/fxcm.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P48068f72"},{"lock":"uafx/fxcm.set.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P48068f72"},{"lock":"uafx/fxserver.ConnectionManager.amu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa606d5cc"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"Pcf11c2da"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa9de143a"},{"lock":"uasc.SecureChannel.openingMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P5818e00c"},{"lock":"uasc.channelInstance.Mutex","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd87ffb31"}],"possible_lock_count":14,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub/sks.Puller.mu","pubsub/uadp.rawTypes.mu"],"goroutines":{"goroutine_root_count":206,"goroutine_root_examples":["internal/appcall.call[*ua.DataValue]$1","internal/appcall.call[*ua.DynamicTypes]$1","internal/appcall.call[*ua.NodeID]$1"],"application_api_count":481,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["PubSub Action acknowledgement loop","PubSub broker link loop","PubSub connection loop","PubSub publish loop (WriterGroup)","PubSub reader key watch","PubSub receive loop","PubSub runtime supervisor","SKS key pull loop","SKS key source loop","UAFX connection manager verify loop","UAFX connection monitor","UAFX log store writer","client connection monitor (reconnect, recovery)","client publish loop","client secure channel receive dispatcher","secure channel renewal","server LDS registration loop","server WebSocket JSON receive loop","server certificate expiry alarms","server channel writer","server connection receive loop","server request dispatcher (handles requests inline with WithParallelSessions(false))","server reverse connect loop","server session reaper","server subscription publish loop","uacp listener handshake"],"possible_essential_worker_count":6},"cancellation":"none: no context parameter","panic":"unrecovered on 159 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: uafx/fxserver.ConnectionManager.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":751,"lock_cycle_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile","(*filetransfer.Directory).Delete"]},"violates":["R1","R2"],"resources_held":["client delivery order (deliverMu, also needed by republish)","the transport's receive goroutine","the MonitoredItemService's single sampling timer (server-wide)","server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"infeasible","reason":"the inline call is taken only for a type of this module (appcall.Library); an Encode of the application runs through appcall.Call"}},
     {"id":"internal/appcert/appcert.go:155:36","file":"internal/appcert/appcert.go","line":155,"function":"internal/appcert.create","call":"crypto/rand.Int","via_external":["crypto/rand.Int"],"reach":"direct","application_code":["io.Reader.Read","net.Conn.Read"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["internal/appcert.mu"],"locks_held":[{"lock":"internal/appcert.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P94563e66"}],"goroutines":{"goroutine_root_count":3,"goroutine_root_examples":["(*opcua.Client).monitor","no caller in the analysed program: opcua.watchDiscovery[ua.ApplicationDescription, string, opcua.ServersChange]$1","no caller in the analysed program: opcua.watchDiscovery[ua.EndpointDescription, opcua.endpointKey, opcua.EndpointsChange]$1"],"application_api_count":9,"application_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial"],"essential_workers":["client connection monitor (reconnect, recovery)"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":9,"lock_cycle_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial","(*uafx/fxcm.ClientDialer).Dial"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go","review":{"verdict":"bounded","reason":"process-wide crypto/rand.Reader (§4.2): its replacement is process configuration, outside the guarantee (LIMITATIONS.md)"}},
     {"id":"internal/appcert/appcert.go:158:29","file":"internal/appcert/appcert.go","line":158,"function":"internal/appcert.create","call":"crypto/rsa.GenerateKey","via_external":["crypto/rsa.GenerateKey"],"reach":"direct","application_code":["io.Reader.Read"],"category":"transport","workstream":7,"remediation":"move out of lock; transport deadlines","move_out_of":["internal/appcert.mu"],"locks_held":[{"lock":"internal/appcert.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P94563e66"}],"goroutines":{"goroutine_root_count":3,"goroutine_root_examples":["(*opcua.Client).monitor","no caller in the analysed program: opcua.watchDiscovery[ua.ApplicationDescription, string, opcua.ServersChange]$1","no caller in the analysed program: opcua.watchDiscovery[ua.EndpointDescription, opcua.endpointKey, opcua.EndpointsChange]$1"],"application_api_count":9,"application_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial"],"essential_workers":["client connection monitor (reconnect, recovery)"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":9,"lock_cycle_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial","(*uafx/fxcm.ClientDialer).Dial"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go","review":{"verdict":"bounded","reason":"process-wide crypto/rand.Reader (§4.2): its replacement is process configuration, outside the guarantee (LIMITATIONS.md)"}},
     {"id":"internal/appcert/appcert.go:167:36","file":"internal/appcert/appcert.go","line":167,"function":"internal/appcert.create","call":"crypto/x509.CreateCertificate","via_external":["crypto/x509.CreateCertificate"],"reach":"direct","application_code":["crypto.Signer.Public","crypto/elliptic.Curve.Add","crypto/elliptic.Curve.Params","crypto/elliptic.Curve.ScalarBaseMult","crypto/elliptic.Curve.ScalarMult","io.Reader.Read","net.Conn.Read"],"category":"data provider","workstream":7,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["internal/appcert.mu"],"locks_held":[{"lock":"internal/appcert.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P94563e66"}],"goroutines":{"goroutine_root_count":3,"goroutine_root_examples":["(*opcua.Client).monitor","no caller in the analysed program: opcua.watchDiscovery[ua.ApplicationDescription, string, opcua.ServersChange]$1","no caller in the analysed program: opcua.watchDiscovery[ua.EndpointDescription, opcua.endpointKey, opcua.EndpointsChange]$1"],"application_api_count":9,"application_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial"],"essential_workers":["client connection monitor (reconnect, recovery)"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; essential workers stall","reentrancy":{"lock_cycle_api_count":9,"lock_cycle_api_examples":["(*pubsub/sks.EndpointDialer).Dial","(*pubsub/sks.PushDialer).Dial","(*uafx/fxcm.ClientDialer).Dial"]},"violates":["R1","R2"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go","review":{"verdict":"bounded","reason":"the stdlib key and certificate creation with the process-wide crypto/rand.Reader (§4.2, §11.2); the lock serialises the creation of the instance certificate files"}},
@@ -7263,13 +7263,13 @@
     {"id":"server/method_access.go:206:44","file":"server/method_access.go","line":206,"function":"(*server.Server).checkCallPrivilege","call":"func value t7 (server.CallPrivilege)","reach":"direct","application_code":["(*server.Server).SetCallPrivilege param 2"],"category":"authorization","workstream":4,"remediation":"isolated decision + revalidation","possible_lock_count":24,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"no lock on any static path: serial methods run their application code in outside (WS4), decisions decide without locks and are revalidated (§8), stores are staged (WS6); the possible lock paths are field-based function values to locks of other packages (filetransfer.resolver.mu, PubSub.callMu, PubSub.mu) whose function fields hold no server function"}},
     {"id":"server/method_service.go:346:22","file":"server/method_service.go","line":346,"function":"(*server.MethodService).callBound$2","call":"func value t0 (server.MethodHandler)","reach":"direct","application_code":["(*server.FileObject).RegisterFileMethod param 3","(*server.Server).RegisterMethod param 2","(*server.Server).RegisterSerialMethod param 2"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":24,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"no lock on any static path: serial methods run their application code in outside (WS4), decisions decide without locks and are revalidated (§8), stores are staged (WS6); the possible lock paths are field-based function values to locks of other packages (filetransfer.resolver.mu, PubSub.callMu, PubSub.mu) whose function fields hold no server function"}},
     {"id":"server/monitored_item_aggregate.go:149:27","file":"server/monitored_item_aggregate.go","line":149,"function":"server.aggregateConfigOf","call":"server.AggregateConfigProvider.AggregateConfig","reach":"direct","application_code":["server.AggregateConfigProvider.AggregateConfig"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":1,"possible_lock_examples":["server.Server.serviceMu"],"goroutines":{"goroutine_root_count":0,"application_api_count":3,"application_api_examples":["(*server.AttributeService).HistoryRead","(*server.MonitoredItemService).CreateMonitoredItems"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"no lock on any static path: serial methods run their application code in outside (WS4), decisions decide without locks and are revalidated (§8), stores are staged (WS6); the possible lock paths are field-based function values to locks of other packages (filetransfer.resolver.mu, PubSub.callMu, PubSub.mu) whose function fields hold no server function"}},
-    {"id":"server/monitored_item_filter.go:317:23","file":"server/monitored_item_filter.go","line":317,"function":"(*server.MonitoredItemService).hasNumericDataType","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
-    {"id":"server/monitored_item_filter.go:337:20","file":"server/monitored_item_filter.go","line":337,"function":"(*server.MonitoredItemService).hasNumericDataType","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
-    {"id":"server/monitored_item_filter.go:349:18","file":"server/monitored_item_filter.go","line":349,"function":"(*server.MonitoredItemService).euRange","call":"server.NameSpace.Browse","reach":"direct","application_code":["server.NameSpace.Browse"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
-    {"id":"server/monitored_item_filter.go:369:22","file":"server/monitored_item_filter.go","line":369,"function":"(*server.MonitoredItemService).euRange","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
-    {"id":"server/monitored_item_filter.go:411:20","file":"server/monitored_item_filter.go","line":411,"function":"(*server.MonitoredItemService).readBoundSample","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"unrecovered on 1 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
-    {"id":"server/monitored_item_service.go:436:12","file":"server/monitored_item_service.go","line":436,"function":"(*server.MonitoredItemService).nodeExists","call":"server.NameSpace.Node","reach":"direct","application_code":["server.NameSpace.Node"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":1,"possible_lock_examples":["server.Server.serviceMu"],"goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*server.MonitoredItemService).CreateMonitoredItems"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
-    {"id":"server/monitored_item_service.go:443:23","file":"server/monitored_item_service.go","line":443,"function":"(*server.MonitoredItemService).nodeExists","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":1,"possible_lock_examples":["server.Server.serviceMu"],"goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*server.MonitoredItemService).CreateMonitoredItems"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
+    {"id":"server/monitored_item_filter.go:362:23","file":"server/monitored_item_filter.go","line":362,"function":"(*server.MonitoredItemService).hasNumericDataType","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
+    {"id":"server/monitored_item_filter.go:382:20","file":"server/monitored_item_filter.go","line":382,"function":"(*server.MonitoredItemService).hasNumericDataType","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
+    {"id":"server/monitored_item_filter.go:394:18","file":"server/monitored_item_filter.go","line":394,"function":"(*server.MonitoredItemService).euRange","call":"server.NameSpace.Browse","reach":"direct","application_code":["server.NameSpace.Browse"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
+    {"id":"server/monitored_item_filter.go:414:22","file":"server/monitored_item_filter.go","line":414,"function":"(*server.MonitoredItemService).euRange","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
+    {"id":"server/monitored_item_filter.go:456:20","file":"server/monitored_item_filter.go","line":456,"function":"(*server.MonitoredItemService).readBoundSample","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"unrecovered on 1 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
+    {"id":"server/monitored_item_service.go:486:12","file":"server/monitored_item_service.go","line":486,"function":"(*server.MonitoredItemService).nodeExists","call":"server.NameSpace.Node","reach":"direct","application_code":["server.NameSpace.Node"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":1,"possible_lock_examples":["server.Server.serviceMu"],"goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*server.MonitoredItemService).CreateMonitoredItems"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
+    {"id":"server/monitored_item_service.go:493:23","file":"server/monitored_item_service.go","line":493,"function":"(*server.MonitoredItemService).nodeExists","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":1,"possible_lock_examples":["server.Server.serviceMu"],"goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*server.MonitoredItemService).CreateMonitoredItems"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
     {"id":"server/namespace_metadata.go:192:38","file":"server/namespace_metadata.go","line":192,"function":"server.blindNamespace","call":"server.NameSpace.Objects","reach":"direct","application_code":["server.NameSpace.Objects"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*server.Server).SetNamespaceDefaults"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"server/namespace_metadata.go:192:49","file":"server/namespace_metadata.go","line":192,"function":"server.blindNamespace","call":"server.NameSpace.Root","reach":"direct","application_code":["server.NameSpace.Root"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*server.Server).SetNamespaceDefaults"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"server/namespace_metadata.go:193:62","file":"server/namespace_metadata.go","line":193,"function":"server.blindNamespace","call":"server.NameSpace.ID","reach":"direct","application_code":["server.NameSpace.ID"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*server.Server).SetNamespaceDefaults"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
@@ -7285,9 +7285,9 @@
     {"id":"server/namespace_request.go:131:58","file":"server/namespace_request.go","line":131,"function":"(server.requestSpace).SetID$1","call":"server.NameSpace.SetID","reach":"direct","application_code":["server.NameSpace.SetID"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":0},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"server/namespace_request.go:135:67","file":"server/namespace_request.go","line":135,"function":"(server.requestSpace).Attribute$1","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"unrecovered on 5 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"a NameSpace of the application asked by a request: on the goroutine of the request, without the lock of the request order (outside), as a service of the server runs (§8); it blocks only that request"}},
     {"id":"server/namespace_request.go:140:70","file":"server/namespace_request.go","line":140,"function":"(server.requestSpace).SetAttribute$1","call":"server.NameSpace.SetAttribute","reach":"direct","application_code":["server.NameSpace.SetAttribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":24,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"a NameSpace of the application asked by a request: on the goroutine of the request, without the lock of the request order (outside), as a service of the server runs (§8); it blocks only that request"}},
-    {"id":"server/node.go:376:12","file":"server/node.go","line":376,"function":"server.callValue","call":"func value parameter val","reach":"direct","application_code":["(*server.Node).SetValueFunc param 0","server.NewNode param 3"],"category":"data provider","workstream":4,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["server.Condition.emitMu","server.SecurityKeyService.mu","server.Server.histSetMu","server.Server.serviceMu","server.certAlarms.evalMu","server.groupState.evalMu","server.namespaceMeta.mu","server.namespaceMeta.versionMu","server.pubsubState.mu","server.serverDiagnostics.mu","uafx/fxserver.ConnectionManager.amu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.health","uafx/fxserver.Connections.mu","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"server.Condition.emitMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pbfa08df8"},{"lock":"server.SecurityKeyService.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P9331b641"},{"lock":"server.Server.histSetMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6816d74d"},{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P24aa88c6"},{"lock":"server.certAlarms.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P73dca4a1"},{"lock":"server.groupState.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P21ae5bc4"},{"lock":"server.namespaceMeta.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P52a57156"},{"lock":"server.namespaceMeta.versionMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pfe8c8373"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pabc86eed"},{"lock":"server.serverDiagnostics.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc5410f6a"},{"lock":"uafx/fxserver.ConnectionManager.amu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb7f2fb96"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pbcac0d3f"},{"lock":"uafx/fxserver.Connections.health","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc56ed3a8"},{"lock":"uafx/fxserver.Connections.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P4be5a0ec"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pac8a35c5"}],"possible_lock_count":10,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"essential_workers":["UAFX connection monitor","server certificate expiry alarms","server request dispatcher (handles requests inline with WithParallelSessions(false))","server session reaper"],"possible_essential_worker_count":21},"cancellation":"none: no context parameter","panic":"unrecovered on 16 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":687,"lock_cycle_api_examples":["(*server.AlarmGroup).AddMember","(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"]},"violates":["R1","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)","server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"bounded","reason":"Node.val is library code: setValueFuncLocked, the one place that sets it, stores boundedValue of a value function of the application, which runs it on a goroutine of its own with the deadline of appcall; the function itself is read only by requestValueFunc, for valueOutside and readBefore, which call it on the goroutine of a request without its lock (TestNodeValSetOnlyBySetter, TestBoundedValue)"}},
-    {"id":"server/node.go:386:47","file":"server/node.go","line":386,"function":"server.valueOutside$1","call":"func value t0 (server.ValueFunc)","reach":"direct","application_code":["(*server.Node).SetValueFunc param 0","server.NewNode param 3"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":2,"application_api_examples":["(*server.QueryService).QueryFirst","(*server.ViewService).Browse"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
-    {"id":"server/node.go:464:14","file":"server/node.go","line":464,"function":"(*server.Node).currentLocked","call":"func value server.Node.val","reach":"direct","application_code":["(*server.Node).SetValueFunc param 0","server.NewNode param 3"],"category":"data provider","workstream":4,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["server.Condition.emitMu","server.Node.mu","server.SecurityKeyService.mu","server.Server.histSetMu","server.Server.serviceMu","server.groupState.evalMu","server.namespaceMeta.versionMu","server.pubsubState.mu","server.serverDiagnostics.mu","uafx/fxserver.ConnectionManager.amu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.health","uafx/fxserver.Connections.mu","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"server.Condition.emitMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pf50b68d8"},{"lock":"server.Node.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P056b0dc7"},{"lock":"server.SecurityKeyService.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb653d31b"},{"lock":"server.Server.histSetMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa3f22db1"},{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd00abbe6"},{"lock":"server.groupState.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P5eecdfe4"},{"lock":"server.namespaceMeta.versionMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc9182efd"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P82526451"},{"lock":"server.serverDiagnostics.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2da475b6"},{"lock":"uafx/fxserver.ConnectionManager.amu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pcf81e189"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa8664ec5"},{"lock":"uafx/fxserver.Connections.health","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P00494a75"},{"lock":"uafx/fxserver.Connections.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6f3d6a1a"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"P39a68bbc"}],"possible_lock_count":11,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"essential_workers":["UAFX connection monitor","server request dispatcher (handles requests inline with WithParallelSessions(false))","server session reaper"],"possible_essential_worker_count":22},"cancellation":"none: no context parameter","panic":"unrecovered on 7 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: uafx/fxserver.persistence.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":722,"lock_cycle_api_examples":["(*server.AlarmGroup).AddMember","(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"]},"violates":["R1","R2"],"resources_held":["server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"bounded","reason":"Node.val is library code: setValueFuncLocked, the one place that sets it, stores boundedValue of a value function of the application, which runs it on a goroutine of its own with the deadline of appcall; the function itself is read only by requestValueFunc, for valueOutside and readBefore, which call it on the goroutine of a request without its lock (TestNodeValSetOnlyBySetter, TestBoundedValue)"}},
+    {"id":"server/node.go:380:12","file":"server/node.go","line":380,"function":"server.callValue","call":"func value parameter val","reach":"direct","application_code":["(*server.Node).SetValueFunc param 0","server.NewNode param 3"],"category":"data provider","workstream":4,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["server.Condition.emitMu","server.SecurityKeyService.mu","server.Server.histSetMu","server.Server.serviceMu","server.certAlarms.evalMu","server.groupState.evalMu","server.namespaceMeta.mu","server.namespaceMeta.versionMu","server.pubsubState.mu","server.serverDiagnostics.mu","uafx/fxserver.ConnectionManager.amu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.health","uafx/fxserver.Connections.mu","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"server.Condition.emitMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pbfa08df8"},{"lock":"server.SecurityKeyService.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P1aca878c"},{"lock":"server.Server.histSetMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6816d74d"},{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P74a029fa"},{"lock":"server.certAlarms.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P5dd72d19"},{"lock":"server.groupState.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P32535d5d"},{"lock":"server.namespaceMeta.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P9bc40a39"},{"lock":"server.namespaceMeta.versionMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pfe8c8373"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pabc86eed"},{"lock":"server.serverDiagnostics.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pf42cb376"},{"lock":"uafx/fxserver.ConnectionManager.amu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc1445c79"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pcb214ee6"},{"lock":"uafx/fxserver.Connections.health","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P3512bc2f"},{"lock":"uafx/fxserver.Connections.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P4be5a0ec"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P9d5d2745"}],"possible_lock_count":10,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"essential_workers":["UAFX connection monitor","server certificate expiry alarms","server request dispatcher (handles requests inline with WithParallelSessions(false))","server session reaper"],"possible_essential_worker_count":21},"cancellation":"none: no context parameter","panic":"unrecovered on 16 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":687,"lock_cycle_api_examples":["(*server.AlarmGroup).AddMember","(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"]},"violates":["R1","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)","server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"bounded","reason":"Node.val is library code: setValueFuncLocked, the one place that sets it, stores boundedValue of a value function of the application, which runs it on a goroutine of its own with the deadline of appcall; the function itself is read only by requestValueFunc, for valueOutside and readBefore, which call it on the goroutine of a request without its lock (TestNodeValSetOnlyBySetter, TestBoundedValue)"}},
+    {"id":"server/node.go:404:47","file":"server/node.go","line":404,"function":"server.valueOutside$1","call":"func value t0 (server.ValueFunc)","reach":"direct","application_code":["(*server.Node).SetValueFunc param 0","server.NewNode param 3"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":2,"application_api_examples":["(*server.QueryService).QueryFirst","(*server.ViewService).Browse"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"server/node.go:482:14","file":"server/node.go","line":482,"function":"(*server.Node).currentLocked","call":"func value server.Node.val","reach":"direct","application_code":["(*server.Node).SetValueFunc param 0","server.NewNode param 3"],"category":"data provider","workstream":4,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["server.Condition.emitMu","server.Node.mu","server.SecurityKeyService.mu","server.Server.histSetMu","server.Server.serviceMu","server.groupState.evalMu","server.namespaceMeta.versionMu","server.pubsubState.mu","server.serverDiagnostics.mu","uafx/fxserver.ConnectionManager.amu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.health","uafx/fxserver.Connections.mu","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"server.Condition.emitMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb39c53f8"},{"lock":"server.Node.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P70250c73"},{"lock":"server.SecurityKeyService.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P801544a4"},{"lock":"server.Server.histSetMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P707228f5"},{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P090257be"},{"lock":"server.groupState.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb11b2ebb"},{"lock":"server.namespaceMeta.versionMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P710f2749"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P93832995"},{"lock":"server.serverDiagnostics.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P7c6bface"},{"lock":"uafx/fxserver.ConnectionManager.amu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P25cb221d"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P8e76c5f2"},{"lock":"uafx/fxserver.Connections.health","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6a058a41"},{"lock":"uafx/fxserver.Connections.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P9940dbfa"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"Pb32554a0"}],"possible_lock_count":11,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"essential_workers":["UAFX connection monitor","server request dispatcher (handles requests inline with WithParallelSessions(false))","server session reaper"],"possible_essential_worker_count":22},"cancellation":"none: no context parameter","panic":"unrecovered on 7 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: uafx/fxserver.persistence.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":722,"lock_cycle_api_examples":["(*server.AlarmGroup).AddMember","(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"]},"violates":["R1","R2"],"resources_held":["server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"bounded","reason":"Node.val is library code: setValueFuncLocked, the one place that sets it, stores boundedValue of a value function of the application, which runs it on a goroutine of its own with the deadline of appcall; the function itself is read only by requestValueFunc, for valueOutside and readBefore, which call it on the goroutine of a request without its lock (TestNodeValSetOnlyBySetter, TestBoundedValue)"}},
     {"id":"server/node_bounded_value.go:29:81","file":"server/node_bounded_value.go","line":29,"function":"server.boundedValue$1$1","call":"func value t0 (server.ValueFunc)","reach":"direct","application_code":["(*server.Node).SetValueFunc param 0","server.NewNode param 3"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["internal/appcall.call[*ua.DataValue]$1"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"server/node_mgmt_service.go:251:86","file":"server/node_mgmt_service.go","line":251,"function":"(*server.NodeManagementService).mayChangeEnd","call":"server.AccessController.CheckWrite","reach":"direct","application_code":["server.AccessController.CheckWrite"],"category":"authorization","workstream":4,"remediation":"isolated decision + revalidation","goroutines":{"goroutine_root_count":0,"application_api_count":4,"application_api_examples":["(*server.NodeManagementService).AddNodes","(*server.NodeManagementService).AddReferences"]},"cancellation":"context.Context passed","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"server/node_mgmt_service.go:291:112","file":"server/node_mgmt_service.go","line":291,"function":"(*server.NodeManagementService).allowed","call":"server.AccessController.CheckWrite","reach":"direct","application_code":["server.AccessController.CheckWrite"],"category":"authorization","workstream":4,"remediation":"isolated decision + revalidation","goroutines":{"goroutine_root_count":0,"application_api_count":4,"application_api_examples":["(*server.NodeManagementService).AddNodes","(*server.NodeManagementService).AddReferences"]},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
@@ -7391,11 +7391,11 @@
     {"id":"server/trustlist_object.go:176:48","file":"server/trustlist_object.go","line":176,"function":"(*server.Server).ServeTrustList$2","call":"func value server.TrustListConfig.Authorize","reach":"direct","application_code":["server.TrustListConfig.Authorize"],"category":"authorization","workstream":4,"remediation":"isolated decision + revalidation","possible_lock_count":24,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"no lock on any static path: serial methods run their application code in outside (WS4), decisions decide without locks and are revalidated (§8), stores are staged (WS6); the possible lock paths are field-based function values to locks of other packages (filetransfer.resolver.mu, PubSub.callMu, PubSub.mu) whose function fields hold no server function"}},
     {"id":"server/trustlist_object.go:279:17","file":"server/trustlist_object.go","line":279,"function":"(*server.TrustListObject).load","call":"func value server.TrustListConfig.Load","reach":"direct","application_code":["server.TrustListConfig.Load"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"unrecovered on 16 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"no lock on any static path: serial methods run their application code in outside (WS4), decisions decide without locks and are revalidated (§8), stores are staged (WS6); the possible lock paths are field-based function values to locks of other packages (filetransfer.resolver.mu, PubSub.callMu, PubSub.mu) whose function fields hold no server function"}},
     {"id":"server/trustlist_object.go:406:23","file":"server/trustlist_object.go","line":406,"function":"(*server.TrustListObject).update","call":"func value server.TrustListConfig.Update","reach":"direct","application_code":["server.TrustListConfig.Update"],"category":"notification","workstream":4,"remediation":"post-commit dispatch","possible_lock_count":24,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"no lock on any static path: serial methods run their application code in outside (WS4), decisions decide without locks and are revalidated (§8), stores are staged (WS6); the possible lock paths are field-based function values to locks of other packages (filetransfer.resolver.mu, PubSub.callMu, PubSub.mu) whose function fields hold no server function"}},
-    {"id":"server/typetree.go:187:17","file":"server/typetree.go","line":187,"function":"(*server.subtypeWalk).add","call":"server.NameSpace.Node","reach":"direct","application_code":["server.NameSpace.Node"],"category":"data provider","workstream":4,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["server.Condition.emitMu","server.MapNamespace.Mu","server.SecurityKeyService.mu","server.Server.histSetMu","server.Server.serviceMu","server.Subscription.evMu","server.certAlarms.evalMu","server.groupState.evalMu","server.pubsubState.mu","server.serverDiagnostics.mu","uafx/fxserver.ConnectionManager.amu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.health","uafx/fxserver.Connections.mu","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"server.Condition.emitMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb6366e1d"},{"lock":"server.MapNamespace.Mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6fd02632"},{"lock":"server.SecurityKeyService.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2fba5554"},{"lock":"server.Server.histSetMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P3ab7876a"},{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pf4c0ae3f"},{"lock":"server.Subscription.evMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6d61671f"},{"lock":"server.certAlarms.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P8d388cab"},{"lock":"server.groupState.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P35129499"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd0d4d28a"},{"lock":"server.serverDiagnostics.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa2e9f013"},{"lock":"uafx/fxserver.ConnectionManager.amu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2507e2c2"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P4661e346"},{"lock":"uafx/fxserver.Connections.health","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P7e65574f"},{"lock":"uafx/fxserver.Connections.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P15b850df"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"Pa888e78a"}],"possible_lock_count":13,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":122,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":457,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"essential_workers":["UAFX connection monitor","server certificate expiry alarms","server request dispatcher (handles requests inline with WithParallelSessions(false))","server session reaper"],"possible_essential_worker_count":22},"cancellation":"none: no context parameter","panic":"unrecovered on 14 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: uafx/fxserver.persistence.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":695,"lock_cycle_api_examples":["(*server.AlarmGroup).AddMember","(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"]},"violates":["R1","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)","server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
+    {"id":"server/typetree.go:187:17","file":"server/typetree.go","line":187,"function":"(*server.subtypeWalk).add","call":"server.NameSpace.Node","reach":"direct","application_code":["server.NameSpace.Node"],"category":"data provider","workstream":4,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["server.Condition.emitMu","server.MapNamespace.Mu","server.SecurityKeyService.mu","server.Server.histSetMu","server.Server.serviceMu","server.Subscription.evMu","server.certAlarms.evalMu","server.groupState.evalMu","server.pubsubState.mu","server.serverDiagnostics.mu","uafx/fxserver.ConnectionManager.amu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.health","uafx/fxserver.Connections.mu","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"server.Condition.emitMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb6366e1d"},{"lock":"server.MapNamespace.Mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6fd02632"},{"lock":"server.SecurityKeyService.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pce39c5f1"},{"lock":"server.Server.histSetMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P3ab7876a"},{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pf4c0ae3f"},{"lock":"server.Subscription.evMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6d61671f"},{"lock":"server.certAlarms.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P8d388cab"},{"lock":"server.groupState.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pad6ec958"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pd0d4d28a"},{"lock":"server.serverDiagnostics.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pa2e9f013"},{"lock":"uafx/fxserver.ConnectionManager.amu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2507e2c2"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pb38d4957"},{"lock":"uafx/fxserver.Connections.health","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P7e65574f"},{"lock":"uafx/fxserver.Connections.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P15b850df"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"Pa888e78a"}],"possible_lock_count":13,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":122,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":457,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"essential_workers":["UAFX connection monitor","server certificate expiry alarms","server request dispatcher (handles requests inline with WithParallelSessions(false))","server session reaper"],"possible_essential_worker_count":22},"cancellation":"none: no context parameter","panic":"unrecovered on 14 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: uafx/fxserver.persistence.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":695,"lock_cycle_api_examples":["(*server.AlarmGroup).AddMember","(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"]},"violates":["R1","R2"],"resources_held":["the MonitoredItemService's single sampling timer (server-wide)","server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
     {"id":"server/user_attributes.go:43:62","file":"server/user_attributes.go","line":43,"function":"(*server.Server).forSession","call":"server.AccessController.CheckCall","reach":"direct","application_code":["server.AccessController.CheckCall"],"category":"authorization","workstream":4,"remediation":"isolated decision + revalidation","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"context.Context passed","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"no lock on any static path: serial methods run their application code in outside (WS4), decisions decide without locks and are revalidated (§8), stores are staged (WS6); the possible lock paths are field-based function values to locks of other packages (filetransfer.resolver.mu, PubSub.callMu, PubSub.mu) whose function fields hold no server function"}},
     {"id":"server/value_writer.go:285:17","file":"server/value_writer.go","line":285,"function":"(*server.Server).callValueWriter","call":"func value server.valueWriteJob.writer","reach":"direct","application_code":["(*server.Node).SetValueWriter param 0"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":24,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"context.Context passed","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"held resources stay occupied","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["a counted ValueWriter (Server.Close waits for it at most writersCloseBound)"],"hand_classification":"category: kind table (kinds.go); resources: kinds.go frames","review":{"verdict":"bounded","reason":"a ValueWriter of the application runs on a goroutine of its own Write (runValueWriters), with no lock, its context ended by the TimeoutHint and by Close; Server.Close waits for the writers at most writersCloseBound (TestCloseValueWritersBounded)"}},
     {"id":"server/variable_attributes.go:138:17","file":"server/variable_attributes.go","line":138,"function":"server.mergeRange","call":"server.NameSpace.Node","reach":"direct","application_code":["server.NameSpace.Node"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
-    {"id":"server/view.go:126:18","file":"server/view.go","line":126,"function":"(*server.Server).references","call":"server.NameSpace.Browse","reach":"direct","application_code":["server.NameSpace.Browse"],"category":"data provider","workstream":4,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["server.Condition.emitMu","server.SecurityKeyService.mu","server.Server.histSetMu","server.Server.serviceMu","server.certAlarms.evalMu","server.groupState.evalMu","server.pubsubState.mu","server.serverDiagnostics.mu","uafx/fxserver.ConnectionManager.amu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.health","uafx/fxserver.Connections.mu","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"server.Condition.emitMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc24d62ee"},{"lock":"server.SecurityKeyService.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P0c62b759"},{"lock":"server.Server.histSetMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6d71c31f"},{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P14fc5414"},{"lock":"server.certAlarms.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2054cc02"},{"lock":"server.groupState.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc7f4dc3a"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P635dad3f"},{"lock":"server.serverDiagnostics.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc51c3864"},{"lock":"uafx/fxserver.ConnectionManager.amu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P594c2567"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pf0ab1393"},{"lock":"uafx/fxserver.Connections.health","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P56808b39"},{"lock":"uafx/fxserver.Connections.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P30ba7298"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"P77755140"}],"possible_lock_count":12,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"essential_workers":["UAFX connection monitor","server certificate expiry alarms","server request dispatcher (handles requests inline with WithParallelSessions(false))","server session reaper"],"possible_essential_worker_count":21},"cancellation":"none: no context parameter","panic":"unrecovered on 11 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: uafx/fxserver.persistence.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":687,"lock_cycle_api_examples":["(*server.AlarmGroup).AddMember","(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"]},"violates":["R1","R2"],"resources_held":["server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
+    {"id":"server/view.go:126:18","file":"server/view.go","line":126,"function":"(*server.Server).references","call":"server.NameSpace.Browse","reach":"direct","application_code":["server.NameSpace.Browse"],"category":"data provider","workstream":4,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["server.Condition.emitMu","server.SecurityKeyService.mu","server.Server.histSetMu","server.Server.serviceMu","server.certAlarms.evalMu","server.groupState.evalMu","server.pubsubState.mu","server.serverDiagnostics.mu","uafx/fxserver.ConnectionManager.amu","uafx/fxserver.ConnectionManager.mu","uafx/fxserver.Connections.health","uafx/fxserver.Connections.mu","uafx/fxserver.persistence.mu"],"locks_held":[{"lock":"server.Condition.emitMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc24d62ee"},{"lock":"server.SecurityKeyService.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pdba5a642"},{"lock":"server.Server.histSetMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P6d71c31f"},{"lock":"server.Server.serviceMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P14fc5414"},{"lock":"server.certAlarms.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P2054cc02"},{"lock":"server.groupState.evalMu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P85a6cd65"},{"lock":"server.pubsubState.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P635dad3f"},{"lock":"server.serverDiagnostics.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pc51c3864"},{"lock":"uafx/fxserver.ConnectionManager.amu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P594c2567"},{"lock":"uafx/fxserver.ConnectionManager.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"Pade70900"},{"lock":"uafx/fxserver.Connections.health","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P56808b39"},{"lock":"uafx/fxserver.Connections.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P30ba7298"},{"lock":"uafx/fxserver.persistence.mu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"P77755140"}],"possible_lock_count":12,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"essential_workers":["UAFX connection monitor","server certificate expiry alarms","server request dispatcher (handles requests inline with WithParallelSessions(false))","server session reaper"],"possible_essential_worker_count":21},"cancellation":"none: no context parameter","panic":"unrecovered on 11 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: uafx/fxserver.persistence.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":687,"lock_cycle_api_examples":["(*server.AlarmGroup).AddMember","(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"]},"violates":["R1","R2"],"resources_held":["server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
     {"id":"server/view_service.go:143:56","file":"server/view_service.go","line":143,"function":"(*server.ViewService).browseBound$1","call":"server.NameSpace.Browse","reach":"direct","application_code":["server.NameSpace.Browse"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*server.ViewService).Browse"]},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"server/write_value.go:45:109","file":"server/write_value.go","line":45,"function":"(*server.Server).UpdateValue$1","call":"func value t0 (func(cur *ua.Variant) (*ua.Variant, ua.StatusCode))","reach":"direct","application_code":["(*server.Server).UpdateValue param 2"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":24,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"no lock on any static path: serial methods run their application code in outside (WS4), decisions decide without locks and are revalidated (§8), stores are staged (WS6); the possible lock paths are field-based function values to locks of other packages (filetransfer.resolver.mu, PubSub.callMu, PubSub.mu) whose function fields hold no server function"}},
     {"id":"server/write_value.go:157:21","file":"server/write_value.go","line":157,"function":"server.readBefore","call":"server.NameSpace.Attribute","reach":"direct","application_code":["server.NameSpace.Attribute"],"category":"data provider","workstream":4,"remediation":"isolated execution with deadline","possible_lock_count":24,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*server.FileObject).notify$1","(*server.MapNamespace).announce","(*server.Server).HoldPubSubConfiguration$1$1$1"],"application_api_count":455,"application_api_examples":["(*server.AlarmGroup).Evaluate","(*server.AlarmGroup).RemoveMember"],"possible_essential_worker_count":25},"cancellation":"none: no context parameter","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?"],"hand_classification":"category: kind table (kinds.go)","review":{"verdict":"bounded","reason":"the library asks a NameSpace only through the view of the server (space, spaceList, spacehook.Space; never Namespace or Namespaces: TestNamespacesThroughView): AddNamespace, the one way in, makes one of the application an appSpace in the view, whose calls wait for one of the 16 calls of their NameSpace and for the data executor at most appSpaceLimit each and fail when it is not met; Node.ns is the server's own NodeNameSpace (TestAppSpace, TestAppSpaceFailures, TestAppSpaceSlots)"}},
@@ -7409,7 +7409,7 @@
     {"id":"ua/json_type_id.go:56:72","file":"ua/json_type_id.go","line":56,"function":"(ua.isolatedEncodings).EncodingOf$1","call":"ua.DataTypeEncodings.EncodingOf","reach":"direct","application_code":["ua.DataTypeEncodings.EncodingOf"],"category":"data provider","workstream":7,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":1,"goroutine_root_examples":["internal/appcall.call[*ua.NodeID]$1"],"application_api_count":0},"cancellation":"none: no context parameter","panic":"recovered on every path","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"ua/json_type_id.go:84:34","file":"ua/json_type_id.go","line":84,"function":"(*ua.codecOptions).dataTypeOf","call":"ua.DataTypeEncodings.DataTypeOf","reach":"direct","application_code":["ua.DataTypeEncodings.DataTypeOf"],"category":"data provider","workstream":7,"remediation":"isolated execution with deadline","possible_lock_count":25,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub.PubSub.mu","pubsub/sks.Puller.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/callback.Executor).worker","(*internal/callback.Lane[server.sessionEnd]).loop"],"application_api_count":455,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["PubSub Action acknowledgement loop","PubSub publish loop (WriterGroup)","SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","server LDS registration loop","server WebSocket JSON receive loop"],"possible_essential_worker_count":17},"cancellation":"none: no context parameter","panic":"unrecovered on 46 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run; ends an essential worker unless it restarts","block":"held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":0},"violates":["R1?","R2"],"resources_held":["client delivery order (deliverMu, also needed by republish)","the transport's receive goroutine"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"bounded","reason":"codec code of the application (the BinaryEncoder of a type outside the module, DataTypeEncodings and the WithDynamicTypes function given to ua.WithDataTypeEncodings, ua.WithDynamicTypes or pubsub.WithDataTypeEncodings) runs through internal/appcall: on a goroutine of its own with a deadline of one second and at most 64 at a time; a call that panics, ends its goroutine or is late fails the encoding or knows no type. The library's own run inline"}},
     {"id":"ua/json_type_id.go:102:37","file":"ua/json_type_id.go","line":102,"function":"(*ua.jsonDecoder).encodingOf","call":"ua.DataTypeEncodings.EncodingOf","reach":"direct","application_code":["ua.DataTypeEncodings.EncodingOf"],"category":"data provider","workstream":7,"remediation":"move out of lock; isolated execution with deadline","move_out_of":["pubsub.PubSub.mu","pubsub/uadp.rawTypes.mu"],"locks_held":[{"lock":"pubsub.PubSub.mu","mode":"write","released_by_defer":false,"path_confidence":"static","path":"P1d1a107d"},{"lock":"pubsub/uadp.rawTypes.mu","mode":"write","released_by_defer":true,"path_confidence":"static","path":"P1ade4be7"}],"possible_lock_count":23,"possible_lock_examples":["filetransfer.resolver.mu","pubsub.PubSub.callMu","pubsub/sks.Puller.mu","rolemgmt.resolver.mu"],"goroutines":{"goroutine_root_count":118,"goroutine_root_examples":["(*internal/amqp.Client).deliverLoop","(*internal/callback.Executor).worker","(*internal/callback.Lane[server.sessionEnd]).loop"],"application_api_count":455,"application_api_examples":["(*filetransfer.Directory).CreateDirectory","(*filetransfer.Directory).CreateFile"],"essential_workers":["PubSub Action acknowledgement loop","PubSub publish loop (WriterGroup)","SKS key source loop","UAFX connection manager verify loop","client connection monitor (reconnect, recovery)","client publish loop","server LDS registration loop","server WebSocket JSON receive loop"],"possible_essential_worker_count":17},"cancellation":"none: no context parameter","panic":"unrecovered on 45 goroutine root(s): process exits; propagates to the application's call","goexit":"leaves held: pubsub.PubSub.mu; ends an essential worker unless it restarts","block":"operations needing a held lock wait; held resources stay occupied; essential workers stall","reentrancy":{"lock_cycle_api_count":677,"lock_cycle_api_examples":["ua.DecodeJSON","ua.DecodeXML","ua.EncodeJSON"]},"violates":["R1","R2"],"resources_held":["client delivery order (deliverMu, also needed by republish)","the transport's receive goroutine"],"essential_worker_path":"static","hand_classification":"category: kind table (kinds.go); essential workers: kinds.go; resources: kinds.go frames","review":{"verdict":"bounded","reason":"codec code of the application (the BinaryEncoder of a type outside the module, DataTypeEncodings and the WithDynamicTypes function given to ua.WithDataTypeEncodings, ua.WithDynamicTypes or pubsub.WithDataTypeEncodings) runs through internal/appcall: on a goroutine of its own with a deadline of one second and at most 64 at a time; a call that panics, ends its goroutine or is late fails the encoding or knows no type. The library's own run inline"}},
-    {"id":"ua/node_id.go:471:27","file":"ua/node_id.go","line":471,"function":"(*ua.NodeID).UnmarshalXML","call":"(*encoding/xml.Decoder).DecodeElement","via_external":["(*encoding/xml.Decoder).DecodeElement"],"reach":"direct","application_code":["encoding/xml.Decoder.CharsetReader"],"category":"data provider","workstream":7,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*ua.NodeID).UnmarshalXML"]},"cancellation":"none: reached through external code","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
+    {"id":"ua/node_id.go:456:27","file":"ua/node_id.go","line":456,"function":"(*ua.NodeID).UnmarshalXML","call":"(*encoding/xml.Decoder).DecodeElement","via_external":["(*encoding/xml.Decoder).DecodeElement"],"reach":"direct","application_code":["encoding/xml.Decoder.CharsetReader"],"category":"data provider","workstream":7,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["(*ua.NodeID).UnmarshalXML"]},"cancellation":"none: reached through external code","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"ua/xml_decode.go:98:24","file":"ua/xml_decode.go","line":98,"function":"ua.parseXML","call":"(*encoding/xml.Decoder).Token","via_external":["(*encoding/xml.Decoder).Token"],"reach":"direct","application_code":["encoding/xml.Decoder.CharsetReader"],"category":"data provider","workstream":7,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":2,"goroutine_root_examples":["no caller in the analysed program: (*server.Server).importVariableValue$1","no caller in the analysed program: server.New$2"],"application_api_count":3,"application_api_examples":["gds/gdsserver.Attach","server.New"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"ua/xml_decode.go:800:24","file":"ua/xml_decode.go","line":800,"function":"ua.xmlFragmentWithoutNamespaceReset","call":"(*encoding/xml.Decoder).Token","via_external":["(*encoding/xml.Decoder).Token"],"reach":"direct","application_code":["encoding/xml.Decoder.CharsetReader"],"category":"data provider","workstream":7,"remediation":"isolated execution with deadline","goroutines":{"goroutine_root_count":2,"goroutine_root_examples":["no caller in the analysed program: (*server.Server).importVariableValue$1","no caller in the analysed program: server.New$2"],"application_api_count":3,"application_api_examples":["gds/gdsserver.Attach","server.New"]},"cancellation":"none: reached through external code","panic":"unrecovered on 2 goroutine root(s): process exits; propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},
     {"id":"ua/xml_encode.go:104:21","file":"ua/xml_encode.go","line":104,"function":"(*ua.xmlElem).write","call":"encoding/xml.EscapeText","via_external":["encoding/xml.EscapeText"],"reach":"possible","application_code":["io.ReadCloser.Read","io.Reader.Read","net.Conn.Close","net.Conn.Read","net.Conn.SetWriteDeadline","net.Conn.Write"],"category":"transport","workstream":7,"remediation":"transport deadlines","goroutines":{"goroutine_root_count":0,"application_api_count":1,"application_api_examples":["ua.EncodeXML"]},"cancellation":"none: reached through external code","panic":"propagates to the application's call","goexit":"ends the calling goroutine; deferred unlocks run","block":"blocks only its own operation","reentrancy":{"lock_cycle_api_count":0},"hand_classification":"category: kind table (kinds.go)"},

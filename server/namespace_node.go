@@ -416,15 +416,26 @@ func (as *NodeNameSpace) Node(id *ua.NodeID) *Node {
 }
 
 // lookup returns the node id, nil if there is none; as.mu must be held. The
-// key of a numeric NodeId is put together without an allocation.
+// key is put together without an allocation.
 func (as *NodeNameSpace) lookup(id *ua.NodeID) *Node {
 	switch id.Type() {
 	case ua.NodeIDTypeTwoByte, ua.NodeIDTypeFourByte, ua.NodeIDTypeNumeric:
 		var buf [32]byte
 		return as.m[string(numericKey(buf[:0], id))]
 	default:
-		return as.m[id.String()]
+		var buf [nodeKeySize]byte
+		return as.m[string(nodeKey(buf[:0], id))]
 	}
+}
+
+// nodeKeySize is the room for the key of a NodeId on the stack; a longer one is
+// allocated.
+const nodeKeySize = 96
+
+// nodeKey appends the key of the NodeId id, id.String(), to b.
+func nodeKey(b []byte, id *ua.NodeID) []byte {
+	b, _ = id.AppendText(b) // a NodeId has a type
+	return b
 }
 
 // numericKey appends the key of the numeric NodeId id, id.String(), to b.

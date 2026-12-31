@@ -68,7 +68,8 @@ func (s *MonitoredItemService) itemAccess(item *MonitoredItem, what string) ua.S
 // as they were when it was asked (decision_binding.go); the item is denied
 // with Bad_UserAccessDenied when one of them changed meanwhile, and is
 // Bad_NodeIdUnknown when its Node was deleted meanwhile with no other in its
-// place, the status of a sample of a Node that does not exist.
+// place, the status of a sample of a Node that does not exist. A decision that
+// the library makes alone is kept (access_cache.go).
 func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem, what string) (st ua.StatusCode, bound decisionBinding) {
 	if s.SubService == nil || item.Sub == nil || item.Req == nil {
 		return ua.StatusOK, bound // a Subscription has a service, its items have it and a request
@@ -76,6 +77,10 @@ func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem, what string)
 	srv := s.SubService.srv
 	if item.exited.Load() {
 		return ua.StatusBadInternalError, bound
+	}
+	sess, sc := item.Sub.access()
+	if k := srv.keptAccessOf(item, sess, sc); k != nil {
+		return k.st, bound
 	}
 	returned := false
 	defer func() {
@@ -86,8 +91,8 @@ func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem, what string)
 			srv.itemExited(item, "checking the access of a monitored item")
 		}
 	}()
-	sess, sc := item.Sub.access()
 	rv := item.Req.ItemToMonitor
+	keep := srv.beginKept(item, sess, sc)
 	if srv.asksApplication() && rv != nil && rv.AttributeID != ua.AttributeIDEventNotifier {
 		bound = srv.bindDecision(srv.liveSession(sess), readPermission(rv.AttributeID), rv.NodeID)
 	}
@@ -105,6 +110,10 @@ func (s *MonitoredItemService) boundItemAccess(item *MonitoredItem, what string)
 		default:
 			st = ua.StatusBadUserAccessDenied
 		}
+	}
+	if keep != nil {
+		keep.st = st
+		item.kept.Store(keep)
 	}
 	returned = true
 	return st, bound
@@ -215,15 +224,20 @@ func (item *MonitoredItem) setAccess(st ua.StatusCode, now time.Time) {
 // rights are gone replaced by one that has the status. Caller must not hold
 // s.Mu.
 func (s *MonitoredItemService) withoutDenied(out []*ua.MonitoredItemNotification, items []*MonitoredItem) ([]*ua.MonitoredItemNotification, []*MonitoredItem) {
-	access := make(map[*MonitoredItem]ua.StatusCode)
-	denied := false
-	for _, item := range items {
-		if _, ok := access[item]; !ok {
-			access[item] = s.itemAccess(item, accessOnPublish)
-			denied = denied || access[item] != ua.StatusOK
+	// Those of an item follow each other: the queues are drained in turn.
+	var access map[*MonitoredItem]ua.StatusCode // of the items that are denied
+	for i, item := range items {
+		if i > 0 && item == items[i-1] {
+			continue
+		}
+		if st := s.itemAccess(item, accessOnPublish); st != ua.StatusOK {
+			if access == nil {
+				access = make(map[*MonitoredItem]ua.StatusCode)
+			}
+			access[item] = st
 		}
 	}
-	if !denied {
+	if len(access) == 0 {
 		return out, items
 	}
 	s.Mu.Lock()
@@ -234,7 +248,7 @@ func (s *MonitoredItemService) withoutDenied(out []*ua.MonitoredItemNotification
 	var keptItems []*MonitoredItem
 	for i, n := range out {
 		item := items[i]
-		if st := access[item]; st != ua.StatusOK {
+		if st, denied := access[item]; denied {
 			if replaced[item] {
 				continue
 			}
@@ -337,7 +351,10 @@ type sentItem struct {
 // sentValues returns the items whose values the notifications out, taken
 // from the queues of items, have.
 func sentValues(out []*ua.MonitoredItemNotification, items []*MonitoredItem) []sentItem {
-	var sent []sentItem
+	if len(out) == 0 {
+		return nil
+	}
+	sent := make([]sentItem, 0, len(out))
 	for i, n := range out {
 		if n.Value != nil && n.Value.Value != nil {
 			sent = append(sent, sentItem{item: items[i]})

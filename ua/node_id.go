@@ -9,7 +9,6 @@ import (
 	"encoding/xml"
 	"fmt"
 	"math"
-	"strconv"
 
 	"github.com/otfabric/go-opcua/errors"
 )
@@ -296,26 +295,12 @@ func (n *NodeID) String() string {
 		return ""
 	}
 
-	// The string is the key of every node lookup of the server: it is put
-	// together without fmt.
-	var kind byte
-	var id string
-	switch n.Type() {
-	case NodeIDTypeTwoByte, NodeIDTypeFourByte, NodeIDTypeNumeric:
-		kind, id = 'i', strconv.FormatUint(uint64(n.nid), 10)
-	case NodeIDTypeString:
-		kind, id = 's', n.StringID()
-	case NodeIDTypeGUID:
-		kind, id = 'g', n.StringID()
-	case NodeIDTypeByteString:
-		kind, id = 'b', n.StringID()
-	default:
+	var buf [64]byte
+	b, err := n.AppendText(buf[:0])
+	if err != nil {
 		panic(fmt.Sprintf("invalid node id type: %d", n.Type()))
 	}
-	if n.ns == 0 {
-		return string(kind) + "=" + id
-	}
-	return "ns=" + strconv.FormatUint(uint64(n.ns), 10) + ";" + string(kind) + "=" + id
+	return string(b)
 }
 
 // nodeIDFlags are the NamespaceUri and the ServerIndex flag of the first byte of

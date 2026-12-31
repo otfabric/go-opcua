@@ -55,10 +55,23 @@ func (s *serverConfig) queueBudget() int64 {
 
 // valueWeight is what dv takes of the budgets beside dataNotificationWeight.
 func valueWeight(dv *ua.DataValue) int64 {
-	if dv == nil || dv.Value == nil {
+	if dv == nil {
 		return 0
 	}
-	return int64(valueMemory(dv.Value.Value(), 0) / eventWeightBytes)
+	return variantWeight(dv.Value)
+}
+
+// variantWeight is valueWeight of a DataValue with the value x.
+func variantWeight(x *ua.Variant) int64 {
+	switch v := x.Value().(type) {
+	case nil:
+		return 0
+	case float64, float32, int64, uint64, int32, uint32, int16, uint16, int8, uint8, bool:
+		return 0 // no more than a word
+	case string:
+		return int64(len(v) / eventWeightBytes)
+	}
+	return int64(valueMemory(x.Value(), 0) / eventWeightBytes)
 }
 
 // valueMemory is about how many bytes of memory v, at depth in a value, has.
@@ -189,7 +202,7 @@ func (item *MonitoredItem) drop(i, n int) {
 // s.Mu.
 func (item *MonitoredItem) setLast(last sampleState) {
 	item.last, item.hasLast = last, true
-	item.lastWeight = valueWeight(&ua.DataValue{Value: last.value})
+	item.lastWeight = variantWeight(last.value)
 	item.settle()
 }
 

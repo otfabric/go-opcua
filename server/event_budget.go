@@ -98,6 +98,10 @@ func valueSize(v any, depth int) int {
 	switch x := v.(type) {
 	case nil:
 		return 0
+	case float64, int64, uint64:
+		return 8
+	case float32, int32, uint32:
+		return 4
 	case string:
 		return 4 + len(x)
 	case []byte:

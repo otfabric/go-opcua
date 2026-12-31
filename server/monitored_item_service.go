@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -34,9 +35,16 @@ type MonitoredItemService struct {
 	// due holds the items whose next sample was postponed to the end of
 	// their sampling interval, and sampler is the one timer that serves
 	// them; see monitored_item_filter.go. Guarded by Mu.
-	due       map[uint32]*MonitoredItem
+	due       dueQueue
 	sampler   *time.Timer
 	samplerAt time.Time
+	// samplerLate is set when the timer may fire up to samplerSlack later
+	// than samplerAt.
+	samplerLate bool
+	// sampling is set while the sampler takes samples and looks for what is
+	// due by itself; batch is its buffer. Guarded by Mu.
+	sampling bool
+	batch    []itemSample
 	// samplerRuns is the number of sampler callbacks in flight (for tests).
 	samplerRuns atomic.Int32
 	// aggItems counts the items with an AggregateFilter, so that a
@@ -247,28 +255,44 @@ func (s *MonitoredItemService) drain(subID uint32, max uint32, l messageLimits) 
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	items := s.Subs[subID]
-	limit := intOfUint32(max)
-	unlimited := max == 0
+	limit := math.MaxInt
+	if max != 0 {
+		limit = intOfUint32(max)
+	}
+	ready := 0
+	for _, item := range items {
+		if item != nil && item.reportable() {
+			ready += len(item.queue)
+		}
+	}
+	if ready == 0 {
+		return nil, nil, false
+	}
+	// The limits of the bytes may allow fewer.
+	room := min(ready, limit)
+	if l.total > 0 {
+		room = min(room, l.total/minNotificationSize+1)
+	}
+	out, from = make([]*ua.MonitoredItemNotification, 0, room), make([]*MonitoredItem, 0, room)
 	used := 0
-	drain := func(item *MonitoredItem) bool {
-		defer item.settle()
+	for _, item := range items {
+		if item == nil || !item.reportable() {
+			continue
+		}
 		for len(item.queue) > 0 {
-			if !unlimited && len(out) >= limit {
-				return false
+			n := item.queue[0]
+			if len(out) < limit {
+				used = l.add(used, notificationSize(n))
 			}
-			if used = l.add(used, notificationSize(item.queue[0])); used < 0 {
-				return false
+			if len(out) >= limit || used < 0 {
+				item.settle()
+				return out, from, true
 			}
-			out, from = append(out, item.queue[0]), append(from, item)
-			item.lastSent, item.lastSentWeight = item.queue[0], valueWeight(item.queue[0].Value)
+			out, from = append(out, n), append(from, item)
+			item.lastSent, item.lastSentWeight = n, valueWeight(n.Value)
 			item.drop(0, 1)
 		}
-		return true
-	}
-	for _, item := range items {
-		if item != nil && item.reportable() && !drain(item) {
-			return out, from, true
-		}
+		item.settle()
 	}
 	return out, from, false
 }
@@ -372,7 +396,15 @@ func (s *MonitoredItemService) PendingReportableNotifications(subID uint32) bool
 // sample is queued when the item's DataChangeFilter lets it through; see
 // monitored_item_filter.go.
 func (s *MonitoredItemService) ChangeNotification(n *ua.NodeID) {
-	due := s.beginSamples(n)
+	var buf [4]itemSample
+	due := s.beginSamples(n, buf[:0])
+	if len(due) == 0 {
+		return
+	}
+	if own := !s.asksApplication(due[0].item) && !s.SubService.srv.asksApplication(); own {
+		s.takeChange(due)
+		return
+	}
 	taken := 0
 	// A panic of a value function ends the call; the items left are not
 	// sampled, but must not count as being read.
@@ -383,17 +415,35 @@ func (s *MonitoredItemService) ChangeNotification(n *ua.NodeID) {
 	}
 }
 
-// beginSamples begins the samples a change of the node n makes due now.
-func (s *MonitoredItemService) beginSamples(n *ua.NodeID) []itemSample {
+// takeChange takes the samples ps of the items of one Node, whose Value is the
+// server's, and that ask nothing of the application: they are ended together. A
+// panic ends the call with the values read before it.
+func (s *MonitoredItemService) takeChange(ps []itemSample) {
+	read := 0
+	defer func() {
+		s.endBatch(ps[:read])
+		s.abandonSamples(ps[read:])
+	}()
+	for ; read < len(ps); read++ {
+		s.readItem(&ps[read])
+	}
+}
+
+// beginSamples begins the samples a change of the node n makes due now, and
+// appends them to due.
+func (s *MonitoredItemService) beginSamples(n *ua.NodeID, due []itemSample) []itemSample {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	items, ok := s.Nodes[n.String()]
+	if len(s.Nodes) == 0 {
+		return due
+	}
+	var buf [nodeKeySize]byte
+	items, ok := s.Nodes[string(nodeKey(buf[:0], n))]
 	if !ok {
 		// this node isn't monitored - don't have to do anything.
-		return nil
+		return due
 	}
 
-	var due []itemSample
 	now := time.Now()
 	for i := range items {
 		item := items[i]
@@ -468,6 +518,9 @@ type MonitoredItem struct {
 	// (runtime.Goexit): the item is not asked about any more and reports
 	// Bad_InternalError (itemFailed).
 	exited atomic.Bool
+	// kept is the last decision about the access to what a data item
+	// monitors, nil if none is kept (access_cache.go).
+	kept atomic.Pointer[keptAccess]
 
 	queueSize          uint32
 	discardOldest      bool
@@ -506,6 +559,9 @@ type MonitoredItem struct {
 	samplingInterval time.Duration // 0 = exception based
 	lastSampled      time.Time
 	sampleDue        time.Time // non-zero while a postponed sample is pending
+	dueIn            *dueGroup // its group in MonitoredItemService.due and its place there
+	dueShort         bool      // its sampling interval was below minSlackInterval then
+	dueSlot          int
 	// sampleSeq numbers the samples begun, sampleDone is the latest ended;
 	// see itemSample.
 	sampleSeq, sampleDone uint64
@@ -1089,8 +1145,8 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 			s.diagnostics().trackItem(mi)
 			// A sample that was postponed under the old interval becomes
 			// due under the new one.
-			if !mi.sampleDue.IsZero() {
-				mi.sampleDue = mi.lastSampled.Add(mi.samplingInterval)
+			if s.due.has(mi) {
+				s.due.move(mi, mi.lastSampled.Add(mi.samplingInterval))
 				s.armSampler(mi.sampleDue)
 			}
 		}

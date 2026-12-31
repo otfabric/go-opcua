@@ -897,8 +897,8 @@ func (p PubReq) replyChannel(fallback *uasc.SecureChannel) *uasc.SecureChannel {
 // Subscription is the type that with its run function works in the background fulfilling subscription
 // publishes.
 //
-// MonitoredItems will send updates on the NotifyChannel to let the background task know that
-// an event has occurred that needs to be published.
+// NotifyChannel wakes the background task when its state changed other than by a sample: samples wait in the
+// queues of the MonitoredItems, where it finds them when the publishing interval ends.
 type Subscription struct {
 	// authMu guards the authorization stage of the events of the
 	// subscription (model_journal.go).
@@ -934,6 +934,10 @@ type Subscription struct {
 	NotifyChannel      chan *ua.MonitoredItemNotification
 	EventNotifyChannel chan *ua.EventFieldList
 	ModifyChannel      chan *ua.ModifySubscriptionRequest
+	// serving is set while run serves the subscription: it finds the samples
+	// in the queues of the items when the publishing interval ends, and is not
+	// woken for each of them (notifySample).
+	serving atomic.Bool
 
 	// loose is the retransmission queue of a subscription without a session
 	// (retransmission.go); deleted is set once the subscription is deleted.
@@ -1214,6 +1218,18 @@ func (s *Subscription) wake() {
 	}
 }
 
+// notifySample tells NotifyChannel of n, a sample queued for an item in
+// Reporting mode, unless run serves the subscription.
+func (s *Subscription) notifySample(n *ua.MonitoredItemNotification) {
+	if s.serving.Load() {
+		return
+	}
+	select {
+	case s.NotifyChannel <- n:
+	default:
+	}
+}
+
 // enabled reports whether publishing is enabled.
 func (s *Subscription) enabled() bool {
 	s.Mu.Lock()
@@ -1277,6 +1293,8 @@ func (s *Subscription) usable(sess *session, pubreq PubReq) bool {
 // if the function returns it deletes the subscription.
 func (s *Subscription) run() {
 	s.seq.Store(s.SequenceID)
+	s.serving.Store(true)
+	defer s.serving.Store(false)
 
 	// if this go routine dies, we need to delete ourselves.
 	returned := false
