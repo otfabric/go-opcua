@@ -158,9 +158,10 @@ var monitorSubscriptionCoverage = map[string]string{
 
 // nodeMonitorCoverage does the same for *monitor.NodeMonitor.
 var nodeMonitorCoverage = map[string]string{
-	"SetErrorHandler": "TestMonitor_SlowConsumerIsReported",
-	"Subscribe":       "TestMonitor_CallbackSubscription",
-	"ChanSubscribe":   "TestMonitor_ChannelSubscription",
+	"SetErrorHandler":    "TestMonitor_SlowConsumerIsReported",
+	"SetUnsubscribeWait": "TestMonitor_UnsubscribeWait",
+	"Subscribe":          "TestMonitor_CallbackSubscription",
+	"ChanSubscribe":      "TestMonitor_ChannelSubscription",
 }
 
 // TestMatrix_TypeAPICoverage verifies the per-type coverage tables above are

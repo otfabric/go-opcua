@@ -11,6 +11,7 @@ import (
 
 	"github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/goid"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -30,7 +31,9 @@ type ErrHandler func(*opcua.Client, *Subscription, error)
 // It is called on a goroutine of the Subscription, one message after the
 // other. A panic of the handler is recovered and handed to the [ErrHandler];
 // a handler that ends the goroutine (runtime.Goexit) does not stop the
-// delivery of later messages (see [NodeMonitor.SetErrorHandler]).
+// delivery of later messages (see [NodeMonitor.SetErrorHandler]). It is not
+// called any more once [Subscription.Unsubscribe] has returned, which waits for
+// a call that is running.
 type MsgHandler func(*Subscription, *DataChangeMessage)
 
 // DataChangeMessage represents the changed DataValue from the server. It also includes a reference
@@ -43,9 +46,10 @@ type DataChangeMessage struct {
 
 // NodeMonitor creates new subscriptions.
 type NodeMonitor struct {
-	client           *opcua.Client
-	nextClientHandle uint32
-	errHandlerCB     ErrHandler
+	client            *opcua.Client
+	nextClientHandle  uint32
+	errHandlerCB      ErrHandler
+	noUnsubscribeWait bool
 }
 
 // Item is a struct to manage Monitored Items.
@@ -116,6 +120,10 @@ type Subscription struct {
 	// methods do not find them any more.
 	removing    map[uint32]bool
 	errHandlers atomic.Int32 // calls of the ErrHandler running
+	// pumpID is the goroutine of the pump, pumpDone is closed when it has
+	// ended for good.
+	pumpID   atomic.Uint64
+	pumpDone chan struct{}
 }
 
 // NewNodeMonitor creates a new NodeMonitor.
@@ -136,6 +144,7 @@ func newSubscription(ctx context.Context, m *NodeMonitor, params *opcua.Subscrip
 	s := &Subscription{
 		monitor:          m,
 		closed:           make(chan struct{}),
+		pumpDone:         make(chan struct{}),
 		internalNotifyCh: make(chan *opcua.PublishNotificationData, notifyChanLength),
 		handles:          make(map[uint32]*ua.NodeID),
 		itemLookup:       make(map[uint32]Item),
@@ -158,6 +167,14 @@ func newSubscription(ctx context.Context, m *NodeMonitor, params *opcua.Subscrip
 // them running is dropped.
 func (m *NodeMonitor) SetErrorHandler(cb ErrHandler) {
 	m.errHandlerCB = cb
+}
+
+// SetUnsubscribeWait sets whether [Subscription.Unsubscribe] waits for the
+// MsgHandler to return, which is the default. With false it returns while the
+// handler may still run and get further messages, as in the versions before
+// v1.98.0. Call it before the first Subscribe or ChanSubscribe.
+func (m *NodeMonitor) SetUnsubscribeWait(wait bool) {
+	m.noUnsubscribeWait = !wait
 }
 
 // Subscribe creates a new callback-based subscription and an optional list of nodes.
@@ -217,14 +234,17 @@ func (s *Subscription) sendError(err error) {
 // and hold up the subscriptions of the client.
 func (s *Subscription) pump(ctx context.Context, notifyCh chan<- *DataChangeMessage, cb MsgHandler) {
 	returned := false
+	s.pumpID.Store(goid.ID())
 	defer s.pumpExited(ctx, notifyCh, cb, &returned)
 	s.pumpLoop(ctx, notifyCh, cb)
 	returned = true
 }
 
-// pumpExited starts the pump again when it did not return.
+// pumpExited starts the pump again when it did not return, and ends it for good
+// when it did.
 func (s *Subscription) pumpExited(ctx context.Context, notifyCh chan<- *DataChangeMessage, cb MsgHandler, returned *bool) {
 	if *returned {
+		close(s.pumpDone)
 		return
 	}
 	// deliver recovers the panics of the MsgHandler.
@@ -278,6 +298,9 @@ func (s *Subscription) pumpLoop(ctx context.Context, notifyCh chan<- *DataChange
 			switch v := msg.Value.(type) {
 			case *ua.DataChangeNotification:
 				for _, item := range v.MonitoredItems {
+					if s.unsubscribed() {
+						return
+					}
 					s.mu.RLock()
 					nid, ok := s.handles[item.ClientHandle]
 					s.mu.RUnlock()
@@ -321,9 +344,48 @@ func (s *Subscription) Modify(ctx context.Context, params *opcua.SubscriptionPar
 }
 
 // Unsubscribe removes the subscription interests and cleans up any resources.
+//
+// It waits for the MsgHandler: once it has returned nil, the handler does not
+// run and is not called again, and nothing is sent to the channel of
+// [NodeMonitor.ChanSubscribe], which may then be closed. Messages that were not
+// delivered yet are dropped. The wait ends with ctx; the error is then that of
+// ctx, and the handler may still run.
+//
+// The handler itself may call Unsubscribe: there is nothing to wait for then,
+// and the call that is running is the last one. A handler must not wait for
+// another goroutine that is in Unsubscribe, for instance for a lock that this
+// goroutine holds: both would wait until ctx ends. The calls of the ErrHandler,
+// which have goroutines of their own, are not waited for.
+// [NodeMonitor.SetUnsubscribeWait] turns the wait off.
 func (s *Subscription) Unsubscribe(ctx context.Context) error {
 	s.closeOnce.Do(func() { close(s.closed) })
-	return s.sub.Cancel(ctx)
+	err := s.sub.Cancel(ctx)
+	if s.monitor.noUnsubscribeWait || s.pumpID.Load() == goid.ID() {
+		return err
+	}
+	select {
+	case <-s.pumpDone:
+		return err
+	default:
+	}
+	select {
+	case <-s.pumpDone:
+	case <-ctx.Done():
+		if err == nil {
+			err = fmt.Errorf("monitor: subscription %d: the handler is still running: %w", s.sub.ID(), ctx.Err())
+		}
+	}
+	return err
+}
+
+// unsubscribed reports whether Unsubscribe was called.
+func (s *Subscription) unsubscribed() bool {
+	select {
+	case <-s.closed:
+		return true
+	default:
+		return false
+	}
 }
 
 // Subscribed returns the number of currently subscribed to nodes.

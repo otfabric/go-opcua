@@ -58,6 +58,7 @@ func pumpSub(t *testing.T, buf int) (*Subscription, *errorCollector) {
 		monitor:          m,
 		sub:              &opcua.Subscription{SubscriptionID: 7},
 		closed:           make(chan struct{}),
+		pumpDone:         make(chan struct{}),
 		internalNotifyCh: make(chan *opcua.PublishNotificationData, buf),
 		handles:          map[uint32]*ua.NodeID{1: ua.NewNumericNodeID(0, 2258)},
 		itemLookup:       map[uint32]Item{},

@@ -231,6 +231,37 @@ func TestMonitor_SlowConsumerIsReported(t *testing.T) {
 	require.Zero(t, sub.Delivered())
 }
 
+// TestMonitor_UnsubscribeWait verifies that Unsubscribe waits for the callback
+// that is running, unless the wait is turned off.
+func TestMonitor_UnsubscribeWait(t *testing.T) {
+	c, f, ctx := setup(t)
+	for _, wait := range []bool{true, false} {
+		m, err := monitor.NewNodeMonitor(c)
+		require.NoError(t, err)
+		m.SetUnsubscribeWait(wait)
+		entered, release := make(chan struct{}, 16), make(chan struct{})
+		sub, err := m.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: fastInterval}, func(*monitor.Subscription, *monitor.DataChangeMessage) {
+			entered <- struct{}{}
+			<-release
+		}, f.Int32.String())
+		require.NoError(t, err)
+		<-entered
+		limit := waitTimeout
+		if wait {
+			limit = 200 * time.Millisecond
+		}
+		uctx, cancel := context.WithTimeout(ctx, limit)
+		err = sub.Unsubscribe(uctx)
+		cancel()
+		close(release)
+		if wait {
+			require.ErrorIs(t, err, context.DeadlineExceeded, "the callback did not return")
+		} else {
+			require.NoError(t, err)
+		}
+	}
+}
+
 // TestSubscription_Stats verifies Subscription.Stats picks the entry for its
 // own subscription out of the server's SubscriptionDiagnosticsArray. The
 // in-process server does not maintain these diagnostics itself, so the test
