@@ -492,6 +492,12 @@ func (e *env) settleRequests() {
 		e.t.Fatalf("server still holds %d channel(s) after the storm", e.resources().Channels)
 	}
 	e.requireNoRequests()
+	if e.server().Auditing() {
+		// The reconnects of the storm used up the channels with the policy
+		// None that an auditing server opens for a source in a second
+		// (WithUnauthenticatedAuditRate): the server closes the next one.
+		time.Sleep(1100 * time.Millisecond)
+	}
 	c := e.connect(nil, opcua.AutoReconnect(false))
 	closeClient(c, nil)
 	e.requireNoRequests()
