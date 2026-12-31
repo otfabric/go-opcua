@@ -491,7 +491,10 @@ func branchRound(e *env, rng *rand.Rand, ids []*ua.NodeID, events, calls *atomic
 		return fmt.Errorf("connect: %w", err)
 	}
 	srvID := ua.NewNumericNodeID(0, id.Server)
-	sub, ch, err := c.NewSubscription().Interval(20*time.Millisecond).
+	// The subscription of a dropped worker stays at the server for its
+	// lifetime: 2 s, or a long storm would have the server report each event
+	// to hundreds of them.
+	sub, ch, err := c.NewSubscription().Interval(20*time.Millisecond).LifetimeCount(100).MaxKeepAliveCount(30).
 		MonitorEvents(opcua.NewConditionEventFilter(), srvID).
 		MonitorEvents(opcua.NewAuditConditionEventFilter(), srvID).Start(ctx)
 	if err != nil {

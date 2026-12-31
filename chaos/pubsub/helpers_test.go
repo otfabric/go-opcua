@@ -32,6 +32,16 @@ const defaultDuration = 2 * time.Second
 // intervals on an idle machine (first message, recovery, state change).
 const settle = 15 * time.Second
 
+// brokerRecovery bounds the wait for messages once the faults of a broker,
+// which lasted for faults, have stopped. Connections that did not last make the
+// wait before the next one grow, to 30 s and a fifth more after some minutes.
+func brokerRecovery(faults time.Duration) time.Duration {
+	if faults > settle {
+		return settle + 36*time.Second
+	}
+	return settle
+}
+
 // ---------------------------------------------------------------------------
 // addresses
 // ---------------------------------------------------------------------------
