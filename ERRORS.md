@@ -80,6 +80,7 @@ matches with `errors.Is` and `errors.As` as if it were alone:
 | No answer within the `RequestTimeout` | `ua.StatusBadTimeout` |
 | The context of the caller ended | `context.Canceled`, `context.DeadlineExceeded` |
 | The server answered with a ServiceResult that does not refuse the request as a whole | that status, for example `ua.StatusBadTimeout`, `ua.StatusBadInternalError`, `ua.StatusBadResponseTooLarge` |
+| The server answered with the HTTP status 503 (`opc.https`): not every server sends it before it begins | `io.EOF` |
 | The answer does not have a result for each operation | `ua.StatusBadUnknownResponse` |
 | A later part of a request that was split for the OperationLimits failed | the error of that part |
 

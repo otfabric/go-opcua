@@ -125,6 +125,10 @@ func TestRequestMemory_OpenSecureChannel(t *testing.T) {
 	w := newChannelWriter(nil, nil, silentLogger(), 0, 4)
 	w.inflight = &inflightRequests{lim: l}
 	require.ErrorIs(t, p.cb.admitDecode(ctx, w, "OPN", 1, nil, 2<<20), errDecodeEnded)
+	w = newChannelWriter(nil, nil, silentLogger(), 0, 4)
+	w.inflight = &inflightRequests{lim: l}
+	w.close()
+	require.ErrorIs(t, p.cb.admitDecode(context.Background(), w, "OPN", 1, nil, 2<<20), errDecodeEnded)
 }
 
 // TestRequestMemory_LargeFirst: the first request of a holder waits for the
@@ -154,7 +158,7 @@ func TestRequestMemory_RefusedClient(t *testing.T) {
 	l, _ := testInflightLimiter(10, 1<<30)
 	c, w := newChannelBroker(silentLogger(), "", nil), newChannelWriter(nil, nil, silentLogger(), 0, 4)
 	w.inflight = &inflightRequests{lim: l}
-	require.True(t, w.decode(context.Background(), 7, 100))
+	require.True(t, w.decode(context.Background(), 100))
 	w.refused.Store(true)
 	require.ErrorIs(t, c.admitDecode(context.Background(), w, "MSG", 7, nil, 200), errRequestDropped)
 	w.dropDecoding()
@@ -213,10 +217,10 @@ func TestRequestMemory_Audits(t *testing.T) {
 	w := newChannelWriter(nil, nil, silentLogger(), 0, 4)
 	w.inflight, w.transport = r, transportTCP
 	ctx, cancel := context.WithCancel(context.Background())
-	require.True(t, w.decode(ctx, 1, 100))
+	require.True(t, w.decode(ctx, 100))
 	require.True(t, w.admitted(ctx, 1, 50, 8))
 	pending.Store(20)
-	require.True(t, w.decode(ctx, 2, 100))
+	require.True(t, w.decode(ctx, 100))
 	got := make(chan bool, 1)
 	go func() { got <- w.admitted(ctx, 2, 50, 1) }()
 	require.Equal(t, transportTCP, <-waited)
@@ -303,7 +307,7 @@ func TestRequestMemory_Address(t *testing.T) {
 
 	// Without a limiter.
 	var no *inflightLimiter
-	load := no.reserve(ctx, "a", 1, transportHTTPS)
+	load := no.reserve(ctx, nil, "a", 1, transportHTTPS)
 	load.resize(2)
 	load.release()
 }

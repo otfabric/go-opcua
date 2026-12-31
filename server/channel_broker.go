@@ -568,7 +568,7 @@ var (
 func (c *channelBroker) admitDecode(ctx context.Context, w *channelWriter, messageType string, reqID uint32, message []byte, memory int) error {
 	if messageType == "OPN" {
 		w.openLoad.release()
-		w.openLoad = w.inflight.limiter().reserve(ctx, "", int64(memory), w.transport)
+		w.openLoad = w.inflight.limiter().reserve(ctx, w.done, "", int64(memory), w.transport)
 		if w.openLoad == nil {
 			return errDecodeEnded
 		}
@@ -585,7 +585,7 @@ func (c *channelBroker) admitDecode(ctx context.Context, w *channelWriter, messa
 			c.onRequest(w.sc, &ua.RequestHeader{AuthenticationToken: token})
 		}
 	}
-	if !w.decode(ctx, reqID, int64(memory)) {
+	if !w.decode(ctx, int64(memory)) {
 		return errDecodeEnded
 	}
 	return nil

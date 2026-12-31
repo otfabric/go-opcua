@@ -214,25 +214,37 @@ func TestInflightLimiter_Nil(t *testing.T) {
 	require.Zero(t, b)
 
 	var r *inflightRequests
-	require.True(t, r.admit(context.Background(), nil, 1, 1, 0, transportTCP))
+	requireRequest(t, r, 1, 1, 0)
 	r.release(1)
 }
 
+// requireRequest has r admit request reqID of size bytes, decoded.
+func requireRequest(t *testing.T, r *inflightRequests, reqID uint32, size, audits int64) {
+	t.Helper()
+	c, ok := r.admit(context.Background(), nil, size, transportTCP)
+	require.True(t, ok)
+	require.True(t, r.decoded(context.Background(), nil, reqID, c, size, audits, transportTCP))
+}
+
 // TestInflightRequests_SameID: requests of a channel are released by their
-// id; of requests with the same id each takes an equal part of their bytes.
+// id; of requests with the same id the one with the least bytes first, and
+// never one that is still decoded.
 func TestInflightRequests_SameID(t *testing.T) {
 	l, waited := testInflightLimiter(3, 1<<40)
 	r := &inflightRequests{lim: l}
 	ctx := context.Background()
-	require.True(t, r.admit(ctx, nil, 7, 10, 0, transportTCP))
-	require.True(t, r.admit(ctx, nil, 7, 21, 0, transportTCP))
-	require.True(t, r.admit(ctx, nil, 8, 5, 0, transportTCP))
+	requireRequest(t, r, 7, 21, 0)
+	requireRequest(t, r, 7, 10, 0)
+	requireRequest(t, r, 8, 5, 0)
 	requireUsage(t, l, 3, 36)
 
 	// Waiting for room, given up.
 	ended, cancel := context.WithCancel(ctx)
 	got := make(chan bool, 1)
-	go func() { got <- r.admit(ended, nil, 9, 1, 0, transportTCP) }()
+	go func() {
+		_, ok := r.admit(ended, nil, 1, transportTCP)
+		got <- ok
+	}()
 	<-waited
 	cancel()
 	require.False(t, <-got)
@@ -240,9 +252,17 @@ func TestInflightRequests_SameID(t *testing.T) {
 	r.release(9) // never admitted
 	requireUsage(t, l, 3, 36)
 	r.release(7)
-	requireUsage(t, l, 2, 21)
+	requireUsage(t, l, 2, 26)
+	// Another one with this id is being decoded.
+	c, ok := r.admit(ctx, nil, 1000, transportTCP)
+	require.True(t, ok)
 	r.release(7)
-	requireUsage(t, l, 1, 5)
+	requireUsage(t, l, 2, 1005)
+	r.release(7) // answered already
+	requireUsage(t, l, 2, 1005)
+	require.True(t, r.decoded(ctx, nil, 7, c, 4, 0, transportTCP))
+	requireUsage(t, l, 2, 9)
+	r.release(7)
 	r.release(8)
 	requireUsage(t, l, 0, 0)
 	require.Empty(t, r.ids)

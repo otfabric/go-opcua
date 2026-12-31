@@ -269,7 +269,7 @@ func TestHTTPSClientsInFlight(t *testing.T) {
 		return ch.shares[local].users == 2*ch.perClient
 	}, 5*time.Second, time.Millisecond)
 	refused := s.hs.vc.serve(ctx, "", "127.0.0.1:1", read(nil), nil)
-	require.Equal(t, ua.StatusBadResourceUnavailable, refused.Header().ServiceResult)
+	require.Equal(t, ua.StatusBadServerTooBusy, refused.Header().ServiceResult)
 	requireLimit(t, s, r, LimitRequestRefused, "opc.https", 1)
 	cancel()
 	for range ch.perClient {

@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// maxHeldDepth ends heldBytes for a value of the application that refers to
-// itself; the decoders refuse values nested as deep.
+// maxHeldDepth is how deep heldBytes follows a value; the decoders refuse
+// values nested as deep.
 const maxHeldDepth = 1024
 
 // dataSetSize estimates the memory of a received DataSet, and of the values
@@ -40,13 +40,56 @@ func heldBytes(v any) int {
 		return 24 + len(x)
 	}
 	rv := reflect.ValueOf(v)
-	return int(rv.Type().Size()) + referred(rv, 0)
+	s := sizer{visits: maxPlainVisits}
+	n := s.referred(rv, 0)
+	if s.visits < 0 {
+		s = sizer{seen: map[part]struct{}{}}
+		n = s.referred(rv, 0)
+	}
+	return int(rv.Type().Size()) + n
+}
+
+// maxPlainVisits is how many pointers, slices and maps of a value are followed
+// without a look at whether they were counted already. Parts of a value of the
+// application can refer to each other, with more paths through them than can
+// be followed.
+const maxPlainVisits = 1 << 16
+
+// sizer adds up what a value refers to: each reference, up to visits of them,
+// or each part once if seen is not nil.
+type sizer struct {
+	visits int
+	seen   map[part]struct{}
+}
+
+// part is what a pointer, slice or map refers to.
+type part struct {
+	typ reflect.Type
+	ptr uintptr
+	len int
+}
+
+// enter reports whether what rv refers to is still to be counted.
+func (s *sizer) enter(rv reflect.Value) bool {
+	if s.seen == nil {
+		s.visits--
+		return s.visits >= 0
+	}
+	p := part{typ: rv.Type(), ptr: rv.Pointer()}
+	if rv.Kind() == reflect.Slice {
+		p.len = rv.Len()
+	}
+	if _, ok := s.seen[p]; ok {
+		return false
+	}
+	s.seen[p] = struct{}{}
+	return true
 }
 
 var timeType = reflect.TypeFor[time.Time]()
 
 // referred returns the memory that rv refers to, without that of rv itself.
-func referred(rv reflect.Value, depth int) int {
+func (s *sizer) referred(rv reflect.Value, depth int) int {
 	if depth > maxHeldDepth {
 		return 0
 	}
@@ -54,32 +97,43 @@ func referred(rv reflect.Value, depth int) int {
 	switch rv.Kind() {
 	case reflect.String:
 		return rv.Len()
-	case reflect.Pointer, reflect.Interface:
+	case reflect.Interface:
 		if e := rv.Elem(); e.IsValid() {
-			return int(e.Type().Size()) + referred(e, depth+1)
+			return int(e.Type().Size()) + s.referred(e, depth+1)
+		}
+	case reflect.Pointer:
+		if !rv.IsNil() && s.enter(rv) {
+			return int(rv.Type().Elem().Size()) + s.referred(rv.Elem(), depth+1)
 		}
 	case reflect.Slice, reflect.Array:
 		t := rv.Type().Elem()
+		plain := t.Kind() <= reflect.Complex128 // refers to nothing
 		if rv.Kind() == reflect.Slice {
+			if rv.Len() == 0 || !plain && !s.enter(rv) {
+				return 0
+			}
 			n = rv.Len() * int(t.Size())
 		}
-		if t.Kind() <= reflect.Complex128 { // refers to nothing
+		if plain {
 			return n
 		}
 		for i := range rv.Len() {
-			n += referred(rv.Index(i), depth+1)
+			n += s.referred(rv.Index(i), depth+1)
 		}
 	case reflect.Struct:
 		if rv.Type() == timeType {
 			return 0 // its Location is shared
 		}
 		for i := range rv.NumField() {
-			n += referred(rv.Field(i), depth+1)
+			n += s.referred(rv.Field(i), depth+1)
 		}
 	case reflect.Map:
+		if rv.Len() == 0 || !s.enter(rv) {
+			return 0
+		}
 		for it := rv.MapRange(); it.Next(); {
 			k, e := it.Key(), it.Value()
-			n += int(k.Type().Size()+e.Type().Size()) + referred(k, depth+1) + referred(e, depth+1)
+			n += int(k.Type().Size()+e.Type().Size()) + s.referred(k, depth+1) + s.referred(e, depth+1)
 		}
 	default: // refers to nothing, or to what is no value (a func, a channel)
 	}

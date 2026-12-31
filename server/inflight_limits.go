@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -202,6 +203,7 @@ func requestClaim(size, audits int64) inflightClaim {
 	}
 	return c
 }
+
 func newInflightLimiter(cfg *serverConfig, pending *atomic.Int64, auditing *atomic.Bool, backpressure func(transport string)) *inflightLimiter {
 	return &inflightLimiter{
 		maxRequests:  cfg.requestsInFlightLimit(),
@@ -369,9 +371,9 @@ type addressLoad struct {
 }
 
 // reserve takes size bytes for a request from address before it is decoded, or
-// returns nil if ctx ended first. Without an address the request counts for
+// returns nil if ctx or done ended first. Without an address the request counts for
 // itself.
-func (l *inflightLimiter) reserve(ctx context.Context, address string, size int64, transport string) *addressLoad {
+func (l *inflightLimiter) reserve(ctx context.Context, done <-chan struct{}, address string, size int64, transport string) *addressLoad {
 	a := &addressLoad{lim: l, address: address, claim: requestClaim(size, 0)}
 	a.claim.requests = 0 // it takes its place once its session is known
 	if l == nil {
@@ -391,7 +393,7 @@ func (l *inflightLimiter) reserve(ctx context.Context, address string, size int6
 	h.users++
 	l.mu.Unlock()
 	a.holder = h
-	if !l.take(ctx, nil, h, a.claim, transport) {
+	if !l.take(ctx, done, h, a.claim, transport) {
 		l.leave(a)
 		return nil
 	}
@@ -474,20 +476,13 @@ func (l *inflightLimiter) usage() (int, int64, int64) {
 }
 
 // inflightRequests are the requests of one channel that a limiter admitted, by
-// request id: a client may give two requests the same id.
+// request id: a client may give several requests the same id.
 type inflightRequests struct {
 	lim    *inflightLimiter
 	holder inflightHolder
 
 	mu  sync.Mutex
-	ids map[uint32]inflightEntry
-}
-
-type inflightEntry struct {
-	requests int
-	bytes    int64
-	audits   int64
-	large    int // those of more than smallRequestBytes
+	ids map[uint32][]inflightClaim
 }
 
 // limiter returns the limiter of r, nil for a nil r.
@@ -498,82 +493,80 @@ func (r *inflightRequests) limiter() *inflightLimiter {
 	return r.lim
 }
 
-// admit admits request reqID of size bytes and audits audit records; see
-// inflightLimiter.admit.
-func (r *inflightRequests) admit(ctx context.Context, done <-chan struct{}, reqID uint32, size, audits int64, transport string) bool {
+// admit admits a request that takes at most size bytes and is not decoded yet;
+// see inflightLimiter.admit. It is in flight with the claim that admit returns,
+// which decoded or drop ends; no request id refers to it before decoded.
+func (r *inflightRequests) admit(ctx context.Context, done <-chan struct{}, size int64, transport string) (inflightClaim, bool) {
+	c := requestClaim(size, 0)
+	if r == nil {
+		return c, true
+	}
+	return c, r.lim.take(ctx, done, &r.holder, c, transport)
+}
+
+// drop ends a request that admit admitted and that is not decoded.
+func (r *inflightRequests) drop(c inflightClaim) {
+	if r != nil {
+		r.lim.end(&r.holder, c)
+	}
+}
+
+// decoded makes a request that admit admitted with c, and that has size bytes,
+// the request reqID, which release ends. It takes audits audit records for it,
+// waiting for those as admit does. If ctx or done ended first it ends the
+// request and reports false.
+func (r *inflightRequests) decoded(ctx context.Context, done <-chan struct{}, reqID uint32, c inflightClaim, size, audits int64, transport string) bool {
 	if r == nil {
 		return true
 	}
-	if !r.lim.admit(ctx, done, &r.holder, size, audits, transport) {
-		return false
+	if is := requestClaim(size, 0); is != c {
+		r.lim.change(&r.holder, c, is)
+		c = is
+	}
+	if audits > 0 {
+		if !r.lim.take(ctx, done, &r.holder, inflightClaim{audits: audits}, transport) {
+			r.drop(c)
+			return false
+		}
+		c.audits = audits
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ids == nil {
-		r.ids = make(map[uint32]inflightEntry)
+		r.ids = make(map[uint32][]inflightClaim)
 	}
-	e := r.ids[reqID]
-	e.requests++
-	e.bytes += size
-	e.audits += audits
-	e.large += requestClaim(size, audits).large
-	r.ids[reqID] = e
+	r.ids[reqID] = append(r.ids[reqID], c)
 	return true
 }
 
-// decoded corrects the bytes of request reqID, which was admitted with from
-// bytes, to size, and takes audits audit records for it, waiting for those as
-// admit does. It reports false if ctx or done ended first; the request is
-// still to be released then.
-func (r *inflightRequests) decoded(ctx context.Context, done <-chan struct{}, reqID uint32, from, size, audits int64, transport string) bool {
-	if r == nil {
-		return true
-	}
-	was, is := requestClaim(from, 0), requestClaim(size, 0)
-	if was != is {
-		r.mu.Lock()
-		e := r.ids[reqID]
-		e.bytes += size - from
-		e.large += is.large - was.large
-		r.ids[reqID] = e
-		r.mu.Unlock()
-		r.lim.change(&r.holder, was, is)
-	}
-	if audits == 0 {
-		return true
-	}
-	if !r.lim.take(ctx, done, &r.holder, inflightClaim{audits: audits}, transport) {
-		return false
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	e := r.ids[reqID]
-	e.audits += audits
-	r.ids[reqID] = e
-	return true
-}
-
-// release ends request reqID, if it was admitted. Of requests with the same id
-// each ends with an equal part of their bytes.
+// release ends request reqID, if there is one. Of requests with the same id it
+// is not known which one ended: the least bytes and the least audit records of
+// them are given back, so that what is in flight is never counted too low.
 func (r *inflightRequests) release(reqID uint32) {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
-	e, ok := r.ids[reqID]
-	if !ok {
+	cs := r.ids[reqID]
+	if len(cs) == 0 {
 		r.mu.Unlock()
 		return
 	}
-	c := inflightClaim{requests: 1, loads: 1, bytes: e.bytes / int64(e.requests), audits: e.audits / int64(e.requests), large: btoi(e.large == e.requests)}
-	if e.requests == 1 {
+	least, audits := 0, 0
+	for i, c := range cs {
+		if c.bytes < cs[least].bytes {
+			least = i
+		}
+		if c.audits < cs[audits].audits {
+			audits = i
+		}
+	}
+	cs[least].audits, cs[audits].audits = cs[audits].audits, cs[least].audits
+	c := cs[least]
+	if len(cs) == 1 {
 		delete(r.ids, reqID)
 	} else {
-		e.requests--
-		e.bytes -= c.bytes
-		e.audits -= c.audits
-		e.large -= c.large
-		r.ids[reqID] = e
+		r.ids[reqID] = slices.Delete(cs, least, least+1)
 	}
 	r.mu.Unlock()
 	r.lim.end(&r.holder, c)

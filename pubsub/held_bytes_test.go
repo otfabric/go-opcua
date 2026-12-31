@@ -58,6 +58,35 @@ func TestHeldBytes(t *testing.T) {
 	require.Equal(t, 16, values)
 }
 
+// TestHeldBytes_Shared: a value of the application whose parts refer to each
+// other is counted, each part once, and in little time.
+func TestHeldBytes_Shared(t *testing.T) {
+	t.Parallel()
+	type tree struct {
+		Parent   *tree
+		Children []*tree
+		Names    map[string]*tree
+		Text     string
+	}
+	const n = 10_000
+	root := &tree{Text: strings.Repeat("x", n)}
+	for range 3 {
+		c := &tree{Parent: root, Text: strings.Repeat("y", n)}
+		c.Names = map[string]*tree{"root": root, "self": c}
+		root.Children = append(root.Children, c)
+	}
+	got := heldBytes(root)
+	require.GreaterOrEqual(t, got, 4*n)
+	require.Less(t, got, 4*n+1000)
+
+	// More parts than are followed without a look at which were counted.
+	many := make([]*ua.LocalizedText, maxPlainVisits+10)
+	for i := range many {
+		many[i] = ua.NewLocalizedText("0123456789")
+	}
+	require.GreaterOrEqual(t, heldBytes(many), len(many)*(8+10))
+}
+
 // localizedField is a field with a LocalizedText of n bytes.
 func localizedField(n int) *message.Field {
 	return &message.Field{Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(ua.NewLocalizedText(strings.Repeat("x", n)))}}

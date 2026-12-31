@@ -28,7 +28,9 @@ A hardening release: no new protocol functionality. Requests with an unknown out
 - server: a request takes its place among the requests in flight, and its part of `WithMaxRequestBytesInFlight`, before it is decoded: with up to 256 bytes for each byte of the message, corrected once it is decoded. `opc.tcp`, `opc.wss` and `opcua+uajson` wait as before; an `opc.https` request without memory for 10 s gets the HTTP status 503 with `Retry-After`. The bytes of requests on `opc.https` and `opcua+uajson` are shared by network address. A JSON request counts with its values, not only with the length of the document.
 - server: a server without an ApplicationUri logs a warning when a reverse connect target is added: its ReverseHello has no ServerUri (OPC 10000-6 §7.1.2.6).
 - server: while new connections wait for a token of `WithHandshakeRate` they get every second one; renewals and ActivateSession take turns by source like new connections. A source is an IPv4 address or an IPv6 /64, also for the requests of `opc.https` and `opcua+uajson`.
+- server: on `opc.https` and `opcua+uajson` a request beyond those that may wait for its address or session is Bad_ServerTooBusy (OPC 10000-4 §7.38.2) and no longer Bad_ResourceUnavailable: a client knows then that nothing was carried out.
 - server: `opcua+uajson` connections have the share of a source that SecureChannels and `opc.https` connections have (`WithMaxConnectionsPerSource`).
+- server: a second `Close` waits for the first; a SessionEndGuard or another function that the server calls while it closes must not call `Close`, or the shutdown takes its full time.
 - pubsub: the 16 MiB of DataSets that wait for a DataSetHandler count the memory of values of any type. The calls of a TargetWriter that wait have the same bound; the values that the streams of a reader keep, and what waits for a ProcessingOffset, have one of 64 MiB.
 
 ### Fixed

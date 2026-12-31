@@ -470,7 +470,7 @@ func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req 
 	if stderrors.Is(err, errTooManyRequests) {
 		v.srv.cfg.logger.Warn("request refused: too many wait to be served", "remote_addr", remote)
 		v.srv.limitHit(limRequestRefused, v.transport, 1)
-		return &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), ua.StatusBadResourceUnavailable)}
+		return &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), ua.StatusBadServerTooBusy)}
 	}
 	if err != nil {
 		return nil
@@ -884,7 +884,7 @@ func (s *Server) receiveDirectRequest(ctx context.Context, address, transport st
 // decodeWithin is receiveDirectRequest for a request that takes size bytes. took
 // is what it takes, which may be more.
 func (s *Server) decodeWithin(ctx context.Context, address, transport string, body []byte, isJSON bool, size int64) (req ua.Request, fault ua.Response, load *addressLoad, took int64) {
-	held := s.inflight.reserve(ctx, address, size, transport)
+	held := s.inflight.reserve(ctx, nil, address, size, transport)
 	if held == nil {
 		return nil, nil, nil, 0
 	}
