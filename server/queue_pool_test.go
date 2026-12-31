@@ -77,7 +77,7 @@ func TestWithMaxQueuedBytes(t *testing.T) {
 	for _, n := range []int64{0, -1} {
 		cfg := &serverConfig{}
 		require.NoError(t, WithMaxQueuedBytes(n)(cfg))
-		require.EqualValues(t, defaultMaxQueuedBytes, cfg.queuedBytesLimit())
+		require.Equal(t, int64(defaultMaxQueuedBytes), cfg.queuedBytesLimit())
 	}
 	cfg := &serverConfig{}
 	require.NoError(t, WithMaxQueuedBytes(1<<20)(cfg))
@@ -86,7 +86,7 @@ func TestWithMaxQueuedBytes(t *testing.T) {
 	srv := newTestServer()
 	u := srv.ResourceUsage()
 	require.Zero(t, u.QueuedBytes)
-	require.EqualValues(t, defaultMaxQueuedBytes, u.QueuedBytesLimit)
+	require.Equal(t, int64(defaultMaxQueuedBytes), u.QueuedBytesLimit)
 	used, limit := (&Server{cfg: cfg}).queuedBytes()
 	require.Zero(t, used, "a server without a budget")
 	require.Zero(t, limit)
