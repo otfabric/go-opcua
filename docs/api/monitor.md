@@ -112,7 +112,7 @@ type MsgHandler func(*Subscription, *DataChangeMessage)
 
 MsgHandler is a function that is called for each new DataValue.
 
-It is called on a goroutine of the Subscription, one message after the other. A panic of the handler is recovered and handed to the [ErrHandler](#type-errhandler); a handler that ends the goroutine (runtime.Goexit) does not stop the delivery of later messages (see [NodeMonitor.SetErrorHandler](#func-nodemonitor-seterrorhandler)).
+It is called on a goroutine of the Subscription, one message after the other. A panic of the handler is recovered and handed to the [ErrHandler](#type-errhandler); a handler that ends the goroutine (runtime.Goexit) does not stop the delivery of later messages (see [NodeMonitor.SetErrorHandler](#func-nodemonitor-seterrorhandler)). It is not called any more once [Subscription.Unsubscribe](#func-subscription-unsubscribe) has returned, which waits for a call that is running.
 
 ### type NodeMonitor
 
@@ -148,6 +148,14 @@ func (m *NodeMonitor) SetErrorHandler(cb ErrHandler)
 
 SetErrorHandler sets an optional callback for async errors. Each error is handled in a goroutine of its own; an error of a subscription that has 64 of them running is dropped.
 
+#### func (NodeMonitor) SetUnsubscribeWait
+
+```go
+func (m *NodeMonitor) SetUnsubscribeWait(wait bool)
+```
+
+SetUnsubscribeWait sets whether [Subscription.Unsubscribe](#func-subscription-unsubscribe) waits for the MsgHandler to return, which is the default. With false it returns while the handler may still run and get further messages, as in the versions before v1.98.0. Call it before the first Subscribe or ChanSubscribe.
+
 #### func (NodeMonitor) Subscribe
 
 ```go
@@ -178,6 +186,8 @@ type Subscription struct {
 	// methods do not find them any more.
 
 	// calls of the ErrHandler running
+	// pumpID is the goroutine of the pump, pumpDone is closed when it has
+	// ended for good.
 
 }
 ```
@@ -321,3 +331,7 @@ func (s *Subscription) Unsubscribe(ctx context.Context) error
 ```
 
 Unsubscribe removes the subscription interests and cleans up any resources.
+
+It waits for the MsgHandler: once it has returned nil, the handler does not run and is not called again, and nothing is sent to the channel of [NodeMonitor.ChanSubscribe](#func-nodemonitor-chansubscribe), which may then be closed. Messages that were not delivered yet are dropped. The wait ends with ctx; the error is then that of ctx, and the handler may still run.
+
+The handler itself may call Unsubscribe: there is nothing to wait for then, and the call that is running is the last one. A handler must not wait for another goroutine that is in Unsubscribe, for instance for a lock that this goroutine holds: both would wait until ctx ends. The calls of the ErrHandler, which have goroutines of their own, are not waited for. [NodeMonitor.SetUnsubscribeWait](#func-nodemonitor-setunsubscribewait) turns the wait off.

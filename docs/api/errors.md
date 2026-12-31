@@ -151,6 +151,22 @@ var (
 
 Node ID errors.
 
+```go
+var (
+	// ErrOutcomeUnknown reports that a request which changes something at the
+	// server (Write, Call, HistoryUpdate, AddNodes and the like) failed after
+	// it was sent, without an answer that tells whether the server carried it
+	// out: the connection was lost, the request timed out, or its context
+	// ended. All of it, a part of it or nothing may have been carried out. The
+	// error wraps the one that ended the request, which errors.Is and errors.As
+	// find as well. Without it such a request was not carried out,
+	// or the server answered it.
+	ErrOutcomeUnknown = errors.New("opcua: outcome unknown, the server may have carried out the request")
+)
+```
+
+Outcome errors.
+
 ## Functions
 
 ### func As

@@ -236,6 +236,8 @@ DataTypeDisplayName returns a display string for a DataType NodeID. For well-kno
 func Decode(b []byte, v interface{}) (int, error)
 ```
 
+Decode reads v, a pointer, from b and returns the number of bytes that it took. What v held before is gone: a field that is not in the encoding, such as one that the encoding mask of a DataValue leaves out or a null array, has its zero value afterwards. When Decode fails, the content of v is unspecified.
+
 ### func DecodeJSON
 
 ```go
@@ -589,7 +591,7 @@ func (b *Buffer) ReadString() string
 func (b *Buffer) ReadStruct(r interface{})
 ```
 
-ReadStruct reads r, a pointer to any value there is an encoding for. When it fails, b stays before the value.
+ReadStruct reads r, a pointer to any value there is an encoding for. When it fails, b stays before the value. As with [Decode](#func-decode), nothing of a previous value stays in r.
 
 #### func (Buffer) ReadTime
 

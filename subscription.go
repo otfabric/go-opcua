@@ -349,7 +349,7 @@ func (s *Subscription) delete(ctx context.Context, id uint32) error {
 	case len(res.Results) != 1:
 		// The number of results is the server's to get right; a response
 		// with another number must not take the application down.
-		return ua.StatusBadUnknownResponse
+		return unknownOutcome(ua.StatusBadUnknownResponse)
 	case res.Results[0] == ua.StatusOK:
 		s.itemsMu.Lock()
 		s.items = make(map[uint32]*monitoredItem)
@@ -429,7 +429,7 @@ func (s *Subscription) Monitor(ctx context.Context, ts ua.TimestampsToReturn, it
 	// (Indexing the results of a short response panicked, with the lock on
 	// the items held.)
 	if len(res.Results) != len(items) {
-		return nil, fmt.Errorf("opcua: %d results for %d monitored items: %w", len(res.Results), len(items), ua.StatusBadUnknownResponse)
+		return nil, unknownOutcome(fmt.Errorf("opcua: %d results for %d monitored items: %w", len(res.Results), len(items), ua.StatusBadUnknownResponse))
 	}
 
 	// store monitored items
@@ -487,7 +487,7 @@ func (s *Subscription) Unmonitor(ctx context.Context, monitoredItemIDs ...uint32
 				s.forgetItems(ids)
 			}
 			return res, err
-		}, nil)
+		}, nil, true)
 }
 
 // forgetItems removes monitored items, and their triggering links: "When a
@@ -535,7 +535,7 @@ func (s *Subscription) ModifyMonitoredItems(ctx context.Context, ts ua.Timestamp
 		},
 		func(lo, hi int) (*ua.ModifyMonitoredItemsResponse, error) {
 			return s.modifyItems(ctx, ts, items[lo:hi])
-		}, nil)
+		}, nil, true)
 }
 
 // modifyItems is ModifyMonitoredItems for items within the OperationLimits.
@@ -619,7 +619,7 @@ func (s *Subscription) SetMonitoringMode(ctx context.Context, monitoringMode ua.
 		},
 		func(lo, hi int) (*ua.SetMonitoringModeResponse, error) {
 			return s.setMonitoringMode(ctx, monitoringMode, monitoredItemIDs[lo:hi])
-		}, nil)
+		}, nil, true)
 }
 
 // setMonitoringMode is SetMonitoringMode for items within the

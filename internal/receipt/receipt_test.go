@@ -15,6 +15,7 @@ func TestOptions(t *testing.T) {
 	t.Parallel()
 	none := From(context.Background())
 	none.Notify(&ua.PublishResponse{})
+	none.MarkSent()
 	require.False(t, none.Keeps(ua.StatusBadSubscriptionIDInvalid), "without options")
 
 	var got ua.Response
@@ -22,6 +23,9 @@ func TestOptions(t *testing.T) {
 		Received:    func(r ua.Response) { got = r },
 		CallerFault: func(s ua.StatusCode) bool { return s == ua.StatusBadSubscriptionIDInvalid },
 	}))
+	sent := 0
+	Options{Sent: func() { sent++ }}.MarkSent()
+	require.Equal(t, 1, sent)
 	res := &ua.PublishResponse{}
 	o.Notify(res)
 	require.Same(t, res, got)

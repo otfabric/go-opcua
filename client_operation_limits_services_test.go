@@ -30,6 +30,8 @@ type limitServer struct {
 	// failAt and shortAt are the requests of a service, from 1, that are
 	// answered with a ServiceFault or with one result too few.
 	failAt, shortAt map[string]int
+	// refusal is the ServiceResult of the fault, Bad_InternalError when zero.
+	refusal ua.StatusCode
 	// log are the operations that were carried out, by service.
 	log map[string][]string
 	seq int
@@ -75,6 +77,9 @@ func (l *limitServer) request(service string, n int, op func(i int) string) (int
 	l.sizes[service] = append(l.sizes[service], n)
 	switch at := len(l.sizes[service]); at {
 	case l.failAt[service]:
+		if l.refusal != 0 {
+			return 0, l.refusal
+		}
 		return 0, ua.StatusBadInternalError
 	case l.shortAt[service]:
 		n--
