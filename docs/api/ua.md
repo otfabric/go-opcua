@@ -1837,6 +1837,16 @@ func StandardNodeID(name string) (*NodeID, bool)
 
 StandardNodeID returns the namespace-0 NodeID for a well-known standard node name, if known. Names include "Server", "ObjectsFolder", "Server\_ServerStatus\_CurrentTime", and short aliases "CurrentTime" (-> i=2258), "ServerStatus" (-> i=2256), "Objects" (-> i=85).
 
+#### func (NodeID) AppendText
+
+```go
+func (n *NodeID) AppendText(b []byte) ([]byte, error)
+```
+
+AppendText appends the text of the NodeId, as String returns it, to b and returns the extended slice. It appends nothing for a nil NodeId. It implements encoding.TextAppender.
+
+Unlike String it allocates nothing when b has the room, except for a GUID: a map with NodeId strings as its keys is read with m\[string(text)].
+
 #### func (NodeID) Decode
 
 ```go
