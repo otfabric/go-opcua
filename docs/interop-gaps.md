@@ -13,7 +13,7 @@ Versions: the peers are open62541 1.5.11, Eclipse Milo 1.2.0, async-opcua
 0.20.1, UA-.NETStandard 2.0.4, node-opcua 2.198.5, opcua-asyncio
 (`asyncua`) 3.0.1, o6-python 3.1.2 (a Python layer over open62541 at
 master commit `7a932c1d`, not an independent stack) and awcullen/opcua 1.5.0
-(Go), as packaged by opcua-interop v0.28.0. The interop suite runs
+(Go), as packaged by opcua-interop v0.29.0. The interop suite runs
 against them for every pull request that changes code: a test that pins a
 deviation fails when the peer no longer has it, one that skips does not. The
 entries on go-opcua were last read one by one against v1.31.0 (2026-11-12);

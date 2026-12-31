@@ -28,7 +28,7 @@
 //	awcullen-client-to-go-server   awcullen adapter client → go-opcua server
 //
 // The secure tests use the awcullen-server / awcullen-client identities of the
-// test PKI (opcua-interop v0.28.0 certs/generate.sh, or --add-awcullen on an
+// test PKI (opcua-interop v0.29.0 certs/generate.sh, or --add-awcullen on an
 // older PKI): a PKI without them skips. What awcullen/opcua or its adapter does
 // not offer is an unsupported row of the ledger with its reason; a test that
 // pins such a refusal is named in the row.

@@ -21,7 +21,7 @@ The columns count ledger capabilities against open62541 and Eclipse Milo, the tw
 
 <!-- Counts of the interop ledgers: written by go generate ./interop, do not edit. -->
 
-Ledgers of opcua-interop v0.28.0.
+Ledgers of opcua-interop v0.29.0.
 
 | Area | Capabilities | Client verified | Server verified | Not verified |
 |---|---:|---:|---:|---:|

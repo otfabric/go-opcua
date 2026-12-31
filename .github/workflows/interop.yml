@@ -19,9 +19,9 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  # Digest-pinned opcua-interop v0.28.0 multi-arch indexes, the same as
+  # Digest-pinned opcua-interop v0.29.0 multi-arch indexes, the same as
   # the harness defaults:
-  # https://github.com/otfabric/opcua-interop/releases/tag/v0.28.0
+  # https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0
   # Release run: https://github.com/otfabric/opcua-interop/actions/runs/52963701019
   # Set the *_IMAGE variables in the env to test local builds.
   OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:b729c9c162113675661c027ee8e289e681d2dadf763461c9313f24c6c114a9d5
@@ -56,7 +56,7 @@ jobs:
       # opcua-interop release the suite and interop/coverage.json are written
       # against (interopVersion in interop/harness_test.go). Keep in step
       # with the image digests below.
-      OPCUA_INTEROP_REF: v0.28.0
+      OPCUA_INTEROP_REF: v0.29.0
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

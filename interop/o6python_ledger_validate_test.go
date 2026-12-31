@@ -65,8 +65,8 @@ func TestO6PythonLedgerValid(t *testing.T) {
 	}](t, filepath.Join(dir, "testdata", "ledger-o6-python.json"))
 
 	// Keep in step with interopVersion (harness_test.go).
-	if led.InteropVersion != "v0.28.0" {
-		t.Errorf("interopVersion = %q, want v0.28.0", led.InteropVersion)
+	if led.InteropVersion != "v0.29.0" {
+		t.Errorf("interopVersion = %q, want v0.29.0", led.InteropVersion)
 	}
 	if led.Peer.Stack != "o6-python" || led.Peer.Version == "" {
 		t.Errorf("peer = %+v, want stack o6-python with a version", led.Peer)

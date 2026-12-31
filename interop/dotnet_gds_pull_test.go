@@ -5,7 +5,7 @@
 // The GDS pull model (Part 12 §6, §7.9) against UA-.NETStandard: the
 // opcua-interop adapter dotnet-gds (opcua-interop v0.24.0, CONTAINER_CONTRACT
 // §16) runs the stack's Global Discovery Server and GDS client on
-// OPCFoundation.NetStandard.Opc.Ua.Gds.Server / .Gds.Client 2.0.4 (the v0.28.0
+// OPCFoundation.NetStandard.Opc.Ua.Gds.Server / .Gds.Client 2.0.4 (the v0.29.0
 // digest).
 //
 //	go-client-to-dotnet-server   gds.PullClient → GlobalDiscoverySampleServer

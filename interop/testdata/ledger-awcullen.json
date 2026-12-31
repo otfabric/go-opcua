@@ -1,5 +1,5 @@
 {
-  "interopVersion": "v0.28.0",
+  "interopVersion": "v0.29.0",
   "peer": {
     "stack": "awcullen",
     "version": "1.5.0"
@@ -50,7 +50,7 @@
       "direction": "awcullen-client-to-go-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "the opcua-interop awcullen adapter (v0.28.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the awcullen/opcua 1.5.0 client is not exercised",
+      "nextAction": "the opcua-interop awcullen adapter (v0.29.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the awcullen/opcua 1.5.0 client is not exercised",
       "fixture": "baseline"
     },
     {
@@ -98,7 +98,7 @@
       "capability": "discovery.find-servers-on-network",
       "direction": "awcullen-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "the awcullen/opcua 1.5.0 client has no FindServersOnNetwork (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.28.0) no command for it",
+      "nextAction": "the awcullen/opcua 1.5.0 client has no FindServersOnNetwork (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.29.0) no command for it",
       "fixture": "baseline",
       "reason": "peer-not-implemented"
     },
@@ -196,7 +196,7 @@
       "direction": "awcullen-client-to-go-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "browse of the opcua-interop awcullen adapter (v0.28.0) has no option to release a continuation point; the awcullen/opcua 1.5.0 client has BrowseNext with ReleaseContinuationPoints",
+      "nextAction": "browse of the opcua-interop awcullen adapter (v0.29.0) has no option to release a continuation point; the awcullen/opcua 1.5.0 client has BrowseNext with ReleaseContinuationPoints",
       "fixture": "baseline"
     },
     {
@@ -212,7 +212,7 @@
       "direction": "awcullen-client-to-go-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "browse of the opcua-interop awcullen adapter (v0.28.0) has no --result-mask",
+      "nextAction": "browse of the opcua-interop awcullen adapter (v0.29.0) has no --result-mask",
       "fixture": "baseline"
     },
     {
@@ -228,7 +228,7 @@
       "direction": "awcullen-client-to-go-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "browse of the opcua-interop awcullen adapter (v0.28.0) has no --node-class-mask",
+      "nextAction": "browse of the opcua-interop awcullen adapter (v0.29.0) has no --node-class-mask",
       "fixture": "baseline"
     },
     {
@@ -310,7 +310,7 @@
       "direction": "awcullen-client-to-go-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "read of the opcua-interop awcullen adapter (v0.28.0) has no --timestamps; it asks for both",
+      "nextAction": "read of the opcua-interop awcullen adapter (v0.29.0) has no --timestamps; it asks for both",
       "fixture": "baseline"
     },
     {
@@ -374,7 +374,7 @@
       "direction": "awcullen-client-to-go-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "write of the opcua-interop awcullen adapter (v0.28.0) takes one --node",
+      "nextAction": "write of the opcua-interop awcullen adapter (v0.29.0) takes one --node",
       "fixture": "baseline"
     },
     {
@@ -407,7 +407,7 @@
       "direction": "awcullen-client-to-go-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "write of the opcua-interop awcullen adapter (v0.28.0) sends a value without a timestamp or status",
+      "nextAction": "write of the opcua-interop awcullen adapter (v0.29.0) sends a value without a timestamp or status",
       "fixture": "baseline"
     },
     {
@@ -1363,7 +1363,7 @@
       "capability": "query.first",
       "direction": "awcullen-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "the awcullen/opcua 1.5.0 client has no QueryFirst or QueryNext (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.28.0) no command for it",
+      "nextAction": "the awcullen/opcua 1.5.0 client has no QueryFirst or QueryNext (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.29.0) no command for it",
       "fixture": "baseline",
       "reason": "peer-not-implemented"
     },
@@ -1379,7 +1379,7 @@
       "capability": "query.next",
       "direction": "awcullen-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "the awcullen/opcua 1.5.0 client has no QueryFirst or QueryNext (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.28.0) no command for it",
+      "nextAction": "the awcullen/opcua 1.5.0 client has no QueryFirst or QueryNext (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.29.0) no command for it",
       "fixture": "baseline",
       "reason": "peer-not-implemented"
     },
@@ -2771,7 +2771,7 @@
       "capability": "discovery.register-server",
       "direction": "awcullen-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "the awcullen/opcua 1.5.0 client has no RegisterServer (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.28.0) no command for it",
+      "nextAction": "the awcullen/opcua 1.5.0 client has no RegisterServer (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.29.0) no command for it",
       "fixture": "baseline",
       "reason": "peer-not-implemented"
     },
@@ -2788,7 +2788,7 @@
       "capability": "discovery.register-server2.mdns",
       "direction": "awcullen-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "the awcullen/opcua 1.5.0 client has no RegisterServer2 (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.28.0) no command for it",
+      "nextAction": "the awcullen/opcua 1.5.0 client has no RegisterServer2 (https://github.com/awcullen/opcua/blob/e3c6e300c58bb8dd84d7fa7aff16237c65cb6b29/client/client_service_set.go), and the opcua-interop awcullen adapter (v0.29.0) no command for it",
       "fixture": "baseline",
       "reason": "peer-not-implemented"
     },
@@ -3758,7 +3758,7 @@
       "direction": "awcullen-client-to-go-server",
       "status": "unverified",
       "reason": "adapter-command-missing",
-      "nextAction": "subscribe of the opcua-interop awcullen adapter (v0.28.0) keeps one Publish request outstanding, so the server queues no second one",
+      "nextAction": "subscribe of the opcua-interop awcullen adapter (v0.29.0) keeps one Publish request outstanding, so the server queues no second one",
       "fixture": "baseline"
     },
     {
