@@ -357,3 +357,29 @@ func TestSampler_SkipsWhatIsGone(t *testing.T) {
 	f.svc.takeBatch(batch, "sampling")
 	f.svc.endSampling(batch)
 }
+
+// TestSampler_ArmedForTheNext: when the application decides about access, the
+// sampler does not look for more that is due itself: the timer is armed for it.
+func TestSampler_ArmedForTheNext(t *testing.T) {
+	f := newSamplerFixture(t)
+	f.srv.cfg.accessController = readOnlyController{}
+	node := f.node("rw_int32")
+	now := time.Now()
+	later := now.Add(time.Hour)
+	due, waiting := f.add(1, node, nil), f.add(2, node, nil)
+	f.svc.Mu.Lock()
+	f.svc.due.add(due, now.Add(-time.Second))
+	f.svc.due.add(waiting, later)
+	f.svc.Mu.Unlock()
+
+	batch, alone := f.svc.beginDueSamples(nil, true)
+	require.False(t, alone)
+	require.Len(t, batch, 1)
+	require.Same(t, due, batch[0].item)
+	f.svc.Mu.Lock()
+	require.False(t, f.svc.sampling)
+	require.True(t, later.Equal(f.svc.samplerAt))
+	f.svc.Mu.Unlock()
+	f.svc.takeBatch(batch, "sampling")
+	f.svc.endSampling(batch)
+}

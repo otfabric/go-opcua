@@ -410,7 +410,8 @@ func TestChaosAlarmBranches(t *testing.T) {
 						if started {
 							return got
 						}
-					case started:
+					case started && ev.ConditionID != nil:
+						// Not an audit event, which the filter passes too.
 						got[branchKey(ev)] = ev
 					}
 				}
