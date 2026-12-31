@@ -675,7 +675,7 @@ srv, err := server.New(
   This is a library interpretation: Part 4 §5.7.3.1 ties a session to its
   SecureChannel, Part 6 §7.4.1 makes all HTTPS communication via a URL one
   SecureChannel, and Part 6 §7.5 does not say whether an `opcua+uajson`
-  WebSocket is one. UA-.NETStandard 2.0.3 gives each WebSocket a channel of
+  WebSocket is one. UA-.NETStandard 2.0.4 gives each WebSocket a channel of
   its own instead ([interop gaps](interop-gaps.md)); a go-opcua client keeps a
   session on one WebSocket and works with both.
 - **Encoding.** Responses use the compact form; requests may use the compact
@@ -2706,7 +2706,7 @@ defer gd.Close() // before srv.Close; makes later calls fail with Bad_Shutdown
 | Persistence | `Config.Store` (`gdsserver.Store`): applications, requests, issuers with their keys and CRLs, the trust list additions; `NewMemoryStore` keeps them in memory, `NewFileStore(dir)` in a directory (one JSON file per record, written to a temporary file, synced and renamed; files 0600, directories 0700). A GDS attached again to the same Store continues with its state |
 
 The pull model is verified against the Global Discovery Server and the GDS
-client of UA-.NETStandard 2.0.2 (INTEROP.md).
+client of UA-.NETStandard 2.0.4 (INTEROP.md).
 [examples/gds-pull](../examples/gds-pull/main.go) runs a GDS and enrolls a
 server and a client.
 

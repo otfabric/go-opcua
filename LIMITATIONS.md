@@ -493,7 +493,7 @@ behaviour you may notice, and the deviations of peers are in
   `deferred` rows are not verified, and the totals per peer are in the
   [README](README.md#interop-evidence).
 - Real mDNS multicast is verified on Linux only.
-- ECC has one testable peer: where open62541 1.5.10 and Part 6 1.05.07 differ,
+- ECC has one testable peer: where open62541 1.5.11 and Part 6 1.05.07 differ,
   go-opcua follows open62541.
 - Certification: none. OPC Foundation certification has not been attempted.
 
@@ -616,7 +616,7 @@ behaviour you may notice, and the deviations of peers are in
   ([docs/interop-gaps.md](docs/interop-gaps.md)).
 - PubSub chunked NetworkMessages and UADP discovery use the layout of the OPC
   Foundation .NET stack 2.x where the specification is ambiguous; open62541
-  1.5.10 sends and accepts neither.
+  1.5.11 sends and accepts neither.
 - PubSub over AMQP has no ExactlyOnce: a WriterGroup, DataSetWriter or
   DataSetReader that asks for it is in the Error state (docs/pubsub.md, OPC 10000-14
   Annex B.3.5).

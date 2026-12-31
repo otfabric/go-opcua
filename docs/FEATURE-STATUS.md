@@ -22,11 +22,11 @@ The columns count ledger capabilities against open62541 and Eclipse Milo, the tw
 | Alarms and conditions | 11 | 2 | 11 | 0 |
 | Attribute services | 17 | 16 | 16 | 0 |
 | Browse | 7 | 7 | 7 | 0 |
-| Certificate management (GDS) | 16 | 5 | 16 | 0 |
+| Certificate management (GDS) | 18 | 5 | 16 | 2 |
 | Custom types | 2 | 0 | 0 | 2 |
 | Diagnostics | 3 | 1 | 2 | 1 |
 | Discovery | 11 | 9 | 8 | 0 |
-| Encoding | 6 | 5 | 6 | 0 |
+| Encoding | 6 | 6 | 6 | 0 |
 | Events | 9 | 7 | 5 | 1 |
 | History | 12 | 2 | 7 | 5 |
 | Information model | 8 | 0 | 7 | 1 |
@@ -34,12 +34,12 @@ The columns count ledger capabilities against open62541 and Eclipse Milo, the tw
 | Node management | 5 | 5 | 2 | 0 |
 | PubSub | 35 | 30 | 29 | 5 |
 | Query | 2 | 0 | 0 | 2 |
-| Security | 63 | 58 | 59 | 3 |
-| Session | 4 | 3 | 3 | 0 |
+| Security | 65 | 58 | 59 | 5 |
+| Session | 5 | 3 | 3 | 1 |
 | Subscriptions | 28 | 22 | 15 | 0 |
 | Transport | 8 | 4 | 3 | 4 |
 | View | 2 | 2 | 2 | 0 |
-| **Total** | **251** | **180** | **200** | **24** |
+| **Total** | **256** | **181** | **200** | **29** |
 
 OPC UA FX (Part 81) is not in the ledger: go-opcua reads (`uafx.Inspect`) and serves (`uafx/fxserver`) its information model and establishes and closes connections with PubSub and ControlGroups, tested Go to Go only, since none of the pinned references of opcua-interop implements UAFX; the ConnectionManager (`uafx/fxcm`: validation, files, edit, and a `Manager` that establishes, enables, disables and removes the Connections of ConnectionConfigurationSets, unicast and multicast) is served on a server by `fxserver.EnableConnectionManager` with its sets, EditConnectionConfigurationSets, ProcessConnectionConfigurationSets, events and file (F.3). Persistence (design docs/design/uafx-persistent-connections.md, stages C3.1–C3.3, Go to Go only): persistent ConnectionEndpoints restored by the AutomationComponent after a restart (`ConnectionOptions.Store`), and a ConnectionManager that keeps its sets, endpoint records and run journal (`Options.Store`), re-proves its records after a restart, completes the work it owes through Process and Reconcile and keeps proven endpoints in place; crash-tested by killing a subprocess at each failure window of the journal ([docs/uafx.md](uafx.md#persistence-of-the-connectionmanager)).
 
