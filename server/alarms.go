@@ -1277,17 +1277,30 @@ func (c *Condition) newEventLocked() *BaseEvent { return c.newEventOfLocked(&c.s
 // newEventOfLocked gives st (the condition's state or a branch) a new
 // EventId and Time and returns its event. mu must be held.
 func (c *Condition) newEventOfLocked(st *conditionState) *BaseEvent {
-	now := c.srv.now()
-	if !now.After(st.time) {
-		// Time never goes back between the events of a condition.
-		now = st.time.Add(time.Microsecond)
-	}
+	now := eventTime(c.srv.now(), st.time)
 	st.eventID, st.time, st.receiveTime = newEventID(), now, now
 	st.recentIDs = append(st.recentIDs, st.eventID)
 	if len(st.recentIDs) > recentEventIDs {
 		st.recentIDs = slices.Delete(st.recentIDs, 0, len(st.recentIDs)-recentEventIDs)
 	}
 	return c.eventOfLocked(st)
+}
+
+// maxClockCorrection is how far the clock may be behind the Time of the last
+// event of a condition for the next one to come after it all the same.
+const maxClockCorrection = time.Second
+
+// eventTime is the Time of an event at now, after one at last: Time does not go
+// back between the events of a condition. What a client sees counts, so the
+// wall clock is compared: its resolution can be lower than that of the
+// monotonic clock, and it is corrected. A clock that was set back by more than
+// maxClockCorrection was wrong before, and is followed.
+func eventTime(now, last time.Time) time.Time {
+	now = now.Round(0) // without the monotonic clock reading
+	if behind := last.Sub(now); behind >= 0 && behind < maxClockCorrection {
+		return last.Round(0).Add(time.Microsecond)
+	}
+	return now
 }
 
 // knownEventIDLocked reports whether eventID is one of the recent events of

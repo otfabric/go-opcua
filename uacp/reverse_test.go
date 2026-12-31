@@ -546,6 +546,26 @@ func TestReverseListenerRefusals(t *testing.T) {
 		requireClosed(t, c)
 	})
 
+	// With maxRefusing connections that stay, the next one gets its Error message
+	// and is closed at once.
+	t.Run("many refused connections", func(t *testing.T) {
+		l, addr := testReverseListener(t, nil)
+		l.mu.Lock()
+		for range maxRefusing {
+			l.refusing[&net.TCPConn{}] = struct{}{}
+		}
+		l.mu.Unlock()
+		c := dialRaw(t, addr)
+		_, err := c.Write(append([]byte("RHEF"), 0x00, 0x00, 0x01, 0x00))
+		require.NoError(t, err)
+		require.Equal(t, ua.StatusBadTCPMessageTooLarge, readError(t, c))
+		requireClosed(t, c)
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		require.Len(t, l.refusing, maxRefusing)
+		clear(l.refusing)
+	})
+
 	t.Run("wrong message order", func(t *testing.T) {
 		l, addr := testReverseListener(t, nil)
 		body, err := (&Hello{EndpointURL: "opc.tcp://client:4840"}).Encode()

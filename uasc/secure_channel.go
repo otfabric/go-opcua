@@ -1434,9 +1434,7 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 	// with the token in use until the client has the new one (lockActive).
 	var outgoing *channelInstance
 	if active := s.activeInstanceOrNil(); active != nil && active != instance {
-		if outgoing, err = s.lockActive(); err != nil {
-			return err
-		}
+		outgoing = s.lockFrom(active)
 		defer outgoing.Unlock()
 		instance.securityTokenID = s.SecurityTokenID() + 1
 		instance.sequenceNumber = outgoing.sequenceNumber

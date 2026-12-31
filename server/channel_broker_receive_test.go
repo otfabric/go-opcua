@@ -22,6 +22,8 @@ type brokerPair struct {
 	cb  *channelBroker
 	w   *channelWriter
 	csc *uasc.SecureChannel
+	// conn is the connection of the client.
+	conn *uacp.Conn
 	// cancel ends the context of the receive loop, which closes received
 	// when it has returned.
 	cancel   context.CancelFunc
@@ -77,6 +79,7 @@ func newBrokerPair(t *testing.T, setup ...func(*brokerPair)) *brokerPair {
 		cb:       newChannelBroker(silentLogger(), endpoint, nil),
 		w:        newChannelWriter(ssc, sconn, silentLogger(), 0, 0),
 		csc:      csc,
+		conn:     cconn,
 		cancel:   cancel,
 		received: received,
 	}

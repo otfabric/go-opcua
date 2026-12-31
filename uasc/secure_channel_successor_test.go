@@ -87,3 +87,13 @@ func TestRenewal_SuccessorExpires(t *testing.T) {
 	expire(p, next)
 	p.waitSrvDone(t)
 }
+
+// A message can be sent with an instance of the caller's choice.
+func TestSendMsg_Instance(t *testing.T) {
+	ids := make(chan uint32, 1)
+	p := newCovPair(t, covRSA, covOpts{handle: holdRequests(ids)})
+	pending := p.asyncRead(context.Background(), 1)
+	id := recv(t, ids)
+	require.NoError(t, p.server.SendMsgWithContext(context.Background(), p.server.activeInstanceOrNil(), id, readResponse(covReadRequest(1))))
+	require.NoError(t, result(t, pending))
+}

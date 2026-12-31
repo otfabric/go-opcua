@@ -498,3 +498,25 @@ func TestAlarmMetricsUnAckAcrossReAlarm(t *testing.T) {
 func TestConditionRefresh_NoSubscriptionService(t *testing.T) {
 	require.Equal(t, ua.StatusBadSubscriptionIDInvalid, new(Server).conditionRefresh(t.Context(), 1, 0, false))
 }
+
+// The Time of the events of a condition goes by the wall clock, which a client
+// sees and which can stand still or be corrected while the monotonic clock goes
+// on.
+func TestEventTime(t *testing.T) {
+	last := clockStart
+	for _, tt := range []struct {
+		name      string
+		now, want time.Time
+	}{
+		{"later", last.Add(100), last.Add(100)},
+		{"the same", last, last.Add(time.Microsecond)},
+		{"corrected", last.Add(1 - maxClockCorrection), last.Add(time.Microsecond)},
+		{"set back", last.Add(-maxClockCorrection), last.Add(-maxClockCorrection)},
+	} {
+		t.Run(tt.name, func(t *testing.T) { require.Equal(t, tt.want, eventTime(tt.now, last)) })
+	}
+	now := time.Now()
+	require.NotEqual(t, now.Round(0), now, "with a monotonic clock reading")
+	require.Equal(t, now.Round(0), eventTime(now, last), "compared by the wall clock")
+	require.Equal(t, now.Round(0).Add(time.Microsecond), eventTime(now, now))
+}

@@ -4,6 +4,8 @@ package server
 
 import (
 	"context"
+	"encoding/binary"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -195,6 +197,55 @@ func TestRequestMemory_NotServed(t *testing.T) {
 	p.w.close()
 	<-p.received
 	requireUsage(t, l, 0, 0)
+}
+
+// TestRequestMemory_ChannelEnds: a channel that ends while what it read last
+// waits for a place gives back what it had, and does not serve that.
+func TestRequestMemory_ChannelEnds(t *testing.T) {
+	t.Run("an aborted message", func(t *testing.T) {
+		l, waited := testInflightLimiter(1, 1<<30)
+		p := newBrokerPair(t, func(p *brokerPair) { p.w.inflight = &inflightRequests{lim: l} })
+		_ = p.call(cwReadRequest())
+		require.Eventually(t, func() bool { n, _, _ := l.usage(); return n == 1 }, 30*time.Second, time.Millisecond)
+
+		// An abort chunk (Part 6 §6.7.3) has a RequestId, and no place yet.
+		b := binary.LittleEndian.AppendUint32([]byte("MSGA"), 32)
+		for _, v := range []uint32{1, p.csc.SecurityTokenID(), 3, 99, uint32(ua.StatusBadRequestTooLarge), math.MaxUint32} {
+			b = binary.LittleEndian.AppendUint32(b, v)
+		}
+		_, err := p.conn.Write(b)
+		require.NoError(t, err)
+		<-waited
+		p.cancel()
+		<-p.received
+		requireUsage(t, l, 0, 0)
+	})
+	t.Run("a request with audit records", func(t *testing.T) {
+		var pending atomic.Int64
+		var auditing atomic.Bool
+		auditing.Store(true)
+		pending.Store(20)
+		waited := make(chan string, 4)
+		l := newInflightLimiter(&serverConfig{maxAuditsInFlight: 10}, &pending, &auditing, func(tr string) { waited <- tr })
+		p := newBrokerPair(t, func(p *brokerPair) { p.w.inflight = &inflightRequests{lim: l} })
+		for range 2 { // the first one always has its place
+			_ = p.call(&ua.WriteRequest{RequestHeader: &ua.RequestHeader{Timestamp: time.Now()}, NodesToWrite: []*ua.WriteValue{{
+				NodeID: ua.NewTwoByteNodeID(1), Value: &ua.DataValue{},
+			}}})
+		}
+		<-waited
+		p.cancel()
+		<-p.received
+		n, b, _ := l.usage()
+		require.Zero(t, n)
+		require.Zero(t, b)
+	})
+	t.Run("a message without a slot", func(t *testing.T) {
+		w := newChannelWriter(nil, nil, silentLogger(), 0, 1)
+		require.True(t, w.acquire(context.Background()))
+		w.close()
+		require.False(t, w.admitted(context.Background(), 1, 0, 0))
+	})
 }
 
 func TestRequestToken(t *testing.T) {

@@ -129,7 +129,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | Lock | Taken at | R1 sites | Workstreams |
 |---|---|---:|---|
 | `uasc.SecureChannel.openingMu` | uasc/secure_channel.go:1152 locked in (*uasc.SecureChannel).open | 24 | 7 |
-| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1971 locked in (*uasc.SecureChannel).SendMsgWithContext | 20 | 7 |
+| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1969 locked in (*uasc.SecureChannel).SendMsgWithContext | 20 | 7 |
 | `uafx/fxserver.ConnectionManager.amu` | uafx/fxserver/cm.go:690 locked in (*uafx/fxserver.ConnectionManager).drain | 16 | 4 7 |
 | `server.Server.serviceMu` | server/service_handlers.go:268 locked in (*server.Server).serveLocked | 14 | 4 7 |
 | `internal/appcert.mu` | internal/appcert/appcert.go:76 locked in internal/appcert.Load | 11 | 7 |
@@ -158,7 +158,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.serverDiagnostics.mu` | server/diagnostics.go:939 locked in (*server.serverDiagnostics).sessionRemoved | 3 | 4 |
 | `uafx/fxserver.ConnectionManager.mu` | uafx/fxserver/cm.go:732 locked in (*uafx/fxserver.ConnectionManager).apply | 3 | 4 7 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/persist.go:776 locked in (*uafx/fxserver.call).persist | 3 | 4 |
-| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1643 locked in (*uasc.SecureChannel).renew | 3 | 7 |
+| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1641 locked in (*uasc.SecureChannel).renew | 3 | 7 |
 | `pubsub/security.KeyService.mu` | pubsub/security/gate.go:167 locked in (*pubsub/security.KeyService).writeReservations | 2 | 5 |
 | `server.Condition.emitMu` | server/alarms_branches.go:107 locked in (*server.Condition).CreateBranch | 2 | 4 |
 | `server.MapNamespace.Mu` | server/namespace_map.go:412 locked in (*server.MapNamespace).write | 2 | 4 |
@@ -188,7 +188,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/group_version.go:200 locked in (*uafx/fxserver.persistence).restoreVersions | 1 | 5 |
 | `uafx/fxserver.persistence.mu` | uafx/fxserver/persist.go:958 locked in (*uafx/fxserver.Connections).closePersistent | 1 | 4 |
 | `uafx/fxstore.FileStore.mu` | uafx/fxstore/file.go:178 locked in (*uafx/fxstore.FileStore).Apply | 1 | 6 |
-| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1836 locked in (*uasc.SecureChannel).sendAsyncWithTimeout | 1 | 7 |
+| `uasc.channelInstance.Mutex` | uasc/secure_channel.go:1834 locked in (*uasc.SecureChannel).sendAsyncWithTimeout | 1 | 7 |
 
 ## Kinds of application code
 
@@ -953,10 +953,10 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uasc/secure_channel.go:931 | `(*uasc.SecureChannel).readChunk` | `uasc.Config.OpenSecureChannelAdmission` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
 | uasc/secure_channel.go:939 | `(*uasc.SecureChannel).readChunk` | `uasc.Config.LocalIdentity` | data provider | R2 |  | client secure channel receive dispatcher; server connection receive loop |
 | uasc/secure_channel.go:1318 | `(*uasc.SecureChannel).handleOpenSecureChannelRequest$1` | `uasc.Config.OpenSecureChannelHook` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:1590 | `(*uasc.SecureChannel).checkServerCertificate` | `uasc.Config.RenewalCertificateValidator` | authorization | R2 |  | secure channel renewal |
-| uasc/secure_channel.go:1795 | `(*uasc.SecureChannel).SendRequestWithTimeout` | `ua.Request.Header` | data provider | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/secure_channel.go:1819 | `(*uasc.SecureChannel).prepareRequest` | `ua.Request.Header` | data provider | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/secure_channel.go:2454 | `(*uasc.SecureChannel).validateClientCertificate` | `uasc.Config.ClientCertificateValidator` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
-| uasc/secure_channel.go:2472 | `(*uasc.SecureChannel).refuseClientCertificate` | `uasc.Config.OpenSecureChannelHook` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
+| uasc/secure_channel.go:1588 | `(*uasc.SecureChannel).checkServerCertificate` | `uasc.Config.RenewalCertificateValidator` | authorization | R2 |  | secure channel renewal |
+| uasc/secure_channel.go:1793 | `(*uasc.SecureChannel).SendRequestWithTimeout` | `ua.Request.Header` | data provider | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/secure_channel.go:1817 | `(*uasc.SecureChannel).prepareRequest` | `ua.Request.Header` | data provider | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/secure_channel.go:2452 | `(*uasc.SecureChannel).validateClientCertificate` | `uasc.Config.ClientCertificateValidator` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
+| uasc/secure_channel.go:2470 | `(*uasc.SecureChannel).refuseClientCertificate` | `uasc.Config.OpenSecureChannelHook` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
 | uasc/secure_channel_instance.go:113 | `(*uasc.SecureChannel).setRequestHeader` | `ua.Request.SetHeader` | data provider | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
 | uasc/secure_channel_instance.go:113 | `(*uasc.SecureChannel).setRequestHeader` | `ua.Request.Header` | data provider | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |

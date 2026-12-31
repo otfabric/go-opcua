@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -158,22 +157,6 @@ func writeFile(path string, v any) error {
 	}
 	ok = true
 	return syncDir(dir)
-}
-
-// syncDir makes a rename in dir durable. Windows refuses to flush a directory:
-// there a rename survives a crash of the process, not necessarily a power loss,
-// and only a directory that is gone is an error.
-func syncDir(dir string) error {
-	if runtime.GOOS == "windows" {
-		_, err := os.Stat(dir)
-		return err
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = d.Close() }()
-	return d.Sync()
 }
 
 // readDir decodes every JSON file of a subdirectory with decode, in the

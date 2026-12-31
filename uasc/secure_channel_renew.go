@@ -37,16 +37,23 @@ func (s *SecureChannel) activeInstanceOrNil() *channelInstance {
 // replace the active instance while the caller waits for its lock: such a one
 // is not returned.
 func (s *SecureChannel) lockActive() (*channelInstance, error) {
+	instance, err := s.getActiveChannelInstance()
+	if err != nil {
+		return nil, err
+	}
+	return s.lockFrom(instance), nil
+}
+
+// lockFrom is lockActive when the active instance is, or was, instance.
+func (s *SecureChannel) lockFrom(instance *channelInstance) *channelInstance {
 	for {
-		instance, err := s.getActiveChannelInstance()
-		if err != nil {
-			return nil, err
-		}
 		instance.Lock()
-		if s.handOver(instance) == instance {
-			return instance, nil
+		next := s.handOver(instance)
+		if next == instance {
+			return instance
 		}
 		instance.Unlock()
+		instance = next
 	}
 }
 

@@ -397,3 +397,13 @@ func TestHTTPSUntrustedCertificate(t *testing.T) {
 	var unknown x509.UnknownAuthorityError
 	require.ErrorAs(t, err, &unknown)
 }
+
+// A request without a handler that comes as the channel closes is not sent.
+func TestHTTPSSendAsItCloses(t *testing.T) {
+	peer := newHTTPSPeer(t, func(http.ResponseWriter, *http.Request, ua.Request) { t.Error("must not be sent") })
+	sc, _ := newHTTPSTestChannel(t, peer)
+	sc.direct.mu.Lock()
+	sc.direct.closed = true
+	sc.direct.mu.Unlock()
+	require.ErrorIs(t, sc.SendRequest(context.Background(), &ua.GetEndpointsRequest{}, nil, nil), errors.ErrSecureChannelClosed)
+}

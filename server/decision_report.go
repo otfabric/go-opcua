@@ -69,10 +69,7 @@ func (s *Server) writeStatus(sc *uasc.SecureChannel, wv *ua.WriteValue) ua.Statu
 	if wv.AttributeID == ua.AttributeIDValue {
 		return n.AccessStatus(ua.AccessLevelTypeCurrentWrite)
 	}
-	ns, err := s.space(int(wv.NodeID.Namespace()))
-	if err != nil {
-		return ua.StatusBadNodeIDUnknown
-	}
+	ns, _ := s.space(int(wv.NodeID.Namespace())) // mandatedNode found it
 	if user, st := writeMaskOf(ns, wv.NodeID, ua.AttributeIDUserWriteMask); st == ua.StatusOK && user&uint32(attributeWriteBits[wv.AttributeID]) == 0 {
 		return ua.StatusBadUserAccessDenied
 	}
