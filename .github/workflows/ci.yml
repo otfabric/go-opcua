@@ -170,11 +170,20 @@ jobs:
   # not always aligned for sync/atomic: the first response of a server panicked
   # there (#250), and `make cross` only builds. An amd64 runner runs linux/386.
   # Without uafx/fxcm and uafx/fxserver, whose test processes need 8 GB (see
-  # the server job) of the 4 GB that a 32-bit process can address.
+  # the server job) of the 4 GB that a 32-bit process can address, and without
+  # the tools of internal/cmd.
   test-32bit:
-    name: Test 32-bit (linux/386)
+    name: Test 32-bit (linux/386, ${{ matrix.part.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: server
+            packages: ./server/...
+          - name: library
+            packages: . ./ua ./uacp ./uasc ./uapolicy ./monitor ./gds/... ./pubsub/... ./internal/...
     env:
       GOARCH: "386"
       CGO_ENABLED: "0"
@@ -183,10 +192,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
-      - name: Vet every package
+      - name: Vet
         run: go vet ./...
       - name: Test
-        run: go test -count=1 -p 2 -timeout=10m . ./ua ./uacp ./uasc ./uapolicy ./server/... ./monitor ./pubsub/... ./gds/... ./internal/...
+        run: go test -count=1 -p 2 -timeout=10m $(go list ${{ matrix.part.packages }} | grep -v /internal/cmd/)
 
   # The shared coverage job no longer runs the tests of the root, server,
   # uafx/fxcm, uafx/fxserver and conformance/security packages, so this job

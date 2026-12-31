@@ -631,7 +631,7 @@ func (s *DynamicTypes) structureMinSize(t *DynamicType, sizes map[*DynamicType]i
 				size = s.minSize(fc)
 			}
 		}
-		n = min(n+size, math.MaxInt32)
+		n += min(size, math.MaxInt32-n) // the sum may exceed an int of 32 bits
 	}
 	sizes[t] = n
 	return n

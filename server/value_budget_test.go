@@ -3,6 +3,7 @@
 package server
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -274,12 +275,13 @@ func TestValueMemory(t *testing.T) {
 	require.Equal(t, 8, valueMemory(1.0, 0))
 	require.Equal(t, 3, valueMemory("abc", 0))
 	require.Equal(t, 400, valueMemory(make([]int32, 100), 0))
-	require.Equal(t, 100*16+300, valueMemory(slicesOf("abc", 100), 0))
+	const word = strconv.IntSize / 8
+	require.Equal(t, 100*2*word+300, valueMemory(slicesOf("abc", 100), 0))
 	nulls := make([]*ua.Variant, 100)
 	for i := range nulls {
 		nulls[i] = &ua.Variant{}
 	}
-	require.Greater(t, valueMemory(nulls, 0), 100*32, "more than the bytes of their encoding")
+	require.Greater(t, valueMemory(nulls, 0), 100*4*word, "more than the bytes of their encoding")
 	require.Greater(t, valueMemory([]*ua.Variant{ua.MustVariant(text(10, "a"))}, 0), 10*eventWeightBytes)
 	require.Greater(t, valueMemory(ua.NewExtensionObject(&ua.Argument{Name: text(10, "a")}), 0), 10*eventWeightBytes)
 	require.Positive(t, valueMemory([][]byte{{1}}, maxValueDepth))
