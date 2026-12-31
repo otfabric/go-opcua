@@ -832,6 +832,8 @@ type ReverseListener struct {
 
 	// l.Addr(), read once: l may be the application's
 
+	// refusing are the connections whose peer is told why it is refused.
+
 	// rejected counts the connections refused by the filter and lastReject
 	// is the reason of the latest refusal.
 

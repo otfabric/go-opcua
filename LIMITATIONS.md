@@ -114,7 +114,7 @@ behaviour you may notice, and the deviations of peers are in
   secured SecurityGroup is not protection against a key source rolled back
   to keys used before the restart that the process never saw current. `fxstore.FileStore` survives a power
   loss on Unix systems, only a crash of the process on Windows (no
-  directory fsync), and does not support network file systems. The
+  directory fsync; `gdsserver.FileStore` neither), and does not support network file systems. The
   Methods Verify of a FunctionalEntity (§6.4.3) and VerifyAsset of an Asset
   (§6.3.3), called on their own, are not served (their checks are commands of
   EstablishConnections), and Parts 82 to 84 are not implemented. None of the pinned references of opcua-interop

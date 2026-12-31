@@ -31,15 +31,26 @@ import (
 // deletes nothing has a record of every answered call, and records of calls
 // that were made only.
 func TestConnectionLogUnderFaults(t *testing.T) {
-	t.Run("Complete", func(t *testing.T) {
-		connectionLogUnderFaults(t, fxserver.LogOptions{MaxRecords: 1 << 20, MaxReturnRecords: 3}, true)
-	})
-	t.Run("Overflow", func(t *testing.T) {
-		connectionLogUnderFaults(t, fxserver.LogOptions{MaxRecords: 4, MaxReturnRecords: 1}, false)
-	})
+	// The records grow with the time, and a reader reads all of them in each pass:
+	// a longer run is more rounds, each with a log of its own.
+	const round = 3 * time.Second
+	for end := time.Now().Add(chaoskit.Duration(t, round)); ; {
+		// Run returns once the parallel tests of the round have ended.
+		t.Run("Round", func(t *testing.T) {
+			t.Run("Complete", func(t *testing.T) {
+				connectionLogUnderFaults(t, fxserver.LogOptions{MaxRecords: 1 << 20, MaxReturnRecords: 3}, true, round)
+			})
+			t.Run("Overflow", func(t *testing.T) {
+				connectionLogUnderFaults(t, fxserver.LogOptions{MaxRecords: 4, MaxReturnRecords: 1}, false, round)
+			})
+		})
+		if t.Failed() || !time.Now().Before(end) {
+			return
+		}
+	}
 }
 
-func connectionLogUnderFaults(t *testing.T, o fxserver.LogOptions, complete bool) {
+func connectionLogUnderFaults(t *testing.T, o fxserver.LogOptions, complete bool, faultTime time.Duration) {
 	seed := chaoskit.Seed(t)
 	rng := rand.New(rand.NewSource(seed))
 	e := newConnEnvWith(t, fxserver.ConnectionOptions{Log: &o})
@@ -151,7 +162,7 @@ func connectionLogUnderFaults(t *testing.T, o fxserver.LogOptions, complete bool
 		func() { proxy.HalfClose(testutil.Direction(rng.Intn(2))) },
 		func() { proxy.TruncateNext(testutil.Direction(rng.Intn(2)), 1+rng.Intn(4096)) },
 	}
-	end := time.Now().Add(chaoskit.Duration(t, 3*time.Second))
+	end := time.Now().Add(faultTime)
 	for time.Now().Before(end) {
 		faults[rng.Intn(len(faults))]()
 		time.Sleep(time.Duration(150+rng.Intn(300)) * time.Millisecond)

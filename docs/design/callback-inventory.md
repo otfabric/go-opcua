@@ -8,22 +8,22 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | | Sites |
 |---|---:|
-| Application execution points | 892 |
+| Application execution points | 893 |
 | Under an internal lock (static or dispatch path) | 84 |
-| On an essential worker (static or dispatch path) | 243 |
+| On an essential worker (static or dispatch path) | 244 |
 | Violating R1 | 54 |
-| Violating R2 | 247 |
+| Violating R2 | 248 |
 | R1? (lock only on a function-value path, or reach possible; review) | 437 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 892 |
+| Category hand classified (kinds.go) | 893 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
 | infeasible | 66 |
-| bounded | 508 |
+| bounded | 509 |
 | open | 0 |
 | unreviewed | 0 |
 
@@ -37,7 +37,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | notification | 42 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 217 | 10 | 84 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| transport | 218 | 10 | 85 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ## By remediation
 
@@ -52,7 +52,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | observational lane | 36 |
 | post-commit dispatch | 42 |
 | staged persistence | 65 |
-| transport deadlines | 198 |
+| transport deadlines | 199 |
 
 ## By workstream
 
@@ -63,7 +63,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | 4 | 321 | 12 | 33 |
 | 5 | 141 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
-| 7 | 321 | 37 | 143 |
+| 7 | 322 | 37 | 144 |
 
 ## Locks held at application execution points
 
@@ -283,10 +283,10 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `internal/credentials.Channel.ChannelEncrypted` | 1 | transport |
 | `io.ReadCloser.Close` | 4 | transport |
 | `io.ReadCloser.Encode` | 1 | data provider |
-| `io.ReadCloser.Read` | 72 | transport |
+| `io.ReadCloser.Read` | 73 | transport |
 | `io.ReadCloser.SubscribeAuditEvents result 0` | 1 | notification |
 | `io.ReadCloser.SubscribeEvents result 0` | 1 | notification |
-| `io.Reader.Read` | 116 | transport |
+| `io.Reader.Read` | 117 | transport |
 | `io.Reader.SubscribeAuditEvents result 0` | 1 | notification |
 | `io.Reader.SubscribeEvents result 0` | 1 | notification |
 | `io.Writer.SubscribeAuditEvents result 0` | 1 | notification |
@@ -305,14 +305,14 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `net.Conn.Close` | 88 | transport |
 | `net.Conn.Encode` | 1 | transport |
 | `net.Conn.LocalAddr` | 1 | transport |
-| `net.Conn.Read` | 105 | transport |
+| `net.Conn.Read` | 106 | transport |
 | `net.Conn.RemoteAddr` | 55 | transport |
 | `net.Conn.SetDeadline` | 8 | transport |
 | `net.Conn.SetReadDeadline` | 54 | transport |
 | `net.Conn.SetWriteDeadline` | 73 | transport |
 | `net.Conn.SubscribeAuditEvents result 0` | 1 | notification |
 | `net.Conn.SubscribeEvents result 0` | 1 | notification |
-| `net.Conn.Write` | 82 | transport |
+| `net.Conn.Write` | 83 | transport |
 | `net.Dialer.Control` | 12 | transport |
 | `net.Dialer.ControlContext` | 12 | transport |
 | `net.Listener.Accept` | 1 | transport |
@@ -809,7 +809,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/pubsub_store.go:335 | `(*server.Server).persistedConfig$1` | `server.PubSubComponentOwner.OwnsPubSubComponent` | authorization | R1? R2 |  | UAFX connection monitor |
 | uafx/fxstore/file.go:249 | `(*uafx/fxstore.FileStore).read` | `io.ReadCloser.Read` | transport | R1 R2 | `uafx/fxstore.FileStore.mu` s |  |
 
-### Workstream 7 (143 sites)
+### Workstream 7 (144 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -880,11 +880,12 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uacp/conn.go:992 | `(*uacp.Conn).Receive` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | client connection monitor (reconnect, recovery); client secure channel receive dispatcher; server LDS registration loop; +3 |
 | uacp/reverse.go:89 | `uacp.readReverseHello` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | uacp reverse handshake |
 | uacp/reverse.go:110 | `uacp.readReverseHello` | `io.Reader.Read`, `net.Conn.Read` | transport | R2 |  | uacp reverse handshake |
-| uacp/reverse.go:367 | `uacp.NewReverseListener` | `net.Listener.Addr` | transport | R1 R2 | `opcua.Client.connMu` s | client connection monitor (reconnect, recovery) |
-| uacp/reverse.go:457 | `(*uacp.ReverseListener).acceptLoop` | `net.Listener.Accept` | transport | R2 |  | uacp reverse accept loop |
-| uacp/reverse.go:477 | `(*uacp.ReverseListener).acceptLoop` | `net.Conn.Close` | transport | R2 |  | uacp reverse accept loop |
-| uacp/reverse.go:563 | `(*uacp.ReverseListener).filter` | `uacp.ReverseListenerConfig.Filter` | authorization | R2 |  | uacp reverse handshake |
-| uacp/reverse.go:729 | `(*uacp.ReverseListener).AcceptSince` | `(*uacp.Dialer).AcceptReverse param 3`, `(*uacp.Dialer).AcceptReverseSince param 3`, `(*uacp.ReverseListener).Accept param 1`, +1 | transport | R2 |  | client connection monitor (reconnect, recovery) |
+| uacp/reverse.go:369 | `uacp.NewReverseListener` | `net.Listener.Addr` | transport | R1 R2 | `opcua.Client.connMu` s | client connection monitor (reconnect, recovery) |
+| uacp/reverse.go:463 | `(*uacp.ReverseListener).acceptLoop` | `net.Listener.Accept` | transport | R2 |  | uacp reverse accept loop |
+| uacp/reverse.go:483 | `(*uacp.ReverseListener).acceptLoop` | `net.Conn.Close` | transport | R2 |  | uacp reverse accept loop |
+| uacp/reverse.go:570 | `(*uacp.ReverseListener).filter` | `uacp.ReverseListenerConfig.Filter` | authorization | R2 |  | uacp reverse handshake |
+| uacp/reverse.go:606 | `(*uacp.ReverseListener).refuse` | `io.ReadCloser.Read`, `io.Reader.Read`, `net.Conn.Read`, +1 | transport | R2 |  | uacp reverse handshake |
+| uacp/reverse.go:768 | `(*uacp.ReverseListener).AcceptSince` | `(*uacp.Dialer).AcceptReverse param 3`, `(*uacp.Dialer).AcceptReverseSince param 3`, `(*uacp.ReverseListener).Accept param 1`, +1 | transport | R2 |  | client connection monitor (reconnect, recovery) |
 | uacp/websocket.go:148 | `(*uacp.Dialer).dialWebSocket` | `net.Conn.Write` | transport | R1? R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
 | uacp/websocket.go:154 | `(*uacp.Dialer).dialWebSocket` | `net.Conn.Close`, `net.Conn.SetWriteDeadline`, `net.Conn.Write` | transport | R1? R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
 | uafx/fxcm/exec.go:797 | `uafx/fxcm.readEndpoint` | `uafx/fxcm.Session.Read` | transport | R1? R2 |  | UAFX connection manager verify loop |

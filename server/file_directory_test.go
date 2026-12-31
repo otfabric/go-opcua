@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/testutil/fileperm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -642,12 +643,12 @@ func TestOSDirectory(t *testing.T) {
 	require.ErrorIs(t, d.CreateFile("var/log"), fs.ErrExist)
 	fi, err := os.Stat(filepath.Join(dir, "var", "log"))
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
+	fileperm.Require(t, 0o600, fi)
 	d.Perm = 0o640
 	require.NoError(t, d.CreateFile("var/log2"))
 	fi, err = os.Stat(filepath.Join(dir, "var", "log2"))
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o640), fi.Mode().Perm())
+	fileperm.Require(t, 0o640, fi)
 	require.Error(t, d.CreateFile("../escape"), "no path leaves the root")
 
 	// The files of the directory.

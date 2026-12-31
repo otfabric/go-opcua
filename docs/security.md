@@ -593,7 +593,7 @@ For production, use a proper PKI infrastructure:
 
 1. **Use a Certificate Authority (CA)** — Don't use self-signed certificates in production
 2. **Rotate certificates** before expiration (the library reads certs at connection time)
-3. **Secure private keys** — Use file permissions (`0600`), hardware security modules, or vault solutions
+3. **Secure private keys** — Use file permissions (`0600`), hardware security modules, or vault solutions. On Windows the mode bits this library sets on keys and stores (0600, 0700) have no effect: restrict the directory with its access control list
 4. **Include all SANs** — Every hostname and IP the server/client may use
 5. **Monitor expiration** — Set up alerts before certificate expiry
 

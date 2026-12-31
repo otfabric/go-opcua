@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/testutil/fileperm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -777,7 +778,7 @@ func TestOSFile(t *testing.T) {
 	require.Equal(t, ua.StatusOK, f.Close(ctx, w))
 	fi, err := os.Stat(path)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
+	fileperm.Require(t, 0o600, fi)
 	require.Equal(t, uint64(5), f.Property("Size")().Value.Value())
 	require.Equal(t, fi.ModTime().UTC(), f.Property("LastModifiedTime")().Value.Value())
 
@@ -803,7 +804,7 @@ func TestOSFile(t *testing.T) {
 	require.Equal(t, ua.StatusOK, f.Close(ctx, w))
 	fi, err = os.Stat(o.Path)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o640), fi.Mode().Perm())
+	fileperm.Require(t, 0o640, fi)
 	o.Path = t.TempDir()
 	_, sc = f.Open(ctx, fileModeWrite)
 	require.Equal(t, ua.StatusBadUnexpectedError, sc, "a directory")

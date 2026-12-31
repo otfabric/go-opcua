@@ -298,8 +298,10 @@ type ReverseListener struct {
 
 	mu         sync.Mutex
 	handshakes map[*net.TCPConn]struct{}
-	pending    []*reverseConn
-	waiters    []*reverseWaiter
+	// refusing are the connections whose peer is told why it is refused.
+	refusing map[*net.TCPConn]struct{}
+	pending  []*reverseConn
+	waiters  []*reverseWaiter
 
 	// rejected counts the connections refused by the filter and lastReject
 	// is the reason of the latest refusal.
@@ -367,6 +369,7 @@ func NewReverseListener(l net.Listener, cfg *ReverseListenerConfig) *ReverseList
 		addr:       l.Addr(),
 		closed:     make(chan struct{}),
 		handshakes: make(map[*net.TCPConn]struct{}),
+		refusing:   make(map[*net.TCPConn]struct{}),
 	}
 	if cfg != nil {
 		rl.cfg = *cfg
@@ -407,8 +410,11 @@ func (l *ReverseListener) Close() error {
 		// goroutines only as long as the listener is not closed.
 		l.mu.Lock()
 		close(l.closed)
-		conns := make([]*net.TCPConn, 0, len(l.handshakes)+len(l.pending))
+		conns := make([]*net.TCPConn, 0, len(l.handshakes)+len(l.refusing)+len(l.pending))
 		for c := range l.handshakes {
+			conns = append(conns, c)
+		}
+		for c := range l.refusing {
 			conns = append(conns, c)
 		}
 		for _, p := range l.pending {
@@ -542,7 +548,8 @@ func (l *ReverseListener) handshake(c *net.TCPConn) {
 		if errors.As(err, &rerr) {
 			// The reason is not sent: it would tell an unauthenticated peer
 			// what the client expects.
-			sendError(c, rerr.code)
+			l.refuse(c, rerr.code)
+			return
 		}
 		_ = c.Close()
 		return
@@ -572,9 +579,41 @@ func (l *ReverseListener) filterExited(c *net.TCPConn) {
 	l.lastReject = errors.ErrCallbackExited
 	l.mu.Unlock()
 	l.logError("reverse listener: Filter did not return, connection refused", "remote_addr", c.RemoteAddr(), "error", errors.ErrCallbackExited)
-	sendError(c, ua.StatusBadTCPEndpointURLInvalid)
-	_ = c.Close()
+	l.refuse(c, ua.StatusBadTCPEndpointURLInvalid)
 }
+
+// refuse sends an Error message with the given code to c and closes it.
+// Closing a connection that has received something nobody read resets it, and the
+// peer may not get the Error message then. So what still comes is read, and thrown
+// away, until the peer has closed the connection or the time or the bytes are over.
+func (l *ReverseListener) refuse(c *net.TCPConn, code ua.StatusCode) {
+	defer func() { _ = c.Close() }()
+	_ = c.SetDeadline(time.Now().Add(refusedTimeout))
+	sendError(c, code)
+	l.mu.Lock()
+	if l.isClosed() || len(l.refusing) >= maxRefusing {
+		l.mu.Unlock()
+		return
+	}
+	l.refusing[c] = struct{}{}
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		delete(l.refusing, c)
+		l.mu.Unlock()
+	}()
+	_ = c.CloseWrite()
+	_, _ = io.CopyN(io.Discard, c, refusedBytes)
+}
+
+const (
+	// refusedTimeout is how long a refused connection stays for its peer to read
+	// why, refusedBytes how much is read from it meanwhile, and maxRefusing how
+	// many stay at the same time.
+	refusedTimeout = time.Second
+	refusedBytes   = 1 << 20
+	maxRefusing    = 64
+)
 
 // sendError writes an Error message with the given code to c.
 func sendError(c net.Conn, code ua.StatusCode) {

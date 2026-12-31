@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -40,15 +41,20 @@ type sentMessage struct {
 	// compacting is set while the message is encoded outside the lock.
 	compacting bool
 	items      []sentItem
-	at         time.Time
+	// order is the place of the message among all that were sent: a clock can
+	// give two of them the same time.
+	order uint64
 	// bytes is what the message holds of the memory budget of the server
 	// (queue_pool.go), charged to sub.
 	bytes int64
 }
 
+// sentOrder is the order of the newest message that was sent.
+var sentOrder atomic.Uint64
+
 // newSentMessage returns the entry of msg, sent now for sub.
 func newSentMessage(sub *Subscription, msg *ua.NotificationMessage, sent []sentItem) sentMessage {
-	m := sentMessage{sub: sub, seq: msg.SequenceNumber, msg: msg, publishTime: msg.PublishTime, items: keptItems(sent), at: time.Now()}
+	m := sentMessage{sub: sub, seq: msg.SequenceNumber, msg: msg, publishTime: msg.PublishTime, items: keptItems(sent), order: sentOrder.Add(1)}
 	for _, eo := range msg.NotificationData {
 		m.bytes += notificationBytes(eo)
 	}
@@ -332,7 +338,7 @@ func (q *retransmissionQueue) merge(msgs []sentMessage) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.msgs = append(q.msgs, msgs...)
-	slices.SortStableFunc(q.msgs, func(a, b sentMessage) int { return a.at.Compare(b.at) })
+	slices.SortStableFunc(q.msgs, func(a, b sentMessage) int { return cmp.Compare(a.order, b.order) })
 	q.trimLocked()
 }
 

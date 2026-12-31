@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -145,8 +146,12 @@ func (c *channelBroker) refuseBusy(ctx context.Context, conn *uacp.Conn) {
 	}
 }
 
-// used notes that the channel of w is used now.
-func (w *channelWriter) touch() { w.used.Store(int64(time.Since(monoEpoch))) }
+// channelUses counts the uses of all channels: their order, which a clock does
+// not give for two within one of its ticks.
+var channelUses atomic.Int64
+
+// touch notes that the channel of w is used now.
+func (w *channelWriter) touch() { w.used.Store(channelUses.Add(1)) }
 
 // httpConns keeps the connections of an HTTP server: it bounds them, and closes
 // those whose TLS client certificate is not accepted any longer.

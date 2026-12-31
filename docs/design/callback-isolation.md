@@ -448,22 +448,22 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 892 |
+| Application execution points | 893 |
 | Under an internal lock (static or dispatch path) | 84 |
-| On an essential worker (static or dispatch path) | 243 |
+| On an essential worker (static or dispatch path) | 244 |
 | Violating R1 | 54 |
-| Violating R2 | 247 |
+| Violating R2 | 248 |
 | R1? (lock only on a function-value path, or reach possible; review) | 437 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 892 |
+| Category hand classified (kinds.go) | 893 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
 | infeasible | 66 |
-| bounded | 508 |
+| bounded | 509 |
 | open | 0 |
 | unreviewed | 0 |
 
@@ -477,7 +477,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | notification | 42 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
-| transport | 217 | 10 | 84 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| transport | 218 | 10 | 85 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
 
 ### By remediation
 
@@ -492,7 +492,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | observational lane | 36 |
 | post-commit dispatch | 42 |
 | staged persistence | 65 |
-| transport deadlines | 198 |
+| transport deadlines | 199 |
 
 ### By workstream
 
@@ -503,7 +503,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | 4 | 321 | 12 | 33 |
 | 5 | 141 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
-| 7 | 321 | 37 | 143 |
+| 7 | 322 | 37 | 144 |
 
 <!-- END generated -->
 

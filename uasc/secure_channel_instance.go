@@ -167,9 +167,11 @@ func (c *channelInstance) newMessage(srv interface{}, typeID uint16, requestID u
 		// even if we have a certificate.
 		//
 		// See https://github.com/otfabric/go-opcua/issues/259
-		thumbprint := c.sc.cfg.Thumbprint
-		if c.sc.kind == client {
-			thumbprint = c.sc.serverThumbprint
+		// A client's is that of the certificate the channel was made with: its
+		// configuration can name another one by now, for the next channel.
+		thumbprint := c.sc.serverThumbprint
+		if c.sc.kind != client {
+			thumbprint = c.sc.cfg.Thumbprint
 		}
 		if c.sc.cfg.SecurityMode == ua.MessageSecurityModeNone {
 			thumbprint = nil

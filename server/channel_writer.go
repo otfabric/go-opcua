@@ -97,8 +97,8 @@ type channelWriter struct {
 	// accepted: requests that arrive from then on are dropped.
 	refused atomic.Bool
 
-	// used is when the channel was made or last sent a request, since
-	// monoEpoch.
+	// used is the place of the last use of the channel, when it was made or
+	// sent a request, among those of all channels (touch).
 	used atomic.Int64
 	// source is the source of the connection (auditSource), opened when
 	// it was registered: the share of WithMaxConnectionsPerSource it counts

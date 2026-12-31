@@ -216,6 +216,7 @@ func TestChurnWithReaders(t *testing.T) {
 	}
 	stopRegistrant := func(r *registrant) {
 		closeServer(sink, wd, r.name, r.srv, closeSlack)
+		r.srv = nil // its events are checked later, the server is done with
 		m.end(r.uri, time.Now())
 		r.log.markClosed()
 		// The discovery server is there: the server unregistered, unless it
@@ -235,7 +236,6 @@ func TestChurnWithReaders(t *testing.T) {
 		if err != nil {
 			t.Fatalf("discovery chaos: %v", err)
 		}
-		cleanup.Register(t, func() { _ = r.srv.Close() })
 		servers = append(servers, r)
 	}
 	wg.Add(1)
@@ -598,7 +598,9 @@ func TestChurnWithReaders(t *testing.T) {
 	}
 	cleanup.Register(t, func() {
 		for _, r := range servers {
-			_ = r.srv.Close()
+			if r.srv != nil {
+				_ = r.srv.Close()
+			}
 		}
 	})
 	if sink.Len() > 0 {

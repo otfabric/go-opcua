@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"io"
 	"net"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -301,7 +302,11 @@ func TestChaosProxyStallBacksUpWithoutLosingData(t *testing.T) {
 
 	// nothing is lost once the stall is lifted
 	p.SetStall(ClientToServer, false)
-	waitFor(t, "backed up data", func() bool { return len(s.received()) == 1+written })
+	// (Windows can send more of a write that timed out than it reports)
+	waitFor(t, "backed up data", func() bool {
+		n := len(s.received())
+		return n == 1+written || runtime.GOOS == "windows" && n > 1+written
+	})
 }
 
 func TestChaosProxyDropAllResetsButKeepsListening(t *testing.T) {

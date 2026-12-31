@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"runtime"
 	"testing"
 	"time"
 
@@ -112,7 +113,9 @@ func testMulticast(t *testing.T, group string, v6 bool) {
 	off := false
 	quiet := open(t, transport.Config{URL: url, Interface: ifName, MulticastLoopback: &off})
 	require.NoError(t, quiet.Send(context.Background(), []byte("silent"), transport.PublishOptions{}))
-	require.False(t, cols[0].wait(t, 1, 300*time.Millisecond))
+	if runtime.GOOS != "windows" { // there the receiver decides (transport.Config)
+		require.False(t, cols[0].wait(t, 1, 300*time.Millisecond))
+	}
 
 	// A third subscriber shares the port with the others.
 	other := open(t, transport.Config{URL: url, Interface: ifName})

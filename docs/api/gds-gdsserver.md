@@ -286,7 +286,7 @@ FileStore is a Store that keeps the state in a directory, one JSON file per appl
 	<dir>/issuers/<name>.json
 	<dir>/meta.json
 
-Every file is written to a temporary file in its directory, synced and renamed over the old one, so a crash leaves the old or the new version. The files hold the private keys of the CAs and the passwords of pending new key pair requests: they are created with mode 0600 and the directories with 0700. A FileStore may be used by one GDS at a time.
+Every file is written to a temporary file in its directory, synced and renamed over the old one, so a crash leaves the old or the new version. On Windows, which cannot flush a directory, a power loss can still undo the last changes. The files hold the private keys of the CAs and the passwords of pending new key pair requests: they are created with mode 0600 and the directories with 0700. A FileStore may be used by one GDS at a time.
 
 #### func NewFileStore
 

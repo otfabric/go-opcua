@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -29,7 +30,9 @@ import (
 //	<dir>/meta.json
 //
 // Every file is written to a temporary file in its directory, synced and
-// renamed over the old one, so a crash leaves the old or the new version.
+// renamed over the old one, so a crash leaves the old or the new version. On
+// Windows, which cannot flush a directory, a power loss can still undo the last
+// changes.
 // The files hold the private keys of the CAs and the passwords of pending
 // new key pair requests: they are created with mode 0600 and the
 // directories with 0700. A FileStore may be used by one GDS at a time.
@@ -157,8 +160,12 @@ func writeFile(path string, v any) error {
 	return syncDir(dir)
 }
 
-// syncDir makes a rename in dir durable.
+// syncDir makes a rename in dir durable. Windows refuses to flush a directory:
+// there a rename survives a crash of the process, not necessarily a power loss.
 func syncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	d, err := os.Open(dir)
 	if err != nil {
 		return err

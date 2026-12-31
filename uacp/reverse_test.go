@@ -534,6 +534,18 @@ func TestReverseListenerRefusals(t *testing.T) {
 		require.Zero(t, l.Pending())
 	})
 
+	// The refusal arrives although the peer sent more than the listener reads:
+	// closing the connection at once would reset it, and lose the Error message.
+	t.Run("more data behind the refused message", func(t *testing.T) {
+		_, addr := testReverseListener(t, nil)
+		c := dialRaw(t, addr)
+		_, err := c.Write(frame("HELF", make([]byte, 100<<10)))
+		require.NoError(t, err)
+		time.Sleep(50 * time.Millisecond) // a reset would have arrived
+		require.Equal(t, ua.StatusBadTCPMessageTypeInvalid, readError(t, c))
+		requireClosed(t, c)
+	})
+
 	t.Run("wrong message order", func(t *testing.T) {
 		l, addr := testReverseListener(t, nil)
 		body, err := (&Hello{EndpointURL: "opc.tcp://client:4840"}).Encode()
