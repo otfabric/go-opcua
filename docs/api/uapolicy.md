@@ -376,6 +376,9 @@ type AES struct {
 	KeyLength int
 	IV        []byte
 	Secret    []byte
+
+	// key is the cipher of an AES of newAES, whose fields do not change.
+
 }
 ```
 
@@ -554,6 +557,14 @@ func (e *EncryptionAlgorithm) Decrypt(ciphertext []byte) (cleartext []byte, err 
 
 Decrypt decrypts the input ciphertext based on the algorithms and keys passed in.
 
+#### func (EncryptionAlgorithm) DecryptInPlace
+
+```go
+func (e *EncryptionAlgorithm) DecryptInPlace(ciphertext []byte) (cleartext []byte, err error)
+```
+
+DecryptInPlace is Decrypt that may write the cleartext in ciphertext itself, which is not to be used afterwards, also when it fails.
+
 #### func (EncryptionAlgorithm) Encrypt
 
 ```go
@@ -561,6 +572,14 @@ func (e *EncryptionAlgorithm) Encrypt(cleartext []byte) (ciphertext []byte, err 
 ```
 
 Encrypt encrypts the input cleartext based on the algorithms and keys passed in.
+
+#### func (EncryptionAlgorithm) EncryptInPlace
+
+```go
+func (e *EncryptionAlgorithm) EncryptInPlace(cleartext []byte) (ciphertext []byte, err error)
+```
+
+EncryptInPlace is Encrypt that may write the ciphertext in cleartext itself, which is not to be used afterwards.
 
 #### func (EncryptionAlgorithm) EncryptionURI
 
@@ -712,6 +731,10 @@ PublicKey returns the public key in the encoding OPC UA puts on the wire: the Se
 type HMAC struct {
 	Hash   crypto.Hash
 	Secret []byte
+
+	// states has the hash.Hash of an HMAC of newHMAC, whose fields do not
+	// change: one that is used again does not hash the key again.
+
 }
 ```
 

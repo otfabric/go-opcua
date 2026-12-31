@@ -271,6 +271,8 @@ Unknown child elements of a structure are ignored and missing ones keep their de
 func Encode(v interface{}) ([]byte, error)
 ```
 
+Encode returns the UA Binary encoding of v. The result is not shared.
+
 ### func EncodeJSON
 
 ```go
@@ -466,6 +468,8 @@ type Buffer struct {
 
 	// left is the budget of the message while decoding; see decodeBudget.
 
+	// own is the budget of a message that has none of another one.
+
 }
 ```
 
@@ -585,6 +589,8 @@ func (b *Buffer) ReadString() string
 func (b *Buffer) ReadStruct(r interface{})
 ```
 
+ReadStruct reads r, a pointer to any value there is an encoding for. When it fails, b stays before the value.
+
 #### func (Buffer) ReadTime
 
 ```go
@@ -688,6 +694,8 @@ func (b *Buffer) WriteString(s string)
 ```go
 func (b *Buffer) WriteStruct(w interface{})
 ```
+
+WriteStruct writes w, any value there is an encoding for.
 
 #### func (Buffer) WriteTime
 
@@ -2128,7 +2136,11 @@ const (
 
 ```go
 type TypeRegistry struct {
-	// contains filtered or unexported fields
+
+	// not changed
+	// numeric has the types of the numeric NodeIds of types: nearly all, and
+	// a lookup does not have to make their string.
+
 }
 ```
 

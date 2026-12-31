@@ -448,15 +448,15 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 889 |
-| Under an internal lock (static or dispatch path) | 81 |
-| On an essential worker (static or dispatch path) | 240 |
-| Violating R1 | 51 |
-| Violating R2 | 244 |
+| Application execution points | 892 |
+| Under an internal lock (static or dispatch path) | 84 |
+| On an essential worker (static or dispatch path) | 243 |
+| Violating R1 | 54 |
+| Violating R2 | 247 |
 | R1? (lock only on a function-value path, or reach possible; review) | 437 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 889 |
+| Category hand classified (kinds.go) | 892 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
@@ -465,7 +465,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | infeasible | 63 |
 | bounded | 508 |
 | open | 0 |
-| unreviewed | 0 |
+| unreviewed | 3 |
 
 ### By category
 
@@ -478,6 +478,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
 | transport | 217 | 10 | 84 | isolated lifecycle with cancellation and I/O deadlines; only a per-connection I/O lock may be held |
+| unclassified | 3 | 3 | 3 |  |
 
 ### By remediation
 
@@ -485,6 +486,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|
 | isolated decision + revalidation | 106 |
 | isolated execution with deadline | 364 |
+| move out of lock;  | 3 |
 | move out of lock; isolated decision + revalidation | 9 |
 | move out of lock; isolated execution with deadline | 49 |
 | move out of lock; transport deadlines | 19 |
@@ -503,7 +505,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | 4 | 321 | 12 | 33 |
 | 5 | 141 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
-| 7 | 318 | 34 | 140 |
+| 7 | 321 | 37 | 143 |
 
 <!-- END generated -->
 
