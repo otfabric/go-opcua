@@ -307,19 +307,19 @@ func appendPublishResponse(r *PublishResponse, b []byte, depth int) ([]byte, err
 		r = &PublishResponse{}
 	}
 	b, err := appendResponseHeader(r.ResponseHeader, b, depth)
-	if err != nil {
-		return b, err
+	if err == nil {
+		b, err = appendSlice(appendUint32(b, r.SubscriptionID), r.AvailableSequenceNumbers, appendUint32Value, depth)
 	}
-	if b, err = appendSlice(appendUint32(b, r.SubscriptionID), r.AvailableSequenceNumbers, appendUint32Value, depth); err != nil {
-		return b, err
+	if err == nil {
+		b, err = appendNotificationMessage(r.NotificationMessage, appendBool(b, r.MoreNotifications), depth)
 	}
-	if b, err = appendNotificationMessage(r.NotificationMessage, appendBool(b, r.MoreNotifications), depth); err != nil {
-		return b, err
+	if err == nil {
+		b, err = appendSlice(b, r.Results, appendStatusCode, depth)
 	}
-	if b, err = appendSlice(b, r.Results, appendStatusCode, depth); err != nil {
-		return b, err
+	if err == nil {
+		b, err = appendSlice(b, r.DiagnosticInfos, (*DiagnosticInfo).appendBinary, depth)
 	}
-	return appendSlice(b, r.DiagnosticInfos, (*DiagnosticInfo).appendBinary, depth)
+	return b, err
 }
 
 func readPublishResponse(b *Buffer) *PublishResponse {

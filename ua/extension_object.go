@@ -207,12 +207,19 @@ func (e *ExtensionObject) appendBinary(b []byte, depth int) ([]byte, error) {
 	if b, err = appendStruct(b, e.Value, depth); err != nil {
 		return b, err
 	}
-	// The body is a ByteString (Part 6 §5.2.2.15), whose length is an Int32.
-	if len(b)-start > math.MaxInt32 {
-		return b, fmt.Errorf("%w: extension object body of %d bytes", errors.ErrArrayTooLarge, len(b)-start)
+	return b, setLength(b, start)
+}
+
+// setLength sets the length of the body of an ExtensionObject, which is all of b
+// from start on. The body is a ByteString (Part 6 §5.2.2.15), whose length is an
+// Int32.
+func setLength(b []byte, start int) error {
+	n := len(b) - start
+	if n > math.MaxInt32 {
+		return fmt.Errorf("%w: extension object body of %d bytes", errors.ErrArrayTooLarge, n)
 	}
-	binary.LittleEndian.PutUint32(b[start-4:], uint32(len(b)-start))
-	return b, nil
+	binary.LittleEndian.PutUint32(b[start-4:], uint32(n))
+	return nil
 }
 
 // isZero reports whether e is nil or the zero ExtensionObject, which encode

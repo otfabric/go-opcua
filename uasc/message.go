@@ -258,10 +258,19 @@ func (o *outgoing) encode(maxBodySize, maxMessageSize, maxChunkCount uint32) err
 	}
 	data.WriteStruct(m.TypeID)
 	data.WriteStruct(m.Service)
-	if data.Error() != nil {
-		return data.Error()
+	err := data.Error()
+	var body int
+	var size uint32
+	if err == nil {
+		// The final chunk carries the 24 bytes of the message, symmetric
+		// security and sequence headers, or those of an OPN.
+		*o.buf = data.Bytes()
+		body = len(*o.buf) - headers
+		size, err = messageSize(headers, body)
 	}
-	*o.buf = data.Bytes()
+	if err != nil {
+		return err
+	}
 
 	// maxBodySize can be 0 if the channel instance is not yet fully negotiated
 	// (e.g. during OPN exchange). Default to 4096 to avoid division by zero.
@@ -270,13 +279,6 @@ func (o *outgoing) encode(maxBodySize, maxMessageSize, maxChunkCount uint32) err
 		maxBodySize = 1 << 12
 	}
 
-	// The final chunk carries the 24 bytes of the message, symmetric
-	// security and sequence headers, or those of an OPN.
-	body := len(*o.buf) - headers
-	size, err := messageSize(headers, body)
-	if err != nil {
-		return err
-	}
 	switch m.MessageType {
 	case MessageTypeOpenSecureChannel:
 		m.MessageSize = size
