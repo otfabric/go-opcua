@@ -37,6 +37,8 @@ type DataValue struct {
 
 func (d *DataValue) Decode(b []byte) (int, error) { return decodeAll(d, b) }
 
+func (d *DataValue) reset() { *d = DataValue{} }
+
 func (d *DataValue) decodeDepth(b []byte, depth int, left *int) (int, error) {
 	return decodeNested(d, b, depth, left)
 }
@@ -252,6 +254,8 @@ func NewGUID(guid string) *GUID {
 
 func (g *GUID) Decode(b []byte) (int, error) { return decodeAll(g, b) }
 
+func (g *GUID) reset() { *g = GUID{} }
+
 func (g *GUID) readBinary(b *Buffer) {
 	g.Data1 = b.ReadUint32()
 	g.Data2 = b.ReadUint16()
@@ -340,6 +344,8 @@ func NewLocalizedTextWithLocale(text, locale string) *LocalizedText {
 
 func (l *LocalizedText) Decode(b []byte) (int, error) { return decodeAll(l, b) }
 
+func (l *LocalizedText) reset() { *l = LocalizedText{} }
+
 func (l *LocalizedText) readBinary(b *Buffer) {
 	l.EncodingMask = b.ReadUint8()
 	l.Locale = ""
@@ -402,5 +408,7 @@ func (x *XMLElement) appendBinary(b []byte, _ int) ([]byte, error) {
 }
 
 func (x *XMLElement) Decode(b []byte) (int, error) { return decodeAll(x, b) }
+
+func (x *XMLElement) reset() { *x = "" }
 
 func (x *XMLElement) readBinary(b *Buffer) { *x = XMLElement(b.ReadString()) }

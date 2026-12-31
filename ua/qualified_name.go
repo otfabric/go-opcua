@@ -37,6 +37,8 @@ func (q *QualifiedName) appendBinary(b []byte, _ int) ([]byte, error) {
 
 func (q *QualifiedName) Decode(b []byte) (int, error) { return decodeAll(q, b) }
 
+func (q *QualifiedName) reset() { *q = QualifiedName{} }
+
 func (q *QualifiedName) readBinary(b *Buffer) {
 	q.NamespaceIndex = b.ReadUint16()
 	q.Name = b.ReadString()
