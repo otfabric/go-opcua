@@ -209,6 +209,8 @@ var reviewRules = []reviewRule{
 		"transport (§4.1): the request's own HTTP exchange with the context of the request, on its goroutine, no lock"),
 	rv(`^uasc/secure_channel\.go \S+ -> func value (uasc\.Config\.(OpenSecureChannelAdmission|LocalIdentity|OpenSecureChannelHook)|t\d+ \(func\(req \*ua\.OpenSecureChannelRequest, status) `, verdictBounded,
 		"functions of the server itself (server/channel_broker.go: openAdmission, localIdentity, the channel hook); the application code they reach is reviewed at its own site"),
+	rv(`^uasc/secure_channel\.go \(\*uasc\.SecureChannel\)\.decodeAdmitted -> func value t\d+ \(func\(messageType string, reqID uint32, message \[\]byte, memory int\) error\) `, verdictBounded,
+		"a hook of a server that uses package uasc itself; the library's server sets its own (channelBroker.admitDecode), which waits for room among its requests in flight and ends with the channel or the server. It runs with no lock on the goroutine that reads that one connection, which is how the connection is held back"),
 	rv(`^uasc/secure_channel\.go \S+ -> func value uasc\.Config\.RenewalCertificateValidator `, verdictBounded,
 		"the client's recheckPeer: its UntrustedCertificateHandler runs through the decision executor with the authorization budget (client_trust.go askUntrusted)"),
 	rv(`^uasc/secure_channel\.go \S+ -> func value uasc\.Config\.ClientCertificateValidator `, verdictBounded,

@@ -261,14 +261,14 @@ func TestHTTPSClientsInFlight(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan ua.Response, ch.perClient)
 	for range ch.perClient {
-		go func() { ended <- s.hs.vc.serve(ctx, "", "127.0.0.1:1", read(nil), 0) }()
+		go func() { ended <- s.hs.vc.serve(ctx, "", "127.0.0.1:1", read(nil), nil) }()
 	}
 	require.Eventually(t, func() bool {
 		ch.mu.Lock()
 		defer ch.mu.Unlock()
 		return ch.shares[local].users == 2*ch.perClient
 	}, 5*time.Second, time.Millisecond)
-	refused := s.hs.vc.serve(ctx, "", "127.0.0.1:1", read(nil), 0)
+	refused := s.hs.vc.serve(ctx, "", "127.0.0.1:1", read(nil), nil)
 	require.Equal(t, ua.StatusBadResourceUnavailable, refused.Header().ServiceResult)
 	requireLimit(t, s, r, LimitRequestRefused, "opc.https", 1)
 	cancel()
@@ -284,7 +284,7 @@ func TestHTTPSClientsInFlight(t *testing.T) {
 	held := len(ch.held)
 	gone, stop := context.WithCancel(context.Background())
 	stop()
-	require.Nil(t, s.hs.vc.serve(gone, "", "127.0.0.1:1", read(nil), 0))
+	require.Nil(t, s.hs.vc.serve(gone, "", "127.0.0.1:1", read(nil), nil))
 	require.Len(t, ch.held, held)
 }
 
@@ -432,7 +432,7 @@ func TestVirtualChannelsServe_notTaken(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			got := make(chan ua.Response, 1)
-			go func() { got <- v.serve(ctx, "", "192.0.2.1:5", &ua.ReadRequest{}, 0) }()
+			go func() { got <- v.serve(ctx, "", "192.0.2.1:5", &ua.ReadRequest{}, nil) }()
 			require.Eventually(t, func() bool { return len(c.w.slots) == 1 }, 5*time.Second, time.Millisecond)
 			if stop == "server" {
 				v.stop()

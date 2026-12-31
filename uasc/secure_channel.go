@@ -21,6 +21,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/decodemem"
 	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/internal/reqhandle"
 	"github.com/otfabric/go-opcua/internal/trustlist"
@@ -700,7 +701,7 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 			// and subsequently remove it and the TypeID from all service
 			// structs and tests. We also need to add a deadline to all
 			// handlers and check them periodically to time them out.
-			_, body, memory, err := ua.DecodeServiceMemory(b)
+			body, memory, err := s.decodeAdmitted(hdr.MessageType, reqID, b)
 			if err != nil {
 				msg.Err = err
 				return msg
@@ -743,6 +744,29 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 
 			return msg
 		}
+	}
+}
+
+// decodeAdmitted decodes the message b once Config.DecodeAdmission has
+// admitted the memory that takes. Few messages take more than decodemem.Bound (an
+// array with many dimensions, structures without fields): such a message is
+// dropped, admitted with what it takes, and decoded again.
+func (s *SecureChannel) decodeAdmitted(messageType string, reqID uint32, b []byte) (any, int, error) {
+	admit := s.cfg.DecodeAdmission
+	if s.kind != server {
+		admit = nil
+	}
+	for memory := decodemem.Bound(len(b)); ; {
+		if admit != nil {
+			if err := admit(messageType, reqID, b, memory); err != nil {
+				return nil, 0, err
+			}
+		}
+		_, body, took, err := ua.DecodeServiceMemory(b)
+		if err != nil || admit == nil || took <= memory {
+			return body, took, err
+		}
+		memory = took
 	}
 }
 

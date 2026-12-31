@@ -82,6 +82,11 @@ type channelWriter struct {
 	// requests in flight of the server (WithMaxRequestsInFlight); nil for a
 	// virtual channel, whose sessions and addresses hold them.
 	inflight *inflightRequests
+	// decoding is the request being decoded, openLoad the memory of an
+	// OpenSecureChannel request. Only the goroutine that reads the channel
+	// uses them.
+	decoding decodingRequest
+	openLoad *addressLoad
 
 	queue chan outbound
 	slots chan struct{}
@@ -178,6 +183,61 @@ func (w *channelWriter) release() {
 	select {
 	case <-w.slots:
 	default:
+	}
+}
+
+// decodingRequest is the request the reader of a channel decodes: it has its
+// slot and its place among the requests in flight.
+type decodingRequest struct {
+	held   bool
+	reqID  uint32
+	memory int64
+}
+
+// decode takes a slot for request reqID, and a place among the requests in
+// flight of the server with memory bytes, before the request is decoded. For a
+// request that has them, because it was decoded and took more, memory replaces
+// what it had. It blocks while there is no room, and reports false if the
+// channel or ctx ended first.
+func (w *channelWriter) decode(ctx context.Context, reqID uint32, memory int64) bool {
+	if w.decoding.held {
+		w.decoding.held = false
+		w.inflight.release(reqID)
+	} else if !w.acquire(ctx) {
+		return false
+	}
+	if !w.inflight.admit(ctx, w.done, reqID, memory, 0, w.transport) {
+		w.release()
+		return false
+	}
+	w.decoding = decodingRequest{held: true, reqID: reqID, memory: memory}
+	return true
+}
+
+// admitted ends decode for request reqID, which holds memory bytes and reserves
+// audits audit records: it is in flight from now on. It reports false if the
+// channel or ctx ended before there was room for the audit records; the request
+// is not in flight then.
+func (w *channelWriter) admitted(ctx context.Context, reqID uint32, memory, audits int64) bool {
+	// A message that could not be read as far as decoding it has no slot.
+	if !w.decoding.held && !w.decode(ctx, reqID, memory) {
+		return false
+	}
+	w.decoding.held = false
+	if !w.inflight.decoded(ctx, w.done, reqID, w.decoding.memory, memory, audits, w.transport) {
+		w.unread(reqID)
+		return false
+	}
+	return true
+}
+
+// dropDecoding ends the request that was decoded last, unless it is in flight.
+func (w *channelWriter) dropDecoding() {
+	w.openLoad.release()
+	w.openLoad = nil
+	if w.decoding.held {
+		w.decoding.held = false
+		w.unread(w.decoding.reqID)
 	}
 }
 

@@ -190,13 +190,15 @@ func TestInflightLimiter_Abandon(t *testing.T) {
 
 	// A holder that only waited is gone with its wait.
 	var b inflightHolder
-	b.waiting = 1
+	claim := requestClaim(1, 0)
 	l.mu.Lock()
-	l.active++
-	l.waiters++
+	l.countLocked(&b, claim, 1, true)
+	require.Equal(t, 2, l.active)
+	require.Equal(t, 2, l.loaded)
 	l.mu.Unlock()
-	l.abandon(&b)
+	l.abandon(&b, claim)
 	require.Equal(t, 1, l.active)
+	require.Equal(t, 1, l.loaded)
 	require.Zero(t, l.waiters)
 	requireUsage(t, l, 1, 1)
 }
