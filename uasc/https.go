@@ -439,8 +439,13 @@ func (s *SecureChannel) exchange(ctx context.Context, reqID uint32, body []byte,
 		// The connection to the server is gone. The monitor recovers it
 		// the way it recovers a closed TCP connection. The cause is kept
 		// as text only: an error that is a connection refusal would make
-		// the monitor give up instead of retrying.
+		// the monitor give up instead of retrying. A TLS certificate that is
+		// not accepted is none, and the caller can tell why it is not.
 		err = unreachable.Mark(fmt.Errorf("%w: %s: %v", io.EOF, s.directName(), lost.err), lost.err)
+		var untrusted *tls.CertificateVerificationError
+		if stderrors.As(lost.err, &untrusted) {
+			err = unreachable.Mark(fmt.Errorf("%w: %s: %w", io.EOF, s.directName(), lost.err), lost.err)
+		}
 		if stderrors.Is(lost.err, errors.ErrMessageTooLarge) {
 			err = fmt.Errorf("%w: %s: %w", io.EOF, s.directName(), lost.err)
 		}

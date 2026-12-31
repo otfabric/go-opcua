@@ -23,6 +23,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -288,9 +289,9 @@ func assertUntrustedTLSRefused(t *testing.T, url string) {
 	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
 	defer cancel()
 	eps, err := opcua.GetEndpoints(ctx, url, opcua.TLSConfig(&tls.Config{RootCAs: x509.NewCertPool(), MinVersion: tls.VersionTLS12}))
-	// By its text: the error of opc.https does not wrap that of crypto/tls.
-	if want := (x509.UnknownAuthorityError{}).Error(); err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("GetEndpoints(%s) without the CA of its TLS certificate: %d endpoints, error %v; want %q", url, len(eps), err, want)
+	var unknown x509.UnknownAuthorityError
+	if !errors.As(err, &unknown) {
+		t.Errorf("GetEndpoints(%s) without the CA of its TLS certificate: %d endpoints, error %v; want x509.UnknownAuthorityError", url, len(eps), err)
 	}
 }
 

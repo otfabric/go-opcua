@@ -9,10 +9,13 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   ci:
+    # id-token: the upload to Codecov authenticates with OIDC.
+    permissions:
+      contents: read
+      id-token: write
     uses: otfabric/.github/.github/workflows/go-ci.yml@v3.9.0
     with:
       # otfabric-policy runs in docs.yml, on every pull request and push to main.
@@ -250,6 +253,9 @@ jobs:
   # per package group, in parallel: in turn (-p 1) they took 9 minutes.
   coverage-server:
     name: Coverage ${{ matrix.pkgs }}
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
