@@ -45,6 +45,7 @@ A hardening release: no new protocol functionality. Requests with an unknown out
 - docs: one table of every limit a client, a message, a file or an option can reach, with option, default, share, result and counter (docs/server-guide.md, Capacities), checked against the code by `TestLimitsTable`.
 - server: the SecurityObserver was told that an operation was allowed which the address space then refused (AccessLevel, UserAccessLevel, WriteMask, UserWriteMask, AccessRestrictions, an unknown Node). It is told of the refusal. What clients get is unchanged.
 - client: a request could wait without end while the application renewed the SecurityToken over and over (`SecureChannel.Renew`), and each such renewal left a goroutine until its token was due. Requests and renewals take turns now, and the schedule of a token ends when it is replaced.
+- server: an event that many clients monitor takes less time: the check of its type against each selected field no longer allocates and takes less than half the time.
 - server: of the connections in the handshake the oldest makes room, also when the clock did not move between two of them.
 - server: the Time of a condition's event could be up to a microsecond earlier than that of the one before when the wall clock is coarser than the monotonic clock, as on Windows. It also stays in order when the wall clock is corrected by less than a second.
 - server: a HistoryUpdate that replaces the SourceNode, EventType or Changes of an event is Bad_NoEntryExists where HistoryRead does not give the session that event.

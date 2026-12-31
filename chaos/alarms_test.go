@@ -247,6 +247,9 @@ func TestChaosAlarms(t *testing.T) {
 	for done := false; !done; {
 		select {
 		case msg := <-ch:
+			if msg.Error != nil {
+				t.Fatal(msg.Error)
+			}
 			enl, ok := msg.Value.(*ua.EventNotificationList)
 			if !ok {
 				continue
@@ -323,7 +326,10 @@ func alarmRound(e *env, rng *rand.Rand, ids []*ua.NodeID, events, acks *atomic.I
 		}
 		return fmt.Errorf("connect: %w", err)
 	}
-	sub, ch, err := c.NewSubscription().Interval(20*time.Millisecond).
+	// The subscription of a dropped worker lives for 10 s. With the default of
+	// minutes a long storm leaves hundreds, each of which gets every event:
+	// the events then queue up in the server for longer than the test waits.
+	sub, ch, err := c.NewSubscription().Interval(20*time.Millisecond).LifetimeCount(500).MaxKeepAliveCount(100).
 		MonitorEvents(opcua.NewConditionEventFilter(), ua.NewNumericNodeID(0, id.Server)).Start(ctx)
 	if err != nil {
 		if isConnectionError(err) {

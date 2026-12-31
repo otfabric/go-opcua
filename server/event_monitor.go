@@ -313,7 +313,7 @@ func (s *Server) eventTypeMatches(actual, expected *ua.NodeID) bool {
 	if actual == nil {
 		return false
 	}
-	if actual.String() == expected.String() {
+	if actual.Equal(expected) {
 		return true
 	}
 	if s == nil {
