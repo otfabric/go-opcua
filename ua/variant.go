@@ -526,6 +526,9 @@ func (m *Variant) appendBinary(b []byte, depth int) ([]byte, error) {
 // type, or the elements of an array of any number of dimensions.
 func appendVariantValue(b []byte, v any, depth int) ([]byte, error) {
 	switch x := v.(type) {
+	case nil:
+		// What is left of a Variant that did not decode.
+		return b, fmt.Errorf("ua: binary: a Variant has a type but no value: %w", StatusBadEncodingError)
 	case bool:
 		return appendBool(b, x), nil
 	case int8:
