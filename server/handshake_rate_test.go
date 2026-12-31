@@ -247,7 +247,7 @@ func TestHandshakeLimiter_AddressShare(t *testing.T) {
 // that asks for nothing but priority operations keeps nobody out.
 func TestHandshakeLimiter_PriorityTurns(t *testing.T) {
 	l, clk := testLimiter(10, 8) // reserve 1
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
 	for range 8 {
 		require.Equal(t, admitted, l.acquire(ctx, true, "flood", 0))
 	}
@@ -272,6 +272,11 @@ func TestHandshakeLimiter_PriorityTurns(t *testing.T) {
 		tick()
 		require.Equal(t, delayed, <-flood[i+1])
 	}
+	cancel()
+	for _, w := range flood[4:] {
+		require.Equal(t, refused, <-w)
+	}
+	requireIdle(t, l)
 }
 
 // TestHandshakeLimiter_PriorityOneByOne: the same when the priority operations
