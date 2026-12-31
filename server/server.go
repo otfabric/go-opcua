@@ -980,6 +980,7 @@ func (s *Server) changeNotification(n *ua.NodeID) {
 		// Service not yet initialized (called before Start()).
 		return
 	}
+	s.cfg.stopAt("change notification", n)
 	s.sourceChange(n)
 	m.ChangeNotification(n)
 }

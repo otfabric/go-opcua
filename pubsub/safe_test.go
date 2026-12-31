@@ -222,8 +222,30 @@ func TestRecoversTransportPanic(t *testing.T) {
 	require.Positive(t, rootCounters(t, s).Panics)
 }
 
-// brokenCodec panics.
-type brokenCodec struct{ codec }
+// brokenCodec panics, in words: a nil pointer that is recovered can end the
+// process on Windows (golang/go#81238).
+type brokenCodec struct{}
+
+func (brokenCodec) Encode(*message.NetworkMessage, *uadp.EncodeOptions) ([]byte, error) {
+	panic("Encode")
+}
+func (brokenCodec) Decode([]byte, *decodeOptions) (*message.NetworkMessage, error) { panic("Decode") }
+func (brokenCodec) EncodeChunks(*message.NetworkMessage, *uadp.EncodeOptions, int) ([][]byte, error) {
+	panic("EncodeChunks")
+}
+func (brokenCodec) DecodeReassembled(*message.NetworkMessage, []byte, *decodeOptions) (*message.NetworkMessage, error) {
+	panic("DecodeReassembled")
+}
+func (brokenCodec) MessageSize(*message.NetworkMessage, *message.DataSetMessage, *uadp.EncodeOptions) (int, error) {
+	panic("MessageSize")
+}
+func (brokenCodec) Overhead(*message.NetworkMessage, *uadp.EncodeOptions) (int, int, error) {
+	panic("Overhead")
+}
+func (brokenCodec) EncodeMetaData(*jsonmsg.MetaDataMessage) ([]byte, error) { panic("EncodeMetaData") }
+func (brokenCodec) DecodeMetaData([]byte, *decodeOptions) (*jsonmsg.MetaDataMessage, error) {
+	panic("DecodeMetaData")
+}
 
 // The codecs of the runtime return the panics as errors.
 func TestRecoversCodecPanic(t *testing.T) {

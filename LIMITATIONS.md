@@ -506,6 +506,11 @@ behaviour you may notice, and the deviations of peers are in
 
 ## Known deviations
 
+- On Windows a nil pointer that application code dereferences (a callback, a
+  Method, a NameSpace) can end the process, although its panics are recovered:
+  on processors with Intel AMX the Go runtime has too little room on the stack
+  for the exception ([golang/go#81238](https://github.com/golang/go/issues/81238),
+  open with Go 1.27.5). An explicit `panic` is recovered as elsewhere.
 - The process-wide random source, `crypto/rand.Reader`, is outside the
   callback isolation of the library ([design](docs/design/callback-isolation.md)
   §4.2): nonces, keys, certificates and identifiers are drawn from it while

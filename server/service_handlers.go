@@ -398,6 +398,7 @@ func (s *Server) auditPanicked(sc *uasc.SecureChannel, sess *session, req ua.Req
 			logPanic(s.cfg.logger, "auditing a request", r, "type", fmt.Sprintf("%T", req))
 		}
 	}()
+	s.cfg.stopAt("audit of a panic", nil)
 	s.sessionServiceDone(sc, sess, req, nil, ua.StatusBadInternalError, certs)
 	s.changeServiceDone(sess, req, nil, ua.StatusBadInternalError)
 }

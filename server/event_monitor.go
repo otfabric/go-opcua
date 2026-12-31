@@ -559,6 +559,7 @@ func (s *Server) deliverToItemCtx(ctx context.Context, item *MonitoredItem, even
 			logPanic(s.cfg.logger, "delivering an event", r, "item_id", item.ID)
 		}
 	}()
+	s.cfg.stopAt("event item", nil)
 	emi := s.eventItems.get(item.ID)
 	if emi == nil || item.Sub == nil || !s.mayReceiveNowCtx(ctx, item, event) {
 		return

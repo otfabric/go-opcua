@@ -307,8 +307,8 @@ func TestMapNamespace_AnnouncePanic(t *testing.T) {
 	ns := NewMapNamespace(f.srv, "map_ns")
 	ns.SetValue("k", int32(0))
 	nid := ua.NewStringNodeID(ns.ID(), "k")
-	item := f.add(1, nid, nil)
-	item.Req = &ua.MonitoredItemCreateRequest{} // no ItemToMonitor
+	f.add(1, nid, nil)
+	f.srv.cfg.testStop = func(what string, _ *ua.NodeID) { panic(what) }
 	require.Panics(t, func() { f.srv.changeNotification(nid) })
 	require.NotPanics(t, func() { ns.announceNode(nid) })
 }

@@ -5,6 +5,7 @@ package server
 import (
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -265,10 +266,14 @@ func TestEventFilterEmptyArrays(t *testing.T) {
 func TestEventDeliveryPanic(t *testing.T) {
 	srv := newTestServer()
 	sub, hdr := newItemTestSub(t, srv, 1)
-	bad := newEventItem(t, srv, hdr, 1, 2, true)
 	newEventItem(t, srv, hdr, 1, 2, true)
-	// An operand that validation refuses.
-	srv.eventItems.get(bad.ID).WhereClause = &ua.ContentFilter{Elements: []*ua.ContentFilterElement{nil}}
+	newEventItem(t, srv, hdr, 1, 2, true)
+	var items atomic.Int32
+	srv.cfg.testStop = func(what string, _ *ua.NodeID) {
+		if what == "event item" && items.Add(1) == 1 {
+			panic("the first item")
+		}
+	}
 	var got int
 	for _, deliver := range []func([]*ua.Variant){func([]*ua.Variant) { panic("x") }, func([]*ua.Variant) { got++ }} {
 		stop, err := serverEventSource{srv}.SubscribeEvents(t.Context(), &ua.PublishedEventsDataType{EventNotifier: ua.NewNumericNodeID(0, id.Server)}, deliver)

@@ -154,8 +154,11 @@ func TestAudit_Panic(t *testing.T) {
 	require.Len(t, evs, 1)
 	require.Equal(t, false, fieldOf(evs[0], "Status"))
 
-	// A request without a header panics in the audit too.
-	require.NotPanics(t, func() { srv.auditPanicked(nil, nil, (*ua.CreateSessionRequest)(nil), &certReport{}) })
+	// A panic in the audit too.
+	stopped := ""
+	srv.cfg.testStop = func(what string, _ *ua.NodeID) { stopped = what; panic(what) }
+	require.NotPanics(t, func() { srv.auditPanicked(nil, nil, &ua.CreateSessionRequest{}, &certReport{}) })
+	require.Equal(t, "audit of a panic", stopped)
 }
 
 // TestRegisterServer_AuditEntries: RegisterServer "shall generate audit
