@@ -288,7 +288,7 @@ func (c *waitingConn) Close() error {
 func TestWSSJSONConnections(t *testing.T) {
 	s := newTestServer()
 	r := recordLimits(s)
-	s.cfg.maxConnections, s.cfg.maxConnectionsPerSource = 2, 2
+	s.cfg.maxConnections, s.cfg.maxConnectionsPerSource = 2, 3
 	w := newWSSJSONServer(s)
 	conn := func() *waitingConn { return &waitingConn{end: make(chan struct{})} }
 	var served sync.WaitGroup
