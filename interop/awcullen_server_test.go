@@ -166,20 +166,7 @@ func TestAwcullenServer_Browse(t *testing.T) {
 		if len(cp) == 0 {
 			t.Fatal("Browse with RequestedMaxReferencesPerNode 3 returned no ContinuationPoint")
 		}
-		rel, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: true})
-		if err != nil {
-			t.Fatalf("BrowseNext with ReleaseContinuationPoints: %v", err)
-		}
-		if len(rel.Results) > 0 && rel.Results[0].StatusCode != ua.StatusOK {
-			t.Errorf("release: %v, want Good", rel.Results[0].StatusCode)
-		}
-		again, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{ContinuationPoints: [][]byte{cp}})
-		if err != nil {
-			t.Fatalf("BrowseNext after the release: %v", err)
-		}
-		if len(again.Results) != 1 || again.Results[0].StatusCode != ua.StatusBadContinuationPointInvalid {
-			t.Errorf("BrowseNext after the release: %+v, want BadContinuationPointInvalid", again.Results)
-		}
+		requireContinuationPointReleased(ctx, t, c, cp, true)
 	})
 	t.Run("coverage/browse.result-mask/go-client-to-awcullen-server", func(t *testing.T) {
 		for _, r := range awcullenBrowseGood(t, ctx, c, scalars, ua.NodeClassAll, ua.BrowseResultMaskBrowseName, 0).References {

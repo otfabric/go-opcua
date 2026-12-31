@@ -20,7 +20,7 @@
 //	                                  QueryNext) against the go-opcua Query
 //	                                  service set
 //
-// async-opcua 0.19.0 has no push, GDS or Query client API: the adapter sends
+// async-opcua 0.20.1 has no push, GDS or Query client API: the adapter sends
 // plain Call requests on the standard NodeIds (ServerConfiguration, the
 // TrustList of the group, the GDS Directory), encodes the GDS
 // ApplicationRecordDataType itself, and sends QueryFirst / QueryNext on the
@@ -156,7 +156,7 @@ func mustAsyncOpcuaPush(t *testing.T, endpoint string, files map[string][]byte, 
 
 // TestCertMgmtPush_AsyncOpcuaClient_GoServer: push certificate management
 // from the async-opcua adapter's `client push` (plain Calls of async-opcua
-// 0.19.0) against server.WithPushManagement.
+// 0.20.1) against server.WithPushManagement.
 func TestCertMgmtPush_AsyncOpcuaClient_GoServer(t *testing.T) {
 	requireAsyncOpcuaImage(t)
 	requireAsyncOpcuaV015(t, "clientOperations", "push")
@@ -461,7 +461,7 @@ func runAsyncOpcuaGDSPull(t *testing.T, endpoint string, args ...string) gdsPull
 }
 
 // TestGDSPull_AsyncOpcuaClient_GoServer: the GDS pull model from the
-// async-opcua adapter's `client gds-pull` (plain Calls of async-opcua 0.19.0
+// async-opcua adapter's `client gds-pull` (plain Calls of async-opcua 0.20.1
 // on the Directory) against gdsserver.
 func TestGDSPull_AsyncOpcuaClient_GoServer(t *testing.T) {
 	requireAsyncOpcuaImage(t)

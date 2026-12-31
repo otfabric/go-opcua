@@ -4,7 +4,7 @@
 
 // Harness for the node-opcua (TypeScript / Node.js,
 // https://github.com/node-opcua/node-opcua) adapter of opcua-interop, new in
-// opcua-interop v0.9.0 and pinned at v0.28.0 (node-opcua 2.192.0).
+// opcua-interop v0.9.0 and pinned at v0.28.0 (node-opcua 2.198.5).
 //
 //	NODE_OPCUA_IMAGE   Docker image of the node-opcua adapter (default: defaultNodeOpcuaImage)
 //

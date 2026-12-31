@@ -85,7 +85,7 @@ func dialJSONTransportClient(t *testing.T, url, profile string, user bool, opts 
 // TestDotnetServer_Transport_WSSJSON: go-opcua client → dotnet server over
 // opc.wss with the sub-protocol opcua+uajson.
 //
-// The UA-.NETStandard 2.0.3 server gives every opcua+uajson WebSocket a
+// The UA-.NETStandard 2.0.4 server gives every opcua+uajson WebSocket a
 // SecureChannel of its own and rejects a request of a session that arrives
 // on another WebSocket than the one the session was activated on
 // (OPCFoundation/UA-.NETStandard#5293). Part 4 §5.7.3.1 ties a session to a

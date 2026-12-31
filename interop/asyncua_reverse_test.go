@@ -4,7 +4,7 @@
 
 // Reverse connect (Part 6 §7.1.3, reverse_connect_peer_test.go) with the
 // asyncua adapter: its server dials the Go client's reverse listener
-// (--reverse-connect, asyncua 2.2.0's ReverseConnectManager, opcua-interop
+// (--reverse-connect, asyncua's ReverseConnectManager, opcua-interop
 // v0.25.0). The adapter redials every second by default. The asyncua client
 // does not listen for reverse connections (no reverse-listen feature), so
 // there is no test of the Go server dialling it.

@@ -9,8 +9,8 @@
 // encoding.json-verbose.datavalue
 //
 // The Verbose form (OPC UA 1.05.04, --json-mode verbose; Milo and dotnet) is
-// run on the JSON half of the same tests. For the fixture's values Milo 1.1.8
-// and UA-.NETStandard 2.0.2 write exactly their compact documents (no
+// run on the JSON half of the same tests. For the fixture's values Milo 1.2.0
+// and UA-.NETStandard 2.0.4 write exactly their compact documents (no
 // StatusCode Symbol either, also not for an Uncertain status), so the
 // go-opcua → peer direction adds a Bad StatusCode and an Uncertain DataValue,
 // which go-opcua's Verbose form writes with their Symbol.
@@ -32,7 +32,7 @@
 //	"json" / "xml"                    the Variant documents
 //	"dataValueJson" / "dataValueXml"  the DataValue documents
 //
-// each null when the stack cannot produce the document (open62541 1.5.10 has
+// each null when the stack cannot produce the document (open62541 1.5.11 has
 // no XML matrix and no XML DataValue).
 //
 //	client codec --decode <json|xml> --type <Variant|DataValue>   (document on stdin)
@@ -41,9 +41,8 @@
 // canonical value encoding of the client contract (§7) - the same form "read"
 // reports - plus "binary", the OPC UA Binary encoding of what was decoded.
 //
-// The two peers differ in what they emit (contract, "Stack limits"): JSON
-// DataValue with the Variant members flattened (open62541) or nested (Milo),
-// XML without namespace (open62541) or with the uax: prefix (Milo). go-opcua
+// The two peers differ in what they emit (contract, "Stack limits"): XML
+// without namespace (open62541) or with the uax: prefix (Milo). go-opcua
 // has to decode all of it, and both have to decode what go-opcua emits.
 //
 // The unit tests in ua/ hold the same evidence for all built-in types against
@@ -119,16 +118,16 @@ var codecOpen62541 = codecPeer{
 	name: "open62541", imageEnv: "OPEN62541_IMAGE", defaultImage: defaultOpen62541Image,
 	run: runOpen62541Client,
 	encodeGaps: map[string]string{
-		"Array.Matrix2D/xml": "open62541 1.5.10 does not implement encoding of a matrix to XML",
-		"*/dataValueXml":     "open62541 1.5.10 does not implement DataValue in XML",
+		"Array.Matrix2D/xml": "open62541 1.5.11 does not implement encoding of a matrix to XML",
+		"*/dataValueXml":     "open62541 1.5.11 does not implement DataValue in XML",
 	},
 	// See corpusDivergences in ua/open62541_corpus_test.go for the same
 	// finding against the recorded corpus.
 	decodeGaps: map[string]string{
-		"Scalar.XmlElement/xml": "open62541 1.5.10 does not implement decoding of XmlElement from XML",
+		"Scalar.XmlElement/xml": "open62541 1.5.11 does not implement decoding of XmlElement from XML",
 	},
 	dataValueDecodeGaps: map[string]string{
-		"xml": "open62541 1.5.10 does not implement DataValue in XML",
+		"xml": "open62541 1.5.11 does not implement DataValue in XML",
 	},
 }
 
@@ -137,14 +136,11 @@ var codecMilo = codecPeer{
 	run:        runMiloClient,
 	encodeGaps: map[string]string{},
 	decodeGaps: map[string]string{},
-	dataValueDecodeGaps: map[string]string{
-		// Part 6 (1.05) §5.4.2.18 puts the members of the Variant (UaType,
-		// Value, Dimensions) directly into the DataValue object, which is
-		// what go-opcua and open62541 emit. Milo nests the Variant in a
-		// "Value" object and decodes only that; go-opcua decodes both
-		// (TestCodec_MiloEncodes_GoDecodes).
-		"json": "Eclipse Milo 1.1.8 does not decode a JSON DataValue with the Variant members inlined (the 1.05 form)",
-	},
+	// Part 6 (1.05) §5.4.2.18 puts the members of the Variant (UaType, Value,
+	// Dimensions) directly into the DataValue object, which is what go-opcua
+	// emits. Milo reads and writes that form since 1.2.0; up to 1.1.8 it nested
+	// the Variant in a "Value" object and decoded only that.
+	dataValueDecodeGaps: map[string]string{},
 	// Milo's XML decoder parses a DateTime to the millisecond (its JSON
 	// decoder keeps the full 100 ns resolution).
 	xmlMillisecondDateTime: true,

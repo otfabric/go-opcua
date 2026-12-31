@@ -4,7 +4,7 @@
 
 // Harness for the third reference stack: the opcua-interop "dotnet" adapter,
 // built on the OPC Foundation UA-.NETStandard stack (NuGet
-// OPCFoundation.NetStandard.Opc.Ua.* 2.0.3, .NET 10).
+// OPCFoundation.NetStandard.Opc.Ua.* 2.0.4, .NET 10).
 //
 //	DOTNET_IMAGE   Docker image of the dotnet adapter (default: defaultDotnetImage)
 //

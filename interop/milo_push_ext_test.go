@@ -5,8 +5,8 @@
 // The Eclipse Milo adapter's `client push` (CONTAINER_CONTRACT §1 "push flags",
 // §15) and `client gds-pull` (§16.2) of opcua-interop v0.15.0 (unreleased
 // when these tests were written; built from the opcua-interop branch
-// feat/milo-push). Milo 1.1.8 has neither a push nor a GDS client, so the
-// adapter builds both on plain Calls (OpcUaClient.call):
+// feat/milo-push). Milo 1.2.0 has no push client, and the adapter does not use
+// its GDS client (sdk-client-gds): it builds both on plain Calls (OpcUaClient.call):
 //
 //	milo-client-to-go-server   `client push` (all the v0.15.0 flags)
 //	                           against server.WithPushManagement;

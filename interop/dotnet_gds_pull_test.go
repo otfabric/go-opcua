@@ -5,7 +5,7 @@
 // The GDS pull model (Part 12 §6, §7.9) against UA-.NETStandard: the
 // opcua-interop adapter dotnet-gds (opcua-interop v0.24.0, CONTAINER_CONTRACT
 // §16) runs the stack's Global Discovery Server and GDS client on
-// OPCFoundation.NetStandard.Opc.Ua.Gds.Server / .Gds.Client 2.0.3 (the v0.28.0
+// OPCFoundation.NetStandard.Opc.Ua.Gds.Server / .Gds.Client 2.0.4 (the v0.28.0
 // digest).
 //
 //	go-client-to-dotnet-server   gds.PullClient → GlobalDiscoverySampleServer
@@ -78,14 +78,14 @@ func requireDotnetGDS(t *testing.T, list string) {
 }
 
 // TestDotnetGDSPull_GoClient_DotnetServer: gds.PullClient against the
-// Global Discovery Server of UA-.NETStandard 2.0.2.
+// Global Discovery Server of UA-.NETStandard 2.0.4.
 func TestDotnetGDSPull_GoClient_DotnetServer(t *testing.T) {
 	requireDotnetGDS(t, "serverFeatures")
 	testGDSPullPeerServer(t, dotnetGDSEnv, defaultDotnetGDSImage, "dotnet-server", dirGoClientToDotnetServer)
 }
 
 // TestDotnetGDSPull_GoClient_DotnetServerRequests: the certificate requests of
-// the UA-.NETStandard 2.0.3 Global Discovery Server, beyond those of
+// the UA-.NETStandard 2.0.4 Global Discovery Server, beyond those of
 // testGDSPullPeerServer.
 //
 //   - FinishRequest only with the Client Certificate the request was made with
@@ -417,7 +417,7 @@ func testGDSPullPeerServer(t *testing.T, env, image, pki, dir string) {
 		if !crlsRevoke(tl.TrustedCrls, cert) {
 			t.Fatalf("no CRL of the trust list revokes the certificate of %s serial %x", cert.Issuer, cert.SerialNumber)
 		}
-		// UA-.NETStandard 2.0.2 reads its CRL (1.5.378 checked online only and
+		// UA-.NETStandard reads its CRL since 2.0 (1.5.378 checked online only and
 		// answered BadCertificateRevocationUnknown).
 		status, _, err := p.CheckRevocationStatus(ctx, issued)
 		if err != nil {
@@ -610,7 +610,7 @@ func decodeB64(t *testing.T, s string) []byte {
 }
 
 // TestDotnetGDSPull_DotnetClient_GoServer: GlobalDiscoveryServerClient of
-// UA-.NETStandard 2.0.2 against gdsserver.
+// UA-.NETStandard 2.0.4 against gdsserver.
 func TestDotnetGDSPull_DotnetClient_GoServer(t *testing.T) {
 	requireDotnetGDS(t, "clientOperations")
 	testGDSPullGoServer(t, dotnetGDSPullClient)
