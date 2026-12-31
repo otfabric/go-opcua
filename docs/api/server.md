@@ -1898,6 +1898,14 @@ type FileConfig struct {
 	// Bad_TooManyOperations beyond it. Zero is 32.
 	MaxHandles int
 
+	// MaxHandlesPerSource bounds the handles that the sessions of one source
+	// have open at once: an IPv4 address, the /64 prefix of an IPv6 address,
+	// or all clients without a usable remote address together. Open returns
+	// Bad_TooManyOperations beyond it. Zero or a negative value is a quarter
+	// of MaxHandles, 8 of the default 32, and MaxHandles itself when that is
+	// below 8; MaxHandles or more lifts the bound.
+	MaxHandlesPerSource int
+
 	// Authorize, if set, decides whether the caller may open the file with
 	// the mode, after the checks of the mode: ua.StatusOK allows it, a Bad
 	// status is the result of Open, and another one refuses it with
@@ -2713,6 +2721,34 @@ const (
 	// LimitSubscriptionRejected: CreateSubscription failed, or a
 	// TransferSubscriptions result was, Bad_TooManySubscriptions.
 	LimitSubscriptionRejected LimitKind = "subscription_rejected"
+	// LimitSubscriptionSourceRefused: CreateSubscription failed, or a
+	// TransferSubscriptions result was, Bad_TooManySubscriptions because the
+	// clients of its source had as many subscriptions as
+	// WithMaxSubscriptionsPerSource allows, or would have had more monitored
+	// items than WithMaxMonitoredItemsPerSource with the one to transfer. Not
+	// counted as LimitSubscriptionRejected.
+	LimitSubscriptionSourceRefused LimitKind = "subscription_source_refused"
+	// LimitMonitoredItemSourceRefused: an item of CreateMonitoredItems got
+	// Bad_TooManyMonitoredItems because the clients of its source had as many
+	// as WithMaxMonitoredItemsPerSource allows. Not counted as
+	// LimitMonitoredItemRejected.
+	LimitMonitoredItemSourceRefused LimitKind = "monitored_item_source_refused"
+	// LimitContinuationPointSourceRefused: an operation of Browse got
+	// Bad_NoContinuationPoints, or a QueryFirst got Bad_OutOfMemory, because
+	// its continuation point did not fit
+	// WithMaxContinuationPointBytesPerSource. Not counted as
+	// LimitContinuationPointRejected.
+	LimitContinuationPointSourceRefused LimitKind = "continuation_point_source_refused"
+	// LimitFileHandleSourceRefused: Open of a FileType object failed with
+	// Bad_TooManyOperations: the clients of its source have
+	// FileConfig.MaxHandlesPerSource handles of the file open. Not counted as
+	// LimitFileHandleRejected.
+	LimitFileHandleSourceRefused LimitKind = "file_handle_source_refused"
+	// LimitAdmissionSourceRefused: a request was refused as for
+	// LimitAdmissionRejected, or a subscription was not transferred, because
+	// the subscriptions of its source had used up
+	// WithMaxQueuedBytesPerSource. Not counted as LimitAdmissionRejected.
+	LimitAdmissionSourceRefused LimitKind = "admission_source_refused"
 	// LimitMonitoredItemRejected: an item of CreateMonitoredItems got
 	// Bad_TooManyMonitoredItems.
 	LimitMonitoredItemRejected LimitKind = "monitored_item_rejected"
@@ -4771,7 +4807,7 @@ func WithMaxAuditsInFlight(n int64) Option
 
 WithMaxAuditsInFlight sets how many audit records (Part 4 §6.5) the requests in flight may reserve, together with the audit records the server generated and has not handed to the event queues yet. While auditing is on ([WithAuditing](#func-withauditing)), a request of a service the server audits reserves, before its handler starts, the records it can generate: one for each operation (two for each method of a Call), one for the request, and the certificate audits of the session services. The audits the server generates are not dropped for the bound of the undelivered events; those that Close cannot deliver in time are counted ([Server.AuditingStatus](#func-server-auditingstatus)).
 
-It is enforced by back pressure, with the fair share and the bound of WithMaxRequestsInFlight (LimitRequestBackpressure): a request waits, it is not refused. As there, the first request of a connection is always admitted, so the records may exceed the limit by one request per connection. A request counts its reservation and the records it generated until it is answered, so the count is an upper bound. The audits that no request makes (the end of a channel or a session, actions of the server on a Condition, the requests that fail before admission) never wait: they are bounded by the limits of channels, sessions and conditions and by WithUnauthenticatedAuditRate, and they count against the limit.
+It is enforced by back pressure, with the fair share and the bound of WithMaxRequestsInFlight (LimitRequestBackpressure): a request waits, it is not refused. A request of a connection that has none in flight that reserves records is always admitted, so the records may exceed the limit by one request per connection. A request counts its reservation and the records it generated until it is answered, so the count is an upper bound. The audits that no request makes (the end of a channel or a session, actions of the server on a Condition, the requests that fail before admission) never wait: they are bounded by the limits of channels, sessions and conditions and by WithUnauthenticatedAuditRate, and they count against the limit.
 
 The default is 65536. Zero or a negative value selects the default.
 
@@ -4829,13 +4865,23 @@ A Browse or QueryFirst whose new point does not fit frees those of earlier reque
 
 The default is 16 MiB, the References of a node with about 200000 of them. Zero or a negative value selects the default.
 
+#### func WithMaxContinuationPointBytesPerSource
+
+```go
+func WithMaxContinuationPointBytesPerSource(n int) Option
+```
+
+WithMaxContinuationPointBytesPerSource sets about how many bytes of memory the Browse and Query continuation points of the sessions of one source (WithMaxSessionsPerSource) may hold together. A new point that does not fit is refused as WithMaxContinuationPointBytes describes (LimitContinuationPointSourceRefused).
+
+The default is a quarter of WithMaxContinuationPointBytes, 32 MiB of the default 128 MiB, or what one session may hold (twice WithMaxContinuationPointBytesPerSession) if that is more, up to half of WithMaxContinuationPointBytes. WithMaxContinuationPointBytes or more lifts it. A value below 1 is an error.
+
 #### func WithMaxMonitoredItems
 
 ```go
 func WithMaxMonitoredItems(n int) Option
 ```
 
-WithMaxMonitoredItems sets how many monitored items the server keeps at a time over all subscriptions. CreateMonitoredItems answers Bad\_TooManyMonitoredItems for the items beyond it (Part 4 §5.13.2). The limit is published as ServerCapabilities.MaxMonitoredItems (Part 5 §6.3.2).
+WithMaxMonitoredItems sets how many monitored items the server keeps at a time over all subscriptions. CreateMonitoredItems answers Bad\_TooManyMonitoredItems for the items beyond it (Part 4 §5.13.2). The limit is published as ServerCapabilities.MaxMonitoredItems (Part 5 §6.3.2). The clients of one source have a share of it (WithMaxMonitoredItemsPerSource).
 
 The default is 100000. Zero or a negative value selects the default.
 
@@ -4848,6 +4894,16 @@ func WithMaxMonitoredItemsPerSession(n int) Option
 WithMaxMonitoredItemsPerSession sets how many monitored items the subscriptions of one session may have together. CreateMonitoredItems answers Bad\_TooManyMonitoredItems for the items beyond it (Part 4 §5.13.2). The spec defines no ServerCapabilities variable for this limit.
 
 The default is 20000. Zero or a negative value selects the default.
+
+#### func WithMaxMonitoredItemsPerSource
+
+```go
+func WithMaxMonitoredItemsPerSource(n int) Option
+```
+
+WithMaxMonitoredItemsPerSource sets how many monitored items the subscriptions of one source (WithMaxSubscriptionsPerSource) may have together. CreateMonitoredItems answers Bad\_TooManyMonitoredItems for the items beyond it (LimitMonitoredItemSourceRefused); a subscription of another source whose items do not fit is not transferred (Bad\_TooManySubscriptions).
+
+The default is a quarter of WithMaxMonitoredItems, 25000 of the default 100000, or WithMaxMonitoredItemsPerSession if that is more, up to half of WithMaxMonitoredItems; a server with WithMaxMonitoredItems below 8 has no share. WithMaxMonitoredItems or more lifts it. A value below 1 is an error.
 
 #### func WithMaxMonitoredItemsPerSubscription
 
@@ -4895,6 +4951,16 @@ Beyond it the queues of the items overflow as full ones do, CreateSubscription a
 
 The default is 3 GiB. Zero or a negative value selects the default.
 
+#### func WithMaxQueuedBytesPerSource
+
+```go
+func WithMaxQueuedBytesPerSource(n int64) Option
+```
+
+WithMaxQueuedBytesPerSource sets about how many bytes of WithMaxQueuedBytes the subscriptions of one source (WithMaxSubscriptionsPerSource) may hold together, beside the part that each subscription may always use. Beyond it the server treats that source as it treats all when WithMaxQueuedBytes is used up: its queues overflow, its CreateSubscription and CreateMonitoredItems are Bad\_OutOfMemory (LimitAdmissionSourceRefused), its NotificationMessages are smaller, and a subscription of another source is not transferred to it. Messages kept for Republish are kept as before.
+
+The default is a quarter of WithMaxQueuedBytes, 768 MiB of the default 3 GiB, or what the queues of one session may hold (80 bytes for each field of WithMaxQueuedPerSession) if that is more, up to half of WithMaxQueuedBytes. WithMaxQueuedBytes or more lifts it. A value below 1 is an error.
+
 #### func WithMaxQueuedPerSession
 
 ```go
@@ -4911,9 +4977,11 @@ The default is 4194304, 256 MiB of large values. Zero or a negative value select
 func WithMaxRequestBytesInFlight(n int64) Option
 ```
 
-WithMaxRequestBytesInFlight sets about how many bytes of memory the requests in flight (WithMaxRequestsInFlight) may hold together, over all connections and transports. A request is counted with its length and what the decoder counted for its arrays and structured values (a UA Binary message of n bytes takes at most 16 n bytes and 16 MiB more, see docs/encodings.md); a JSON request with the length of its document.
+WithMaxRequestBytesInFlight sets about how many bytes of memory the requests in flight (WithMaxRequestsInFlight) may hold together, over all connections and transports. A request is counted with its length and what the decoder counted for its arrays and structured values (a UA Binary message of n bytes takes at most 16 n bytes and 16 MiB more, see docs/encodings.md); a JSON request with the length of its document and 256 bytes for each of its values.
 
-It is enforced by back pressure, with the fair share and the bound of WithMaxRequestsInFlight: the requests in flight hold at most twice the limit, plus one request per connection. A request has been decoded when it is admitted, so a connection also holds the one request that waits.
+It is enforced by back pressure, with the fair share of WithMaxRequestsInFlight. A request is admitted before it is decoded, with the memory that takes at most: 256 bytes for each byte of the message, but no more than the 16 for each byte and 16 MiB above; it counts with what it takes from then on. The bytes of the requests of opc.https and opcua+uajson count for the network address they come from. A request that cannot be admitted there before the time for reading it is over (10 s on opc.https) is answered with the HTTP status 503 and a Retry-After header.
+
+The first request of a connection or address does not wait if it takes no more than 1 MiB (4096 bytes of a message); a larger one waits like the others, unless no other larger one is in flight. The requests in flight hold at most twice the limit, plus 1 MiB for each connection, or one larger request.
 
 The default is 1 GiB. Zero or a negative value selects the default.
 
@@ -4925,7 +4993,7 @@ func WithMaxRequestsInFlight(n int) Option
 
 WithMaxRequestsInFlight sets how many requests the server has in flight at a time, over all connections and transports together (opc.tcp, opc.wss, opc.https and opcua+uajson): received, and not answered yet by the services or the application. Each takes a goroutine and its decoded request until it is answered; Publish requests that wait for a notification do not count.
 
-It is enforced by back pressure, never by refusing or dropping a request: a request beyond the limit waits until another one is answered, and its connection is not read from meanwhile, as at WithMaxPendingResponses. Each wait counts as LimitRequestBackpressure. On opc.https and opcua+uajson a request waits after it has been read, within the bounds of its session or network address (see WithMaxPendingResponses).
+It is enforced by back pressure, never by refusing or dropping a request: a request beyond the limit waits until another one is answered, and its connection is not read from meanwhile, as at WithMaxPendingResponses. Each wait counts as LimitRequestBackpressure. A request waits before it is decoded; on opc.https and opcua+uajson it waits after it has been read and decoded, within the bounds of its session or network address (see WithMaxPendingResponses).
 
 One connection cannot take the limit from the others: a connection, or on opc.https and opcua+uajson a session or the network address of requests without one, that has fewer requests in flight than its fair share (the limit divided by those that have requests in flight or waiting, at least one) is admitted beyond the limit, up to twice the limit, and the first request of each is always admitted. The requests in flight may thus exceed the limit, by at most the limit again plus one request per connection.
 
@@ -4969,7 +5037,7 @@ The default is one hour. Zero or a negative value selects the default; a value b
 func WithMaxSubscriptions(n int) Option
 ```
 
-WithMaxSubscriptions sets how many subscriptions the server keeps at a time over all sessions, including those whose session was closed without deleting them and that wait for their lifetime to expire. CreateSubscription fails with Bad\_TooManySubscriptions when the server has that many (Part 4 §5.14.2.3). The limit is published as ServerCapabilities.MaxSubscriptions (Part 5 §6.3.2).
+WithMaxSubscriptions sets how many subscriptions the server keeps at a time over all sessions, including those whose session was closed without deleting them and that wait for their lifetime to expire. CreateSubscription fails with Bad\_TooManySubscriptions when the server has that many (Part 4 §5.14.2.3). The limit is published as ServerCapabilities.MaxSubscriptions (Part 5 §6.3.2). The clients of one source have a share of it (WithMaxSubscriptionsPerSource).
 
 The default is 1024. Zero or a negative value selects the default.
 
@@ -4982,6 +5050,16 @@ func WithMaxSubscriptionsPerSession(n int) Option
 WithMaxSubscriptionsPerSession sets how many subscriptions one session may own. CreateSubscription fails with Bad\_TooManySubscriptions when the session has that many (Part 4 §5.14.2.3), and TransferSubscriptions does not move more subscriptions into a session than that: the excess ones get Bad\_TooManySubscriptions in their TransferResult and stay where they are. The limit is published as ServerCapabilities.MaxSubscriptionsPerSession (Part 5 §6.3.2).
 
 The default is 64. Zero or a negative value selects the default.
+
+#### func WithMaxSubscriptionsPerSource
+
+```go
+func WithMaxSubscriptionsPerSource(n int) Option
+```
+
+WithMaxSubscriptionsPerSource sets how many subscriptions the clients of one source may have together: an IPv4 address, the /64 prefix of an IPv6 address, or, for all clients without a usable remote address, one source together. A subscription counts for the source of the client that created its session, also after that session was closed without deleting it, until it is deleted, its lifetime expires or TransferSubscriptions moves it to a session of another source. CreateSubscription beyond it, and the TransferResult of a subscription of another source, is Bad\_TooManySubscriptions (LimitSubscriptionSourceRefused).
+
+The default is a quarter of WithMaxSubscriptions, 256 of the default 1024, or WithMaxSubscriptionsPerSession if that is more, up to half of WithMaxSubscriptions; a server with WithMaxSubscriptions below 8 has no share. Raise it when many clients come from one address (a gateway, address translation, tests on 127.0.0.1); WithMaxSubscriptions or more lifts it. A value below 1 is an error.
 
 #### func WithMaxTriggeringLinksPerSubscription
 
@@ -6827,6 +6905,9 @@ type Server struct {
 
 	// running is set from Start to Close; guarded by mu.
 
+	// starting is set while Start runs, and closing is the Close that runs,
+	// nil for none; guarded by mu.
+
 	// shutdownAt is when a shutdown SetServerState announced takes place,
 	// from which Status counts SecondsTillShutdown down; zero for none.
 	// estimatedReturnTime is the EstimatedReturnTime Property of the
@@ -7116,6 +7197,8 @@ AddReverseConnect makes the server open reverse connections to the client listen
 
 The server connects to the client, announces itself with a ReverseHello message (carrying its ApplicationUri and the URL of the endpoint the client is to use) and waits for the client to open a secure channel on the connection. From then on the connection is served exactly like one the client had opened itself, with every security policy and service the server offers. As soon as the client uses a connection the server opens the next one, so that one idle connection is always available. An attempt that fails, because the client is not listening or refuses the server, is repeated with an increasing delay; a connection that breaks is replaced at once.
 
+The ReverseHello names the server by its ApplicationUri (Part 6 §7.1.2.6), and a client closes the connection of a server it does not recognize by it: a server without one ([ApplicationURI](#func-applicationuri), or the certificate) is logged as a warning here.
+
 A target added before [Server.Start](#func-server-start) becomes active when the server starts. Targets are removed with [ReverseConnect.Close](#func-reverseconnect-close) and when the server closes.
 
 #### func (Server) AlarmGroup
@@ -7256,7 +7339,11 @@ CheckWriteValue makes the checks of [Server.WriteValue](#func-server-writevalue)
 func (s *Server) Close() error
 ```
 
-Close gracefully shuts the server down by closing all open connections, and stops listening on all endpoints. It cancels the context of the requests still being handled and of the ValueWriters still running, and waits for the ValueWriters.
+Close gracefully shuts the server down by closing all open connections, and stops listening on all endpoints. It cancels the context of the requests still being handled and of the ValueWriters still running, and waits for the ValueWriters. Close during a Close waits for that one and returns its result.
+
+Every step is bounded, there is no bound for all of them together. Close returns at once when no application code runs and the peers take what is sent to them. Application code that does not return, and discovery servers that do not answer, each cost up to their bound: 10 s for each registration with a discovery server, 10 s for the connections, 5 s for the ValueWriters, 5 s each for the files, the changes of the address space and the event history, 10 s each for a PubSub configuration store ([WithStoreWait](#func-withstorewait)) and for the calls of a SecurityObserver, a SessionObserver and a ServerMetrics, and the CloseTimeout of PubSub. In practice one slow piece costs its own bound. The process may exit without waiting.
+
+Close must not be called while Start runs. Called by application code that Close waits for, it returns once that wait has reached its bound.
 
 #### func (Server) CloseSession
 
@@ -7897,7 +7984,7 @@ func (s *Server) Start(ctx context.Context) error
 
 Start initializes and starts a Server listening on addr If s was not initialized with NewServer(), addr defaults to localhost:0 to let the OS select a random port.
 
-Start while the server runs fails with ua.StatusBadInvalidState. A Start that failed may be repeated, and a server that was closed may be started again: it listens on the same ports, with the address space it had and without the Sessions and the Subscriptions. A server with PubSub ([WithPubSub](#func-withpubsub)) cannot: its runtime ends with Close.
+Start while the server runs, or while another Start does, fails with ua.StatusBadInvalidState. Start during a [Server.Close](#func-server-close) waits until that has ended, or for ctx, whose error it then returns. A Start that failed may be repeated, and a server that was closed may be started again: it listens on the same ports, with the address space it had and without the Sessions and the Subscriptions. A server with PubSub ([WithPubSub](#func-withpubsub)) cannot: its runtime ends with Close.
 
 #### func (Server) Status
 
@@ -8382,6 +8469,9 @@ type Subscription struct {
 
 	// poolBytes is what the subscription holds of the memory budget of the
 	// server (queue_pool.go).
+
+	// poolSource is the source poolBytes counts for, nil for none; it changes
+	// with poolMu held, which charges of poolBytes hold too.
 
 	// triggerLinks is the number of the triggering links of the items of the
 	// subscription (SetTriggering), which

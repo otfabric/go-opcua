@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -297,8 +298,9 @@ func TestBrowse_ContinuationPointBytesInAll(t *testing.T) {
 
 	srv.cfg.maxContinuationPointBytes = int(3 * size)
 	points := 0
-	for range 5 {
-		_, hdr := activatedSession(t, srv)
+	for i := range 5 {
+		sess, hdr := activatedSession(t, srv)
+		sess.source = fmt.Sprint("source ", i) // the share of a source has a test of its own
 		resp, err := svc.Browse(context.Background(), nil, browseWide(hdr, node, srv.cfg.browseContinuationPointLimit()), 1)
 		require.NoError(t, err)
 		for _, r := range resp.(*ua.BrowseResponse).Results {

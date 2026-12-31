@@ -296,9 +296,10 @@ func (w *wssJSONServer) handle(ctx context.Context, cc *wssJSONConn, body []byte
 			logPanic(w.srv.cfg.logger, "serving an opcua+uajson request", p)
 		}
 	}()
-	req, resp, size := w.srv.decodeDirectRequest(ctx, body, true)
+	remote := cc.c.RemoteAddr().String()
+	req, resp, load := w.srv.receiveDirectRequest(ctx, hostOf(remote), transportUAJSON, body, true)
 	if req != nil {
-		resp = w.vc.serve(ctx, ua.SecurityPolicyURINone, cc.c.RemoteAddr().String(), req, size)
+		resp = w.vc.serve(ctx, ua.SecurityPolicyURINone, remote, req, load)
 	}
 	if resp == nil {
 		return // the connection or the server ended

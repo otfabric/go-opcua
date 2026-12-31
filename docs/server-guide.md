@@ -421,6 +421,9 @@ This creates a server with:
 A Server that was closed can be started again: it listens on the same ports, with the
 address space it had and without the Sessions and Subscriptions. A Server with PubSub
 cannot (`pubsub.ErrClosed`), and `Start` of one that runs is `Bad_InvalidState`.
+`Start` during a `Close` waits until that has ended, or fails when its context ends; a
+second `Close` waits for the first and returns its result. `Close` takes as long as the
+application's callbacks need to return, each up to a bound its comment lists.
 
 ### Server Options
 
@@ -460,66 +463,209 @@ The full list is in [API.md](../API.md#server-configuration-options).
 
 ### Capacities
 
-The core capacities of a server, as the ConformanceUnit Documentation - Core
-Capacities of OPC 10000-7 asks an application to document them. An
-application that changes a default documents its own value.
+This is the one list of the limits of the library that a client, a message, a
+file or an option can reach: the other documents describe how one of them works
+and point here. It is also what the ConformanceUnit Documentation - Core
+Capacities of OPC 10000-7 asks an application to document. An application that
+changes a default documents its own value.
 
-| Capacity | Default | Option | Published as | Counted as |
-|---|---|---|---|---|
-| SecureChannels | 1000, one per connection of `opc.tcp` and `opc.wss`, as many connections of `opc.https`, and of `opcua+uajson` (docs/security.md); 8 in use per reverse connect target | `WithMaxConnections`, `ReverseConnectMaxConnections` | | `connection_refused`, `connection_evicted` with the transport; gauges `SecureChannels`, `HTTPSConnections`, `UAJSONConnections` |
-| Asymmetric cryptography before authentication | 200 tokens a second after a burst of 2 per connection and 4 per session (2400); one per OpenSecureChannel chunk, CreateSession, ActivateSession and TLS handshake; new connections wait up to 10 s, then `Bad_TcpServerTooBusy` or `Bad_ResourceUnavailable` (docs/security.md) | `WithHandshakeRate` | | `handshake_delayed`, `handshake_refused` (with the transport for OpenSecureChannel and TLS) |
-| Requests of one SecureChannel in flight | 256; with that many the server reads no further request of the channel until one is answered (a queued Publish request does not count). On `opc.https` and `opcua+uajson`, whose clients share a channel, 256 of one Session, and of the requests without an activated Session of one network address; as many again wait, and more are refused with `Bad_ResourceUnavailable` | | | `request_refused` (`opc.https`, `opcua+uajson`), also for HTTP 503 and 413 |
-| Requests in flight of the server | WithMaxConnections × WithMaxPendingResponses (256000) requests, and about 1 GiB of decoded requests, over all connections and transports; beyond either a request waits and its connection is not read (back pressure, nothing is refused). A connection, or a Session or network address of `opc.https` and `opcua+uajson`, below its fair share (the limit divided by those with requests in flight) is still admitted up to twice the limit, and its first request always (see below) | `WithMaxRequestsInFlight`, `WithMaxRequestBytesInFlight` | | `request_backpressure`; gauges `RequestsInFlight`, `RequestBytesInFlight` |
-| Request message | 2 MiB (`uacp.DefaultServerACK.MaxMessageSize`), receive buffer 65535 bytes, 512 chunks | `uacp.DefaultServerACK` | MaxStringLength, MaxByteStringLength | |
-| Variant array | 65535 elements over all dimensions (`ua.MaxVariantArrayLength`) | `ua.MaxVariantArrayLength` | MaxArrayLength | |
-| Sessions | 100; at the limit the oldest session that is not activated is closed for a new one (OPC 10000-4 §5.7.2) | `WithMaxSessions` | MaxSessions | `session_rejected`; `session_reclaimed` (activated), `pending_session_evicted` (not activated); gauges `Sessions`, `UnactivatedSessions` |
-| Sessions that are not activated | 4 per SecureChannel (not on `opc.https` and `opcua+uajson`, whose clients share a channel); the oldest of the channel is closed for a new one | `WithMaxUnactivatedSessionsPerChannel` | | `pending_session_evicted`; gauge `UnactivatedSessions` |
-| Browse continuation points | 10 per Session | `WithMaxBrowseContinuationPoints` | MaxBrowseContinuationPoints | `continuation_point_rejected`, `continuation_point_evicted`; gauge `BrowseContinuationPoints` |
-| Query continuation points | 5 per Session | `WithMaxQueryContinuationPoints` | MaxQueryContinuationPoints | `continuation_point_evicted`; gauge `QueryContinuationPoints` |
-| History continuation points | 100 per Session | | MaxHistoryContinuationPoints | `continuation_point_rejected`, `continuation_point_evicted`; gauge `HistoryContinuationPoints` |
-| Memory of the Browse and Query continuation points | about 16 MiB per Session for each of the two (the References or nodes not yet returned, and the ContentFilter of a Query), 128 MiB in all; a new point that does not fit without the earlier ones of its Session is refused, a BrowseNext or QueryNext never is | `WithMaxContinuationPointBytesPerSession`, `WithMaxContinuationPointBytes` | | `continuation_point_rejected`, `continuation_point_evicted` |
-| Subscriptions | 1024 in all, 64 per Session | `WithMaxSubscriptions`, `WithMaxSubscriptionsPerSession` | MaxSubscriptions, MaxSubscriptionsPerSession | `subscription_rejected`; gauges `Subscriptions`, `OrphanedSubscriptions` |
-| Lifetime of a Subscription | 1 hour, PublishingInterval × LifetimeCount; a durable Subscription: 24 hours | `WithMaxSubscriptionLifetime`, `WithDurableSubscriptions` | | gauge `OrphanedSubscriptions` |
-| Publish requests | max(100, MaxSubscriptionsPerSession + 1) queued per Session; the oldest is answered `Bad_TooManyPublishRequests` | follows `WithMaxSubscriptionsPerSession` | | `publish_request_evicted`; gauge `QueuedPublishRequests` |
-| MonitoredItems | 100000 in all, 20000 per Session, 10000 per Subscription | `WithMaxMonitoredItems`, `WithMaxMonitoredItemsPerSession`, `WithMaxMonitoredItemsPerSubscription` | MaxMonitoredItems, MaxMonitoredItemsPerSubscription | `monitored_item_rejected`; gauge `MonitoredItems` |
-| Triggering links (SetTriggering) | 4 per MonitoredItem a Subscription may have, 40000 per Subscription; a SetTriggering request after which its Subscription would have more is `Bad_TooManyOperations` as a whole and changes nothing. Removing links and deleting MonitoredItems (which deletes their links and the links to them) makes room. About 32 bytes each, counted in the memory of the Subscriptions | `WithMaxTriggeringLinksPerSubscription` | | `triggering_link_rejected` |
-| EventFilter | 1024 SelectClauses; a WhereClause of 256 elements with 4096 operands in all; `Bad_EventFilterInvalid` beyond | | MaxSelectClauseParameters, MaxWhereClauseParameters (the elements) | |
-| Retransmission queue | 2 × the Publish requests per Session, at least 200 NotificationMessages, shared by the Subscriptions of the Session; the oldest sent is dropped. The 10 newest are kept as they were sent; older ones in their UA Binary encoding (see below) | follows `WithMaxSubscriptionsPerSession` | | `retransmission_discarded` |
-| Queue of a sampled (data) MonitoredItem | 100; up to 10000 in a durable Subscription | `WithDurableSubscriptions` | MaxMonitoredItemsQueueSize (the larger) | `queue_overflow` |
-| Queue of an event MonitoredItem | 1000 for QueueSize 0, at most 10000 | | | `queue_overflow`, once per EventQueueOverflowEventType event |
-| Queues and raw values of all MonitoredItems | 4194304 fields per Session, half of it per Subscription (a data value is two, 64 bytes of a large one a field more) | `WithMaxQueuedPerSession` | | `queue_overflow`, `queue_starved` |
-| Memory of all Subscriptions: queues, compared and aggregated values, MonitoredItems (2.5 KiB each), triggering links (32 bytes each) and the retransmission queues, also of Subscriptions whose Session ended | about 3 GiB; each Subscription may always use 1/16 of it divided by `WithMaxSubscriptions`. Queues overflow beyond it; while it is used up, CreateSubscription, CreateMonitoredItems items and a SetTriggering request that adds links are `Bad_OutOfMemory` and a NotificationMessage has at most 64 KiB of notifications. Kept messages are never dropped for it (see below) | `WithMaxQueuedBytes` | | `queue_overflow`, `admission_rejected`; gauges `QueuedBytes`, `QueuedBytesLimit` |
-| QueryFirst | 100 NodeTypes, 1000 DataToReturn in all; about 1 MiB of values in a response | | | |
-| `MemoryFile` | 16 MiB | `MemoryFile.MaxSize` | | |
-| `MemoryDirectory` | 4096 files and directories, 64 MiB of files | `MemoryDirectory.MaxEntries`, `MaxBytes`, `MaxFileSize` | | |
-| Values of one history of the `Historian` | 16 MiB, or 64 bytes for each value of `EnableNode` | `Historian.SetMaxBytes` | | |
-| Operations per call | 32 per service; SubscriptionIds: as many as Subscriptions, at least 1024 | `WithOperationLimits` | OperationLimits | |
-| Handles of a FileType object | 32 | `FileConfig.MaxHandles` | | `file_handle_rejected` |
+A *source* is where clients connect from: an IPv4 address, the /64 prefix of an
+IPv6 address, or all clients without a usable address together. "Counter" names
+the `server.LimitKind` of `Server.ResourceUsage().Rejected` and of
+`ResourceMetrics.OnLimit`, and the gauges of `ResourceUsage`
+([Observability](../OBSERVABILITY.md#resource-limits)). "Published as" names a
+Property of the ServerCapabilities (OPC 10000-5 §6.3.2). A limit without an
+option is fixed.
 
-"Counted as" names the `server.LimitKind` of `Server.ResourceUsage().Rejected`
-and of `ResourceMetrics.OnLimit`, and the gauges of `ResourceUsage`
-([Observability](../OBSERVABILITY.md#resource-limits)).
+#### Connections and messages
 
-A request is in flight from when the server has read it until a service or
-the application has answered it; a Publish request that waits for a
-notification is not. Each takes a goroutine and its decoded request: measured
-on darwin/arm64 with go1.27, about 4.5 KiB of heap and 2.2 KiB of stack for a
-small request, and for a large one about its length plus what the decoder
-counts for its arrays and structured values (1.0 × the length for a Write or
-Call of a 2 MiB ByteString; at most 16 bytes per byte and 16 MiB more, see
+| Limit | Default | Option | What it bounds | Share of a client or source | Beyond it | Counter |
+|---|---|---|---|---|---|---|
+| Connections | 1000 | `WithMaxConnections` | SecureChannels of `opc.tcp` and `opc.wss`; as many connections of `opc.https`, and of `opcua+uajson` | see the limit of a source | The longest unused connection without a Session makes room, else `Bad_TcpServerTooBusy` or closed | `connection_refused`, `connection_evicted` |
+| Connections of a source | 125 | `WithMaxConnectionsPerSource` | Those of one source, of each kind; an eighth of the total | is the share of a source; cannot be lifted | As above, within the source | `connection_source_refused` |
+| Connections of a reverse connect target | 8 | `ReverseConnectMaxConnections` | Connections in use to one client the server connects to | per target, configured by the application | No new one is opened | |
+| Connections in the handshake | 256 | | TLS, WebSocket and HEL/ACK of a listener | an eighth per source once all are taken | The oldest of the source, or of all, is closed | `connection_evicted` |
+| Asymmetric cryptography, rate | 200 | `WithHandshakeRate` | OpenSecureChannel chunks, CreateSession, ActivateSession and TLS handshakes a second | waiting connections take turns by address | Waits up to 10 s, then `Bad_TcpServerTooBusy` or `Bad_ResourceUnavailable` | `handshake_delayed`, `handshake_refused` |
+| Audits before authentication | 128 | `WithUnauthenticatedAuditRate` | Requests of clients that are not authenticated, audited one by one a second | an eighth per source | In a summary audit event; a None channel is closed | `audit_aggregated`, `unauthenticated_refused` |
+| Response write timeout | 15 s | `WithResponseWriteTimeout` | How long a client may take to read a response | per connection | The connection is closed | |
+| Chunks of an OpenSecureChannel message | 16 | | One message | per connection | The connection is closed | |
+| Partial messages | 16 | | Messages of one channel whose chunks are still arriving, and twice the largest message in bytes | per connection | `Bad_TcpMessageTooLarge`, the connection is closed | |
+| SecurityTokens | 3 | | Newest tokens a server channel keeps | per connection | The oldest is forgotten | |
+| Message | 2 MiB | `uacp.DefaultServerACK` | A request; also 512 chunks and a receive buffer of 65535 bytes. Published as MaxStringLength and MaxByteStringLength | per message | `Bad_TcpMessageTooLarge`; HTTP status 413 | `request_refused` (HTTPS) |
+| Nesting | 100 | | Levels of Variant, DataValue, DiagnosticInfo and ExtensionObject | per message | `Bad_EncodingLimitsExceeded` | |
+| Variant array | 65535 | `ua.MaxVariantArrayLength` | Elements over all dimensions. Published as MaxArrayLength | per message | `Bad_EncodingLimitsExceeded` | |
+| Requests read at a time, `opc.https` | 512 | | Requests that are read and decoded | 64 per address | HTTP status 503 | `request_refused` |
+| Connections being refused | 64 | | Connections that are told `Bad_TcpServerTooBusy` and read until the client closes them | none: each ends after a few seconds | Closed at once | |
+| HTTP headers | 64 KiB | | Headers of a request of `opc.https` and `opc.wss` | per request | HTTP status 431 | |
+
+#### Requests
+
+| Limit | Default | Option | What it bounds | Share of a client or source | Beyond it | Counter |
+|---|---|---|---|---|---|---|
+| Requests of a channel | 256 | `WithMaxPendingResponses` | Requests in flight of one channel; of one Session or address on `opc.https` and `opcua+uajson`, where as many again wait. A queued Publish does not count | per connection, Session or address | The channel is not read; `Bad_ResourceUnavailable` on `opc.https` and `opcua+uajson` | `request_refused` |
+| Requests in flight | 256000 | `WithMaxRequestsInFlight` | All connections and transports | fair share of a connection, Session or address, up to twice the limit; the first request always | Waits, the connection is not read | `request_backpressure`; gauge `RequestsInFlight` |
+| Memory of the requests in flight | 1 GiB | `WithMaxRequestBytesInFlight` | Requests, admitted before they are decoded ([below](#requests-in-flight)) | fair share of a connection or address, up to twice the limit; the first request of up to 1 MiB always | Waits, the connection is not read; HTTP status 503 after 10 s on `opc.https` | `request_backpressure`; gauge `RequestBytesInFlight` |
+| Audit records of the requests in flight | 65536 | `WithMaxAuditsInFlight` | Records the requests can generate and those not delivered yet, while auditing is on | fair share, as above | Waits, the connection is not read | `request_backpressure`; gauge `AuditsInFlight` |
+| Operations of a request | 32 | `WithOperationLimits` | Each service. Published as OperationLimits. SubscriptionIds: as many as Subscriptions, at least 1024 | per request | `Bad_TooManyOperations` | |
+| Calls of value functions | 256 | | Value functions of the application that run at a time, late ones included; those of the whole process | none: a call ends after 1 s for its caller, and only the application makes it late | `Bad_Timeout` for the value | |
+| Filter elements | 256 | | Elements of a ContentFilter or WhereClause, with 4096 operands in all. Published as MaxWhereClauseParameters | per request | `Bad_EventFilterInvalid`, `Bad_ContentFilterInvalid` | |
+| SelectClauses | 1024 | | An EventFilter. Published as MaxSelectClauseParameters | per item | `Bad_EventFilterInvalid` | |
+| NodeTypes of a QueryFirst | 100 | | And 1000 DataToReturn in all, 1 MiB of values in a response | per request | `Bad_TooManyOperations`; the rest follows with a continuation point | |
+| Comment of a condition Method | 64 KiB | | The LocaleId included | per request | `Bad_InvalidArgument` | |
+| Times of a HistoryRead | 10000 | | Times or intervals for each node, 131072 for a request, and about 1 MiB of values a response | per request | The rest follows with a continuation point | |
+| Sessions with all their requests in flight | 16 | | On `opc.https`, and on `opcua+uajson`: Sessions that may have as many requests in flight as one channel; 4 for the addresses of requests without a Session. As many again wait | per Session or address | `Bad_ResourceUnavailable` | `request_refused` |
+| Targets of a browse path | 1000 | | And 200000 References that are looked at | per path | `Bad_TooManyMatches`, `Bad_QueryTooComplex` | |
+| Nodes below a new Node | 1000 | | The Nodes an AddNodes item creates from the InstanceDeclarations of its type | per item; the application decides who may add Nodes | `Bad_ResourceUnavailable` for the item | |
+| URIs of the ServerArray | 1000 | | Remote servers that AddReferences adds | none: the table never shrinks while a Session is open (Part 5 §6.3.1), and the application decides who may add References | `Bad_ServerUriInvalid` | |
+
+#### Sessions and Subscriptions
+
+| Limit | Default | Option | What it bounds | Share of a client or source | Beyond it | Counter |
+|---|---|---|---|---|---|---|
+| Sessions | 100 | `WithMaxSessions` | All Sessions. Published as MaxSessions | see the limit of a source | The oldest Session that is not activated is closed, else `Bad_TooManySessions` | `session_rejected`, `session_reclaimed`, `pending_session_evicted`; gauge `Sessions` |
+| Sessions of a source | 12 | `WithMaxSessionsPerSource` | Those of one source; an eighth of the total | is the share of a source; cannot be lifted | As above, within the source | `session_source_refused` |
+| Sessions that are not activated | 4 | `WithMaxUnactivatedSessionsPerChannel` | Those of one SecureChannel; not on `opc.https` and `opcua+uajson` | per connection | The oldest of the channel is closed | `pending_session_evicted`; gauge `UnactivatedSessions` |
+| Subscriptions | 1024 | `WithMaxSubscriptions` | All Subscriptions, those whose Session ended included. Published as MaxSubscriptions | see the limit of a source | `Bad_TooManySubscriptions` | `subscription_rejected`; gauges `Subscriptions`, `OrphanedSubscriptions` |
+| Subscriptions of a source | 256 | `WithMaxSubscriptionsPerSource` | Those of the Sessions of one source, ended ones included | is the share of a source | `Bad_TooManySubscriptions`, also in TransferSubscriptions | `subscription_source_refused` |
+| Subscriptions of a Session | 64 | `WithMaxSubscriptionsPerSession` | Published as MaxSubscriptionsPerSession | per Session | `Bad_TooManySubscriptions` | `subscription_rejected` |
+| Lifetime of a Subscription | 1 h | `WithMaxSubscriptionLifetime` | PublishingInterval × LifetimeCount; 24 h for a durable one (`WithDurableSubscriptions`) | per Subscription | Revised | |
+| Publish requests | 100 | `WithMaxSubscriptionsPerSession` | Queued for one Session; the option's value and 1 more, if that is more | per Session | The oldest is `Bad_TooManyPublishRequests` | `publish_request_evicted`; gauge `QueuedPublishRequests` |
+| Messages kept for Republish | 200 | `WithMaxSubscriptionsPerSession` | Sent NotificationMessages of one Session; twice its Publish requests, if that is more | per Session | The oldest sent is dropped | `retransmission_discarded` |
+| MonitoredItems | 100000 | `WithMaxMonitoredItems` | All MonitoredItems. Published as MaxMonitoredItems | see the limit of a source | `Bad_TooManyMonitoredItems` | `monitored_item_rejected`; gauge `MonitoredItems` |
+| MonitoredItems of a source | 25000 | `WithMaxMonitoredItemsPerSource` | Those of the Subscriptions of one source | is the share of a source | `Bad_TooManyMonitoredItems`; `Bad_TooManySubscriptions` in TransferSubscriptions | `monitored_item_source_refused` |
+| MonitoredItems of a Session | 20000 | `WithMaxMonitoredItemsPerSession` | | per Session | `Bad_TooManyMonitoredItems` | `monitored_item_rejected` |
+| MonitoredItems of a Subscription | 10000 | `WithMaxMonitoredItemsPerSubscription` | Published as MaxMonitoredItemsPerSubscription | per Subscription | `Bad_TooManyMonitoredItems` | `monitored_item_rejected` |
+| Triggering links | 40000 | `WithMaxTriggeringLinksPerSubscription` | Of one Subscription; 4 per MonitoredItem it may have | per Subscription | `Bad_TooManyOperations` for the whole request | `triggering_link_rejected` |
+| Queue of a data item | 100 | `WithDurableSubscriptions` | 10000 in a durable Subscription. The larger is published as MaxMonitoredItemsQueueSize | per item | Revised; a full queue overflows | `queue_overflow` |
+| Queue of an event item | 10000 | | 1000 for a QueueSize of 0; at most 2^20 fields | per item | Revised; a full queue overflows | `queue_overflow` |
+| Queued fields of a Session | 4194304 | `WithMaxQueuedPerSession` | Queues and raw values of its items; half of it for one Subscription | per Session | The queues overflow | `queue_overflow`, `queue_starved` |
+| Memory of the Subscriptions | 3 GiB | `WithMaxQueuedBytes` | Queues, raw values, items, links and messages kept, of ended Sessions too | see the limit of a source; each Subscription has its part of a sixteenth | The queues overflow; `Bad_OutOfMemory` for new Subscriptions, items and links | `queue_overflow`, `admission_rejected`; gauges `QueuedBytes`, `QueuedBytesLimit` |
+| Memory of the Subscriptions of a source | 768 MiB | `WithMaxQueuedBytesPerSource` | What they hold beyond the part each has | is the share of a source | As above, for the source; TransferSubscriptions to it too | `queue_overflow`, `admission_source_refused` |
+| Notifications of a message | 1 MiB | | Less for a client that takes smaller responses | per message | The rest follows (MoreNotifications) | |
+| Browse continuation points | 10 | `WithMaxBrowseContinuationPoints` | Published as MaxBrowseContinuationPoints | per Session | The oldest of earlier requests is freed, else `Bad_NoContinuationPoints` | `continuation_point_rejected`, `continuation_point_evicted`; gauge `BrowseContinuationPoints` |
+| Query continuation points | 5 | `WithMaxQueryContinuationPoints` | Published as MaxQueryContinuationPoints | per Session | As above | `continuation_point_evicted`; gauge `QueryContinuationPoints` |
+| History continuation points | 100 | | Published as MaxHistoryContinuationPoints | per Session; a point holds a position and no values | As above | `continuation_point_rejected`, `continuation_point_evicted`; gauge `HistoryContinuationPoints` |
+| Memory of the continuation points of a Session | 16 MiB | `WithMaxContinuationPointBytesPerSession` | Of Browse; as much of Query | per Session | `Bad_NoContinuationPoints` (Browse), `Bad_OutOfMemory` (QueryFirst) | `continuation_point_rejected`, `continuation_point_evicted` |
+| Memory of the continuation points | 128 MiB | `WithMaxContinuationPointBytes` | Browse and Query, all Sessions | see the limit of a source | As above | `continuation_point_rejected` |
+| Memory of the continuation points of a source | 32 MiB | `WithMaxContinuationPointBytesPerSource` | Browse and Query, the Sessions of one source | is the share of a source | As above | `continuation_point_source_refused` |
+| Failed ActivateSessions | 10 | | In a row, of one Session | per Session | The Session is closed | |
+| StatusChangeNotifications | 1000 | | Waiting for the Publish requests of one Session | per Session | Not sent | |
+| Raw values of an AggregateFilter | 65536 | | Kept by one item between two calculations | per item | The oldest are dropped, the Overflow bit is set | `queue_overflow` |
+| Changes of the address space | 1024 | | Model changes that wait for their event items, 65536 events beside them | none: they are merged, and the application decides who may change Nodes | Merged; the event queues overflow | `queue_overflow` |
+| SessionObserver calls | 64 | | Waiting, of each kind | none: they wait only while the application does not return | Not reported | `rejection_not_reported`, `session_event_not_reported` |
+
+#### Files, histories, roles and discovery
+
+| Limit | Default | Option | What it bounds | Share of a client or source | Beyond it | Counter |
+|---|---|---|---|---|---|---|
+| Handles of a file | 32 | `FileConfig.MaxHandles` | Open handles of one FileType Object | see the limit of a source | `Bad_TooManyOperations` | `file_handle_rejected` |
+| Handles of a source | 8 | `FileConfig.MaxHandlesPerSource` | Those of the Sessions of one source | is the share of a source | `Bad_TooManyOperations` | `file_handle_source_refused` |
+| TrustList | 1 MiB | `PushManagement.MaxTrustListSize` | A TrustList that is read or written | none: only a SecurityAdmin writes one, on 32 handles | `Bad_EncodingLimitsExceeded` | |
+| PubSubConfiguration file | 16 MiB | | A file that is written | none: only an administrator writes one | `Bad_ResourceUnavailable` | |
+| `MemoryFile` | 16 MiB | `MemoryFile.MaxSize` | One file | none: the application decides who writes | `Bad_ResourceUnavailable` | |
+| `MemoryDirectory` | 4096 | `MemoryDirectory.MaxEntries` | Files and directories, with 64 MiB in all (`MaxBytes`) | none: the application decides who writes | `Bad_ResourceUnavailable` | |
+| History of a node | 16 MiB | `Historian.SetMaxBytes` | Values of one history of the `Historian`, or 64 bytes for each value asked for | none: it is a ring, the oldest values go | `Bad_OutOfMemory` for a larger value | |
+| Events for the event history | 1024 | | Waiting for the `EventHistoryProvider`; as many audit events, and 256 of requests before authentication | none: they wait only while the application does not return, 5 s at most for a call | Not recorded | `event_not_recorded`, `security_event_lost`, `event_history_abandoned` |
+| ConditionBranches | 256 | | Branches of one Condition | none: the application makes them | `ErrTooManyBranches` for the application | |
+| Registered servers | 1024 | `LDSMaxRegisteredServers` | Registrations of a discovery server, 16 KiB of text each | none: a registration needs a trusted certificate unless the application lifts that | `Bad_ResourceUnavailable` | |
+| Servers on the network | 1024 | `MulticastMaxServersOnNetwork` | mDNS announcements that are kept | none: a multicast source is not authenticated, own and registered servers are never displaced | Not kept | |
+| Ids reserved in the PubSubConfiguration | 1024 | | ReserveIds of one Session | per Session | `Bad_ResourceUnavailable` | |
+| Roles | 64 | `RoleManagement.MaxRoles` | Roles that AddRole adds | none: only a SecurityAdmin adds them | `Bad_NotSupported` | |
+| Entries of a Role | 256 | `RoleManagement.MaxEntries` | Identities, Applications and Endpoints, each | none: as above | `Bad_ResourceUnavailable` | |
+
+#### GDS and PubSub
+
+| Limit | Default | Option | What it bounds | Share of a client or source | Beyond it | Counter |
+|---|---|---|---|---|---|---|
+| Applications of a GDS | 10000 | `gdsserver.Config.MaxApplications` | Registered applications | none: RegisterApplication needs the DiscoveryAdmin role | `Bad_ResourceUnavailable` | |
+| Certificate requests of an application | 8 | `gdsserver.Config.MaxRequests` | Open requests | per application | `Bad_TooManyOperations` | |
+| Certificates of an application | 64 | `gdsserver.Config.MaxCertificates` | Certificates that have not expired | per application | `Bad_TooManyOperations` | |
+| Text of an application record | 4096 | | Each text; 16 names, 32 URLs, 32 capabilities | per record | `Bad_InvalidArgument` | |
+| Query of the directory | 64 MiB | | Texts compared by a QueryApplications, 8 MiB in its result | per request | The rest follows; `Bad_QueryTooComplex` without a place to go on | |
+| TrustList file | 64 MiB | | A TrustList the GDS client reads | per file | An error | |
+| Streams of a DataSetReader | 1024 | | Senders and sequences a reader tracks | per reader; a sender is not authenticated without security | The least recently seen goes | |
+| DataSets waiting for a handler | 256 | | Of one reader, 16 MiB in all | per reader | The oldest is dropped, counted in its diagnostics | |
+| DataSets waiting for the ProcessingOffset | 1024 | | Of one reader, 2^22 fields in all | per reader | Processed at once | |
+| Calls waiting for a TargetWriter | 64 | | Of one reader | per reader | Not written: `pubsub.ErrTargetWritesBehind` in the diagnostics | |
+| Fields a DataSetMessage leaves out | 1048576 | | Of one NetworkMessage | per message | The DataSetMessage is not delivered | |
+| Nonce records | 4096 | | Messages of a kind of a SecurityGroup on one connection | per connection | A sender without a record is not accepted until one expires | |
+| Sequence records | 4096 | | Removed writers and groups that are remembered | none: the configuration makes them | Those removed first go | |
+| Discovery announcements | 4096 | | Announcement times a limiter keeps | none: beyond them it only announces more often | The oldest goes | |
+| Action responses | 256 | | Waiting to be sent on one connection | per connection | Dropped, the request is answered when it is repeated | |
+| Queued events of a DataSetWriter | 1000 | | Until its next publishing interval; three quarters for events that are not audit events | per writer | Dropped and counted | |
+| JSON decompression | 16 MiB | `pubsub.WithJSONDecompressionLimit` | A NetworkMessage that was compressed | per message | A decode error | |
+| Message of a broker | 1 MiB | `transport.Config.MaxMessageSize` | A NetworkMessage from an MQTT or AMQP broker | per message | Not accepted | |
+| Chunked NetworkMessages | 512 | `pubsub.WithChunkReassembly` | Incomplete messages of a connection, 32 MiB in all, 2 MiB and 8192 chunks each | 64 messages and 8 MiB for a PublisherId | The oldest are dropped | |
+| Actions at a time | 64 | `pubsub.ActionOptions.MaxConcurrent` | ActionRequests a Responder handles, 50 new ones a second (`Rate`) | none: a requestor is not authenticated without security | `Bad_TooManyOperations`; dropped beyond the rate | |
+
+#### Many clients behind one address
+
+What the clients of one source keep in the server has a limit of its own, so
+that the others find room. The default for Subscriptions, MonitoredItems, the
+memory of the Subscriptions and of the continuation points, and file handles is
+a quarter of the total, or what one Session may have if that is more, up to
+half; a total below 8 has none. A Subscription counts for the source of the
+Session it is in. It still does when that Session has ended and it waits for its
+lifetime or a TransferSubscriptions, which moves it to the source of the new
+Session: a source that has no room for it, or for its MonitoredItems, gets
+`Bad_TooManySubscriptions`, and `Bad_OutOfMemory` without room for its queues.
+What is deleted, expires or moves away makes room at once. The server never
+deletes a Subscription before its lifetime ends to make room for another
+(OPC 10000-4 §5.14.1.1).
+
+Raise the limits of a source when many clients share one address: a gateway or
+address translation in front of them, or tests and local programs on 127.0.0.1.
+The total, or more, lifts the limit:
+
+```go
+srv, err := server.New(
+    server.WithMaxSubscriptionsPerSource(1024),               // WithMaxSubscriptions
+    server.WithMaxMonitoredItemsPerSource(100_000),           // WithMaxMonitoredItems
+    server.WithMaxQueuedBytesPerSource(3<<30),                // WithMaxQueuedBytes
+    server.WithMaxContinuationPointBytesPerSource(128<<20),   // WithMaxContinuationPointBytes
+)
+```
+
+`FileConfig.MaxHandlesPerSource` does the same for a file of the application; the
+files of the server (TrustLists, PubSubConfiguration, the ConnectionManager of
+UAFX) keep 8 of their 32 handles for a source.
+
+The limits of Sessions and connections of a source cannot be lifted, only
+lowered: raise `WithMaxSessions` and `WithMaxConnections`, of which they are an
+eighth. Clients of `opc.https` and `opcua+uajson` behind a proxy are one source
+too.
+
+#### Requests in flight
+
+A request is in flight from when the server has read its message until a service
+or the application has answered it; a Publish request that waits for a
+notification is not. Each takes a goroutine and its decoded request: measured on
+darwin/arm64 with go1.27, about 4.5 KiB of heap and 2.2 KiB of stack for a small
+request, and for a large one about its length plus what the decoder counts for
+its arrays and structured values (1.0 × the length for a Write or Call of a 2 MiB
+ByteString; at most 16 bytes per byte and 16 MiB more, see
 [encodings](encodings.md#limits-and-hostile-input)).
-`WithMaxRequestBytesInFlight` counts the requests with that estimate
-(`ua.DecodeServiceMemory`; a JSON request with the length of its document), and
-bounds them together to 1 GiB by default: two channels with 256 requests of
-2 MiB each fit before any waits.
 
-At the limits a request waits instead of being served, and its connection is
-not read (on `opc.https` and `opcua+uajson` the request waits after it has been
-read, within the bounds of its Session or address above). One connection cannot
-starve the others: a connection below its fair share is admitted beyond the
-limit up to twice the limit, and the first request of each always. The
-requests in flight therefore hold at most twice the limit plus one request per
-connection, and each connection one more that has been read and waits.
+A request gets its place, and its part of `WithMaxRequestBytesInFlight`, before
+it is decoded. What it will take is not known then, so it counts with the most
+that a message of its length usually takes: 256 bytes for each of its bytes, up
+to 17 for each and 16 MiB. A JSON request counts with its length and 256 bytes
+for each value, at most 16 times its length (or 16 MiB if that is more) beside
+it. Once it is decoded it counts with what it did take
+(`ua.DecodeServiceMemory`). A request of 4 KiB therefore counts with 1 MiB while
+it is decoded, and with a few KiB while it is served. A message that takes more
+than was counted is not kept: it waits for the larger part and is decoded again.
+
+At the limits a request waits, and its connection is not read; on `opc.tcp`,
+`opc.wss` and `opcua+uajson` none is refused for them. On `opc.https` a request
+that found no memory within 10 s is answered with the HTTP status 503 and
+`Retry-After`. The requests of a connection keep their order. One connection
+cannot starve the others: one below its fair share, the limit divided by those
+with requests in flight, is admitted up to twice the limit, and the first request
+of each always if it counts with 1 MiB or less; one larger first request at a
+time is admitted beside those. The memory of requests on `opc.https` and
+`opcua+uajson` is shared by network address, on the other transports by
+connection.
 
 A sent NotificationMessage stays in the retransmission queue until the
 client acknowledges it or the queue overflows (OPC 10000-4 §5.14.1.1). The
@@ -718,7 +864,8 @@ How it behaves:
 
 - **Announcement.** The ReverseHello carries the server's ApplicationUri as
   ServerUri (from the certificate, or from `server.ApplicationURI` for a
-  server without one) and the URL of the endpoint the client is to use. The
+  server without one: with neither the server logs a warning, and a client
+  may refuse the connection) and the URL of the endpoint the client is to use. The
   latter defaults to the first `EndPoint`; override it per target with
   `ReverseConnectEndpointURL`. Clients such as open62541 compare it with the
   endpoint URLs returned by GetEndpoints, so announce one of those.
@@ -1307,7 +1454,8 @@ length (zero or less is `Bad_InvalidArgument`) and returns at most
 SetPosition past the end is the end; Read on a handle not opened for
 reading, and Write on one not opened for writing, are `Bad_InvalidState`.
 `FileConfig.Modes` narrows the modes, `MaxHandles` bounds the handles
-(`Bad_TooManyOperations`) and `Authorize` decides per caller and mode. It
+and `MaxHandlesPerSource` those of the clients of one address, by default a
+quarter of them (`Bad_TooManyOperations`), and `Authorize` decides per caller and mode. It
 decides at Open and again at each use of the handle, with the user identity
 and the Roles the session has then (Part 4 §5.7.3.1): a handle it refuses
 ends, and what was written with it and not kept yet is dropped.

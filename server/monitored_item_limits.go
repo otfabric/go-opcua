@@ -36,7 +36,8 @@ const (
 // time over all subscriptions. CreateMonitoredItems answers
 // Bad_TooManyMonitoredItems for the items beyond it (Part 4 §5.13.2). The
 // limit is published as ServerCapabilities.MaxMonitoredItems (Part 5
-// §6.3.2).
+// §6.3.2). The clients of one source have a share of it
+// (WithMaxMonitoredItemsPerSource).
 //
 // The default is 100000. Zero or a negative value selects the default.
 func WithMaxMonitoredItems(n int) Option {
@@ -140,11 +141,11 @@ func (s *Server) bindMonitoredItemCapabilities() {
 // itemCounts are the numbers of monitored items CreateMonitoredItems checks
 // against the limits.
 type itemCounts struct {
-	total, session, subscription int
+	total, session, subscription, source int
 }
 
 // itemCountsLocked counts the monitored items of the server, of the
-// subscriptions of sess and of subscription subID. Caller must hold s.Mu.
+// subscriptions of sess, of those of its source and of subscription subID. Caller must hold s.Mu.
 func (s *MonitoredItemService) itemCountsLocked(sess *session, subID uint32) itemCounts {
 	c := itemCounts{total: len(s.Items), subscription: len(s.Subs[subID])}
 	ss := s.SubService
@@ -158,6 +159,9 @@ func (s *MonitoredItemService) itemCountsLocked(sess *session, subID uint32) ite
 		if sub.ownedBy(sess) {
 			c.session += len(s.Subs[sub.ID])
 		}
+		if owner, _ := sub.sessionChannel(); owner != nil && owner.source == sess.source {
+			c.source += len(s.Subs[sub.ID])
+		}
 	}
 	return c
 }
@@ -167,6 +171,12 @@ func (c itemCounts) full(cfg *serverConfig) bool {
 	return c.total >= cfg.monitoredItemLimit() ||
 		c.session >= cfg.monitoredItemsPerSessionLimit() ||
 		c.subscription >= cfg.monitoredItemsPerSubscriptionLimit()
+}
+
+// sourceFull reports whether one more item would exceed the share of the
+// source.
+func (c itemCounts) sourceFull(cfg *serverConfig) bool {
+	return c.source >= cfg.monitoredItemsPerSourceLimit()
 }
 
 // eventQueueLimit returns the largest QueueSize of an event item with the

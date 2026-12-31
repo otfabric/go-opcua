@@ -187,6 +187,21 @@ type Config struct {
 	// request.
 	OpenSecureChannelAdmission func(renewal bool) error
 
+	// DecodeAdmission, when set on a server SecureChannel, is called before
+	// a complete message is decoded, on the goroutine that reads the
+	// channel, with the MessageType ("MSG" or "OPN"), the id of the request
+	// and the message, which it must not keep. memory is about how many
+	// bytes the decoded request takes at most: 256 for each byte of the
+	// message, but no more than the 16 for each byte and 16 MiB that the
+	// decoder allows. It may block until there is room for them.
+	//
+	// A message that took more is dropped and decoded once more, after a
+	// second call with the memory it takes, which replaces the first. The
+	// memory of a message that is delivered is MessageBody.Memory. An error
+	// ends Receive, which returns it with the id of the request: the message
+	// is not decoded. Nil admits every message.
+	DecodeAdmission func(messageType string, reqID uint32, message []byte, memory int) error
+
 	// HTTPSJSONContentType is the Content-Type of the requests of an
 	// https-uajson channel (NewHTTPSJSONChannel). Empty means
 	// HTTPSJSONContentType (Part 6 §7.4.2); HTTPSJSONContentTypeLegacy

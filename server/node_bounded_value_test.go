@@ -19,9 +19,7 @@ import (
 // TestBoundedValue: the library calls a value function of the application
 // on a goroutine of its own with a deadline; a request calls it itself.
 func TestBoundedValue(t *testing.T) {
-	old := appcall.Limit
-	appcall.Limit = 50 * time.Millisecond
-	cleanup.Register(t, func() { appcall.Limit = old })
+	cleanup.Register(t, appcall.SetLimit(50*time.Millisecond))
 
 	me := goid.ID()
 	var on uint64

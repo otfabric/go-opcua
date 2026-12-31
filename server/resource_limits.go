@@ -48,6 +48,34 @@ const (
 	// LimitSubscriptionRejected: CreateSubscription failed, or a
 	// TransferSubscriptions result was, Bad_TooManySubscriptions.
 	LimitSubscriptionRejected LimitKind = "subscription_rejected"
+	// LimitSubscriptionSourceRefused: CreateSubscription failed, or a
+	// TransferSubscriptions result was, Bad_TooManySubscriptions because the
+	// clients of its source had as many subscriptions as
+	// WithMaxSubscriptionsPerSource allows, or would have had more monitored
+	// items than WithMaxMonitoredItemsPerSource with the one to transfer. Not
+	// counted as LimitSubscriptionRejected.
+	LimitSubscriptionSourceRefused LimitKind = "subscription_source_refused"
+	// LimitMonitoredItemSourceRefused: an item of CreateMonitoredItems got
+	// Bad_TooManyMonitoredItems because the clients of its source had as many
+	// as WithMaxMonitoredItemsPerSource allows. Not counted as
+	// LimitMonitoredItemRejected.
+	LimitMonitoredItemSourceRefused LimitKind = "monitored_item_source_refused"
+	// LimitContinuationPointSourceRefused: an operation of Browse got
+	// Bad_NoContinuationPoints, or a QueryFirst got Bad_OutOfMemory, because
+	// its continuation point did not fit
+	// WithMaxContinuationPointBytesPerSource. Not counted as
+	// LimitContinuationPointRejected.
+	LimitContinuationPointSourceRefused LimitKind = "continuation_point_source_refused"
+	// LimitFileHandleSourceRefused: Open of a FileType object failed with
+	// Bad_TooManyOperations: the clients of its source have
+	// FileConfig.MaxHandlesPerSource handles of the file open. Not counted as
+	// LimitFileHandleRejected.
+	LimitFileHandleSourceRefused LimitKind = "file_handle_source_refused"
+	// LimitAdmissionSourceRefused: a request was refused as for
+	// LimitAdmissionRejected, or a subscription was not transferred, because
+	// the subscriptions of its source had used up
+	// WithMaxQueuedBytesPerSource. Not counted as LimitAdmissionRejected.
+	LimitAdmissionSourceRefused LimitKind = "admission_source_refused"
 	// LimitMonitoredItemRejected: an item of CreateMonitoredItems got
 	// Bad_TooManyMonitoredItems.
 	LimitMonitoredItemRejected LimitKind = "monitored_item_rejected"
@@ -198,6 +226,11 @@ const (
 	limConnectionSourceRefused
 	limTriggeringLinkRejected
 	limSessionEventNotReported
+	limSubscriptionSourceRefused
+	limMonitoredItemSourceRefused
+	limContinuationPointSourceRefused
+	limFileHandleSourceRefused
+	limAdmissionSourceRefused
 	numLimits
 )
 
@@ -231,6 +264,11 @@ var limitKinds = [numLimits]LimitKind{
 	LimitConnectionSourceRefused,
 	LimitTriggeringLinkRejected,
 	LimitSessionEventNotReported,
+	LimitSubscriptionSourceRefused,
+	LimitMonitoredItemSourceRefused,
+	LimitContinuationPointSourceRefused,
+	LimitFileHandleSourceRefused,
+	LimitAdmissionSourceRefused,
 }
 
 // ResourceMetrics is told every time a limit of the server is reached. The

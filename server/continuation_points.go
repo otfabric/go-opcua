@@ -145,10 +145,25 @@ func (s *Server) bindContinuationPointCapabilities() {
 }
 
 // cpMemory is what the continuation points of several stores hold together,
-// in bytes.
+// in bytes, and of it those of the sessions of each source.
 type cpMemory struct {
-	mu   sync.Mutex
-	used int64
+	mu       sync.Mutex
+	used     int64
+	bySource map[string]int64
+}
+
+// addLocked adds n, which may be negative, to the bytes held, for source.
+// m.mu is held.
+func (m *cpMemory) addLocked(source string, n int64) {
+	m.used += n
+	switch held := m.bySource[source] + n; {
+	case held == 0:
+		delete(m.bySource, source)
+	case m.bySource == nil:
+		m.bySource = map[string]int64{source: held}
+	default:
+		m.bySource[source] = held
+	}
 }
 
 // cpEntry is a stored continuation point.
@@ -158,8 +173,9 @@ type cpEntry[T any] struct {
 	data  T
 	// size is about how many bytes data holds, charged to the owner and to
 	// mem, nil when the store has no common budget.
-	size int64
-	mem  *cpMemory
+	size   int64
+	mem    *cpMemory
+	source string // whose bytes of mem they are
 }
 
 // cpStore holds the continuation points of a service. Continuation points
@@ -214,13 +230,13 @@ func (m *cpMemory) usedBytes() int64 {
 	return m.used
 }
 
-// release gives n bytes back to m, which may be nil.
-func (m *cpMemory) release(n int64) {
+// release gives n bytes of source back to m, which may be nil.
+func (m *cpMemory) release(source string, n int64) {
 	if m == nil || n == 0 {
 		return
 	}
 	m.mu.Lock()
-	m.used -= n
+	m.addLocked(source, -n)
 	m.mu.Unlock()
 }
 
@@ -244,6 +260,12 @@ type cpRequest[T any] struct {
 	// for no limit.
 	bytes, total int64
 	mem          *cpMemory
+	// source is the source of the session of the owner, share how many bytes
+	// of mem its sessions may hold together, zero for no share. sourceFull
+	// is set when the share refused the last point.
+	source     string
+	share      int64
+	sourceFull bool
 	// used counts the points the request stored, resumed those it took of
 	// operations that go on: the place of each is kept for it, "Servers
 	// shall never return Bad_NoContinuationPoints error when continuing a
@@ -267,6 +289,21 @@ func (q *cpRequest[T]) bounded(mem *cpMemory, bytes, total int64) *cpRequest[T] 
 	return q
 }
 
+// ofSource limits the bytes of mem that the sessions of source hold together
+// to share (WithMaxContinuationPointBytesPerSource).
+func (q *cpRequest[T]) ofSource(source string, share int64) *cpRequest[T] {
+	q.source, q.share = source, share
+	return q
+}
+
+// refusal is the limit that refused the last point (store).
+func (q *cpRequest[T]) refusal() limitID {
+	if q.sourceFull {
+		return limContinuationPointSourceRefused
+	}
+	return limContinuationPointRejected
+}
+
 // full reports whether the response uses the maximum number of points: "Once
 // that happens the Server shall return a Bad_NoContinuationPoints error for
 // any remaining operations" (Part 4 §7.9), which are those that begin.
@@ -288,7 +325,7 @@ func (q *cpRequest[T]) take(tok []byte) (T, bool) {
 	if e.mem != nil && e.mem == q.mem {
 		q.held += e.size
 	} else {
-		e.mem.release(e.size)
+		e.mem.release(e.source, e.size)
 	}
 	return e.data, true
 }
@@ -300,7 +337,7 @@ func (q *cpRequest[T]) settle() { q.resumed-- }
 // done gives back the bytes of the points the request took that no next point
 // uses.
 func (q *cpRequest[T]) done() {
-	q.mem.release(q.held)
+	q.mem.release(q.source, q.held)
 	q.held = 0
 }
 
@@ -328,7 +365,7 @@ func (q *cpRequest[T]) put(data T, size int64, next bool) ([]byte, bool) {
 		q.mem.mu.Lock()
 		// The bytes the request holds make room, with no moment in which
 		// another session could take them.
-		q.mem.used -= q.held
+		q.mem.addLocked(q.source, -q.held)
 		q.held = 0
 	}
 	if !next && !q.fitsLocked(size) {
@@ -348,18 +385,18 @@ func (q *cpRequest[T]) put(data T, size int64, next bool) ([]byte, bool) {
 		e := c.cps[old]
 		c.dropLocked(old, e)
 		if e.mem != nil {
-			e.mem.used -= e.size
+			e.mem.addLocked(e.source, -e.size)
 		}
 		freed = append(freed, e.data)
 	}
 	tok := make([]byte, 16)
 	_, _ = rand.Read(tok)
 	q.used++
-	c.cps[string(tok)] = &cpEntry[T]{owner: q.owner, req: q, data: data, size: size, mem: q.mem}
+	c.cps[string(tok)] = &cpEntry[T]{owner: q.owner, req: q, data: data, size: size, mem: q.mem, source: q.source}
 	c.order[q.owner] = append(c.order[q.owner], string(tok))
 	c.bytes[q.owner] += size
 	if q.mem != nil {
-		q.mem.used += size
+		q.mem.addLocked(q.source, size)
 		q.mem.mu.Unlock()
 	}
 	c.mu.Unlock()
@@ -376,7 +413,15 @@ func (q *cpRequest[T]) overLocked(size, free int64) bool {
 	if q.bytes > 0 && q.c.bytes[q.owner]-free+size > q.bytes {
 		return true
 	}
-	return q.mem != nil && q.total > 0 && q.mem.used-free+size > q.total
+	if q.mem == nil {
+		return false
+	}
+	return q.total > 0 && q.mem.used-free+size > q.total || q.overShareLocked(size, free)
+}
+
+// overShareLocked is overLocked for the share of the source.
+func (q *cpRequest[T]) overShareLocked(size, free int64) bool {
+	return q.mem != nil && q.share > 0 && q.mem.bySource[q.source]-free+size > q.share
 }
 
 // fitsLocked reports whether size more bytes fit the limits once the points
@@ -388,7 +433,15 @@ func (q *cpRequest[T]) fitsLocked(size int64) bool {
 			free += e.size
 		}
 	}
-	return !q.overLocked(size, free)
+	if !q.overLocked(size, free) {
+		return true
+	}
+	// The share alone refused it when the other limits had room.
+	share := q.share
+	q.share = 0
+	q.sourceFull = !q.overLocked(size, free)
+	q.share = share
+	return false
 }
 
 // releaseSession frees the points of owner.
@@ -397,7 +450,7 @@ func (c *cpStore[T]) releaseSession(owner string) {
 	c.mu.Lock()
 	for _, tok := range c.order[owner] {
 		e := c.cps[tok]
-		e.mem.release(e.size)
+		e.mem.release(e.source, e.size)
 		freed = append(freed, e.data)
 		delete(c.cps, tok)
 	}

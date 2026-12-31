@@ -20,9 +20,7 @@ import (
 // application to the stage of its subscription and goes on with the others
 // at once (callback isolation §5.2 rule 13).
 func TestSamplerStagesApplication(t *testing.T) {
-	old := appcall.Limit
-	appcall.Limit = 10 * time.Second
-	cleanup.Register(t, func() { appcall.Limit = old })
+	cleanup.Register(t, appcall.SetLimit(10*time.Second))
 	f := newSamplerFixture(t)
 	cleanup.Register(t, f.sub.closeAuthStage)
 	release := make(chan struct{})

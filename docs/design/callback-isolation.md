@@ -448,22 +448,22 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 894 |
+| Application execution points | 895 |
 | Under an internal lock (static or dispatch path) | 84 |
-| On an essential worker (static or dispatch path) | 244 |
+| On an essential worker (static or dispatch path) | 245 |
 | Violating R1 | 54 |
-| Violating R2 | 248 |
+| Violating R2 | 249 |
 | R1? (lock only on a function-value path, or reach possible; review) | 438 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 894 |
+| Category hand classified (kinds.go) | 895 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
 | infeasible | 66 |
-| bounded | 510 |
+| bounded | 511 |
 | open | 0 |
 | unreviewed | 0 |
 
@@ -471,7 +471,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Category | Sites | R1 | R2 | Execution model |
 |---|---:|---:|---:|---|
-| authorization | 115 | 0 | 11 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
+| authorization | 116 | 0 | 12 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
 | data provider | 417 | 44 | 130 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 42 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
@@ -483,7 +483,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Remediation | Sites |
 |---|---:|
-| isolated decision + revalidation | 106 |
+| isolated decision + revalidation | 107 |
 | isolated execution with deadline | 365 |
 | move out of lock; isolated decision + revalidation | 9 |
 | move out of lock; isolated execution with deadline | 52 |
@@ -503,7 +503,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | 4 | 321 | 12 | 33 |
 | 5 | 141 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
-| 7 | 323 | 37 | 144 |
+| 7 | 324 | 37 | 145 |
 
 <!-- END generated -->
 

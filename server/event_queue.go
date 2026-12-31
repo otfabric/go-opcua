@@ -78,8 +78,14 @@ func (item *MonitoredItem) reportableLocked() bool {
 	return item.evMode == eventsReported || item.evTriggered
 }
 
-// setEventQueue sets the revised QueueSize and DiscardOldest of an event item
-// and trims its queue to the new size, keeping the newest events.
+// setEventQueue sets the revised QueueSize and DiscardOldest of an event item.
+// Events beyond the new size are discarded by the configured discard policy
+// (Part 4 §5.13.3.2): the oldest with DiscardOldest, otherwise the
+// newest, as if they had met the new size when they were queued. As there
+// (queueEvent), the audit events of requests before authentication go first,
+// the events of a ConditionRefresh and the overflow event do not count for the
+// size and stay, and an overflow event marks the loss of the first event
+// (§5.13.1.5).
 func (item *MonitoredItem) setEventQueue(size uint32, discardOldest bool) {
 	sub := item.Sub
 	if sub == nil {
@@ -89,8 +95,31 @@ func (item *MonitoredItem) setEventQueue(size uint32, discardOldest bool) {
 	defer sub.evMu.Unlock()
 	item.evQueueSize = size
 	item.evDiscardOldest = discardOldest
-	if n := len(item.events) - int(size); n > 0 {
-		item.removeLocked(0, n)
+	if size == 0 {
+		size = defaultEventQueueSize
+	}
+	excess := item.countLocked(false) - int(size)
+	if excess <= 0 {
+		return
+	}
+	// The place of the overflow event is that of the first event lost, or
+	// after the last one.
+	lost := item.events[len(item.events)-1].seq
+	marked := item.markerLocked()
+	for range excess {
+		var i int
+		if discardOldest {
+			if i = item.oldestLocked(true, false); i < 0 {
+				i = item.oldestLocked(false, false)
+			}
+			lost = min(lost, item.events[i].seq)
+		} else if i = item.newestUnauthLocked(); i < 0 {
+			i = item.newestLocked()
+		}
+		sub.discardLocked(item, i)
+	}
+	if !marked {
+		sub.overflowLocked(item, lost)
 	}
 }
 
@@ -224,6 +253,17 @@ func (item *MonitoredItem) oldestLocked(unauth, refresh bool) int {
 func (item *MonitoredItem) newestUnauthLocked() int {
 	for i := len(item.events) - 1; i >= 0; i-- {
 		if e := item.events[i]; !e.overflow && e.unauth() {
+			return i
+		}
+	}
+	return -1
+}
+
+// newestLocked returns the index of the newest real event in the queue of item
+// that is not one of a ConditionRefresh, -1 for none. Sub.evMu must be held.
+func (item *MonitoredItem) newestLocked() int {
+	for i := len(item.events) - 1; i >= 0; i-- {
+		if e := &item.events[i]; !e.overflow && !e.refresh {
 			return i
 		}
 	}

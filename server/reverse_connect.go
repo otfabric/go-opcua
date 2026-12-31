@@ -413,6 +413,11 @@ func (rc *ReverseConnect) attempt(ctx context.Context, dialer *uacp.ReverseDiale
 // repeated with an increasing delay; a connection that breaks is replaced at
 // once.
 //
+// The ReverseHello names the server by its ApplicationUri (Part 6 §7.1.2.6),
+// and a client closes the connection of a server it does not recognize by it: a
+// server without one ([ApplicationURI], or the certificate) is logged as a
+// warning here.
+//
 // A target added before [Server.Start] becomes active when the server
 // starts. Targets are removed with [ReverseConnect.Close] and when the
 // server closes.
@@ -437,6 +442,9 @@ func (s *Server) AddReverseConnect(clientURL string, opts ...ReverseConnectOptio
 	s.reverseConnects = append(s.reverseConnects, rc)
 	ctx := s.rcCtx
 	s.rcMu.Unlock()
+	if s.cfg.applicationURI == "" {
+		s.cfg.logger.Warn("reverse connect: the server has no ApplicationUri to name itself with in the ReverseHello, a client may refuse it", "client_url", clientURL)
+	}
 
 	if ctx != nil {
 		rc.start(ctx)
