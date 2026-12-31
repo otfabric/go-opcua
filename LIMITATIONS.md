@@ -487,7 +487,7 @@ behaviour you may notice, and the deviations of peers are in
 ## Verification
 
 - Tested against open62541, Eclipse Milo, async-opcua, UA-.NETStandard,
-  node-opcua and asyncua through
+  node-opcua, asyncua and awcullen/opcua through
   [opcua-interop](https://github.com/otfabric/opcua-interop), pinned by digest.
   Each ledger row is one capability in one direction; `unsupported` and
   `deferred` rows are not verified, and the totals per peer are in the

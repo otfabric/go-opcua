@@ -2009,7 +2009,7 @@ Annotations, is the error. A raw read (`HistoryReadRawModified`) of the Annotati
 Property returns the Annotations of a range; the processed Aggregate AnnotationCount
 counts them per interval.
 
-Peer-proven history is raw HistoryRead (`history.read.raw`) in both directions with all six
+Peer-proven history is raw HistoryRead (`history.read.raw`) in both directions with all seven
 peers, and its continuation points (`history.read.continuation`) in both directions with all
 of them but the asyncua server, which returns none (see [INTEROP.md](../INTEROP.md)).
 

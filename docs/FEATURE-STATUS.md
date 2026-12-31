@@ -53,4 +53,4 @@ These counts are a snapshot of `interop/COVERAGE.md`; when they differ, the ledg
 | Conformance (Go to Go) | `conformance/` |
 | Chaos and parallelism | `chaos/`, CI job `chaos` |
 | Fuzz | `make fuzz`, every target in CI |
-| Independent stacks | `interop/`: open62541, Milo, async-opcua, UA-.NETStandard, node-opcua, asyncua, all in every interop run, and o6-python, a Python layer over open62541 that is not independent of it ([INTEROP.md](../INTEROP.md)) |
+| Independent stacks | `interop/`: open62541, Milo, async-opcua, UA-.NETStandard, node-opcua, asyncua, awcullen/opcua, all in every interop run, and o6-python, a Python layer over open62541 that is not independent of it ([INTEROP.md](../INTEROP.md)) |

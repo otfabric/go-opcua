@@ -11,7 +11,8 @@ Versions: the peers are open62541 1.5.10, Eclipse Milo 1.1.8, async-opcua
 0.19.0, UA-.NETStandard 2.0.2, node-opcua 2.189.0, opcua-asyncio
 (`asyncua`) 2.1.0 and o6-python 3.1.1 (a Python layer over open62541 at
 master commit `c100bd57`, not an independent stack), as packaged by
-opcua-interop v0.24.0. The interop suite runs
+opcua-interop v0.24.0, and awcullen/opcua 1.5.0 (Go), as packaged by
+v0.28.0. The interop suite runs
 against them for every pull request that changes code: a test that pins a
 deviation fails when the peer no longer has it, one that skips does not. The
 entries were last read one by one against go-opcua v1.31.0 (2026-11-12);
@@ -144,6 +145,17 @@ o6 is a Python layer over open62541, so most of what you meet is open62541's.
 - **Discovery:** the server is no discovery server (RegisterServer answers `BadServiceUnsupported`); no mDNS.
 - **Strings:** a null String reaches o6's Python code as an empty `str`.
 - No DiagnosticInfos for ReturnDiagnostics; no ECC, opc.wss, opc.https or JSON transport in the opcua-interop adapter.
+
+### awcullen/opcua 1.5.0
+
+- **Subscriptions:** a percent deadband is accepted and not applied: every change is reported, and an item without EURange is not refused. The absolute deadband works with the trigger `StatusValue`; under `StatusValueTimestamp` a timestamp change inside the deadband is reported. Filter in the client.
+- **Events:** the server evaluates Equals and OfType in a WhereClause; any other operator (`GreaterThanOrEqual`, `And`, …) selects no event. Send OfType alone and filter the rest in the client. Event queues hold 1024 events whatever was requested; there is no EventQueueOverflowEventType.
+- **Not served:** TransferSubscriptions, node management, HistoryUpdate, Query, RegisterServer and FindServersOnNetwork are answered with `BadServiceUnsupported`; there are no conditions and no push management.
+- A Write with a SourceTimestamp is accepted (`Good`), and the value stored with the server's own timestamp.
+- **Diagnostics:** a Read of the ServerDiagnosticsSummary structure returns no value: read its counters one by one. No DiagnosticInfos for ReturnDiagnostics.
+- **Sessions:** the timeout is revised to at least two minutes.
+- **Reverse connect:** the client does not hand out the endpoints it reads over a reverse connection, so the application cannot check the server certificate against them.
+- No ECC, opc.wss, opc.https, mDNS, PubSub, JSON or XML codec.
 
 ## go-opcua defects found by interop
 
