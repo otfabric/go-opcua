@@ -48,6 +48,7 @@ const asyncOpcuaEnv = "ASYNC_OPCUA_IMAGE"
 // as an interpretation difference, not asserted either way.
 var peerDeadbandSVTDeviation = map[string]string{
 	"go-client-to-async-opcua-server": "async-opcua 0.19 reports every SourceTimestamp change under StatusValueTimestamp, the deadband only filters StatusValue",
+	dirGoClientToAwcullenServer:       "awcullen/opcua 1.5.0 reports every SourceTimestamp change under StatusValueTimestamp, the deadband only filters StatusValue",
 }
 
 // ---------------------------------------------------------------------------

@@ -236,6 +236,7 @@ var (
 	nodeOpcuaEventClient  = peerEventClient{"node-opcua", nodeOpcuaEnv, defaultNodeOpcuaImage, runNodeOpcuaClientResult}
 	asyncuaEventClient    = peerEventClient{"asyncua", asyncuaEnv, defaultAsyncuaImage, runAsyncuaClientResult}
 	asyncOpcuaEventClient = peerEventClient{"async-opcua", asyncOpcuaEnv, defaultAsyncOpcuaImage, runAsyncOpcuaClientResult}
+	awcullenEventClient   = peerEventClient{"awcullen", awcullenEnv, defaultAwcullenImage, runAwcullenClientResult}
 )
 
 // readEvents runs client history-read-events against the fixture of g and
