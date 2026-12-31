@@ -330,3 +330,30 @@ func TestSamplerState(t *testing.T) {
 	f.svc.Mu.Unlock()
 	require.Equal(t, testhook.ServerSampler{Due: 1, Timers: 1}, f.svc.samplerState())
 }
+
+// TestSampler_SkipsWhatIsGone: an item that is deleted or disabled while it
+// waits in the queue is taken out of it without a sample.
+func TestSampler_SkipsWhatIsGone(t *testing.T) {
+	f := newSamplerFixture(t)
+	node := f.node("rw_int32")
+	past := time.Now().Add(-time.Second)
+	deleted, disabled, active := f.add(1, node, nil), f.add(2, node, nil), f.add(3, node, nil)
+	f.svc.Mu.Lock()
+	for _, item := range []*MonitoredItem{deleted, disabled, active} {
+		f.svc.due.add(item, past)
+	}
+	delete(f.svc.Items, deleted.ID)
+	disabled.Mode = ua.MonitoringModeDisabled
+	f.svc.Mu.Unlock()
+
+	batch, _ := f.svc.beginDueSamples(nil, true)
+	require.Len(t, batch, 1)
+	require.Same(t, active, batch[0].item)
+	require.Zero(t, deleted.reading)
+	require.Zero(t, disabled.reading)
+	f.svc.Mu.Lock()
+	require.Zero(t, f.svc.due.len())
+	f.svc.Mu.Unlock()
+	f.svc.takeBatch(batch, "sampling")
+	f.svc.endSampling(batch)
+}

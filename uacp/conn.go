@@ -978,9 +978,7 @@ func (c *Conn) Receive() ([]byte, error) {
 	}
 
 	var h Header
-	if _, err := h.Decode(hdr); err != nil {
-		return nil, fmt.Errorf("uacp: header decode failed: %w", err)
-	}
+	_, _ = h.Decode(hdr) // hdr has the hdrlen bytes of a whole header
 
 	if h.MessageSize > c.ack.ReceiveBufSize {
 		return nil, fmt.Errorf("%w: %d > %d bytes MsgType=%s ChunkType=%c", errors.ErrMessageTooLarge, h.MessageSize, c.ack.ReceiveBufSize, h.MessageType, h.ChunkType)
