@@ -33,6 +33,8 @@ A PublishResponse with 1 and with 1,000 changes of a Double, v1.96.4 against v1.
 
 - 32-bit platforms: the byte counters of a SecureChannel are aligned for atomic access; the first response of a server panicked there ("unaligned 64-bit atomic operation"). Found on an arm/v7 controller and fixed by [MatthewReed303](https://github.com/MatthewReed303) in [PR 250](https://github.com/otfabric/go-opcua/pull/250): thank you!
 - Encoding a Variant that has a type but no value returns Bad_EncodingError instead of panicking.
+- server: an event that follows a ConditionRefresh no longer discards refreshed conditions from the queue of an event item whose QueueSize is smaller than what the refresh reported.
+- monitor: the counters of delivered and dropped messages are aligned for atomic access on 32-bit platforms whatever the order of the fields.
 
 ### Added
 

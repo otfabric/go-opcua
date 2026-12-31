@@ -18,6 +18,7 @@ type queuedEvent struct {
 	seq      uint64
 	ef       *ua.EventFieldList
 	overflow bool // an EventQueueOverflowEventType event
+	refresh  bool // an event of a ConditionRefresh
 	// event is what tells who may receive the event (accessFields), nil for
 	// one that everyone may: the session may not be allowed to any more when
 	// it is taken for a Publish response (takeEvents). item is its item.
@@ -99,13 +100,17 @@ func (item *MonitoredItem) setEventQueue(size uint32, discardOldest bool) {
 // EventQueueOverflowEventType event marks the place where events were lost:
 // with DiscardOldest the oldest event is discarded and the overflow event
 // heads the queue; otherwise the new event is discarded and the overflow
-// event ends the queue. A queue holds at most one overflow event, so it
-// never has more than QueueSize+1 entries. extra raises the bound to
-// maxEventQueueSize (the events of a ConditionRefresh), or as many as have
-// maxQueuedEventFields. event tells who may
-// receive it, see queuedEvent. An item in the mode DISABLED queues nothing.
-func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, extra bool, event *BaseEvent) {
-	e := queuedEvent{ef: ef, event: event, item: item, weight: eventWeight(ef)}
+// event ends the queue. A queue holds at most one overflow event.
+//
+// refresh is for the events of a ConditionRefresh, which reports every
+// retained condition whatever the QueueSize: they are bounded by
+// maxEventQueueSize, or as many as have maxQueuedEventFields, and do not count
+// for the QueueSize, so that an event that follows them does not discard them.
+// A queue then never has more than that bound + QueueSize + 1 entries. event
+// tells who may receive it, see queuedEvent. An item in the mode DISABLED
+// queues nothing.
+func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, refresh bool, event *BaseEvent) {
+	e := queuedEvent{ef: ef, event: event, item: item, refresh: refresh, weight: eventWeight(ef)}
 	sess, _ := s.sessionChannel()
 	s.evMu.Lock()
 	defer s.evMu.Unlock()
@@ -119,14 +124,11 @@ func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, ex
 	if size <= 0 {
 		size = int(defaultEventQueueSize)
 	}
-	if extra {
+	if refresh {
 		size = max(size, int(min(maxEventQueueSize, eventQueueLimit(len(ef.EventFields)))))
 	}
 	marked := item.markerLocked()
-	live := len(item.events)
-	if marked {
-		live--
-	}
+	live := item.countLocked(refresh)
 	add := func() {
 		item.events = append(item.events, e)
 		s.chargeLocked(e.weight)
@@ -143,17 +145,20 @@ func (s *Subscription) queueEvent(item *MonitoredItem, ef *ua.EventFieldList, ex
 		// place at the head of the queue. The audit events of requests
 		// before authentication go first, and only they make room for one
 		// of them.
-		for live > 0 && (live >= size || !s.hasRoomLocked(e.weight)) {
-			i := item.oldestLocked(true)
+		for live >= size || !s.hasRoomLocked(e.weight) {
+			i := item.oldestLocked(true, true)
 			if i < 0 && !unauth {
-				i = item.oldestLocked(false)
+				// A refresh event makes room in the budgets only.
+				i = item.oldestLocked(false, refresh || live < size)
 			}
 			if i < 0 {
 				break
 			}
 			lost = min(lost, item.events[i].seq)
+			if refresh || !item.events[i].refresh {
+				live--
+			}
 			s.discardLocked(item, i)
-			live--
 		}
 		if live < size && s.hasRoomLocked(e.weight) {
 			add()
@@ -191,11 +196,26 @@ func (e queuedEvent) unauth() bool { return e.event != nil && e.event.class == c
 // isAudit reports whether e is an audit event.
 func (e queuedEvent) isAudit() bool { return e.event.isAudit() }
 
+// countLocked returns the number of real events in the queue of item, without
+// those of a ConditionRefresh unless refresh. Sub.evMu must be held.
+func (item *MonitoredItem) countLocked(refresh bool) int {
+	n := 0
+	for i := range item.events {
+		if e := &item.events[i]; !e.overflow && (refresh || !e.refresh) {
+			n++
+		}
+	}
+	return n
+}
+
 // oldestLocked returns the index of the oldest real event in the queue of
-// item, of an audit event of a request before authentication if unauth, -1
-// for none. Sub.evMu must be held.
-func (item *MonitoredItem) oldestLocked(unauth bool) int {
-	return slices.IndexFunc(item.events, func(e queuedEvent) bool { return !e.overflow && (!unauth || e.unauth()) })
+// item, of an audit event of a request before authentication if unauth, and
+// one of a ConditionRefresh only if refresh, -1 for none. Sub.evMu must be
+// held.
+func (item *MonitoredItem) oldestLocked(unauth, refresh bool) int {
+	return slices.IndexFunc(item.events, func(e queuedEvent) bool {
+		return !e.overflow && (!unauth || e.unauth()) && (refresh || !e.refresh)
+	})
 }
 
 // newestUnauthLocked returns the index of the newest audit event of a request
