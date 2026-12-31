@@ -37,17 +37,17 @@
       "capability": "session.verify-server-endpoints",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "test-missing",
-      "nextAction": "go-opcua's client compares the GetEndpoints list with the serverEndpoints of CreateSession (DiscoveredEndpoints, Part 4 §5.7.2.2); no test against the node-opcua 2.198.5 server records it (TestDotnetServer_VerifyServerEndpoints is the pattern)"
+      "nextAction": "go-opcua's client compares the GetEndpoints list with the serverEndpoints of CreateSession (DiscoveredEndpoints, Part 4 §5.7.2.2); no test against the node-opcua 2.198.5 server records it (TestDotnetServer_VerifyServerEndpoints is the pattern)",
+      "fixture": "baseline"
     },
     {
       "capability": "session.verify-server-endpoints",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "the opcua-interop node-opcua adapter (v0.29.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the node-opcua 2.198.5 client is not exercised"
+      "nextAction": "the opcua-interop node-opcua adapter (v0.29.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the node-opcua 2.198.5 client is not exercised",
+      "fixture": "baseline"
     },
     {
       "capability": "discovery.endpoints",
@@ -84,9 +84,9 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
       "test": "TestNodeOpcuaServer_DiscoveryServerUnsupported",
+      "reason": "adapter-fixture-missing",
       "nextAction": "node-opcua 2.198.5's OPCUAServer is no discovery server: it answers RegisterServer, RegisterServer2 and FindServersOnNetwork with BadServiceUnsupported (pinned by TestNodeOpcuaServer_DiscoveryServerUnsupported). node-opcua's LDS is the separate OPCUADiscoveryServer without the fixture address space, so the adapter refuses --lds / --mdns-name / --mdns-capability with exit 2",
-      "fixture": "baseline",
-      "reason": "adapter-fixture-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "discovery.find-servers-on-network",
@@ -100,9 +100,9 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
       "test": "TestNodeOpcuaServer_DiscoveryServerUnsupported",
+      "reason": "adapter-fixture-missing",
       "nextAction": "node-opcua 2.198.5's OPCUAServer is no discovery server: it answers RegisterServer, RegisterServer2 and FindServersOnNetwork with BadServiceUnsupported (pinned by TestNodeOpcuaServer_DiscoveryServerUnsupported). node-opcua's LDS is the separate OPCUADiscoveryServer without the fixture address space, so the adapter refuses --lds / --mdns-name / --mdns-capability with exit 2",
-      "fixture": "baseline",
-      "reason": "adapter-fixture-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "discovery.lds-registration",
@@ -180,9 +180,9 @@
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
       "test": "TestGoServer_BrowseNextRelease",
-      "fixture": "baseline",
       "reason": "self-test-only",
-      "nextAction": "extend the adapter with a pass-through to the stack: the test runs go-opcua against itself"
+      "nextAction": "extend the adapter with a pass-through to the stack: the test runs go-opcua against itself",
+      "fixture": "baseline"
     },
     {
       "capability": "browse.result-mask",
@@ -194,12 +194,10 @@
     {
       "capability": "browse.result-mask",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_BrowseResultMask",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
-      "case": "coverage/browse.result-mask/node-opcua-client-to-go-server"
+      "case": "coverage/browse.result-mask/node-opcua-client-to-go-server",
+      "fixture": "baseline"
     },
     {
       "capability": "browse.filtering",
@@ -274,22 +272,18 @@
     {
       "capability": "read.timestamps",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_TimestampsToReturn",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
-      "case": "coverage/read.timestamps/go-client-to-node-opcua-server"
+      "case": "coverage/read.timestamps/go-client-to-node-opcua-server",
+      "fixture": "baseline"
     },
     {
       "capability": "read.timestamps",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_TimestampsToReturn",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
-      "case": "coverage/read.timestamps/node-opcua-client-to-go-server"
+      "case": "coverage/read.timestamps/node-opcua-client-to-go-server",
+      "fixture": "baseline"
     },
     {
       "capability": "read.index-range",
@@ -364,21 +358,19 @@
     {
       "capability": "write.encoding-mask",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_WriteEncodingMask",
-      "nextAction": "node-opcua soft-accepts EncodingMask timestamp Writes (StatusGood); claim requires BadWriteNotSupported",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "case": "coverage/write.encoding-mask/go-client-to-node-opcua-server"
+      "case": "coverage/write.encoding-mask/go-client-to-node-opcua-server",
+      "fixture": "baseline"
     },
     {
       "capability": "write.encoding-mask",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
       "test": "TestGoServer_WriteEncodingMask",
-      "fixture": "baseline",
       "reason": "self-test-only",
-      "nextAction": "extend the adapter with a pass-through to the stack: the test runs go-opcua against itself"
+      "nextAction": "extend the adapter with a pass-through to the stack: the test runs go-opcua against itself",
+      "fixture": "baseline"
     },
     {
       "capability": "datavalue.timestamps",
@@ -390,12 +382,10 @@
     {
       "capability": "datavalue.timestamps",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_DataValue_GoodWithTimestamps",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
-      "case": "coverage/datavalue.timestamps/node-opcua-client-to-go-server"
+      "case": "coverage/datavalue.timestamps/node-opcua-client-to-go-server",
+      "fixture": "baseline"
     },
     {
       "capability": "datavalue.uncertain",
@@ -421,12 +411,10 @@
     {
       "capability": "access.read-only",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_Access_ReadOnly_WriteRejected",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
-      "case": "coverage/access.read-only/node-opcua-client-to-go-server"
+      "case": "coverage/access.read-only/node-opcua-client-to-go-server",
+      "fixture": "baseline"
     },
     {
       "capability": "access.write-only",
@@ -544,11 +532,9 @@
     {
       "capability": "subscription.client.republish",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_ClientRepublish",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
+      "fixture": "baseline"
     },
     {
       "capability": "subscription.client.republish",
@@ -565,20 +551,16 @@
     {
       "capability": "subscription.server.republish",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_Republish",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
+      "fixture": "baseline"
     },
     {
       "capability": "subscription.client.transfer",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_ClientTransferSubscriptions",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
+      "fixture": "baseline"
     },
     {
       "capability": "subscription.client.transfer",
@@ -623,21 +605,17 @@
     {
       "capability": "subscription.server.transfer",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_TransferSubscriptions",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
+      "fixture": "baseline"
     },
     {
       "capability": "subscription.recovery.reconnect",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestNodeOpcuaServer_SubscriptionRecoveryReconnect",
       "case": "coverage/subscription.recovery.reconnect/go-client-to-node-opcua-server",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
+      "fixture": "baseline"
     },
     {
       "capability": "subscription.recovery.reconnect",
@@ -778,10 +756,10 @@
       "capability": "event.filter.where-clause",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
+      "note": "subscribe-events has no option for a WhereClause",
       "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
-      "note": "subscribe-events has no option for a WhereClause"
+      "fixture": "baseline"
     },
     {
       "capability": "event.filter.severity-threshold",
@@ -837,9 +815,9 @@
       "capability": "event.emission.custom",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "test-missing",
-      "nextAction": "write the test"
+      "nextAction": "write the test",
+      "fixture": "baseline"
     },
     {
       "capability": "event.queue-overflow",
@@ -847,21 +825,21 @@
       "status": "unsupported",
       "test": "TestNodeOpcuaServer_EventQueueOverflow",
       "case": "coverage/event.queue-overflow/go-client-to-node-opcua-server",
-      "nextAction": "node-opcua 2.198.5 raises every event queue to at least 100 (node-opcua-server monitored_item _adjust_event_queue_size, minimumEventQueueSize), so the overflow of a queue of 2 cannot be provoked with the event rate of the fixture; the test skips with that reason. The server has the EventQueueOverflowEventType event (_makeOverflowEvent): a fixture that raises more than 100 events in a publishing interval would let the row be verified",
-      "fixture": "baseline",
-      "reason": "peer-deviation",
       "skips": [
         "coverage/event.queue-overflow/go-client-to-node-opcua-server"
-      ]
+      ],
+      "reason": "peer-deviation",
+      "nextAction": "node-opcua 2.198.5 raises every event queue to at least 100 (node-opcua-server monitored_item _adjust_event_queue_size, minimumEventQueueSize), so the overflow of a queue of 2 cannot be provoked with the event rate of the fixture; the test skips with that reason. The server has the EventQueueOverflowEventType event (_makeOverflowEvent): a fixture that raises more than 100 events in a publishing interval would let the row be verified",
+      "fixture": "baseline"
     },
     {
       "capability": "event.queue-overflow",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
+      "note": "subscribe-events has no option for the queue size",
       "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
-      "note": "subscribe-events has no option for the queue size"
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.raw",
@@ -874,12 +852,10 @@
     {
       "capability": "history.read.raw",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
+      "status": "verified",
       "test": "TestGoServer_NodeOpcuaClient_HistoryReadRaw",
       "case": "coverage/history.read.raw/node-opcua-client-to-go-server",
-      "fixture": "baseline",
-      "reason": "test-not-run",
-      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.continuation",
@@ -901,57 +877,57 @@
       "capability": "history.read.modified",
       "direction": "go-client-to-node-opcua-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.modified",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.at-time",
       "direction": "go-client-to-node-opcua-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.at-time",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.processed",
       "direction": "go-client-to-node-opcua-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.processed",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.events",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "fixture": "baseline",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 historizes variables only: its address space reads raw and modified data (\"only ReadRawModifiedDetails supported at this time\") and the server answers a HistoryRead with ReadEventDetails with the service fault BadHistoryOperationInvalid (node-opcua-server opcua_server); the opcua-interop node-opcua server has no s=History.Events and declares no history-events (CONTAINER_CONTRACT §17.3)",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.events",
@@ -965,9 +941,9 @@
       "capability": "history.read.events.continuation",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "fixture": "baseline",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 historizes variables only: its address space reads raw and modified data (\"only ReadRawModifiedDetails supported at this time\") and the server answers a HistoryRead with ReadEventDetails with the service fault BadHistoryOperationInvalid (node-opcua-server opcua_server); the opcua-interop node-opcua server has no s=History.Events and declares no history-events (CONTAINER_CONTRACT §17.3)",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.events.continuation",
@@ -981,9 +957,9 @@
       "capability": "history.read.events.filter",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "fixture": "baseline",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 historizes variables only: its address space reads raw and modified data (\"only ReadRawModifiedDetails supported at this time\") and the server answers a HistoryRead with ReadEventDetails with the service fault BadHistoryOperationInvalid (node-opcua-server opcua_server); the opcua-interop node-opcua server has no s=History.Events and declares no history-events (CONTAINER_CONTRACT §17.3)",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "history.read.events.filter",
@@ -997,25 +973,25 @@
       "capability": "history.update.data",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers HistoryUpdate with BadServiceUnsupported (opcua_server.js _on_HistoryUpdate)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "history.update.data",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "fixture": "baseline"
     },
     {
       "capability": "history.update.events",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "fixture": "baseline",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers HistoryUpdate with BadServiceUnsupported (opcua_server.js _on_HistoryUpdate); the opcua-interop node-opcua server has no s=History.Events (CONTAINER_CONTRACT §17.3)",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "history.update.events",
@@ -1029,25 +1005,25 @@
       "capability": "history.delete",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers HistoryUpdate with BadServiceUnsupported (opcua_server.js _on_HistoryUpdate)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "history.delete",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "fixture": "baseline"
     },
     {
       "capability": "history.delete.events",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
-      "fixture": "baseline",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers HistoryUpdate with BadServiceUnsupported (opcua_server.js _on_HistoryUpdate); the opcua-interop node-opcua server has no s=History.Events (CONTAINER_CONTRACT §17.3)",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "history.delete.events",
@@ -1174,85 +1150,77 @@
       "capability": "security.x509-user-token.valid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "the opcua-interop node-opcua adapter (v0.29.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.198.5 are not exercised"
+      "nextAction": "the opcua-interop node-opcua adapter (v0.29.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.198.5 are not exercised",
+      "fixture": "baseline"
     },
     {
       "capability": "security.x509-user-token.valid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "the opcua-interop node-opcua adapter (v0.29.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.198.5 are not exercised"
+      "nextAction": "the opcua-interop node-opcua adapter (v0.29.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.198.5 are not exercised",
+      "fixture": "baseline"
     },
     {
       "capability": "security.x509-user-token.untrusted",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "the opcua-interop node-opcua adapter (v0.29.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.198.5 are not exercised"
+      "nextAction": "the opcua-interop node-opcua adapter (v0.29.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.198.5 are not exercised",
+      "fixture": "baseline"
     },
     {
       "capability": "security.x509-user-token.untrusted",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "the opcua-interop node-opcua adapter (v0.29.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.198.5 are not exercised"
+      "nextAction": "the opcua-interop node-opcua adapter (v0.29.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of node-opcua 2.198.5 are not exercised",
+      "fixture": "baseline"
     },
     {
       "capability": "security.issued-token",
       "direction": "go-client-to-node-opcua-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "peer-not-examined",
-      "nextAction": "examine the pinned release of the peer stack first"
+      "nextAction": "examine the pinned release of the peer stack first",
+      "fixture": "baseline"
     },
     {
       "capability": "security.issued-token",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "peer-not-examined",
-      "nextAction": "examine the pinned release of the peer stack first"
+      "nextAction": "examine the pinned release of the peer stack first",
+      "fixture": "baseline"
     },
     {
       "capability": "security.cert.chains",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
-      "fixture": "baseline",
-      "reason": "test-not-run",
+      "status": "verified",
       "test": "TestCertificateChain_Peers",
-      "nextAction": "promote the row when the test passes in a run"
+      "fixture": "baseline"
     },
     {
       "capability": "security.cert.chains",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
-      "fixture": "baseline",
-      "reason": "test-not-run",
+      "status": "verified",
       "test": "TestCertificateChain_Peers",
-      "nextAction": "promote the row when the test passes in a run"
+      "fixture": "baseline"
     },
     {
       "capability": "security.cert.crl",
       "direction": "go-client-to-node-opcua-server",
-      "status": "unverified",
-      "fixture": "baseline",
-      "reason": "test-not-run",
+      "status": "verified",
       "test": "TestCertificateRevocation_Peers",
-      "nextAction": "promote the row when the test passes in a run"
+      "fixture": "baseline"
     },
     {
       "capability": "security.cert.crl",
       "direction": "node-opcua-client-to-go-server",
-      "status": "unverified",
-      "fixture": "baseline",
-      "reason": "test-not-run",
+      "status": "verified",
       "test": "TestCertificateRevocation_Peers",
-      "nextAction": "promote the row when the test passes in a run"
+      "fixture": "baseline"
     },
     {
       "capability": "security.channel.renewal",
@@ -1274,9 +1242,9 @@
       "capability": "query.first",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers QueryFirst / QueryNext with BadServiceUnsupported (opcua_server.js _on_QueryFirst / _on_QueryNext)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "query.first",
@@ -1290,9 +1258,9 @@
       "capability": "query.next",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers QueryFirst / QueryNext with BadServiceUnsupported (opcua_server.js _on_QueryFirst / _on_QueryNext)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "query.next",
@@ -1307,9 +1275,9 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestNodeOpcuaServer_NodeManagementUnsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers AddNodes / DeleteNodes with BadServiceUnsupported (pinned by TestNodeOpcuaServer_NodeManagementUnsupported); the adapter does not declare the node-management server feature, so the generic test skips",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "nodemgmt.add-nodes",
@@ -1324,9 +1292,9 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestNodeOpcuaServer_NodeManagementUnsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers AddNodes / DeleteNodes with BadServiceUnsupported (pinned by TestNodeOpcuaServer_NodeManagementUnsupported); the adapter does not declare the node-management server feature, so the generic test skips",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "nodemgmt.delete-nodes",
@@ -1341,9 +1309,9 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestNodeOpcuaServer_ReferencesUnsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers AddReferences / DeleteReferences with BadServiceUnsupported, as AddNodes / DeleteNodes (pinned by TestNodeOpcuaServer_ReferencesUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "nodemgmt.add-references",
@@ -1356,9 +1324,9 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestNodeOpcuaServer_ReferencesUnsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers AddReferences / DeleteReferences with BadServiceUnsupported, as AddNodes / DeleteNodes (pinned by TestNodeOpcuaServer_ReferencesUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "nodemgmt.delete-references",
@@ -1420,12 +1388,12 @@
       "status": "unsupported",
       "test": "TestNodeOpcuaServer_Diagnostics",
       "case": "coverage/diagnostics.return-diagnostics/go-client-to-node-opcua-server",
-      "nextAction": "node-opcua 2.198.5 returns no DiagnosticInfos for a failed Read operation with ReturnDiagnostics set; the test skips",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented",
       "skips": [
         "coverage/diagnostics.return-diagnostics/go-client-to-node-opcua-server"
-      ]
+      ],
+      "reason": "peer-not-implemented",
+      "nextAction": "node-opcua 2.198.5 returns no DiagnosticInfos for a failed Read operation with ReturnDiagnostics set; the test skips",
+      "fixture": "baseline"
     },
     {
       "capability": "diagnostics.return-diagnostics",
@@ -1437,28 +1405,28 @@
       "capability": "custom.types.registered",
       "direction": "go-client-to-node-opcua-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
+      "note": "needs a structured DataType of its own in the fixture of the adapter",
       "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
-      "note": "needs a structured DataType of its own in the fixture of the adapter"
+      "fixture": "baseline"
     },
     {
       "capability": "custom.types.registered",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
+      "note": "needs a structured DataType of its own in the fixture of the adapter",
       "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
-      "note": "needs a structured DataType of its own in the fixture of the adapter"
+      "fixture": "baseline"
     },
     {
       "capability": "custom.types.dynamic",
       "direction": "go-client-to-node-opcua-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
+      "note": "needs a structured DataType of its own in the fixture of the adapter",
       "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
-      "note": "needs a structured DataType of its own in the fixture of the adapter"
+      "fixture": "baseline"
     },
     {
       "capability": "custom.types.dynamic",
@@ -1502,9 +1470,9 @@
       "capability": "alarms.alarm-state-methods",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 binds no Suppress / Suppress2 / Unsuppress / Silence / RemoveFromService / PlaceInService / Reset / Reset2 handler (node-opcua-address-space alarms_and_conditions) and only the v1.04 TimedShelve / OneShotShelve / Unshelve of the ShelvingState, no TimedShelve2; the 1.05 method nodes of its nodeset answer Bad_InternalError (UAMethod 'has not been bound'); revisit when a pinned node-opcua release serves them",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "alarms.alarm-state-methods",
@@ -1518,9 +1486,9 @@
       "capability": "alarms.dialog",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no DialogConditionType implementation (no Respond / Respond2 handler in node-opcua-address-space); revisit when a pinned node-opcua release serves it",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "alarms.dialog",
@@ -1550,9 +1518,9 @@
       "capability": "alarms.alarm-groups",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no AlarmGroupType support and no GetGroupMemberships handler (node-opcua-address-space); revisit when a pinned node-opcua release serves them",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "alarms.alarm-groups",
@@ -1582,9 +1550,9 @@
       "capability": "alarms.alarm-timing",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 implements no OnDelay / OffDelay / ReAlarmTime / ReAlarmRepeatCount behaviour (no reference in node-opcua-address-space; the Properties exist only in its 1.05 nodeset)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "alarms.alarm-timing",
@@ -1614,9 +1582,9 @@
       "capability": "alarms.first-in-group",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 does not maintain FirstInGroupFlag / FirstInGroup (no reference in node-opcua-address-space; nodeset declarations only)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "alarms.first-in-group",
@@ -1630,9 +1598,9 @@
       "capability": "alarms.alarm-metrics",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no AlarmMetricsType implementation (no AlarmCount maintenance, no Reset handler in node-opcua-address-space)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "alarms.alarm-metrics",
@@ -1646,17 +1614,17 @@
       "capability": "nodeset2.import",
       "direction": "go-client-to-node-opcua-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "library-scope",
-      "nextAction": "none: a peer sees the same messages as for any other DataType or node"
+      "nextAction": "none: a peer sees the same messages as for any other DataType or node",
+      "fixture": "baseline"
     },
     {
       "capability": "nodeset2.import",
       "direction": "node-opcua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline",
       "reason": "library-scope",
-      "nextAction": "none: a peer sees the same messages as for any other DataType or node"
+      "nextAction": "none: a peer sees the same messages as for any other DataType or node",
+      "fixture": "baseline"
     },
     {
       "capability": "monitoreditem.deadband",
@@ -1723,769 +1691,769 @@
       "capability": "security.ecc-nistp256.sign",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.sign",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.sign-encrypt",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.sign-encrypt",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.subscription",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.subscription",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.valid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.valid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.invalid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.invalid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.renewal",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.renewal",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign-encrypt",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign-encrypt",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.subscription",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.subscription",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.valid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.valid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.invalid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.invalid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.renewal",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.renewal",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.write",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.write",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.subscription",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.subscription",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.valid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.valid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.invalid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.invalid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.renewal",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.renewal",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.write",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.write",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.subscription",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.subscription",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.valid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.valid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.invalid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.invalid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.renewal",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.renewal",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.sign-encrypt",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.sign-encrypt",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.write",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.write",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.subscription",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.subscription",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.valid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.valid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.invalid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.invalid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.renewal",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.renewal",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.write",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.write",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.subscription",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.subscription",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.valid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.valid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.invalid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.invalid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.renewal",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.renewal",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.write",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.write",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.subscription",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.subscription",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.valid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.valid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.invalid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.invalid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.renewal",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.renewal",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.sign-encrypt",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.sign-encrypt",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.write",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.write",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.subscription",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.subscription",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.valid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.valid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.invalid",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.invalid",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.renewal",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.renewal",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "peer-experimental",
       "nextAction": "node-opcua 2.198.5 has its ECC SecurityPolicies as experimental only (node-opcua-secure-channel security_policy, eccSecurityPolicies) and the adapter offers the RSA policies: print-capabilities declares no ECC profile, the server skips the fixture's ECC profiles and the adapter client refuses an ECC_* policy as an input error (pinned by TestNodeOpcuaServer_EccUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-experimental"
+      "fixture": "baseline"
     },
     {
       "capability": "transport.reverse-connect",
@@ -2551,161 +2519,161 @@
       "capability": "transport.wss",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 serves and dials opc.tcp only: its server has no WebSocket or HTTPS transport, and opc.wss is only in the client package for browsers (node-opcua-client-browser); opcua-interop node-opcua v0.29.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "transport.wss",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 serves and dials opc.tcp only: its server has no WebSocket or HTTPS transport, and opc.wss is only in the client package for browsers (node-opcua-client-browser); opcua-interop node-opcua v0.29.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "transport.https",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 serves and dials opc.tcp only: its server has no WebSocket or HTTPS transport, and opc.wss is only in the client package for browsers (node-opcua-client-browser); opcua-interop node-opcua v0.29.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "transport.https",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 serves and dials opc.tcp only: its server has no WebSocket or HTTPS transport, and opc.wss is only in the client package for browsers (node-opcua-client-browser); opcua-interop node-opcua v0.29.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.29.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.29.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.29.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 serves and dials opc.tcp only (the https-uajson and wss-uajson profile URIs are commented out in server_engine.ts); opcua-interop node-opcua v0.29.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.json.variant",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "adapter-command-missing",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "adapter-command-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.json.variant",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "adapter-command-missing",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "adapter-command-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.json.datavalue",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "adapter-command-missing",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "adapter-command-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.json.datavalue",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "adapter-command-missing",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "adapter-command-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.json-verbose.variant",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "adapter-command-missing",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "adapter-command-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.json-verbose.variant",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "adapter-command-missing",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "adapter-command-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.json-verbose.datavalue",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "adapter-command-missing",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "adapter-command-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.json-verbose.datavalue",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "adapter-command-missing",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "adapter-command-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.xml.variant",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.xml.variant",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.xml.datavalue",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "encoding.xml.datavalue",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "The node-opcua adapter has no codec operation: node-opcua 2.198.5 has no Part 6 XML encoding of a Variant / DataValue, and its 1.05 JSON encoder (node-opcua-json) is not wired into the adapter; codec is not in clientOperations and is refused with exit 2 (pinned by TestNodeOpcuaAdapter_CodecUnsupported)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "discovery.register-server",
@@ -2726,9 +2694,9 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
       "test": "TestNodeOpcuaServer_DiscoveryServerUnsupported",
+      "reason": "adapter-fixture-missing",
       "nextAction": "node-opcua 2.198.5's OPCUAServer is no discovery server: it answers RegisterServer, RegisterServer2 and FindServersOnNetwork with BadServiceUnsupported (pinned by TestNodeOpcuaServer_DiscoveryServerUnsupported). node-opcua's LDS is the separate OPCUADiscoveryServer without the fixture address space, so the adapter refuses --lds / --mdns-name / --mdns-capability with exit 2",
-      "fixture": "baseline",
-      "reason": "adapter-fixture-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "discovery.register-server2.mdns",
@@ -2741,629 +2709,629 @@
       "capability": "discovery.multicast",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "adapter-fixture-missing",
       "nextAction": "The node-opcua adapter has no mDNS: node-opcua multicast lives in its separate OPCUADiscoveryServer, which the adapter does not run; --mdns-name is refused with exit 2",
-      "fixture": "baseline",
-      "reason": "adapter-fixture-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "discovery.multicast",
       "direction": "node-opcua-client-to-go-server",
       "status": "unverified",
+      "reason": "adapter-fixture-missing",
       "nextAction": "The node-opcua adapter has no mDNS: node-opcua multicast lives in its separate OPCUADiscoveryServer, which the adapter does not run; --mdns-name is refused with exit 2",
-      "fixture": "baseline",
-      "reason": "adapter-fixture-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.codec",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.codec",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.delta-frame",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.delta-frame",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.keep-alive-message",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.keep-alive-message",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.security-header",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.security-header",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.json.codec",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.json.codec",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.variant",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.variant",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.datavalue",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.datavalue",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.rawdata",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.rawdata",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.udp",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.udp",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.udp-multicast",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.udp-multicast",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.chunk",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.chunk",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.discovery",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.discovery",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.eth",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.eth",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.mqtt",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.mqtt",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.json.mqtt",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.json.mqtt",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.mqtt5",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.mqtt5",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.mqtt5.gzip",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.mqtt5.gzip",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.actions",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.actions",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.amqp",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.amqp",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.sign",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.sign",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.aes128-ctr",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.aes128-ctr",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.aes256-ctr",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.aes256-ctr",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.reject",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.reject",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.get-security-keys",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.get-security-keys",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.pull",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.pull",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.push",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.push",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.security-groups",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.security-groups",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime.target-variables",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime.target-variables",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime.sks-pull",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime.sks-pull",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.keepalive",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.keepalive",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.receive-timeout",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.receive-timeout",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.infomodel.methods",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.infomodel.methods",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.infomodel.browse",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.infomodel.browse",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "certmgmt.push.trust-list",
@@ -3440,12 +3408,12 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "nextAction": "node-opcua 2.198.5 has no CreateSelfSignedCertificate method on ServerConfiguration (Bad_MethodInvalid; the test skips)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented",
       "skips": [
         "node-opcua/coverage/certmgmt.push.create-self-signed/go-client-to-node-opcua-server"
-      ]
+      ],
+      "reason": "peer-not-implemented",
+      "nextAction": "node-opcua 2.198.5 has no CreateSelfSignedCertificate method on ServerConfiguration (Bad_MethodInvalid; the test skips)",
+      "fixture": "baseline"
     },
     {
       "capability": "certmgmt.push.create-self-signed",
@@ -3460,12 +3428,12 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "nextAction": "node-opcua 2.198.5 has no DeleteCertificate method on ServerConfiguration (Bad_MethodInvalid; the test skips)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented",
       "skips": [
         "node-opcua/coverage/certmgmt.push.delete-certificate/go-client-to-node-opcua-server"
-      ]
+      ],
+      "reason": "peer-not-implemented",
+      "nextAction": "node-opcua 2.198.5 has no DeleteCertificate method on ServerConfiguration (Bad_MethodInvalid; the test skips)",
+      "fixture": "baseline"
     },
     {
       "capability": "certmgmt.push.delete-certificate",
@@ -3479,9 +3447,9 @@
       "capability": "certmgmt.push.reset-to-defaults",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua-server-configuration 2.198.5 binds only CreateSigningRequest, GetRejectedList, UpdateCertificate, ApplyChanges and GetCertificates (push_certificate_manager_helpers); its unbound ResetToServerDefaults answers Bad_InternalError (UAMethod 'has not been bound')",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "certmgmt.push.reset-to-defaults",
@@ -3495,12 +3463,12 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "nextAction": "node-opcua 2.198.5 serves the TrustList of the DefaultHttpsGroup as an empty file, no TrustListDataType (the test skips)",
-      "fixture": "baseline",
-      "reason": "peer-deviation",
       "skips": [
         "node-opcua/coverage/certmgmt.push.https-group/go-client-to-node-opcua-server"
-      ]
+      ],
+      "reason": "peer-deviation",
+      "nextAction": "node-opcua 2.198.5 serves the TrustList of the DefaultHttpsGroup as an empty file, no TrustListDataType (the test skips)",
+      "fixture": "baseline"
     },
     {
       "capability": "certmgmt.push.https-group",
@@ -3530,12 +3498,12 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "nextAction": "node-opcua 2.198.5 publishes SupportedPrivateKeyFormats [PEM], no PFX (the test skips)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented",
       "skips": [
         "node-opcua/coverage/certmgmt.push.pfx/go-client-to-node-opcua-server"
-      ]
+      ],
+      "reason": "peer-not-implemented",
+      "nextAction": "node-opcua 2.198.5 publishes SupportedPrivateKeyFormats [PEM], no PFX (the test skips)",
+      "fixture": "baseline"
     },
     {
       "capability": "certmgmt.push.pfx",
@@ -3550,12 +3518,12 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "nextAction": "node-opcua 2.198.5 cannot encode a variable of its TransactionDiagnostics (Bad_DataTypeIdUnknown; the test skips)",
-      "fixture": "baseline",
-      "reason": "peer-deviation",
       "skips": [
         "node-opcua/coverage/certmgmt.push.transaction-diagnostics/go-client-to-node-opcua-server"
-      ]
+      ],
+      "reason": "peer-deviation",
+      "nextAction": "node-opcua 2.198.5 cannot encode a variable of its TransactionDiagnostics (Bad_DataTypeIdUnknown; the test skips)",
+      "fixture": "baseline"
     },
     {
       "capability": "certmgmt.push.transaction-diagnostics",
@@ -3570,12 +3538,12 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "nextAction": "node-opcua 2.198.5 has no TrustListOutOfDate alarm under its certificate groups (Bad_NoMatch; the test skips)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented",
       "skips": [
         "node-opcua/coverage/certmgmt.push.alarms/go-client-to-node-opcua-server"
-      ]
+      ],
+      "reason": "peer-not-implemented",
+      "nextAction": "node-opcua 2.198.5 has no TrustListOutOfDate alarm under its certificate groups (Bad_NoMatch; the test skips)",
+      "fixture": "baseline"
     },
     {
       "capability": "certmgmt.push.alarms",
@@ -3588,9 +3556,9 @@
       "capability": "gds.pull.directory",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 ships no Global Discovery Server: no Directory / CertificateManager implementation in node-opcua-server or node-opcua-server-configuration (push model of Part 12 §7 only) and no node-opcua GDS package on npm; nothing to test against until it has one",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "gds.pull.directory",
@@ -3604,9 +3572,9 @@
       "capability": "gds.pull.certificate-request",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 ships no Global Discovery Server: no Directory / CertificateManager implementation in node-opcua-server or node-opcua-server-configuration (push model of Part 12 §7 only) and no node-opcua GDS package on npm; nothing to test against until it has one",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "gds.pull.certificate-request",
@@ -3620,9 +3588,9 @@
       "capability": "gds.pull.trust-list",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 ships no Global Discovery Server: no Directory / CertificateManager implementation in node-opcua-server or node-opcua-server-configuration (push model of Part 12 §7 only) and no node-opcua GDS package on npm; nothing to test against until it has one",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "gds.pull.trust-list",
@@ -3636,9 +3604,9 @@
       "capability": "gds.pull.revocation",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 ships no Global Discovery Server: no Directory / CertificateManager implementation in node-opcua-server or node-opcua-server-configuration (push model of Part 12 §7 only) and no node-opcua GDS package on npm; nothing to test against until it has one",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "gds.pull.revocation",
@@ -3652,9 +3620,9 @@
       "capability": "gds.pull.finish-request-client-certificate",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 ships no Global Discovery Server: no Directory / CertificateManager implementation in node-opcua-server or node-opcua-server-configuration (push model of Part 12 §7 only) and no node-opcua GDS package on npm; nothing to test against until it has one",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "gds.pull.finish-request-client-certificate",
@@ -3668,9 +3636,9 @@
       "capability": "gds.pull.revoke-replaced",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 ships no Global Discovery Server: no Directory / CertificateManager implementation in node-opcua-server or node-opcua-server-configuration (push model of Part 12 §7 only) and no node-opcua GDS package on npm; nothing to test against until it has one",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "gds.pull.revoke-replaced",
@@ -3810,9 +3778,9 @@
       "capability": "discovery.watch-servers",
       "direction": "go-client-to-node-opcua-server",
       "status": "unverified",
+      "reason": "adapter-fixture-missing",
       "nextAction": "node-opcua 2.198.5's OPCUAServer is no discovery server: it answers RegisterServer, RegisterServer2 and FindServersOnNetwork with BadServiceUnsupported (pinned by TestNodeOpcuaServer_DiscoveryServerUnsupported). node-opcua's LDS is the separate OPCUADiscoveryServer without the fixture address space, so the adapter refuses --lds / --mdns-name / --mdns-capability with exit 2",
-      "fixture": "baseline",
-      "reason": "adapter-fixture-missing"
+      "fixture": "baseline"
     },
     {
       "capability": "discovery.watch-servers",
@@ -3922,9 +3890,9 @@
       "capability": "nodemgmt.nodeid-types",
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5's OPCUAServer answers AddNodes / DeleteNodes with BadServiceUnsupported (pinned by TestNodeOpcuaServer_NodeManagementUnsupported); the adapter does not declare the node-management server feature, so the generic test skips",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "nodemgmt.nodeid-types",
@@ -4049,18 +4017,18 @@
       "direction": "go-client-to-node-opcua-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.periodic-fixed",
       "direction": "node-opcua-client-to-go-server",
       "status": "unsupported",
       "test": "TestPubSub_NodeOpcuaHasNoPubSub",
+      "reason": "peer-not-implemented",
       "nextAction": "node-opcua 2.198.5 has no open-source PubSub (Part 14; PubSub is a commercial add-on): print-capabilities declares pubsub.supported false and the adapter refuses --pubsub-config and codec pubsub-* with exit 2 (pinned by TestPubSub_NodeOpcuaHasNoPubSub)",
-      "fixture": "baseline",
-      "reason": "peer-not-implemented"
+      "fixture": "baseline"
     }
   ]
 }

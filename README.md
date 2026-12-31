@@ -258,13 +258,13 @@ reason. `unverified` rows carry the reason they are still open
 
 | Peer | Ledger | Verified | Unverified | Unsupported | Deferred | Not applicable |
 |---|---|---:|---:|---:|---:|---:|
-| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 575 | 16 | 287 | 52 | 94 |
-| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 197 | 8 | 236 | 24 | 47 |
-| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 300 | 2 | 135 | 28 | 47 |
-| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 203 | 12 | 228 | 22 | 47 |
-| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 182 | 8 | 247 | 28 | 47 |
-| awcullen/opcua | [`ledger-awcullen.json`](interop/testdata/ledger-awcullen.json) | 171 | 9 | 261 | 24 | 47 |
-| o6-python ¹ | [`ledger-o6-python.json`](interop/testdata/ledger-o6-python.json) | 183 | 6 | 248 | 28 | 47 |
+| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 608 | 32 | 251 | 39 | 94 |
+| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 197 | 10 | 238 | 20 | 47 |
+| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 302 | 131 | 8 | 24 | 47 |
+| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 206 | 124 | 117 | 18 | 47 |
+| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 184 | 99 | 158 | 24 | 47 |
+| awcullen/opcua | [`ledger-awcullen.json`](interop/testdata/ledger-awcullen.json) | 180 | 9 | 261 | 15 | 47 |
+| o6-python ¹ | [`ledger-o6-python.json`](interop/testdata/ledger-o6-python.json) | 185 | 211 | 45 | 24 | 47 |
 
 ¹ o6-python is a Python layer over open62541 (master commit `7a932c1d`), not an
 independent stack: its rows show that go-opcua works with that layer

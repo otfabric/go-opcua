@@ -26,38 +26,38 @@ Ledgers of opcua-interop v0.29.0.
 | Area | Capabilities | Client verified | Server verified | Not verified |
 |---|---:|---:|---:|---:|
 | Alarms and conditions | 11 | 2 | 11 | 0 |
-| Attribute services | 17 | 15 | 12 | 1 |
-| Browse | 7 | 7 | 5 | 0 |
+| Attribute services | 17 | 16 | 15 | 0 |
+| Browse | 7 | 7 | 6 | 0 |
 | Certificate management (GDS) | 18 | 5 | 16 | 2 |
 | Custom types | 2 | 0 | 0 | 2 |
 | Diagnostics | 3 | 1 | 2 | 1 |
 | Discovery | 11 | 9 | 8 | 0 |
 | Encoding | 6 | 6 | 6 | 0 |
 | Events | 9 | 7 | 5 | 1 |
-| History | 12 | 2 | 6 | 5 |
+| History | 12 | 2 | 12 | 0 |
 | Information model | 8 | 0 | 7 | 1 |
 | Method | 2 | 2 | 2 | 0 |
 | Node management | 5 | 5 | 2 | 0 |
 | PubSub | 35 | 30 | 29 | 5 |
 | Query | 2 | 0 | 0 | 2 |
-| Security | 65 | 58 | 59 | 5 |
+| Security | 65 | 60 | 61 | 3 |
 | Session | 5 | 3 | 3 | 1 |
-| Subscriptions | 28 | 19 | 13 | 5 |
+| Subscriptions | 28 | 22 | 15 | 0 |
 | Transport | 8 | 4 | 3 | 4 |
 | View | 2 | 2 | 2 | 0 |
-| **Total** | **256** | **177** | **191** | **35** |
+| **Total** | **256** | **183** | **205** | **22** |
 
 Rows (a capability in one direction) of each ledger:
 
 | Ledger | Rows | Verified | Unverified | Unsupported | Deferred | Not applicable | Blocked |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| open62541 + Milo | 1024 | 549 | 91 | 251 | 39 | 94 | 0 |
-| async-opcua | 512 | 184 | 23 | 238 | 20 | 47 | 0 |
-| asyncua | 512 | 170 | 113 | 158 | 24 | 47 | 0 |
-| awcullen | 512 | 163 | 26 | 261 | 15 | 47 | 0 |
-| dotnet | 512 | 283 | 150 | 8 | 24 | 47 | 0 |
-| node-opcua | 512 | 190 | 140 | 117 | 18 | 47 | 0 |
-| o6-python | 512 | 172 | 224 | 45 | 24 | 47 | 0 |
+| open62541 + Milo | 1024 | 608 | 32 | 251 | 39 | 94 | 0 |
+| async-opcua | 512 | 197 | 10 | 238 | 20 | 47 | 0 |
+| asyncua | 512 | 184 | 99 | 158 | 24 | 47 | 0 |
+| awcullen | 512 | 180 | 9 | 261 | 15 | 47 | 0 |
+| dotnet | 512 | 302 | 131 | 8 | 24 | 47 | 0 |
+| node-opcua | 512 | 206 | 124 | 117 | 18 | 47 | 0 |
+| o6-python | 512 | 185 | 211 | 45 | 24 | 47 | 0 |
 
 <!-- End of the counts of the interop ledgers. -->
 
