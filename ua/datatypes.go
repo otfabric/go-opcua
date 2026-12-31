@@ -35,45 +35,64 @@ type DataValue struct {
 	ServerPicoseconds uint16
 }
 
-func (d *DataValue) Decode(b []byte) (int, error) {
-	return d.decodeDepth(b, 0, decodeBudget(len(b)))
-}
+func (d *DataValue) Decode(b []byte) (int, error) { return decodeAll(d, b) }
 
 func (d *DataValue) decodeDepth(b []byte, depth int, left *int) (int, error) {
+	return decodeNested(d, b, depth, left)
+}
+
+func (d *DataValue) readBinary(b *Buffer) { d.readInto(b, new(Variant)) }
+
+// readNewDataValue sets p to a DataValue that is allocated together with its
+// Variant, and reads it.
+func readNewDataValue(b *Buffer, p **DataValue) {
+	x := new(struct {
+		d DataValue
+		v Variant
+	})
+	*p = &x.d
+	x.d.readInto(b, &x.v)
+}
+
+// readInto is readBinary with v as the Value of d.
+func (d *DataValue) readInto(b *Buffer, v *Variant) {
 	size := dataValueMemory
-	if len(b) > 0 && b[0]&DataValueValue == 0 {
+	if b.Len() > 0 && b.buf[b.pos]&DataValueValue == 0 {
 		size += variantMemory // the null Value, which is not decoded
 	}
-	buf, err := decodeBuffer(b, depth, left, size)
-	if err != nil {
-		return 0, err
+	if !b.enter(size) {
+		return
 	}
-	d.EncodingMask = buf.ReadUint8()
-	d.Value = new(Variant)
+	d.readFields(b, v)
+	b.leave()
+}
+
+func (d *DataValue) readFields(b *Buffer, v *Variant) {
+	d.EncodingMask = b.ReadUint8()
+	d.Value = v
 	if d.Has(DataValueValue) {
-		buf.ReadStruct(d.Value)
+		readValue(b, v)
 	}
 	if d.Has(DataValueStatusCode) {
-		d.Status = StatusCode(buf.ReadUint32())
+		d.Status = StatusCode(b.ReadUint32())
 	}
 	if d.Has(DataValueSourceTimestamp) {
-		d.SourceTimestamp = buf.ReadTime()
+		d.SourceTimestamp = b.ReadTime()
 	}
 	if d.Has(DataValueSourcePicoseconds) {
-		d.SourcePicoseconds = buf.ReadUint16()
+		d.SourcePicoseconds = b.ReadUint16()
 	}
 	if d.Has(DataValueServerTimestamp) {
-		d.ServerTimestamp = buf.ReadTime()
+		d.ServerTimestamp = b.ReadTime()
 	}
 	if d.Has(DataValueServerPicoseconds) {
-		d.ServerPicoseconds = buf.ReadUint16()
+		d.ServerPicoseconds = b.ReadUint16()
 	}
 	// "The decoder shall treat values greater than or equal to 10 000 as the
 	// value '9999'" (Part 6 §5.2.2.17).
 	d.SourcePicoseconds = min(d.SourcePicoseconds, maxPicoseconds)
 	d.ServerPicoseconds = min(d.ServerPicoseconds, maxPicoseconds)
 	d.dropPicoseconds()
-	return buf.Pos(), buf.Error()
 }
 
 // hasPicoseconds reports whether the timestamp t, which the mask has if set,
@@ -136,42 +155,42 @@ func (d *DataValue) binaryMask() byte {
 	return mask
 }
 
-func (d *DataValue) Encode() ([]byte, error) {
-	return d.encodeDepth(0)
-}
+func (d *DataValue) Encode() ([]byte, error) { return d.encodeDepth(0) }
 
-func (d *DataValue) encodeDepth(depth int) ([]byte, error) {
-	buf, err := nestedBuffer(nil, depth)
+func (d *DataValue) encodeDepth(depth int) ([]byte, error) { return encodeNested(d, depth) }
+
+func (d *DataValue) appendBinary(b []byte, depth int) ([]byte, error) {
+	depth, err := nested(depth)
 	if err != nil {
-		return nil, err
+		return b, err
 	}
 	if d == nil {
 		// A nil pointer is the empty DataValue: no field is present.
-		buf.WriteUint8(0)
-		return buf.Bytes(), buf.Error()
+		return append(b, 0), nil
 	}
 	mask := d.binaryMask()
-	buf.WriteUint8(mask)
-
+	b = append(b, mask)
 	if mask&DataValueValue != 0 {
-		buf.WriteStruct(d.Value)
+		if b, err = d.Value.appendBinary(b, depth); err != nil {
+			return b, err
+		}
 	}
 	if mask&DataValueStatusCode != 0 {
-		buf.WriteUint32(uint32(d.Status))
+		b = appendUint32(b, uint32(d.Status))
 	}
 	if mask&DataValueSourceTimestamp != 0 {
-		buf.WriteTime(d.SourceTimestamp)
+		b = appendTime(b, d.SourceTimestamp)
 	}
 	if mask&DataValueSourcePicoseconds != 0 {
-		buf.WriteUint16(min(d.SourcePicoseconds, maxPicoseconds))
+		b = appendUint16(b, min(d.SourcePicoseconds, maxPicoseconds))
 	}
 	if mask&DataValueServerTimestamp != 0 {
-		buf.WriteTime(d.ServerTimestamp)
+		b = appendTime(b, d.ServerTimestamp)
 	}
 	if mask&DataValueServerPicoseconds != 0 {
-		buf.WriteUint16(min(d.ServerPicoseconds, maxPicoseconds))
+		b = appendUint16(b, min(d.ServerPicoseconds, maxPicoseconds))
 	}
-	return buf.Bytes(), buf.Error()
+	return b, nil
 }
 
 func (d *DataValue) Has(mask byte) bool {
@@ -231,29 +250,29 @@ func NewGUID(guid string) *GUID {
 	}
 }
 
-func (g *GUID) Decode(b []byte) (int, error) {
-	buf := NewBuffer(b)
-	g.Data1 = buf.ReadUint32()
-	g.Data2 = buf.ReadUint16()
-	g.Data3 = buf.ReadUint16()
-	g.Data4 = bytes.Clone(buf.ReadN(8))
-	return buf.Pos(), buf.Error()
+func (g *GUID) Decode(b []byte) (int, error) { return decodeAll(g, b) }
+
+func (g *GUID) readBinary(b *Buffer) {
+	g.Data1 = b.ReadUint32()
+	g.Data2 = b.ReadUint16()
+	g.Data3 = b.ReadUint16()
+	g.Data4 = bytes.Clone(b.ReadN(8))
 }
 
-func (g *GUID) Encode() ([]byte, error) {
-	buf := NewBuffer(nil)
+func (g *GUID) Encode() ([]byte, error) { return g.appendBinary(nil, 0) }
+
+func (g *GUID) appendBinary(b []byte, _ int) ([]byte, error) {
 	// A Guid always occupies 16 bytes. A nil pointer or a zero value with a
 	// short Data4 is the null Guid and must not shorten the stream.
-	data4 := make([]byte, 8)
+	var data4 [8]byte
 	if g == nil {
-		g = &GUID{}
+		return append(append(b, data4[:]...), data4[:]...), nil
 	}
-	copy(data4, g.Data4)
-	buf.WriteUint32(g.Data1)
-	buf.WriteUint16(g.Data2)
-	buf.WriteUint16(g.Data3)
-	buf.Write(data4)
-	return buf.Bytes(), buf.Error()
+	copy(data4[:], g.Data4)
+	b = appendUint32(b, g.Data1)
+	b = appendUint16(b, g.Data2)
+	b = appendUint16(b, g.Data3)
+	return append(b, data4[:]...), nil
 }
 
 // String returns GUID in human-readable string.
@@ -319,38 +338,41 @@ func NewLocalizedTextWithLocale(text, locale string) *LocalizedText {
 	return l
 }
 
-func (l *LocalizedText) Decode(b []byte) (int, error) {
-	buf := NewBuffer(b)
-	l.EncodingMask = buf.ReadUint8()
+func (l *LocalizedText) Decode(b []byte) (int, error) { return decodeAll(l, b) }
+
+func (l *LocalizedText) readBinary(b *Buffer) {
+	l.EncodingMask = b.ReadUint8()
 	l.Locale = ""
 	l.Text = ""
 	if l.Has(LocalizedTextLocale) {
-		l.Locale = buf.ReadString()
+		l.Locale = b.ReadString()
 	}
 	if l.Has(LocalizedTextText) {
-		l.Text = buf.ReadString()
+		l.Text = b.ReadString()
 	}
-	return buf.Pos(), buf.Error()
 }
 
-func (l *LocalizedText) Encode() ([]byte, error) {
-	buf := NewBuffer(nil)
+func (l *LocalizedText) Encode() ([]byte, error) { return l.appendBinary(nil, 0) }
+
+func (l *LocalizedText) appendBinary(b []byte, _ int) ([]byte, error) {
 	if l == nil {
 		// A nil pointer is the null LocalizedText: an encoding mask with
 		// neither locale nor text. Structures routinely leave optional
 		// LocalizedText fields unset (e.g. DisplayName/Description in
 		// NodeAttributes or Argument), which must not crash the encoder.
-		buf.WriteUint8(0)
-		return buf.Bytes(), buf.Error()
+		return append(b, 0), nil
 	}
-	buf.WriteUint8(l.EncodingMask)
+	b = append(b, l.EncodingMask)
+	var err error
 	if l.Has(LocalizedTextLocale) {
-		buf.WriteString(l.Locale)
+		if b, err = appendString(b, l.Locale); err != nil {
+			return b, err
+		}
 	}
 	if l.Has(LocalizedTextText) {
-		buf.WriteString(l.Text)
+		return appendString(b, l.Text)
 	}
-	return buf.Bytes(), buf.Error()
+	return b, nil
 }
 
 func (l *LocalizedText) Has(mask byte) bool {
@@ -369,19 +391,16 @@ func (l *LocalizedText) UpdateMask() {
 
 type XMLElement string
 
-func (x *XMLElement) Encode() ([]byte, error) {
-	buf := NewBuffer(nil)
+func (x *XMLElement) Encode() ([]byte, error) { return x.appendBinary(nil, 0) }
+
+func (x *XMLElement) appendBinary(b []byte, _ int) ([]byte, error) {
 	if x == nil {
 		// The null XmlElement (Part 6 §5.1.2 Table 1).
-		buf.WriteString("")
-		return buf.Bytes(), buf.Error()
+		return appendUint32(b, null), nil
 	}
-	buf.WriteString(string(*x))
-	return buf.Bytes(), buf.Error()
+	return appendString(b, string(*x))
 }
 
-func (x *XMLElement) Decode(b []byte) (int, error) {
-	buf := NewBuffer(b)
-	*x = XMLElement(buf.ReadString())
-	return buf.Pos(), buf.Error()
-}
+func (x *XMLElement) Decode(b []byte) (int, error) { return decodeAll(x, b) }
+
+func (x *XMLElement) readBinary(b *Buffer) { *x = XMLElement(b.ReadString()) }

@@ -112,7 +112,7 @@ func TestExtensionObjectTypeNamespaceURI(t *testing.T) {
 			e := NewExpandedNodeID(typ, tc.uri, tc.srv)
 			// The encoder writes the index 0: the wire has the one given.
 			buf := NewBuffer(nil)
-			nodeID, err := e.NodeID.encode(e.NodeID.EncodingMask() & nodeIDFlags)
+			nodeID, err := e.NodeID.append(nil, e.NodeID.ns, e.NodeID.EncodingMask()&nodeIDFlags)
 			require.NoError(t, err)
 			buf.Write(nodeID)
 			if tc.uri != "" {

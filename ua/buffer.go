@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/appcall"
 )
 
@@ -30,6 +29,8 @@ type Buffer struct {
 	depth int
 	// left is the budget of the message while decoding; see decodeBudget.
 	left *int
+	// own is the budget of a message that has none of another one.
+	own int
 }
 
 func NewBuffer(b []byte) *Buffer {
@@ -64,11 +65,13 @@ func (b *Buffer) ReadByte() (byte, error) {
 	if b.err != nil {
 		return 0, b.err
 	}
-	d := b.ReadN(1)
-	if d == nil {
+	if b.pos >= len(b.buf) {
+		b.err = io.ErrUnexpectedEOF
 		return 0, b.err
 	}
-	return d[0], nil
+	d := b.buf[b.pos]
+	b.pos++
+	return d, nil
 }
 
 func (b *Buffer) ReadUint8() uint8 {
@@ -88,11 +91,13 @@ func (b *Buffer) ReadUint16() uint16 {
 	if b.err != nil {
 		return 0
 	}
-	d := b.ReadN(2)
-	if d == nil {
+	if len(b.buf)-b.pos < 2 {
+		b.err = io.ErrUnexpectedEOF
 		return 0
 	}
-	return binary.LittleEndian.Uint16(d)
+	v := binary.LittleEndian.Uint16(b.buf[b.pos:])
+	b.pos += 2
+	return v
 }
 
 func (b *Buffer) ReadInt32() int32 {
@@ -103,11 +108,13 @@ func (b *Buffer) ReadUint32() uint32 {
 	if b.err != nil {
 		return 0
 	}
-	d := b.ReadN(4)
-	if d == nil {
+	if len(b.buf)-b.pos < 4 {
+		b.err = io.ErrUnexpectedEOF
 		return 0
 	}
-	return binary.LittleEndian.Uint32(d)
+	v := binary.LittleEndian.Uint32(b.buf[b.pos:])
+	b.pos += 4
+	return v
 }
 
 func (b *Buffer) ReadInt64() int64 {
@@ -118,21 +125,17 @@ func (b *Buffer) ReadUint64() uint64 {
 	if b.err != nil {
 		return 0
 	}
-	d := b.ReadN(8)
-	if d == nil {
+	if len(b.buf)-b.pos < 8 {
+		b.err = io.ErrUnexpectedEOF
 		return 0
 	}
-	return binary.LittleEndian.Uint64(d)
+	v := binary.LittleEndian.Uint64(b.buf[b.pos:])
+	b.pos += 8
+	return v
 }
 
 func (b *Buffer) ReadFloat32() float32 {
-	if b.err != nil {
-		return 0
-	}
-	bits := b.ReadUint32()
-	if b.err != nil {
-		return 0
-	}
+	bits := b.ReadUint32() // 0 if it fails
 	if bits == f32qnan {
 		return float32(math.NaN())
 	}
@@ -140,13 +143,7 @@ func (b *Buffer) ReadFloat32() float32 {
 }
 
 func (b *Buffer) ReadFloat64() float64 {
-	if b.err != nil {
-		return 0
-	}
-	bits := b.ReadUint64()
-	if b.err != nil {
-		return 0
-	}
+	bits := b.ReadUint64() // 0 if it fails
 	if bits == f64qnan {
 		return math.NaN()
 	}
@@ -197,34 +194,41 @@ func (b *Buffer) readLen(n uint32) []byte {
 	return b.ReadN(int(n))
 }
 
+// ReadStruct reads r, a pointer to any value there is an encoding for. When it
+// fails, b stays before the value.
 func (b *Buffer) ReadStruct(r interface{}) {
 	if b.err != nil {
 		return
 	}
-	var n int
-	var err error
+	depth := b.depth
+	b.depth = traceDepth(depth)
+	b.readStruct(r)
+	b.depth = depth
+}
+
+// readStruct is ReadStruct in a value that is read from b.
+func (b *Buffer) readStruct(r any) {
+	pos := b.pos
 	switch x := r.(type) {
-	case depthDecoder:
-		n, err = x.decodeDepth(b.buf[b.pos:], b.depth, b.budget())
+	case binaryReader:
+		if appcall.Library(r) {
+			x.readBinary(b)
+		} else {
+			b.readDecoder(r)
+		}
 	case BinaryDecoder:
-		n, err = appcall.Decode(x, b.buf[b.pos:])
+		b.readDecoder(r)
 	default:
 		val := reflect.ValueOf(r)
-		n, err = decode(b.buf[b.pos:], val, val.Type().String(), b.depth, b.budget())
+		decoderOf(val.Type())(b, val)
 	}
-	if err != nil {
-		b.err = err
-		return
+	if b.err != nil {
+		b.pos = pos
 	}
-	b.pos += n
 }
 
 func (b *Buffer) ReadTime() time.Time {
-	d := b.ReadN(8)
-	if b.err != nil {
-		return time.Time{}
-	}
-	ts := binary.LittleEndian.Uint64(d)
+	ts := b.ReadUint64() // 0 if it fails
 	// The value is a "64-bit signed integer", and 0 or an earlier time than
 	// the null DateTime is the earliest time (Part 6 §5.2.2.5).
 	if ts == 0 || ts > math.MaxInt64 {
@@ -279,9 +283,9 @@ func (b *Buffer) WriteInt16(n int16) {
 }
 
 func (b *Buffer) WriteUint16(n uint16) {
-	d := make([]byte, 2)
-	binary.LittleEndian.PutUint16(d, n)
-	b.Write(d)
+	if b.err == nil {
+		b.buf = appendUint16(b.buf, n)
+	}
 }
 
 func (b *Buffer) WriteInt32(n int32) {
@@ -289,9 +293,9 @@ func (b *Buffer) WriteInt32(n int32) {
 }
 
 func (b *Buffer) WriteUint32(n uint32) {
-	d := make([]byte, 4)
-	binary.LittleEndian.PutUint32(d, n)
-	b.Write(d)
+	if b.err == nil {
+		b.buf = appendUint32(b.buf, n)
+	}
 }
 
 func (b *Buffer) WriteInt64(n int64) {
@@ -299,85 +303,52 @@ func (b *Buffer) WriteInt64(n int64) {
 }
 
 func (b *Buffer) WriteUint64(n uint64) {
-	d := make([]byte, 8)
-	binary.LittleEndian.PutUint64(d, n)
-	b.Write(d)
+	if b.err == nil {
+		b.buf = appendUint64(b.buf, n)
+	}
 }
 
 func (b *Buffer) WriteFloat32(n float32) {
-	if math.IsNaN(float64(n)) {
-		b.WriteUint32(f32qnan)
-	} else {
-		b.WriteUint32(math.Float32bits(n))
+	if b.err == nil {
+		b.buf = appendFloat32(b.buf, n)
 	}
 }
 
 func (b *Buffer) WriteFloat64(n float64) {
-	if math.IsNaN(n) {
-		b.WriteUint64(f64qnan)
-	} else {
-		b.WriteUint64(math.Float64bits(n))
+	if b.err == nil {
+		b.buf = appendFloat64(b.buf, n)
 	}
 }
 
 func (b *Buffer) WriteString(s string) {
-	if s == "" {
-		b.WriteUint32(null)
-		return
+	if b.err == nil {
+		b.buf, b.err = appendString(b.buf, s)
 	}
-	b.WriteByteString([]byte(s))
 }
 
 func (b *Buffer) WriteByteString(d []byte) {
-	if b.err != nil {
-		return
+	if b.err == nil {
+		b.buf, b.err = appendByteString(b.buf, d)
 	}
-	if len(d) > math.MaxInt32 {
-		b.err = errors.ErrArrayTooLarge
-		return
-	}
-	if d == nil {
-		b.WriteUint32(null)
-		return
-	}
-	b.WriteUint32(uint32(len(d)))
-	b.Write(d)
 }
 
+// WriteStruct writes w, any value there is an encoding for.
 func (b *Buffer) WriteStruct(w interface{}) {
 	if b.err != nil {
 		return
 	}
-	var d []byte
-	switch x := w.(type) {
-	case depthEncoder:
-		d, b.err = x.encodeDepth(b.depth)
-	case BinaryEncoder:
-		d, b.err = appcall.Encode(x)
-	default:
-		val := reflect.ValueOf(w)
-		d, b.err = encode(val, val.Type().String(), b.depth)
+	d, err := appendStruct(b.buf, w, traceDepth(b.depth))
+	if err != nil {
+		b.err = err
+		return
 	}
-	b.Write(d)
+	b.buf = d
 }
 
 func (b *Buffer) WriteTime(v time.Time) {
-	d := make([]byte, 8)
-	if !v.IsZero() {
-		// encode time in "100 nanosecond intervals since January 1, 1601".
-		// Part 6 §5.2.2.5: a value at or before 1601-01-01 encodes as 0 (the
-		// null DateTime), one at or after 9999-12-31 23:59:59 UTC as
-		// MaxInt64, which ReadTime decodes as the latest time it can
-		// represent. UnixNano would overflow outside of 1678..2262.
-		switch secs := v.Unix() + 11644473600; {
-		case !v.Before(dateTimeLimit):
-			binary.LittleEndian.PutUint64(d, math.MaxInt64)
-		case secs > 0 || (secs == 0 && v.Nanosecond() >= 100):
-			ts := uint64(secs)*10_000_000 + uint64(v.Nanosecond()/100)
-			binary.LittleEndian.PutUint64(d, ts)
-		}
+	if b.err == nil {
+		b.buf = appendTime(b.buf, v)
 	}
-	b.Write(d)
 }
 
 func (b *Buffer) Write(d []byte) {

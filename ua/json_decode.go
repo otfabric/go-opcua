@@ -860,7 +860,7 @@ func binaryExtensionObject(typeID *NodeID, raw []byte, left *int) (*ExtensionObj
 		return &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: &ExpandedNodeID{NodeID: typeID}, Value: raw}, nil
 	}
 	val := reflect.ValueOf(v)
-	if _, err := decode(raw, val, val.Type().String(), 0, left); err != nil {
+	if _, err := decode(raw, val, traceDepth(0), left); err != nil {
 		if len(raw) == 0 {
 			// As ExtensionObject.Decode takes it.
 			x := &ExtensionObject{EncodingMask: ExtensionObjectBinary, TypeID: ExtensionObjectTypeID(v), RawBody: raw}

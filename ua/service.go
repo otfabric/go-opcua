@@ -24,7 +24,7 @@ func RegisterService(typeID uint16, v interface{}) {
 // registered with RegisterService. If the service object is not
 // known the function returns 0.
 func ServiceTypeID(v interface{}) uint16 {
-	id := svcreg.Lookup(v)
+	id := svcreg.lookup(reflect.TypeOf(v))
 	if id == nil {
 		return 0
 	}
@@ -56,11 +56,14 @@ func DecodeServiceMemory(b []byte) (*ExpandedNodeID, any, int, error) {
 		return nil, nil, 0, StatusBadServiceUnsupported
 	}
 
-	callback.DefaultLogger().Debug("decoding service", "type", fmt.Sprintf("%T", v), "bytes", len(b))
+	depth := traceDepth(0)
+	if depth != 0 {
+		callback.DefaultLogger().Debug("decoding service", "type", fmt.Sprintf("%T", v), "bytes", len(b))
+	}
 
 	left := decodeBudget(len(b))
 	budget := *left
 	val := reflect.ValueOf(v)
-	_, err = decode(b, val, val.Type().String(), 0, left)
+	_, err = decode(b, val, depth, left)
 	return typeID, v, n + len(b) + (budget-*left)*budgetUnit, err
 }

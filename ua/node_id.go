@@ -324,79 +324,72 @@ const nodeIDFlags = 0xC0
 
 // Decode reads a NodeId. One with a flag of an ExpandedNodeId, or with a format
 // that Part 6 §5.2.2.9 Table 17 does not have, is an error.
-func (n *NodeID) Decode(b []byte) (int, error) { return n.decode(b, 0) }
+func (n *NodeID) Decode(b []byte) (int, error) { return decodeAll(n, b) }
 
-// decode is Decode of a NodeId that may have flags.
-func (n *NodeID) decode(b []byte, flags NodeIDType) (int, error) {
-	buf := NewBuffer(b)
+func (n *NodeID) readBinary(b *Buffer) { n.read(b, 0) }
 
-	n.mask = NodeIDType(buf.ReadUint8())
-
+// read is Decode of a NodeId that may have flags.
+func (n *NodeID) read(b *Buffer, flags NodeIDType) {
+	n.mask = NodeIDType(b.ReadUint8())
 	switch typ := n.mask &^ flags; typ {
 	case NodeIDTypeTwoByte:
-		n.nid = uint32(buf.ReadUint8())
-		return buf.Pos(), buf.Error()
+		n.nid = uint32(b.ReadUint8())
 
 	case NodeIDTypeFourByte:
-		n.ns = uint16(buf.ReadUint8())
-		n.nid = uint32(buf.ReadUint16())
-		return buf.Pos(), buf.Error()
+		n.ns = uint16(b.ReadUint8())
+		n.nid = uint32(b.ReadUint16())
 
 	case NodeIDTypeNumeric:
-		n.ns = buf.ReadUint16()
-		n.nid = buf.ReadUint32()
-		return buf.Pos(), buf.Error()
+		n.ns = b.ReadUint16()
+		n.nid = b.ReadUint32()
 
 	case NodeIDTypeGUID:
-		n.ns = buf.ReadUint16()
+		n.ns = b.ReadUint16()
 		n.gid = &GUID{}
-		buf.ReadStruct(n.gid)
-		return buf.Pos(), buf.Error()
+		readValue(b, n.gid)
 
 	case NodeIDTypeByteString, NodeIDTypeString:
-		n.ns = buf.ReadUint16()
-		n.bid = buf.ReadBytes()
-		return buf.Pos(), buf.Error()
+		n.ns = b.ReadUint16()
+		n.bid = b.ReadBytes()
 
 	default:
-		return 0, fmt.Errorf("%w: type=%v", errors.ErrInvalidNodeID, typ)
+		b.pos-- // the format
+		b.err = fmt.Errorf("%w: type=%v", errors.ErrInvalidNodeID, typ)
 	}
 }
 
 // Encode writes a NodeId, without the flags of an ExpandedNodeId that n may have.
-func (n *NodeID) Encode() ([]byte, error) { return n.encode(0) }
+func (n *NodeID) Encode() ([]byte, error) { return n.appendBinary(nil, 0) }
 
-// encode is Encode with the flags of an ExpandedNodeId.
-func (n *NodeID) encode(flags NodeIDType) ([]byte, error) {
-	buf := NewBuffer(nil)
+func (n *NodeID) appendBinary(b []byte, _ int) ([]byte, error) {
 	if n == nil {
 		// OPC UA null NodeID: two-byte form id=0. Preserves wire layout for optional fields.
-		_ = buf.WriteByte(byte(NodeIDTypeTwoByte))
-		_ = buf.WriteByte(0)
-		return buf.Bytes(), buf.Error()
+		return append(b, byte(NodeIDTypeTwoByte), 0), nil
 	}
-	_ = buf.WriteByte(byte(n.Type() | flags))
+	return n.append(b, n.ns, 0)
+}
 
+// append is Encode with the namespace ns and the flags of an ExpandedNodeId.
+func (n *NodeID) append(b []byte, ns uint16, flags NodeIDType) ([]byte, error) {
+	b = append(b, byte(n.Type()|flags))
 	switch n.Type() {
 	case NodeIDTypeTwoByte:
-		_ = buf.WriteByte(byte(n.nid))
+		return append(b, byte(n.nid)), nil
 	case NodeIDTypeFourByte:
-		_ = buf.WriteByte(byte(n.ns))
-		buf.WriteUint16(uint16(n.nid))
+		return appendUint16(append(b, byte(ns)), uint16(n.nid)), nil
 	case NodeIDTypeNumeric:
-		buf.WriteUint16(n.ns)
-		buf.WriteUint32(n.nid)
+		return appendUint32(appendUint16(b, ns), n.nid), nil
 	case NodeIDTypeGUID:
-		buf.WriteUint16(n.ns)
-		buf.WriteStruct(n.gid)
+		return n.gid.appendBinary(appendUint16(b, ns), 0)
 	case NodeIDTypeByteString, NodeIDTypeString:
-		buf.WriteUint16(n.ns)
-		buf.WriteByteString(n.bid)
+		return appendByteString(appendUint16(b, ns), n.bid)
 	default:
-		return nil, fmt.Errorf("%w: type=%v", errors.ErrInvalidNodeID, n.Type())
+		return b, fmt.Errorf("%w: type=%v", errors.ErrInvalidNodeID, n.Type())
 	}
-	return buf.Bytes(), buf.Error()
 }
+
+// isNumeric reports whether the identifier of n is a number.
+func (n *NodeID) isNumeric() bool { return n.Type() <= NodeIDTypeNumeric }
 
 // Equal reports whether n and o have the same String form: the same
 // namespace and identifier, a numeric one in any of its encodings. It

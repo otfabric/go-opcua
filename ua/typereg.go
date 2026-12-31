@@ -20,16 +20,25 @@ import (
 //
 // The implementation is safe for concurrent use.
 type TypeRegistry struct {
-	mu    sync.Mutex
+	mu    sync.RWMutex
 	types map[string]reflect.Type
-	ids   map[reflect.Type]string
+	ids   map[reflect.Type]*NodeID // not changed
+	// numeric has the types of the numeric NodeIds of types: nearly all, and
+	// a lookup does not have to make their string.
+	numeric map[numericID]reflect.Type
+}
+
+type numericID struct {
+	ns  uint16
+	nid uint32
 }
 
 // NewTypeRegistry returns a new type registry.
 func NewTypeRegistry() *TypeRegistry {
 	return &TypeRegistry{
-		types: make(map[string]reflect.Type),
-		ids:   make(map[reflect.Type]string),
+		types:   make(map[string]reflect.Type),
+		ids:     make(map[reflect.Type]*NodeID),
+		numeric: make(map[numericID]reflect.Type),
 	}
 }
 
@@ -41,10 +50,18 @@ func (r *TypeRegistry) New(id *NodeID) interface{} {
 		return nil
 	}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	typ, ok := r.types[id.String()]
+	var typ reflect.Type
+	var ok bool
+	if id.isNumeric() {
+		r.mu.RLock()
+		typ, ok = r.numeric[numericID{id.ns, id.nid}]
+		r.mu.RUnlock()
+	} else {
+		s := id.String()
+		r.mu.RLock()
+		typ, ok = r.types[s]
+		r.mu.RUnlock()
+	}
 	if !ok {
 		return nil
 	}
@@ -57,21 +74,24 @@ func (r *TypeRegistry) New(id *NodeID) interface{} {
 // If the type was registered multiple times the first
 // registered id for this type is returned.
 func (r *TypeRegistry) Lookup(v interface{}) *NodeID {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if id, ok := r.ids[reflect.TypeOf(v)]; ok {
-		return MustParseNodeID(id)
+	if id := r.lookup(reflect.TypeOf(v)); id != nil {
+		// The caller may change what it gets.
+		return MustParseNodeID(id.String())
 	}
 	return nil
+}
+
+// lookup returns the id that Lookup returns a copy of.
+func (r *TypeRegistry) lookup(typ reflect.Type) *NodeID {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.ids[typ]
 }
 
 // registered reports whether typ (the pointer type that was passed to
 // Register) is registered under any id.
 func (r *TypeRegistry) registered(typ reflect.Type) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	_, ok := r.ids[typ]
-	return ok
+	return r.lookup(typ) != nil
 }
 
 // Register adds a new type to the registry.
@@ -94,9 +114,12 @@ func (r *TypeRegistry) Register(id *NodeID, v interface{}) error {
 		return fmt.Errorf("%w: %s already registered as %v", errors.ErrTypeAlreadyRegistered, id, cur)
 	}
 	r.types[ids] = typ
+	if id.isNumeric() {
+		r.numeric[numericID{id.ns, id.nid}] = typ
+	}
 
 	if _, exists := r.ids[typ]; !exists {
-		r.ids[typ] = ids
+		r.ids[typ] = MustParseNodeID(ids)
 	}
 	return nil
 }

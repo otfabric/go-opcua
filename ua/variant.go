@@ -173,32 +173,39 @@ func (m *Variant) unwrapped() *Variant {
 }
 
 // Decode implements the codec interface.
-func (m *Variant) Decode(b []byte) (int, error) {
-	return m.decodeDepth(b, 0, decodeBudget(len(b)))
-}
+func (m *Variant) Decode(b []byte) (int, error) { return decodeAll(m, b) }
 
 func (m *Variant) decodeDepth(b []byte, depth int, left *int) (int, error) {
-	buf, err := decodeBuffer(b, depth, left, variantMemory)
-	if err != nil {
-		return 0, err
+	return decodeNested(m, b, depth, left)
+}
+
+func (m *Variant) readBinary(b *Buffer) {
+	if !b.enter(variantMemory) {
+		return
 	}
-	m.mask = buf.ReadUint8()
+	m.readFields(b)
+	b.leave()
+}
+
+func (m *Variant) readFields(b *Buffer) {
+	m.mask = b.ReadUint8()
 
 	// a null value specifies that no other fields are encoded
 	if m.Type() == TypeIDNull {
-		return buf.Pos(), buf.Error()
+		return
 	}
 
 	// check the type
-	typ, ok := variantTypeIDToType[m.Type()]
-	if !ok {
-		return buf.Pos(), fmt.Errorf("%w: id=%d", errors.ErrUnsupportedType, m.Type())
+	if m.Type() > TypeIDDiagnosticInfo {
+		b.err = fmt.Errorf("%w: id=%d", errors.ErrUnsupportedType, m.Type())
+		return
 	}
 
 	// "The value shall not be a Variant but it could be an array of
 	// Variants" (Part 6 §5.2.2.16).
 	if m.Type() == TypeIDVariant && !m.Has(VariantArrayValues) {
-		return buf.Pos(), fmt.Errorf("ua: binary: the value of a Variant is a Variant: %w", StatusBadDecodingError)
+		b.err = fmt.Errorf("ua: binary: the value of a Variant is a Variant: %w", StatusBadDecodingError)
+		return
 	}
 
 	// read single value and return. ArrayDimensions are only encoded for
@@ -207,73 +214,59 @@ func (m *Variant) decodeDepth(b []byte, depth int, left *int) (int, error) {
 	// were never read.
 	if !m.Has(VariantArrayValues) {
 		m.mask &^= VariantArrayDimensions
-		m.value = m.decodeValue(buf)
-		return buf.Pos(), buf.Error()
+		m.value = readScalar(b, m.Type())
+		return
 	}
 
 	// get total array length (flattened for multi-dimensional arrays)
-	m.arrayLength = buf.ReadInt32()
+	m.arrayLength = b.ReadInt32()
 
 	// read flattened array elements
 	n := int(m.arrayLength)
 	// -1 means a null array; any other negative length is malformed.
 	// Cap positive lengths to avoid huge allocations / MakeSlice panics.
 	if n < -1 || n > MaxVariantArrayLength {
-		return buf.Pos(), StatusBadEncodingLimitsExceeded
+		b.err = StatusBadEncodingLimitsExceeded
+		return
 	}
 	// An element of every built-in type takes at least one byte, so an
 	// array is never longer than the bytes that follow its length. A
 	// length the remaining input cannot hold is refused before the array
 	// is allocated.
-	if n > buf.Len() {
-		return buf.Pos(), io.ErrUnexpectedEOF
+	if n > b.Len() {
+		b.err = io.ErrUnexpectedEOF
+		return
 	}
 	if n > 0 {
-		if err := takeMemory(left, n, decodedSize(typ)); err != nil {
-			return buf.Pos(), err
+		if b.err = takeMemory(b.budget(), n, decodedSize(variantTypeIDToType[m.Type()])); b.err != nil {
+			return
 		}
 	}
 
-	// get the type for the slice
-	sliceType := reflect.SliceOf(typ)
-	if m.Type() == TypeIDByte {
-		sliceType = reflect.TypeOf(ByteArray{})
-	}
-
-	var vals reflect.Value
-	switch n {
-	// decode a nil slice
-	case -1:
-		vals = reflect.Zero(reflect.MakeSlice(sliceType, 0, 0).Type())
-		m.value = vals.Interface()
-
-	// decode a slice with values
-	default:
-		vals = reflect.MakeSlice(sliceType, n, n)
-		for i := 0; i < n; i++ {
-			vals.Index(i).Set(reflect.ValueOf(m.decodeValue(buf)))
-			// The first element that does not decode ends the array:
-			// nothing is decoded or allocated for the elements after it.
-			if buf.Error() != nil {
-				return buf.Pos(), buf.Error()
-			}
-		}
+	vals := readElements(b, m.Type(), n)
+	switch {
+	case n == -1:
+		m.value = vals
+	case b.err != nil && n > 0:
+		return
 	}
 
 	// check for dimensions of multi-dimensional array
 	if m.Has(VariantArrayDimensions) {
-		m.arrayDimensionsLength = buf.ReadInt32()
+		m.arrayDimensionsLength = b.ReadInt32()
 		if m.arrayDimensionsLength < 0 || m.arrayDimensionsLength > maxVariantArrayDimensions {
-			return buf.Pos(), StatusBadEncodingLimitsExceeded
+			b.err = StatusBadEncodingLimitsExceeded
+			return
 		}
 		m.arrayDimensions = make([]int32, m.arrayDimensionsLength)
-		for i := 0; i < int(m.arrayDimensionsLength); i++ {
-			m.arrayDimensions[i] = buf.ReadInt32()
-			if buf.Error() != nil {
-				return buf.Pos(), buf.Error()
+		for i := range m.arrayDimensions {
+			m.arrayDimensions[i] = b.ReadInt32()
+			if b.err != nil {
+				return
 			}
 			if m.arrayDimensions[i] < 1 {
-				return buf.Pos(), StatusBadEncodingLimitsExceeded
+				b.err = StatusBadEncodingLimitsExceeded
+				return
 			}
 		}
 	}
@@ -281,8 +274,8 @@ func (m *Variant) decodeDepth(b []byte, depth int, left *int) (int, error) {
 	// return early if there is an error since the rest of the code
 	// depends on the assumption that the array dimensions were read
 	// correctly.
-	if buf.Error() != nil {
-		return buf.Pos(), buf.Error()
+	if b.err != nil {
+		return
 	}
 
 	// validate that the total number of elements
@@ -295,32 +288,32 @@ func (m *Variant) decodeDepth(b []byte, depth int, left *int) (int, error) {
 		for i := range m.arrayDimensions {
 			count *= int64(m.arrayDimensions[i])
 			if count > int64(MaxVariantArrayLength) {
-				return buf.Pos(), errUnbalancedSlice
+				b.err = errUnbalancedSlice
+				return
 			}
 		}
 		if count != int64(m.arrayLength) {
-			return buf.Pos(), errUnbalancedSlice
+			b.err = errUnbalancedSlice
+			return
 		}
 	}
 
 	// handle one-dimensional arrays
 	if m.arrayDimensionsLength < 2 {
-		m.value = vals.Interface()
-		return buf.Pos(), buf.Error()
+		m.value = vals
+		return
 	}
 
 	// handle multi-dimensional arrays
-	if err := takeMemory(left, splitSlices(m.arrayDimensions, vals.Len()), splitMemory); err != nil {
-		return buf.Pos(), err
+	if b.err = takeMemory(b.budget(), splitSlices(m.arrayDimensions, n), splitMemory); b.err != nil {
+		return
 	}
 	// convert dimensions to []int to avoid lots of type casts
 	dims := make([]int, len(m.arrayDimensions))
 	for i := range m.arrayDimensions {
 		dims[i] = int(m.arrayDimensions[i])
 	}
-	m.value = split(0, 0, vals.Len(), dims, vals).Interface()
-
-	return buf.Pos(), buf.Error()
+	m.value = split(0, 0, n, dims, reflect.ValueOf(vals)).Interface()
 }
 
 // split recursively creates a multi-dimensional array from a set of values
@@ -355,194 +348,298 @@ func split(level, i, j int, dims []int, vals reflect.Value) reflect.Value {
 	return a
 }
 
-// decodeValue reads a single value of the base type from the buffer.
-func (m *Variant) decodeValue(buf *Buffer) interface{} {
-	switch m.Type() {
+// readScalar reads a value of the built-in type t.
+func readScalar(b *Buffer, t TypeID) any {
+	switch t {
 	case TypeIDBoolean:
-		return buf.ReadBool()
+		return b.ReadBool()
 	case TypeIDSByte:
-		return buf.ReadInt8()
+		return b.ReadInt8()
 	case TypeIDByte:
-		return buf.ReadUint8()
+		return b.ReadUint8()
 	case TypeIDInt16:
-		return buf.ReadInt16()
+		return b.ReadInt16()
 	case TypeIDUint16:
-		return buf.ReadUint16()
+		return b.ReadUint16()
 	case TypeIDInt32:
-		return buf.ReadInt32()
+		return b.ReadInt32()
 	case TypeIDUint32:
-		return buf.ReadUint32()
+		return b.ReadUint32()
 	case TypeIDInt64:
-		return buf.ReadInt64()
+		return b.ReadInt64()
 	case TypeIDUint64:
-		return buf.ReadUint64()
+		return b.ReadUint64()
 	case TypeIDFloat:
-		return buf.ReadFloat32()
+		return b.ReadFloat32()
 	case TypeIDDouble:
-		return buf.ReadFloat64()
+		return b.ReadFloat64()
 	case TypeIDString:
-		return buf.ReadString()
+		return b.ReadString()
 	case TypeIDDateTime:
-		return buf.ReadTime()
+		return b.ReadTime()
 	case TypeIDGUID:
-		v := new(GUID)
-		buf.ReadStruct(v)
-		return v
+		return readPointer(b, new(GUID))
 	case TypeIDByteString:
-		return buf.ReadBytes()
+		return b.ReadBytes()
 	case TypeIDXMLElement:
-		return XMLElement(buf.ReadString())
+		return XMLElement(b.ReadString())
 	case TypeIDNodeID:
-		v := new(NodeID)
-		buf.ReadStruct(v)
-		return v
+		return readPointer(b, new(NodeID))
 	case TypeIDExpandedNodeID:
-		v := new(ExpandedNodeID)
-		buf.ReadStruct(v)
-		return v
+		return readPointer(b, new(ExpandedNodeID))
 	case TypeIDStatusCode:
-		return StatusCode(buf.ReadUint32())
+		return StatusCode(b.ReadUint32())
 	case TypeIDQualifiedName:
-		v := new(QualifiedName)
-		buf.ReadStruct(v)
-		return v
+		return readPointer(b, new(QualifiedName))
 	case TypeIDLocalizedText:
-		v := new(LocalizedText)
-		buf.ReadStruct(v)
-		return v
+		return readPointer(b, new(LocalizedText))
 	case TypeIDExtensionObject:
-		v := new(ExtensionObject)
-		buf.ReadStruct(v)
-		return v
+		return readPointer(b, new(ExtensionObject))
 	case TypeIDDataValue:
-		v := new(DataValue)
-		buf.ReadStruct(v)
-		return v
-	case TypeIDVariant:
-		// Nesting is bounded by MaxBinaryNestingDepth (buf carries the depth).
-		v := new(Variant)
-		buf.ReadStruct(v)
-		return v
-	case TypeIDDiagnosticInfo:
-		v := new(DiagnosticInfo)
-		buf.ReadStruct(v)
-		return v
-	default:
-		return nil
+		return readPointer(b, new(DataValue))
+	default: // TypeIDDiagnosticInfo: the value is not a Variant
+		return readPointer(b, new(DiagnosticInfo))
 	}
 }
 
-// Encode implements the codec interface.
-func (m *Variant) Encode() ([]byte, error) {
-	return m.encodeDepth(0)
+// readElements reads n values of the built-in type t, -1 being the null array,
+// into a slice.
+func readElements(b *Buffer, t TypeID, n int) any {
+	switch t {
+	case TypeIDBoolean:
+		return readSlice(b, n, (*Buffer).ReadBool)
+	case TypeIDSByte:
+		return readSlice(b, n, (*Buffer).ReadInt8)
+	case TypeIDByte:
+		if n < 0 {
+			return ByteArray(nil)
+		}
+		return append(make(ByteArray, 0, n), b.ReadN(n)...)
+	case TypeIDInt16:
+		return readSlice(b, n, (*Buffer).ReadInt16)
+	case TypeIDUint16:
+		return readSlice(b, n, (*Buffer).ReadUint16)
+	case TypeIDInt32:
+		return readSlice(b, n, (*Buffer).ReadInt32)
+	case TypeIDUint32:
+		return readSlice(b, n, (*Buffer).ReadUint32)
+	case TypeIDInt64:
+		return readSlice(b, n, (*Buffer).ReadInt64)
+	case TypeIDUint64:
+		return readSlice(b, n, (*Buffer).ReadUint64)
+	case TypeIDFloat:
+		return readSlice(b, n, (*Buffer).ReadFloat32)
+	case TypeIDDouble:
+		return readSlice(b, n, (*Buffer).ReadFloat64)
+	case TypeIDString:
+		return readSlice(b, n, (*Buffer).ReadString)
+	case TypeIDDateTime:
+		return readSlice(b, n, (*Buffer).ReadTime)
+	case TypeIDGUID:
+		return readSlice(b, n, func(b *Buffer) *GUID { return readPointer(b, new(GUID)) })
+	case TypeIDByteString:
+		return readSlice(b, n, (*Buffer).ReadBytes)
+	case TypeIDXMLElement:
+		return readSlice(b, n, func(b *Buffer) XMLElement { return XMLElement(b.ReadString()) })
+	case TypeIDNodeID:
+		return readSlice(b, n, func(b *Buffer) *NodeID { return readPointer(b, new(NodeID)) })
+	case TypeIDExpandedNodeID:
+		return readSlice(b, n, func(b *Buffer) *ExpandedNodeID { return readPointer(b, new(ExpandedNodeID)) })
+	case TypeIDStatusCode:
+		return readSlice(b, n, func(b *Buffer) StatusCode { return StatusCode(b.ReadUint32()) })
+	case TypeIDQualifiedName:
+		return readSlice(b, n, func(b *Buffer) *QualifiedName { return readPointer(b, new(QualifiedName)) })
+	case TypeIDLocalizedText:
+		return readSlice(b, n, func(b *Buffer) *LocalizedText { return readPointer(b, new(LocalizedText)) })
+	case TypeIDExtensionObject:
+		return readSlice(b, n, func(b *Buffer) *ExtensionObject { return readPointer(b, new(ExtensionObject)) })
+	case TypeIDDataValue:
+		return readSlice(b, n, func(b *Buffer) *DataValue { return readPointer(b, new(DataValue)) })
+	case TypeIDVariant:
+		// Nesting is bounded by MaxBinaryNestingDepth (b carries the depth).
+		return readSlice(b, n, func(b *Buffer) *Variant { return readPointer(b, new(Variant)) })
+	default: // TypeIDDiagnosticInfo
+		return readSlice(b, n, func(b *Buffer) *DiagnosticInfo { return readPointer(b, new(DiagnosticInfo)) })
+	}
 }
 
-func (m *Variant) encodeDepth(depth int) ([]byte, error) {
-	buf, err := nestedBuffer(nil, depth)
+func readPointer[T binaryReader](b *Buffer, x T) T {
+	readValue(b, x)
+	return x
+}
+
+// readSlice reads n values. The first one that does not decode ends the
+// array: nothing is decoded or allocated for the elements after it.
+func readSlice[T any](b *Buffer, n int, read func(*Buffer) T) []T {
+	if n < 0 {
+		return nil
+	}
+	s := make([]T, n)
+	for i := range s {
+		if s[i] = read(b); b.err != nil {
+			break
+		}
+	}
+	return s
+}
+
+// Encode implements the codec interface.
+func (m *Variant) Encode() ([]byte, error) { return m.encodeDepth(0) }
+
+func (m *Variant) encodeDepth(depth int) ([]byte, error) { return encodeNested(m, depth) }
+
+func (m *Variant) appendBinary(b []byte, depth int) ([]byte, error) {
+	depth, err := nested(depth)
 	if err != nil {
-		return nil, err
+		return b, err
 	}
 	if m = m.unwrapped(); m == nil {
 		// A nil pointer is the null Variant. Structures routinely leave
 		// optional Variant fields unset, which must not crash the encoder.
-		buf.WriteUint8(0)
-		return buf.Bytes(), buf.Error()
+		return append(b, 0), nil
 	}
-	_ = buf.WriteByte(m.mask)
+	b = append(b, m.mask)
 
 	// a null value specifies that no other fields are encoded
 	if m.Type() == TypeIDNull {
-		return buf.Bytes(), buf.Error()
+		return b, nil
 	}
 
 	if m.Has(VariantArrayValues) {
-		buf.WriteInt32(m.arrayLength)
+		b = appendUint32(b, uint32(m.arrayLength))
 	}
 
-	m.encode(buf, reflect.ValueOf(m.value))
+	if b, err = appendVariantValue(b, m.value, depth); err != nil {
+		return b, err
+	}
 
 	if m.Has(VariantArrayDimensions) {
-		buf.WriteInt32(m.arrayDimensionsLength)
-		for i := 0; i < int(m.arrayDimensionsLength); i++ {
-			buf.WriteInt32(m.arrayDimensions[i])
+		b = appendUint32(b, uint32(m.arrayDimensionsLength))
+		for i := range m.arrayDimensionsLength {
+			b = appendUint32(b, uint32(m.arrayDimensions[i]))
 		}
 	}
-
-	return buf.Bytes(), buf.Error()
+	return b, nil
 }
 
-// encode recursively writes the values to the buffer.
-func (m *Variant) encode(buf *Buffer, val reflect.Value) {
-	// []byte represents a single ByteString element; stop recursion here so
-	// the whole slice is passed to encodeValue as one unit. Without this
-	// guard a []byte would be iterated byte-by-byte instead of written as a
-	// length-prefixed ByteString. Note: we check the value type, not the
-	// Variant TypeID, so that a [][]byte (array of ByteStrings) still
-	// iterates its outer slice and reaches this guard only at the inner
-	// []byte element.
-	if val.Kind() != reflect.Slice || val.Type() == reflect.TypeOf([]byte{}) {
-		m.encodeValue(buf, val.Interface())
-		return
-	}
-	for i := 0; i < val.Len(); i++ {
-		m.encode(buf, val.Index(i))
-	}
-}
-
-// encodeValue writes a single value of the base type to the buffer.
-func (m *Variant) encodeValue(buf *Buffer, v interface{}) {
+// appendVariantValue appends the value of a Variant: a value of a built-in
+// type, or the elements of an array of any number of dimensions.
+func appendVariantValue(b []byte, v any, depth int) ([]byte, error) {
 	switch x := v.(type) {
 	case bool:
-		buf.WriteBool(x)
+		return appendBool(b, x), nil
 	case int8:
-		buf.WriteInt8(x)
+		return append(b, byte(x)), nil
 	case byte:
-		_ = buf.WriteByte(x)
+		return append(b, x), nil
 	case int16:
-		buf.WriteInt16(x)
+		return appendUint16(b, uint16(x)), nil
 	case uint16:
-		buf.WriteUint16(x)
+		return appendUint16(b, x), nil
 	case int32:
-		buf.WriteInt32(x)
+		return appendUint32(b, uint32(x)), nil
 	case uint32:
-		buf.WriteUint32(x)
+		return appendUint32(b, x), nil
 	case int64:
-		buf.WriteInt64(x)
+		return appendUint64(b, uint64(x)), nil
 	case uint64:
-		buf.WriteUint64(x)
+		return appendUint64(b, x), nil
 	case float32:
-		buf.WriteFloat32(x)
+		return appendFloat32(b, x), nil
 	case float64:
-		buf.WriteFloat64(x)
+		return appendFloat64(b, x), nil
 	case string:
-		buf.WriteString(x)
+		return appendString(b, x)
 	case time.Time:
-		buf.WriteTime(x)
-	case *GUID:
-		buf.WriteStruct(x)
-	case []byte:
-		buf.WriteByteString(x)
+		return appendTime(b, x), nil
+	case []byte: // one ByteString; an array of Byte is a ByteArray
+		return appendByteString(b, x)
 	case XMLElement:
-		buf.WriteString(string(x))
-	case *NodeID:
-		buf.WriteStruct(x)
-	case *ExpandedNodeID:
-		buf.WriteStruct(x)
+		return appendString(b, string(x))
 	case StatusCode:
-		buf.WriteUint32(uint32(x))
+		return appendUint32(b, uint32(x)), nil
+	case *GUID:
+		return x.appendBinary(b, depth)
+	case *NodeID:
+		return x.appendBinary(b, depth)
+	case *ExpandedNodeID:
+		return x.appendBinary(b, depth)
 	case *QualifiedName:
-		buf.WriteStruct(x)
+		return x.appendBinary(b, depth)
 	case *LocalizedText:
-		buf.WriteStruct(x)
+		return x.appendBinary(b, depth)
 	case *ExtensionObject:
-		buf.WriteStruct(x)
+		return x.appendBinary(b, depth)
 	case *DataValue:
-		buf.WriteStruct(x)
+		return x.appendBinary(b, depth)
 	case *Variant:
-		buf.WriteStruct(x)
+		return x.appendBinary(b, depth)
 	case *DiagnosticInfo:
-		buf.WriteStruct(x)
+		return x.appendBinary(b, depth)
+
+	// The arrays that are common, without reflection.
+	case ByteArray:
+		return append(b, x...), nil
+	case []bool:
+		for _, e := range x {
+			b = appendBool(b, e)
+		}
+		return b, nil
+	case []int32:
+		for _, e := range x {
+			b = appendUint32(b, uint32(e))
+		}
+		return b, nil
+	case []uint32:
+		for _, e := range x {
+			b = appendUint32(b, e)
+		}
+		return b, nil
+	case []float32:
+		for _, e := range x {
+			b = appendFloat32(b, e)
+		}
+		return b, nil
+	case []float64:
+		for _, e := range x {
+			b = appendFloat64(b, e)
+		}
+		return b, nil
+	case []string:
+		var err error
+		for _, e := range x {
+			if b, err = appendString(b, e); err != nil {
+				return b, err
+			}
+		}
+		return b, nil
+	case []*Variant:
+		return appendVariantArray(b, x, depth)
+	case []*ExtensionObject:
+		return appendVariantArray(b, x, depth)
 	}
+
+	val := reflect.ValueOf(v)
+	if val.Kind() != reflect.Slice {
+		return b, nil
+	}
+	var err error
+	for i := range val.Len() {
+		if b, err = appendVariantValue(b, val.Index(i).Interface(), depth); err != nil {
+			return b, err
+		}
+	}
+	return b, nil
+}
+
+func appendVariantArray[T binaryAppender](b []byte, s []T, depth int) ([]byte, error) {
+	var err error
+	for _, x := range s {
+		if b, err = x.appendBinary(b, depth); err != nil {
+			return b, err
+		}
+	}
+	return b, nil
 }
 
 // errUnbalancedSlice indicates a multi-dimensional array has different

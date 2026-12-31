@@ -41,20 +41,11 @@ func takeMemory(left *int, n, size int) error {
 	return nil
 }
 
-// decodeBuffer is the nestedBuffer of a decoder, whose value takes size bytes.
-func decodeBuffer(b []byte, depth int, left *int, size int) (*Buffer, error) {
-	buf, err := nestedBuffer(b, depth)
-	if err != nil {
-		return nil, err
-	}
-	buf.left = left
-	return buf, takeMemory(left, 1, size)
-}
-
 // budget returns the budget of the values that are read from b.
 func (b *Buffer) budget() *int {
 	if b.left == nil {
-		b.left = decodeBudget(len(b.buf))
+		b.own = *decodeBudget(len(b.buf))
+		b.left = &b.own
 	}
 	return b.left
 }
