@@ -68,7 +68,8 @@ func WithMaxUnactivatedSessionsPerChannel(n int) Option {
 // deleting them and that wait for their lifetime to expire.
 // CreateSubscription fails with Bad_TooManySubscriptions when the server has
 // that many (Part 4 §5.14.2.3). The limit is published as
-// ServerCapabilities.MaxSubscriptions (Part 5 §6.3.2).
+// ServerCapabilities.MaxSubscriptions (Part 5 §6.3.2). The clients of one
+// source have a share of it (WithMaxSubscriptionsPerSource).
 //
 // The default is 1024. Zero or a negative value selects the default.
 func WithMaxSubscriptions(n int) Option {
@@ -215,6 +216,19 @@ func (s *SubscriptionService) subscriptionsOfLocked(sess *session) int {
 	n := 0
 	for _, sub := range s.Subs {
 		if owner, _ := sub.sessionChannel(); owner == sess {
+			n++
+		}
+	}
+	return n
+}
+
+// ofSourceLocked returns the number of subscriptions that count for source:
+// those whose session, also one that has ended, a client of source created.
+// Caller must hold s.Mu.
+func (s *SubscriptionService) ofSourceLocked(source string) int {
+	n := 0
+	for _, sub := range s.Subs {
+		if owner, _ := sub.sessionChannel(); owner != nil && owner.source == source {
 			n++
 		}
 	}

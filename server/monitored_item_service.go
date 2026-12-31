@@ -751,11 +751,12 @@ func (s *MonitoredItemService) checkItemsToCreate(ctx context.Context, sc *uasc.
 // createItems creates the items of req, given their aggregate configurations
 // and checks, and begins the samples of their initial values.
 func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, cfgs map[int]aggregate.Config, checks []itemCheck) (_ ua.Response, initial []itemSample, _ error) {
-	rejected, refused := 0, 0
+	hits := map[limitID]int{}
 	defer func() {
 		// after s.Mu
-		s.SubService.srv.limitHit(limMonitoredItemRejected, "", rejected)
-		s.SubService.srv.limitHit(limAdmissionRejected, "", refused)
+		for limit, n := range hits {
+			s.SubService.srv.limitHit(limit, "", n)
+		}
 	}()
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -817,23 +818,28 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 	counts := s.itemCountsLocked(sess, subID)
 	for i := range req.ItemsToCreate {
 		itemreq := req.ItemsToCreate[i]
-		if counts.full(s.SubService.srv.cfg) {
+		full, sourceFull := counts.full(s.SubService.srv.cfg), counts.sourceFull(s.SubService.srv.cfg)
+		if full || sourceFull {
 			// Part 4 §5.13.2: Bad_TooManyMonitoredItems.
 			res[i] = &ua.MonitoredItemCreateResult{
 				StatusCode:   ua.StatusBadTooManyMonitoredItems,
 				FilterResult: ua.NewExtensionObject(nil),
 			}
-			rejected++
+			if full {
+				hits[limMonitoredItemRejected]++
+			} else {
+				hits[limMonitoredItemSourceRefused]++
+			}
 			continue
 		}
-		if !s.SubService.srv.admits() {
+		if limit, ok := s.SubService.srv.admission(sess); !ok {
 			// The memory of the subscriptions is used up (WithMaxQueuedBytes,
 			// queue_pool.go): Bad_OutOfMemory (Part 4 §7.38.2, Table 178).
 			res[i] = &ua.MonitoredItemCreateResult{
 				StatusCode:   ua.StatusBadOutOfMemory,
 				FilterResult: ua.NewExtensionObject(nil),
 			}
-			refused++
+			hits[limit]++
 			continue
 		}
 		if itemreq == nil || itemreq.ItemToMonitor == nil {
@@ -960,6 +966,7 @@ func (s *MonitoredItemService) createItems(req *ua.CreateMonitoredItemsRequest, 
 		counts.total++
 		counts.session++
 		counts.subscription++
+		counts.source++
 
 		s.SubService.srv.cfg.logger.Debug("adding monitored item", "node_id", nodeid.String(), "sub_id", subID, "item_id", item.ID, "client_handle", itemreq.RequestedParameters.ClientHandle, "queue_size", qsize)
 		res[i] = &ua.MonitoredItemCreateResult{
@@ -1407,13 +1414,16 @@ func (s *MonitoredItemService) SetTriggering(ctx context.Context, sc *uasc.Secur
 	}
 	if more := len(added) - len(removed); more > 0 {
 		srv, st := s.SubService.srv, ua.StatusOK
+		sess, _ := sub.sessionChannel()
 		switch {
 		case sub.triggerLinks+more > srv.cfg.triggeringLinksPerSubscriptionLimit():
 			st = ua.StatusBadTooManyOperations
 			srv.limitHit(limTriggeringLinkRejected, "", len(added))
-		case !srv.admits():
-			st = ua.StatusBadOutOfMemory
-			srv.limitHit(limAdmissionRejected, "", len(added))
+		default:
+			if limit, ok := srv.admission(sess); !ok {
+				st = ua.StatusBadOutOfMemory
+				srv.limitHit(limit, "", len(added))
+			}
 		}
 		if st != ua.StatusOK {
 			return &ua.SetTriggeringResponse{

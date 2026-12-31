@@ -177,7 +177,8 @@ var unitConditions = map[string]func(*serverConfig) bool{
 		return publishQueueSize(s.subscriptionsPerSessionLimit()) >= 2
 	},
 	"Monitor Items 2": func(s *serverConfig) bool {
-		return min(s.monitoredItemsPerSubscriptionLimit(), s.monitoredItemsPerSessionLimit(), s.monitoredItemLimit()) >= 2
+		return min(s.monitoredItemsPerSubscriptionLimit(), s.monitoredItemsPerSessionLimit(),
+			s.monitoredItemsPerSourceLimit(), s.monitoredItemLimit()) >= 2
 	},
 	"Base Info SemanticChange Bit": func(s *serverConfig) bool { return !s.addrSpace.modelChangeOff },
 }

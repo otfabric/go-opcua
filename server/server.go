@@ -461,8 +461,12 @@ type serverConfig struct {
 	// WithMaxSessionsPerSource and WithMaxConnectionsPerSource, 0 for the
 	// default share.
 	maxSessionsPerSource, maxConnectionsPerSource int
-	maxSubscriptions                              int
-	maxSubscriptionsPerSession                    int
+	// The shares of a source of what its sessions keep (source_limits.go), 0
+	// for the default share.
+	maxSubscriptionsPerSource, maxMonitoredItemsPerSource, maxContinuationPointBytesPerSource int
+	maxQueuedBytesPerSource                                                                   int64
+	maxSubscriptions                                                                          int
+	maxSubscriptionsPerSession                                                                int
 	// maxUnactivatedSessionsPerChannel is the limit of
 	// WithMaxUnactivatedSessionsPerChannel. Zero selects the default.
 	maxUnactivatedSessionsPerChannel int
@@ -788,7 +792,7 @@ func New(opts ...Option) (*Server, error) {
 	s.sb.idNamespace = s.diag.sessionNamespace
 	s.sb.removed = s.sessionRemoved
 	s.sb.limitHit = s.limitHit
-	s.qpool = newQueuePool(cfg.queuedBytesLimit(), cfg.subscriptionLimit())
+	s.qpool = newServerQueuePool(cfg)
 	s.sb.publishQueue = publishQueueSize(cfg.subscriptionsPerSessionLimit())
 
 	if cfg.pubsub != nil && s.PubSub() == nil {
@@ -860,7 +864,7 @@ func newServerNoNS(opts ...Option) (*Server, error) {
 	s.diag = newServerDiagnostics(s, !cfg.diagnosticsOff)
 	s.sb.removed = s.sessionRemoved
 	s.sb.limitHit = s.limitHit
-	s.qpool = newQueuePool(cfg.queuedBytesLimit(), cfg.subscriptionLimit())
+	s.qpool = newServerQueuePool(cfg)
 	return s, nil
 }
 
@@ -1261,11 +1265,11 @@ func (s *Server) Start(ctx context.Context) error {
 	if err := s.beginStart(ctx); err != nil {
 		return err
 	}
+	defer s.endStart()
 	if s.ps.closed.Load() {
 		return fmt.Errorf("opcua: cannot start server: %w", pubsub.ErrClosed)
 	}
 	// The lanes closed by a Close before are made again.
-	defer s.endStart()
 	s.callsClosed.Store(false)
 	s.writers.Store(new(sync.WaitGroup))
 	s.metrics.open()
@@ -1410,25 +1414,6 @@ func (s *Server) setServerState(state ua.ServerState) {
 	s.mu.Unlock()
 }
 
-// Close gracefully shuts the server down by closing all open connections,
-// and stops listening on all endpoints. It cancels the context of the
-// requests still being handled and of the ValueWriters still running, and
-// waits for the ValueWriters. Close during a Close waits for that one and
-// returns its result.
-//
-// Every step is bounded, there is no bound for all of them together. Close
-// returns at once when no application code runs and the peers take what is sent
-// to them. Application code that does not return, and discovery servers that do
-// not answer, each cost up to their bound: 10 s for each registration with a
-// discovery server, 10 s for the connections, 5 s for the ValueWriters, 5 s
-// each for the files, the changes of the address space and the event history,
-// 10 s each for a PubSub configuration store ([WithStoreWait]) and for the
-// calls of a SecurityObserver, a SessionObserver and a ServerMetrics, and the
-// CloseTimeout of PubSub. In practice one slow piece costs its own bound. The
-// process may exit without waiting.
-//
-// Close must not be called while Start runs. Called by application code that
-// Close waits for, it returns once that wait has reached its bound.
 // closeRun is a Close that runs: done is closed when it has ended with err.
 type closeRun struct {
 	done chan struct{}
@@ -1463,12 +1448,27 @@ func (s *Server) endStart() {
 	s.mu.Unlock()
 }
 
+// Close gracefully shuts the server down by closing all open connections,
+// and stops listening on all endpoints. It cancels the context of the
+// requests still being handled and of the ValueWriters still running, and
+// waits for the ValueWriters. Close during a Close waits for that one and
+// returns its result.
+//
+// Every step is bounded, there is no bound for all of them together. Close
+// returns at once when no application code runs and the peers take what is sent
+// to them. Application code that does not return, and discovery servers that do
+// not answer, each cost up to their bound: 10 s for each registration with a
+// discovery server, 10 s for the connections, 5 s for the ValueWriters, 5 s
+// each for the files, the changes of the address space and the event history,
+// 10 s each for a PubSub configuration store ([WithStoreWait]) and for the
+// calls of a SecurityObserver, a SessionObserver and a ServerMetrics, and the
+// CloseTimeout of PubSub. In practice one slow piece costs its own bound. The
+// process may exit without waiting.
+//
+// Close must not be called while Start runs. Called by application code that
+// Close waits for, it returns once that wait has reached its bound.
 func (s *Server) Close() error {
 	s.mu.Lock()
-	s.status.State, s.running = ua.ServerStateShutdown, false
-	s.mu.Unlock()
-	s.laterChanges.close()
-
 	if run := s.closing; run != nil {
 		s.mu.Unlock()
 		<-run.done
@@ -1476,8 +1476,8 @@ func (s *Server) Close() error {
 	}
 	run := &closeRun{done: make(chan struct{})}
 	s.closing = run
-	// Leave the discovery servers and the network first, while the server
-	// can still be reached: unregister (IsOnline false) and say goodbye on
+	s.status.State, s.running = ua.ServerStateShutdown, false
+	s.mu.Unlock()
 	// Also when application code ends the goroutine (runtime.Goexit).
 	defer func() {
 		s.mu.Lock()
@@ -1491,6 +1491,10 @@ func (s *Server) Close() error {
 
 // close is Close once no other runs.
 func (s *Server) close() error {
+	s.laterChanges.close()
+
+	// Leave the discovery servers and the network first, while the server
+	// can still be reached: unregister (IsOnline false) and say goodbye on
 	// mDNS.
 	s.disc.stop()
 

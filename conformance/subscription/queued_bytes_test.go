@@ -23,7 +23,8 @@ import (
 // 178). Acknowledged messages give the memory back.
 func TestQueuedBytes(t *testing.T) {
 	const limit = 1 << 20
-	srv, url := newServer(t, server.WithMaxQueuedBytes(limit), server.WithMaxSubscriptions(4))
+	srv, url := newServer(t, server.WithMaxQueuedBytes(limit), server.WithMaxSubscriptions(4),
+		server.WithMaxQueuedBytesPerSource(limit)) // the client is the only source
 	f := testutil.AddFixture(t, srv)
 	c := newClient(t, url)
 	ctx := context.Background()

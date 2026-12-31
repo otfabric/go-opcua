@@ -235,15 +235,17 @@ func TestServeTrustList_Write(t *testing.T) {
 
 func TestServeTrustList_PruneAndLimit(t *testing.T) {
 	s, obj := newTrustListServer(t, TrustListConfig{Load: func() *ua.TrustListDataType { return &ua.TrustListDataType{} }})
-	ctx, sess := adminCtx(s)
-	for range maxTrustListHandles {
+	sessions := openFromSources(t, s, maxTrustListHandles, func(ctx context.Context) ua.StatusCode {
 		_, sc := tlCall(t, s, ctx, mOpenMasks, uint32(ua.TrustListMasksAll))
-		require.Equal(t, ua.StatusOK, sc)
-	}
+		return sc
+	})
+	ctx, _ := adminCtx(s)
 	_, sc := tlCall(t, s, ctx, mOpenMasks, uint32(ua.TrustListMasksAll))
 	require.Equal(t, ua.StatusBadTooManyOperations, sc)
 	// The handles of a closed session are dropped.
-	require.NoError(t, s.sb.Close(sess.AuthTokenID))
+	for _, sess := range sessions {
+		require.NoError(t, s.sb.Close(sess.AuthTokenID))
+	}
 	ctx2, _ := adminCtx(s)
 	_, sc = tlCall(t, s, ctx2, mOpenMasks, uint32(ua.TrustListMasksAll))
 	require.Equal(t, ua.StatusOK, sc)

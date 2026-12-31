@@ -369,6 +369,7 @@ func (s *Subscription) moveLocked(sess *session) {
 	s.Session = sess
 	s.moves++
 	s.retransmissionLocked().merge(msgs)
+	s.poolJoin(sess)
 	if s.srv != nil {
 		s.srv.owners.move(s, sess)
 	}
