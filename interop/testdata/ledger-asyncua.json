@@ -85,7 +85,8 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_DiscoveryServer",
       "nextAction": "asyncua 3.0.1's Server is no LDS-ME: it serves no FindServersOnNetwork (pinned by TestAsyncuaServer_DiscoveryServer) and has no mDNS, so a RegisterServer2 with an mDNS configuration cannot be announced",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "discovery.find-servers-on-network",
@@ -101,9 +102,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_DiscoveryServer",
       "case": "coverage/discovery.lds-registration/go-client-to-asyncua-server",
-      "reason": "RegisterServer with IsOnline=false is stored like a registration (InternalServer.register_server ignores IsOnline): the unregistered server is still in FindServers after 1m0s",
+      "reason": "peer-deviation",
       "nextAction": "asyncua 3.0.1 accepts RegisterServer / RegisterServer2 from the go-opcua server and lists it in FindServers, but keeps it listed after the unregistration (IsOnline=false); the case skips with the deviation; promote the row to verified when a pinned asyncua release fixes it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "RegisterServer with IsOnline=false is stored like a registration (InternalServer.register_server ignores IsOnline): the unregistered server is still in FindServers after 1m0s",
+      "skips": [
+        "coverage/discovery.lds-registration/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "discovery.lds-registration",
@@ -179,9 +184,11 @@
     {
       "capability": "browse.next-release",
       "direction": "asyncua-client-to-go-server",
-      "status": "verified",
-      "test": "TestGoServer_AsyncuaClient_BrowseNextRelease",
-      "fixture": "baseline"
+      "status": "unverified",
+      "test": "TestGoServer_BrowseNextRelease",
+      "fixture": "baseline",
+      "reason": "self-test-only",
+      "nextAction": "extend the adapter with a pass-through to the stack: the test runs go-opcua against itself"
     },
     {
       "capability": "browse.result-mask",
@@ -193,9 +200,12 @@
     {
       "capability": "browse.result-mask",
       "direction": "asyncua-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_AsyncuaClient_BrowseResultMask",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
+      "case": "coverage/browse.result-mask/asyncua-client-to-go-server"
     },
     {
       "capability": "browse.filtering",
@@ -272,16 +282,24 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "test": "TestAsyncuaServer_TimestampsToReturn",
-      "reason": "the server does not apply TimestampsToReturn: Read with Neither returned mask=0xf (source and server timestamps)",
+      "reason": "peer-deviation",
       "nextAction": "TestAsyncuaServer_TimestampsToReturn skips with the asyncua 3.0.1 deviation; promote the row to verified when a pinned asyncua release fixes it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "the server does not apply TimestampsToReturn: Read with Neither returned mask=0xf (source and server timestamps)",
+      "case": "coverage/read.timestamps/go-client-to-asyncua-server",
+      "skips": [
+        "coverage/read.timestamps/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "read.timestamps",
       "direction": "asyncua-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_AsyncuaClient_TimestampsToReturn",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
+      "case": "coverage/read.timestamps/asyncua-client-to-go-server"
     },
     {
       "capability": "read.index-range",
@@ -358,16 +376,23 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "test": "TestAsyncuaServer_WriteEncodingMask",
-      "reason": "a Write with a SourceTimestamp in the DataValue is accepted (Good) instead of BadWriteNotSupported",
+      "reason": "peer-deviation",
       "nextAction": "TestAsyncuaServer_WriteEncodingMask skips with the asyncua 3.0.1 deviation; promote the row to verified when a pinned asyncua release fixes it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "a Write with a SourceTimestamp in the DataValue is accepted (Good) instead of BadWriteNotSupported",
+      "case": "coverage/write.encoding-mask/go-client-to-asyncua-server",
+      "skips": [
+        "coverage/write.encoding-mask/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "write.encoding-mask",
       "direction": "asyncua-client-to-go-server",
-      "status": "verified",
-      "test": "TestGoServer_AsyncuaClient_WriteEncodingMask",
-      "fixture": "baseline"
+      "status": "unverified",
+      "test": "TestGoServer_WriteEncodingMask",
+      "fixture": "baseline",
+      "reason": "self-test-only",
+      "nextAction": "extend the adapter with a pass-through to the stack: the test runs go-opcua against itself"
     },
     {
       "capability": "datavalue.timestamps",
@@ -379,9 +404,12 @@
     {
       "capability": "datavalue.timestamps",
       "direction": "asyncua-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_AsyncuaClient_DataValue_GoodWithTimestamps",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
+      "case": "coverage/datavalue.timestamps/asyncua-client-to-go-server"
     },
     {
       "capability": "datavalue.uncertain",
@@ -407,9 +435,12 @@
     {
       "capability": "access.read-only",
       "direction": "asyncua-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_AsyncuaClient_Access_ReadOnly_WriteRejected",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
+      "case": "coverage/access.read-only/asyncua-client-to-go-server"
     },
     {
       "capability": "access.write-only",
@@ -488,9 +519,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_SubscribeTimestampsToReturn",
       "case": "coverage/subscription.timestamps/go-client-to-asyncua-server",
-      "reason": "the server does not apply TimestampsToReturn (Read with Neither returned timestamp bits 0xc): monitored items report both timestamps",
+      "reason": "peer-deviation",
       "nextAction": "TestAsyncuaServer_SubscribeTimestampsToReturn skips with the asyncua 3.0.1 deviation; promote the row to verified when a pinned asyncua release fixes it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "the server does not apply TimestampsToReturn (Read with Neither returned timestamp bits 0xc): monitored items report both timestamps",
+      "skips": [
+        "coverage/subscription.timestamps/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "subscription.timestamps",
@@ -529,10 +564,11 @@
     {
       "capability": "subscription.client.republish",
       "direction": "go-client-to-asyncua-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestAsyncuaServer_ClientRepublish",
-      "case": "coverage/subscription.client.republish/go-client-to-asyncua-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "subscription.client.republish",
@@ -549,18 +585,20 @@
     {
       "capability": "subscription.server.republish",
       "direction": "asyncua-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_AsyncuaClient_Republish",
-      "case": "coverage/subscription.server.republish/asyncua-client-to-go-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "subscription.client.transfer",
       "direction": "go-client-to-asyncua-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestAsyncuaServer_ClientTransferSubscriptions",
-      "case": "coverage/subscription.client.transfer/go-client-to-asyncua-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "subscription.client.transfer",
@@ -577,18 +615,21 @@
     {
       "capability": "subscription.server.transfer",
       "direction": "asyncua-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_AsyncuaClient_TransferSubscriptions",
-      "case": "coverage/subscription.server.transfer/asyncua-client-to-go-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "subscription.recovery.reconnect",
       "direction": "go-client-to-asyncua-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestAsyncuaServer_SubscriptionRecoveryReconnect",
       "case": "coverage/subscription.recovery.reconnect/go-client-to-asyncua-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "subscription.recovery.reconnect",
@@ -631,9 +672,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_ModifyMonitoredItems",
       "case": "coverage/monitoreditem.modify/go-client-to-asyncua-server",
-      "reason": "ModifyMonitoredItems does not apply the new ClientHandle: 4 notifications still carry the old handle (MonitoredItemService._modify_monitored_item)",
+      "reason": "peer-deviation",
       "nextAction": "TestAsyncuaServer_ModifyMonitoredItems skips with the asyncua 3.0.1 deviation; promote the row to verified when a pinned asyncua release fixes it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "ModifyMonitoredItems does not apply the new ClientHandle: 4 notifications still carry the old handle (MonitoredItemService._modify_monitored_item)",
+      "skips": [
+        "coverage/monitoreditem.modify/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "monitoreditem.modify",
@@ -717,7 +762,10 @@
       "capability": "event.filter.where-clause",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "note": "subscribe-events has no option for a WhereClause"
     },
     {
       "capability": "event.filter.severity-threshold",
@@ -773,7 +821,9 @@
       "capability": "event.emission.custom",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-missing",
+      "nextAction": "write the test"
     },
     {
       "capability": "event.queue-overflow",
@@ -781,15 +831,22 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_EventQueueOverflow",
       "case": "coverage/event.queue-overflow/go-client-to-asyncua-server",
-      "reason": "no EventQueueOverflowEventType event when a queue of 2 overflows (InternalSubscription._enqueue_event drops the oldest silently); batch of 2 events",
+      "reason": "peer-deviation",
       "nextAction": "TestAsyncuaServer_EventQueueOverflow skips with the asyncua 3.0.1 deviation; promote the row to verified when a pinned asyncua release fixes it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "no EventQueueOverflowEventType event when a queue of 2 overflows (InternalSubscription._enqueue_event drops the oldest silently); batch of 2 events",
+      "skips": [
+        "coverage/event.queue-overflow/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "event.queue-overflow",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "note": "subscribe-events has no option for the queue size"
     },
     {
       "capability": "history.read.raw",
@@ -802,10 +859,12 @@
     {
       "capability": "history.read.raw",
       "direction": "asyncua-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_AsyncuaClient_HistoryReadRaw",
       "case": "coverage/history.read.raw/asyncua-client-to-go-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "history.read.continuation",
@@ -813,9 +872,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_HistoryReadContinuation",
       "case": "coverage/history.read.continuation/go-client-to-asyncua-server",
-      "reason": "HistoryRead with NumValuesPerNode=2 over 5 samples returns 2 values and no ContinuationPoint (HistoryDict truncates); paging cannot continue",
+      "reason": "peer-deviation",
       "nextAction": "TestAsyncuaServer_HistoryReadContinuation skips with the asyncua 3.0.1 deviation; promote the row to verified when a pinned asyncua release fixes it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "HistoryRead with NumValuesPerNode=2 over 5 samples returns 2 values and no ContinuationPoint (HistoryDict truncates); paging cannot continue",
+      "skips": [
+        "coverage/history.read.continuation/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "history.read.continuation",
@@ -829,37 +892,52 @@
       "capability": "history.read.modified",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the HistoryManager of asyncua 3.0.1 answers ReadRawModifiedDetails with IsReadModified Bad_HistoryOperationUnsupported, and processed and at-time details Bad_NotImplemented; it has no HistoryUpdate"
     },
     {
       "capability": "history.read.modified",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.read.at-time",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the HistoryManager of asyncua 3.0.1 answers ReadRawModifiedDetails with IsReadModified Bad_HistoryOperationUnsupported, and processed and at-time details Bad_NotImplemented; it has no HistoryUpdate"
     },
     {
       "capability": "history.read.at-time",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.read.processed",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the HistoryManager of asyncua 3.0.1 answers ReadRawModifiedDetails with IsReadModified Bad_HistoryOperationUnsupported, and processed and at-time details Bad_NotImplemented; it has no HistoryUpdate"
     },
     {
       "capability": "history.read.processed",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.read.events",
@@ -916,13 +994,18 @@
       "capability": "history.update.data",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the HistoryManager of asyncua 3.0.1 answers ReadRawModifiedDetails with IsReadModified Bad_HistoryOperationUnsupported, and processed and at-time details Bad_NotImplemented; it has no HistoryUpdate"
     },
     {
       "capability": "history.update.data",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.update.events",
@@ -931,7 +1014,8 @@
       "test": "TestAsyncuaServer_HistoryUpdateEvents",
       "case": "coverage/history.update.events/go-client-to-asyncua-server",
       "fixture": "baseline",
-      "nextAction": "asyncua 3.0.1 has no HistoryUpdate handler: the server refuses the request with BadUserAccessDenied before dispatch, for UpdateEventDetails and DeleteEventDetails alike; the opcua-interop asyncua fixture s=History.Events has EventNotifier 0x05 (no HistoryWrite) and the adapter declares history-events only (CONTAINER_CONTRACT §17.4). TestAsyncuaServer_HistoryUpdateEvents pins the refusal; revisit when a pinned asyncua release serves HistoryUpdate"
+      "nextAction": "asyncua 3.0.1 has no HistoryUpdate handler: the server refuses the request with BadUserAccessDenied before dispatch, for UpdateEventDetails and DeleteEventDetails alike; the opcua-interop asyncua fixture s=History.Events has EventNotifier 0x05 (no HistoryWrite) and the adapter declares history-events only (CONTAINER_CONTRACT §17.4). TestAsyncuaServer_HistoryUpdateEvents pins the refusal; revisit when a pinned asyncua release serves HistoryUpdate",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "history.update.events",
@@ -945,13 +1029,18 @@
       "capability": "history.delete",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the HistoryManager of asyncua 3.0.1 answers ReadRawModifiedDetails with IsReadModified Bad_HistoryOperationUnsupported, and processed and at-time details Bad_NotImplemented; it has no HistoryUpdate"
     },
     {
       "capability": "history.delete",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.delete.events",
@@ -960,7 +1049,8 @@
       "test": "TestAsyncuaServer_HistoryUpdateEvents",
       "case": "coverage/history.delete.events/go-client-to-asyncua-server",
       "fixture": "baseline",
-      "nextAction": "asyncua 3.0.1 has no HistoryUpdate handler: the server refuses the request with BadUserAccessDenied before dispatch, for UpdateEventDetails and DeleteEventDetails alike; the opcua-interop asyncua fixture s=History.Events has EventNotifier 0x05 (no HistoryWrite) and the adapter declares history-events only (CONTAINER_CONTRACT §17.4). TestAsyncuaServer_HistoryUpdateEvents pins the refusal; revisit when a pinned asyncua release serves HistoryUpdate"
+      "nextAction": "asyncua 3.0.1 has no HistoryUpdate handler: the server refuses the request with BadUserAccessDenied before dispatch, for UpdateEventDetails and DeleteEventDetails alike; the opcua-interop asyncua fixture s=History.Events has EventNotifier 0x05 (no HistoryWrite) and the adapter declares history-events only (CONTAINER_CONTRACT §17.4). TestAsyncuaServer_HistoryUpdateEvents pins the refusal; revisit when a pinned asyncua release serves HistoryUpdate",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "history.delete.events",
@@ -1119,37 +1209,53 @@
       "capability": "security.issued-token",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-examined",
+      "nextAction": "examine the pinned release of the peer stack first"
     },
     {
       "capability": "security.issued-token",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-examined",
+      "nextAction": "examine the pinned release of the peer stack first"
     },
     {
       "capability": "security.cert.chains",
       "direction": "go-client-to-asyncua-server",
-      "status": "deferred",
-      "fixture": "baseline"
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "test": "TestCertificateChain_Peers",
+      "nextAction": "promote the row when the test passes in a run"
     },
     {
       "capability": "security.cert.chains",
       "direction": "asyncua-client-to-go-server",
-      "status": "deferred",
-      "fixture": "baseline"
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "test": "TestCertificateChain_Peers",
+      "nextAction": "promote the row when the test passes in a run"
     },
     {
       "capability": "security.cert.crl",
       "direction": "go-client-to-asyncua-server",
-      "status": "deferred",
-      "fixture": "baseline"
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "test": "TestCertificateRevocation_Peers",
+      "nextAction": "promote the row when the test passes in a run"
     },
     {
       "capability": "security.cert.crl",
       "direction": "asyncua-client-to-go-server",
-      "status": "deferred",
-      "fixture": "baseline"
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "test": "TestCertificateRevocation_Peers",
+      "nextAction": "promote the row when the test passes in a run"
     },
     {
       "capability": "security.channel.renewal",
@@ -1171,33 +1277,46 @@
       "capability": "query.first",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the server of the peer stack has no Query service"
     },
     {
       "capability": "query.first",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the client of asyncua 3.0.1 has no QueryFirst or QueryNext"
     },
     {
       "capability": "query.next",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the server of the peer stack has no Query service"
     },
     {
       "capability": "query.next",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the client of asyncua 3.0.1 has no QueryFirst or QueryNext"
     },
     {
       "capability": "nodemgmt.add-nodes",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestAsyncuaServer_NodeManagementUnsupported",
       "nextAction": "asyncua 3.0.1 serves AddNodes / DeleteNodes only to its Admin role, which also bypasses the AccessLevel checks of Write; the adapter gives every session the User role, so AddNodes answers BadUserAccessDenied (pinned by TestAsyncuaServer_NodeManagementUnsupported). Verify once the adapter can grant a node-management role without the Write bypass",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "nodemgmt.add-nodes",
@@ -1210,9 +1329,10 @@
     {
       "capability": "nodemgmt.delete-nodes",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "asyncua 3.0.1 serves AddNodes / DeleteNodes only to its Admin role, which also bypasses the AccessLevel checks of Write; the adapter gives every session the User role, so AddNodes answers BadUserAccessDenied (DeleteNodes sits behind the same role check; AddNodes is pinned by TestAsyncuaServer_NodeManagementUnsupported). Verify once the adapter can grant a node-management role without the Write bypass",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "nodemgmt.delete-nodes",
@@ -1258,19 +1378,28 @@
       "capability": "custom.types.registered",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "note": "needs a structured DataType of its own in the fixture of the adapter"
     },
     {
       "capability": "custom.types.registered",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "note": "needs a structured DataType of its own in the fixture of the adapter"
     },
     {
       "capability": "custom.types.dynamic",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "note": "needs a structured DataType of its own in the fixture of the adapter"
     },
     {
       "capability": "custom.types.dynamic",
@@ -1281,9 +1410,10 @@
     {
       "capability": "alarms.condition-refresh",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "asyncua 3.0.1 replays registered conditions on ConditionRefresh (asyncua/server/subscription_service.py) but has no Acknowledge / Confirm / AddComment / Enable / Disable handlers, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\"); revisit when a pinned asyncua release serves the condition methods",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "alarms.condition-refresh",
@@ -1298,7 +1428,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no Acknowledge / Confirm / AddComment / Enable / Disable handlers for conditions, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\"); revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.acknowledgeable",
@@ -1313,7 +1444,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no condition method handlers, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\") and has no Suppress, Silence, RemoveFromService, PlaceInService, Reset or the *2 variants; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.alarm-state-methods",
@@ -1328,7 +1460,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no condition method handlers, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\") and has no Respond / Respond2 of a DialogConditionType; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.dialog",
@@ -1343,7 +1476,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no condition method handlers, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\") and has no condition branches; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.branches",
@@ -1358,7 +1492,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no condition method handlers, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\") and has no alarm groups and GetGroupMemberships; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.alarm-groups",
@@ -1373,7 +1508,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no condition method handlers, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\") and has no AuditConditionEventType events of the condition methods; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.audit-events",
@@ -1388,7 +1524,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no condition method handlers, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\") and has no OnDelay / OffDelay and ReAlarmTime / ReAlarmRepeatCount; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.alarm-timing",
@@ -1403,7 +1540,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no condition method handlers, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\") and has no AudibleEnabled / AudibleSound (AudioVariableType); revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.audible-sound",
@@ -1418,7 +1556,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no condition method handlers, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\") and has no FirstInGroupFlag / FirstInGroup; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.first-in-group",
@@ -1433,7 +1572,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no condition method handlers, so the asyncua adapter builds no alarm fixture (no serverFeatures \"alarms\") and has no an AlarmMetricsType object with its counters and Reset; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.alarm-metrics",
@@ -1447,13 +1587,17 @@
       "capability": "nodeset2.import",
       "direction": "go-client-to-asyncua-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "library-scope",
+      "nextAction": "none: a peer sees the same messages as for any other DataType or node"
     },
     {
       "capability": "nodeset2.import",
       "direction": "asyncua-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "library-scope",
+      "nextAction": "none: a peer sees the same messages as for any other DataType or node"
     },
     {
       "capability": "monitoreditem.deadband",
@@ -1477,9 +1621,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_DataChangeFilter",
       "case": "coverage/monitoreditem.percent-deadband/go-client-to-asyncua-server",
-      "reason": "asyncua 3.0.1 accepts a PercentDeadband (also on a node without EURange) but does not apply it",
+      "reason": "peer-deviation",
       "nextAction": "The case skips as a stack deviation (the adapter does not advertise the percent-deadband server feature); the opcua-interop known deviation asyncua-percent-deadband pins the acceptance; promote the row to verified when a pinned asyncua release fixes it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "asyncua 3.0.1 accepts a PercentDeadband (also on a node without EURange) but does not apply it",
+      "skips": [
+        "coverage/monitoreditem.percent-deadband/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "monitoreditem.percent-deadband",
@@ -1511,9 +1659,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_DataChangeFilter",
       "case": "coverage/monitoreditem.sampling-interval/go-client-to-asyncua-server",
-      "reason": "asyncua 3.0.1 does not sample: it revises the SamplingInterval to the publishing interval and reports every write of the value",
+      "reason": "peer-deviation",
       "nextAction": "assertPeerDataChangeFilter skips the case (peerDataChangeDeviation); promote the row to verified when a pinned asyncua release fixes it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "asyncua 3.0.1 does not sample: it revises the SamplingInterval to the publishing interval and reports every write of the value",
+      "skips": [
+        "coverage/monitoreditem.sampling-interval/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "monitoreditem.sampling-interval",
@@ -1528,672 +1680,768 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.sign",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.sign-encrypt",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.sign-encrypt",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.subscription",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.subscription",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.username.valid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.username.valid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.username.invalid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.username.invalid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.renewal",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256.renewal",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.sign",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.sign",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.sign-encrypt",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.sign-encrypt",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.subscription",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.subscription",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.username.valid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.username.valid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.username.invalid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.username.invalid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.renewal",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp384.renewal",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.write",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.write",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.subscription",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.subscription",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.valid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.valid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.invalid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.invalid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.renewal",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.renewal",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.write",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.write",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.subscription",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.subscription",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.valid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.valid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.invalid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.invalid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.renewal",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.renewal",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.sign-encrypt",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.sign-encrypt",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.write",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.write",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.subscription",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.subscription",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.username.valid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.username.valid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.username.invalid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.username.invalid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.renewal",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve25519.renewal",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.write",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.write",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.subscription",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.subscription",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.valid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.valid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.invalid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.invalid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.renewal",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.renewal",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.write",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.write",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.subscription",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.subscription",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.valid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.valid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.invalid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.invalid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.renewal",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.renewal",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.sign-encrypt",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.sign-encrypt",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.write",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.write",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.subscription",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.subscription",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.username.valid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.username.valid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.username.invalid",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.username.invalid",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.renewal",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "security.ecc-curve448.renewal",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements only RSA security policies (asyncua/crypto/security_policies.py has no ECC_nistP256 / nistP384 / brainpoolP256r1 / brainpoolP384r1 / curve25519 / curve448 policy), so opcua-interop asyncua v0.28.0 offers only RSA securityProfiles; re-check when the pin moves",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "transport.reverse-connect",
@@ -2206,9 +2454,10 @@
     {
       "capability": "transport.reverse-connect",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "asyncua 3.0.1 has a reverse connect client (asyncua.client.reverse_connect.RCClient), but it needs the server certificate up front and cannot read the endpoints over the reverse connection first, so opcua-interop asyncua v0.28.0 offers no --reverse-listen (clientFeatures has no reverse-listen)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "transport.reverse-connect.subscription",
@@ -2220,9 +2469,10 @@
     {
       "capability": "transport.reverse-connect.subscription",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "asyncua 3.0.1 has a reverse connect client (asyncua.client.reverse_connect.RCClient), but it needs the server certificate up front and cannot read the endpoints over the reverse connection first, so opcua-interop asyncua v0.28.0 offers no --reverse-listen (clientFeatures has no reverse-listen)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "transport.reverse-connect.secure",
@@ -2234,65 +2484,74 @@
     {
       "capability": "transport.reverse-connect.secure",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "asyncua 3.0.1 has a reverse connect client (asyncua.client.reverse_connect.RCClient), but it needs the server certificate up front and cannot read the endpoints over the reverse connection first, so opcua-interop asyncua v0.28.0 offers no --reverse-listen (clientFeatures has no reverse-listen)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "encoding.json.variant",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "encoding.json.variant",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "encoding.json.datavalue",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "encoding.json.datavalue",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "encoding.xml.variant",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "encoding.xml.variant",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "encoding.xml.datavalue",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "encoding.xml.datavalue",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "discovery.register-server",
@@ -2313,7 +2572,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1's Server is no LDS-ME: it serves no FindServersOnNetwork (pinned by TestAsyncuaServer_DiscoveryServer) and has no mDNS, so a RegisterServer2 with an mDNS configuration cannot be announced",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "discovery.register-server2.mdns",
@@ -2328,490 +2588,560 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no mDNS (multicast extension) in its server or client, so opcua-interop asyncua v0.28.0 has none",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "discovery.multicast",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no mDNS (multicast extension) in its server or client, so opcua-interop asyncua v0.28.0 has none",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "pubsub.uadp.codec",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.codec",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.delta-frame",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.delta-frame",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.keep-alive-message",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.keep-alive-message",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.security-header",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.security-header",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.json.codec",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.json.codec",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.field.variant",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.field.variant",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.field.datavalue",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.field.datavalue",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.field.rawdata",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.field.rawdata",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.udp",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.udp",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.udp-multicast",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.udp-multicast",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.chunk",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.chunk",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.discovery",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.discovery",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.eth",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.eth",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.mqtt",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.mqtt",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.json.mqtt",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.json.mqtt",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.mqtt5",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.mqtt5",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.mqtt5.gzip",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.mqtt5.gzip",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.actions",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.actions",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.amqp",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.amqp",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.security.sign",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.security.sign",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.security.aes128-ctr",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.security.aes128-ctr",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.security.aes256-ctr",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.security.aes256-ctr",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.security.reject",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.security.reject",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.get-security-keys",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.get-security-keys",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.pull",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.pull",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.push",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.push",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.security-groups",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.security-groups",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.runtime",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.runtime",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.runtime.target-variables",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.runtime.target-variables",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.runtime.sks-pull",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.runtime.sks-pull",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.keepalive",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.keepalive",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.receive-timeout",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.receive-timeout",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.infomodel.methods",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.infomodel.methods",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.infomodel.browse",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.infomodel.browse",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "subscription.client.transfer.anonymous",
@@ -2847,9 +3177,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_SetTriggering",
       "case": "coverage/monitoreditem.set-triggering/go-client-to-asyncua-server",
-      "reason": "asyncua 3.0.1 serves SetTriggering only to its Admin role: SetTriggeringRequest is not among the request types asyncua/crypto/permission_rules.py lets the User and Anonymous roles call (Bad_UserAccessDenied)",
+      "reason": "peer-deviation",
       "nextAction": "The case skips on Bad_UserAccessDenied; promote the row to verified when a pinned asyncua release serves SetTriggering to the User role, or the adapter has an Admin user",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "asyncua 3.0.1 serves SetTriggering only to its Admin role: SetTriggeringRequest is not among the request types asyncua/crypto/permission_rules.py lets the User and Anonymous roles call (Bad_UserAccessDenied)",
+      "skips": [
+        "coverage/monitoreditem.set-triggering/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "monitoreditem.set-triggering",
@@ -2860,10 +3194,11 @@
     {
       "capability": "nodemgmt.add-references",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestAsyncuaServer_ReferencesUnsupported",
       "nextAction": "asyncua 3.0.1 serves AddReferences / DeleteReferences only to its Admin role, as AddNodes / DeleteNodes; the adapter gives every session the User role, so both answer BadUserAccessDenied (pinned by TestAsyncuaServer_ReferencesUnsupported). Verify once the adapter can grant a node-management role without the Write bypass",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "nodemgmt.add-references",
@@ -2874,10 +3209,11 @@
     {
       "capability": "nodemgmt.delete-references",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestAsyncuaServer_ReferencesUnsupported",
       "nextAction": "asyncua 3.0.1 serves AddReferences / DeleteReferences only to its Admin role, as AddNodes / DeleteNodes; the adapter gives every session the User role, so both answer BadUserAccessDenied (pinned by TestAsyncuaServer_ReferencesUnsupported). Verify once the adapter can grant a node-management role without the Write bypass",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "nodemgmt.delete-references",
@@ -2888,11 +3224,16 @@
     {
       "capability": "transport.chunking.secure",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestAsyncuaServer_ChunkedSecureMessages",
-      "reason": "asyncua 3.0.1 revises CreateSession.MaxRequestMessageSize to 65536, so a request fits into one chunk of the 65535-byte buffer and no multi-chunk message can be provoked; the policy cases skip",
+      "reason": "adapter-fixture-missing",
       "nextAction": "Raise the server's max message size in the adapter (or a pinned asyncua release that negotiates a larger one), then the case asserts the chunk counts",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "asyncua 3.0.1 revises CreateSession.MaxRequestMessageSize to 65536, so a request fits into one chunk of the 65535-byte buffer and no multi-chunk message can be provoked; the policy cases skip",
+      "skips": [
+        "coverage/transport.chunking.secure/go-client-to-asyncua-server/Aes256_Sha256_RsaPss",
+        "coverage/transport.chunking.secure/go-client-to-asyncua-server/Basic256Sha256"
+      ]
     },
     {
       "capability": "transport.chunking.secure",
@@ -2905,94 +3246,110 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop asyncua v0.28.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "transport.wss",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop asyncua v0.28.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "transport.https",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop asyncua v0.28.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "transport.https",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements opc.tcp only (no WebSocket or HTTPS transport), so opcua-interop asyncua v0.28.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop asyncua v0.28.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop asyncua v0.28.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop asyncua v0.28.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "asyncua-client-to-go-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 implements opc.tcp only (no WebSocket or HTTPS transport, with either encoding), so opcua-interop asyncua v0.28.0 accepts opc.tcp endpoints only",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "encoding.json-verbose.variant",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "encoding.json-verbose.variant",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "encoding.json-verbose.datavalue",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "encoding.json-verbose.datavalue",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 has no codec operation: the adapter does not use the Part 6 JSON encoding of asyncua 3.0.1 (asyncua/ua/ua_json.py), and its XML support is nodeset import / export only (xmlimporter / xmlexporter)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "diagnostics.server-summary",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestAsyncuaServer_Diagnostics",
       "case": "coverage/diagnostics.server-summary/go-client-to-asyncua-server",
-      "reason": "the asyncua 3.0.1 server of the adapter runs with diagnostics off: ServerDiagnostics.EnabledFlag = false (asyncua Server.enable_diagnostics turns them on)",
+      "reason": "adapter-fixture-missing",
       "nextAction": "The case skips (assertPeerServerDiagnostics); verify when the adapter turns the diagnostics on",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "the asyncua 3.0.1 server of the adapter runs with diagnostics off: ServerDiagnostics.EnabledFlag = false (asyncua Server.enable_diagnostics turns them on)",
+      "skips": [
+        "coverage/diagnostics.server-summary/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "diagnostics.server-summary",
@@ -3008,9 +3365,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_Diagnostics",
       "case": "coverage/diagnostics.return-diagnostics/go-client-to-asyncua-server",
-      "reason": "with ReturnDiagnostics 0x3ff asyncua 3.0.1 returns no DiagnosticInfos, also for a BadNodeIdUnknown operation",
+      "reason": "peer-not-implemented",
       "nextAction": "The case skips (assertPeerReturnDiagnostics); verify when a pinned asyncua release returns operation diagnostics",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "with ReturnDiagnostics 0x3ff asyncua 3.0.1 returns no DiagnosticInfos, also for a BadNodeIdUnknown operation",
+      "skips": [
+        "coverage/diagnostics.return-diagnostics/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "diagnostics.return-diagnostics",
@@ -3023,7 +3384,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1's standard address space has Server.ServerConfiguration (i=12637) with UpdateCertificate, CreateSigningRequest, GetRejectedList, ApplyChanges, ResetToServerDefaults and the DefaultApplicationGroup TrustList, but binds no callback to any of them (only ConditionRefresh in asyncua/server/internal_server.py), so Call answers BadNothingToDo (asyncua/server/address_space.py MethodService._call); it keeps no rejected-certificate store (asyncua/crypto/truststore.py). Revisit when a pinned asyncua release serves push management",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.trust-list",
@@ -3038,7 +3400,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1's standard address space has Server.ServerConfiguration (i=12637) with UpdateCertificate, CreateSigningRequest, GetRejectedList, ApplyChanges, ResetToServerDefaults and the DefaultApplicationGroup TrustList, but binds no callback to any of them (only ConditionRefresh in asyncua/server/internal_server.py), so Call answers BadNothingToDo (asyncua/server/address_space.py MethodService._call); it keeps no rejected-certificate store (asyncua/crypto/truststore.py). Revisit when a pinned asyncua release serves push management",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.certificate-update",
@@ -3053,7 +3416,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1's standard address space has Server.ServerConfiguration (i=12637) with UpdateCertificate, CreateSigningRequest, GetRejectedList, ApplyChanges, ResetToServerDefaults and the DefaultApplicationGroup TrustList, but binds no callback to any of them (only ConditionRefresh in asyncua/server/internal_server.py), so Call answers BadNothingToDo (asyncua/server/address_space.py MethodService._call); it keeps no rejected-certificate store (asyncua/crypto/truststore.py). Revisit when a pinned asyncua release serves push management",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.rejected-list",
@@ -3067,7 +3431,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 binds no ServerConfiguration method (Call answers BadNothingToDo) and has no SecurityAdmin role (asyncua/crypto/permission_rules.py UserRole: Admin, Anonymous, User), so there is no access check to verify; revisit when a pinned asyncua release serves push management",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.access",
@@ -3081,7 +3446,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1's address space has no ServerConfiguration.GetCertificates / CreateSelfSignedCertificate / DeleteCertificate instance methods (i=32333 / 19342 / 19345; only the ServerConfigurationType declarations) and binds no push-management callbacks; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.get-certificates",
@@ -3095,7 +3461,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1's address space has no ServerConfiguration.GetCertificates / CreateSelfSignedCertificate / DeleteCertificate instance methods (i=32333 / 19342 / 19345; only the ServerConfigurationType declarations) and binds no push-management callbacks; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.create-self-signed",
@@ -3110,7 +3477,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1's address space has no ServerConfiguration.GetCertificates / CreateSelfSignedCertificate / DeleteCertificate instance methods (i=32333 / 19342 / 19345; only the ServerConfigurationType declarations) and binds no push-management callbacks; revisit when a pinned asyncua release serves them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.delete-certificate",
@@ -3125,7 +3493,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1's standard address space has Server.ServerConfiguration (i=12637) with UpdateCertificate, CreateSigningRequest, GetRejectedList, ApplyChanges, ResetToServerDefaults and the DefaultApplicationGroup TrustList, but binds no callback to any of them (only ConditionRefresh in asyncua/server/internal_server.py), so Call answers BadNothingToDo (asyncua/server/address_space.py MethodService._call); it keeps no rejected-certificate store (asyncua/crypto/truststore.py). Revisit when a pinned asyncua release serves push management",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.reset-to-defaults",
@@ -3139,7 +3508,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 serves opc.tcp only (asyncua/server/server.py starts a BinaryServer) and its DefaultHttpsGroup node (i=14088) is unbacked: no TrustList or UpdateCertificate callback; revisit when a pinned asyncua release serves push management",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.https-group",
@@ -3154,7 +3524,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1's DefaultUserTokenGroup node (i=14122) is unbacked: no TrustList, UpdateCertificate or ApplyChanges callback (Call answers BadNothingToDo); revisit when a pinned asyncua release serves push management",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.usertoken-group",
@@ -3169,7 +3540,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 binds no UpdateCertificate callback (ServerConfiguration i=13737; Call answers BadNothingToDo), so no private key format, PFX or other, is accepted; revisit when a pinned asyncua release serves push management",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.pfx",
@@ -3184,7 +3556,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 creates ServerConfiguration.TransactionDiagnostics (i=32336) as a static node that no server code writes, and serves no push-management transaction (no ServerConfiguration callbacks); revisit when a pinned asyncua release serves push management",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.transaction-diagnostics",
@@ -3199,7 +3572,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 does not create the DefaultApplicationGroup CertificateExpired alarm (i=22568) and raises no CertificateExpirationAlarm / TrustListOutOfDateAlarm (asyncua/server has no such code); revisit when a pinned asyncua release monitors its certificates",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "certmgmt.push.alarms",
@@ -3213,7 +3587,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no Global Discovery Server: the package has no GDS namespace and no Directory / RegisterApplication / StartSigningRequest / FinishRequest / GetTrustList / RevokeCertificate implementation; revisit when a pinned asyncua release adds one",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "gds.pull.directory",
@@ -3228,7 +3603,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no Global Discovery Server: the package has no GDS namespace and no Directory / RegisterApplication / StartSigningRequest / FinishRequest / GetTrustList / RevokeCertificate implementation; revisit when a pinned asyncua release adds one",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "gds.pull.certificate-request",
@@ -3243,7 +3619,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no Global Discovery Server: the package has no GDS namespace and no Directory / RegisterApplication / StartSigningRequest / FinishRequest / GetTrustList / RevokeCertificate implementation; revisit when a pinned asyncua release adds one",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "gds.pull.trust-list",
@@ -3258,7 +3635,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no Global Discovery Server: the package has no GDS namespace and no Directory / RegisterApplication / StartSigningRequest / FinishRequest / GetTrustList / RevokeCertificate implementation; revisit when a pinned asyncua release adds one",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "gds.pull.revocation",
@@ -3273,7 +3651,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no Global Discovery Server: the package has no GDS namespace and no Directory / RegisterApplication / StartSigningRequest / FinishRequest / GetTrustList / RevokeCertificate implementation; revisit when a pinned asyncua release adds one",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "gds.pull.finish-request-client-certificate",
@@ -3288,7 +3667,8 @@
       "direction": "go-client-to-asyncua-server",
       "status": "unsupported",
       "nextAction": "asyncua 3.0.1 has no Global Discovery Server: the package has no GDS namespace and no Directory / RegisterApplication / StartSigningRequest / FinishRequest / GetTrustList / RevokeCertificate implementation; revisit when a pinned asyncua release adds one",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "gds.pull.revoke-replaced",
@@ -3366,9 +3746,13 @@
       "status": "unsupported",
       "test": "TestGoServer_AsyncuaClient_Units",
       "case": "coverage/subscription.server.publish-queue/asyncua-client-to-go-server",
-      "reason": "the asyncua 3.0.1 client has one Publish request outstanding for a Subscription, so the queue of the server does not get a second one",
+      "reason": "peer-deviation",
       "nextAction": "the case skips with the asyncua 3.0.1 deviation; promote the row to verified when a pinned asyncua release keeps more outstanding",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "the asyncua 3.0.1 client has one Publish request outstanding for a Subscription, so the queue of the server does not get a second one",
+      "skips": [
+        "coverage/subscription.server.publish-queue/asyncua-client-to-go-server"
+      ]
     },
     {
       "capability": "security.role-permissions",
@@ -3488,9 +3872,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.index-range/go-client-to-asyncua-server",
-      "reason": "a MonitoredItem ignores the IndexRange: 1:2 reported the whole array [0 1 -1 2147483647 -2147483648 -123456789]",
+      "reason": "peer-deviation",
       "nextAction": "the case skips with the asyncua 3.0.1 deviation; promote the row to verified when a pinned asyncua release fixes it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "a MonitoredItem ignores the IndexRange: 1:2 reported the whole array [0 1 -1 2147483647 -2147483648 -123456789]",
+      "skips": [
+        "coverage/subscription.client.index-range/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "subscription.client.index-range",
@@ -3518,9 +3906,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.get-monitored-items/go-client-to-asyncua-server",
-      "reason": "Call of GetMonitoredItems of the Server Object answers BadNothingToDo: the Method has no implementation",
+      "reason": "peer-not-implemented",
       "nextAction": "the case skips with the asyncua 3.0.1 deviation; promote the row to verified when a pinned asyncua release implements it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "Call of GetMonitoredItems of the Server Object answers BadNothingToDo: the Method has no implementation",
+      "skips": [
+        "coverage/subscription.client.get-monitored-items/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "subscription.client.get-monitored-items",
@@ -3534,9 +3926,13 @@
       "status": "unsupported",
       "test": "TestAsyncuaServer_Units",
       "case": "coverage/subscription.client.resend-data/go-client-to-asyncua-server",
-      "reason": "Call of ResendData of the Server Object answers BadNothingToDo: the Method has no implementation",
+      "reason": "peer-not-implemented",
       "nextAction": "the case skips with the asyncua 3.0.1 deviation; promote the row to verified when a pinned asyncua release implements it",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "note": "Call of ResendData of the Server Object answers BadNothingToDo: the Method has no implementation",
+      "skips": [
+        "coverage/subscription.client.resend-data/go-client-to-asyncua-server"
+      ]
     },
     {
       "capability": "subscription.client.resend-data",
@@ -3547,9 +3943,10 @@
     {
       "capability": "nodemgmt.nodeid-types",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "asyncua 3.0.1 serves AddNodes / DeleteNodes only to its Admin role, which also bypasses the AccessLevel checks of Write; the adapter gives every session the User role, so AddNodes answers BadUserAccessDenied (pinned by TestAsyncuaServer_NodeManagementUnsupported). Verify once the adapter can grant a node-management role without the Write bypass",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "nodemgmt.nodeid-types",
@@ -3672,16 +4069,18 @@
     {
       "capability": "pubsub.uadp.periodic-fixed",
       "direction": "go-client-to-asyncua-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.periodic-fixed",
       "direction": "asyncua-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop asyncua v0.28.0 reports pubsub.supported=false: asyncua 3.0.1 ships a PubSub module (asyncua.pubsub: UADP over UDP, JSON over MQTT), but the adapter does not wire it; wire it in the adapter to verify these rows",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     }
   ]
 }

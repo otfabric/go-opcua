@@ -17,7 +17,6 @@ import (
 	"time"
 
 	opcua "github.com/otfabric/go-opcua"
-	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -243,17 +242,7 @@ func TestGoServer_O6PythonClient_HistoryReadRaw(t *testing.T) {
 	requireO6PythonImage(t)
 	t.Run("coverage/history.read.raw/o6-python-client-to-go-server", func(t *testing.T) {
 		requireAdapterOp(t, o6PythonEnv, defaultO6PythonImage, "history-read")
-		endpoint, _, _ := startGoServerWithHistory(t)
-		node := "nsu=" + interopNamespaceURI + ";s=History.Temperature"
-		result := runO6PythonClientResult(t, endpoint, "history-read",
-			"--node", node,
-			"--start", "2026-07-24T10:00:00Z",
-			"--end", "2026-07-24T10:00:20Z",
-			"--num-values", "5",
-		)
-		if !result.Success {
-			t.Fatalf("history-read failed: %+v", result)
-		}
+		assertPeerClientHistoryRaw(t, runO6PythonClientResult)
 	})
 }
 
@@ -307,12 +296,7 @@ func TestGoServer_O6PythonClient_SubscriptionLifecycle_Delete(t *testing.T) {
 func TestO6PythonServer_SubscriptionRecoveryReconnect(t *testing.T) {
 	requireO6PythonImage(t)
 	t.Run("coverage/subscription.recovery.reconnect/go-client-to-o6-python-server", func(t *testing.T) {
-		h := startO6PythonServer(t)
-		outcome := runReconnectRecovery(t, h.endpoint)
-		t.Logf("o6-python recovery outcome=%s", outcome)
-		if outcome == "" {
-			t.Fatal("empty recovery outcome")
-		}
+		assertPeerReconnectKeepsSubscription(t, startO6PythonServer(t).endpoint)
 	})
 }
 
@@ -524,61 +508,6 @@ func TestO6PythonServer_DeleteNodes(t *testing.T) {
 		requireServerFeature(t, o6PythonEnv, defaultO6PythonImage, "node-management")
 		h := startO6PythonServer(t)
 		assertClientNodeManagement(t, h.endpoint, true)
-	})
-}
-
-// TestO6PythonServer_ClientRepublish: Republish of a sequence number the
-// server does not hold must fail with BadMessageNotAvailable (Part 4 §5.14.6.3).
-func TestO6PythonServer_ClientRepublish(t *testing.T) {
-	requireO6PythonImage(t)
-	t.Run("coverage/subscription.client.republish/go-client-to-o6-python-server", func(t *testing.T) {
-		h := startO6PythonServer(t)
-		c := dialClient(t, h.endpoint)
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		notifyCh := make(chan *opcua.PublishNotificationData, 4)
-		sub, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond}, notifyCh)
-		if err != nil {
-			t.Fatalf("Subscribe: %v", err)
-		}
-		cleanup.Register(t, func() { _ = sub.Cancel(ctx) })
-		_, err = c.Republish(ctx, sub.SubscriptionID, 4242)
-		if !errors.Is(err, ua.StatusBadMessageNotAvailable) {
-			t.Fatalf("Republish: %v, want BadMessageNotAvailable", err)
-		}
-	})
-}
-
-// TestO6PythonServer_ClientTransferSubscriptions: TransferSubscriptions of a
-// live subscription of the session itself.
-func TestO6PythonServer_ClientTransferSubscriptions(t *testing.T) {
-	requireO6PythonImage(t)
-	t.Run("coverage/subscription.client.transfer/go-client-to-o6-python-server", func(t *testing.T) {
-		h := startO6PythonServer(t)
-		c := dialClient(t, h.endpoint)
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		notifyCh := make(chan *opcua.PublishNotificationData, 4)
-		sub, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond}, notifyCh)
-		if err != nil {
-			t.Fatalf("Subscribe: %v", err)
-		}
-		// The subscription belongs to this session, as in
-		// TestOpen62541Server_ClientTransferSubscriptions: two anonymous
-		// sessions on a None channel carry no identity to compare and are
-		// refused (Bad_UserAccessDenied, as UA-.NETStandard does); the other
-		// identities are TestO6PythonServer_TransferSubscriptionsIdentity.
-		resp, err := c.TransferSubscriptions(ctx, []uint32{sub.SubscriptionID}, false)
-		if err != nil {
-			t.Fatalf("TransferSubscriptions: %v", err)
-		}
-		if len(resp.Results) != 1 || resp.Results[0].StatusCode != ua.StatusOK {
-			sc := ua.StatusBad
-			if len(resp.Results) == 1 {
-				sc = resp.Results[0].StatusCode
-			}
-			t.Fatalf("TransferSubscriptions result %v, want Good", sc)
-		}
 	})
 }
 

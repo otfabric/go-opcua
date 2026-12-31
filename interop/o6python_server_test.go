@@ -1885,75 +1885,18 @@ func TestO6PythonServer_BrowseResultMask(t *testing.T) {
 	}
 }
 
-// TestO6PythonServer_WriteEncodingMask verifies O6Python rejects Status/timestamp Writes.
-// Soft-accept of timestamp Writes is a promotion blocker (do not skip).
 func TestO6PythonServer_WriteEncodingMask(t *testing.T) {
 	requireO6PythonImage(t)
-	h := startO6PythonServer(t)
-	c := dialClient(t, h.endpoint)
-	ctx, nsIdx := findNS(t, c)
-	nodeID := ua.NewStringNodeID(nsIdx, "Access.ReadWrite")
-
-	ok, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(3))},
-		}},
+	t.Run("coverage/write.encoding-mask/go-client-to-o6-python-server", func(t *testing.T) {
+		assertPeerWriteEncodingMask(t, startO6PythonServer(t).endpoint)
 	})
-	if err != nil {
-		t.Fatalf("value-only: %v", err)
-	}
-	if ok.Results[0] != ua.StatusOK {
-		t.Errorf("value-only: got %v", ok.Results[0])
-	}
-
-	bad, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{
-				EncodingMask:    ua.DataValueValue | ua.DataValueSourceTimestamp,
-				Value:           ua.MustVariant(int32(4)),
-				SourceTimestamp: time.Now(),
-			},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("timestamp write: %v", err)
-	}
-	// A server that does not write timestamps answers BadWriteNotSupported
-	// (Part 4 §5.11.4).
-	if bad.Results[0] != ua.StatusBadWriteNotSupported {
-		t.Errorf("timestamp write: got %v, want BadWriteNotSupported", bad.Results[0])
-	}
 }
 
-// TestO6PythonServer_TimestampsToReturn verifies peer TimestampsToReturn Neither.
 func TestO6PythonServer_TimestampsToReturn(t *testing.T) {
 	requireO6PythonImage(t)
-	h := startO6PythonServer(t)
-	c := dialClient(t, h.endpoint)
-	ctx, nsIdx := findNS(t, c)
-
-	resp, err := c.Read(ctx, &ua.ReadRequest{
-		TimestampsToReturn: ua.TimestampsToReturnNeither,
-		NodesToRead: []*ua.ReadValueID{{
-			NodeID: ua.NewStringNodeID(nsIdx, "Scalar.Int32"), AttributeID: ua.AttributeIDValue,
-		}},
+	t.Run("coverage/read.timestamps/go-client-to-o6-python-server", func(t *testing.T) {
+		assertPeerServerTimestamps(t, startO6PythonServer(t).endpoint)
 	})
-	if err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	dv := resp.Results[0]
-	if dv.Status != ua.StatusOK {
-		t.Fatalf("status: %v", dv.Status)
-	}
-	if v, ok := dv.Value.Value().(int32); !ok || v != -123456789 {
-		t.Errorf("value: %v, want -123456789", dv.Value.Value())
-	}
-	// Part 4 §7.39: Neither returns no SourceTimestamp and no ServerTimestamp.
-	if dv.EncodingMask&(ua.DataValueSourceTimestamp|ua.DataValueServerTimestamp) != 0 {
-		t.Errorf("Read with Neither returned mask=%#x, want no timestamps", dv.EncodingMask)
-	}
 }
 
 // TestO6PythonServer_BrowseFiltering verifies NodeClassMask=Variable filtering.

@@ -277,6 +277,21 @@ func TestDotnetServer_Transport_WSS(t *testing.T) {
 	c := dialTransportClient(t, h.wss, false)
 	exerciseTransport(t, c)
 	exerciseLargeMessages(t, c)
+	assertUntrustedTLSRefused(t, h.wss)
+}
+
+// assertUntrustedTLSRefused connects over url without the test CA among the
+// trusted ones: the TLS certificate of the peer is not accepted, and the error
+// says so.
+func assertUntrustedTLSRefused(t *testing.T, url string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+	defer cancel()
+	eps, err := opcua.GetEndpoints(ctx, url, opcua.TLSConfig(&tls.Config{RootCAs: x509.NewCertPool(), MinVersion: tls.VersionTLS12}))
+	// By its text: the error of opc.https does not wrap that of crypto/tls.
+	if want := (x509.UnknownAuthorityError{}).Error(); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("GetEndpoints(%s) without the CA of its TLS certificate: %d endpoints, error %v; want %q", url, len(eps), err, want)
+	}
 }
 
 // exerciseLargeMessages writes a ByteString of 200 KiB to Scalar.ByteString,
@@ -325,6 +340,7 @@ func TestDotnetServer_Transport_HTTPS(t *testing.T) {
 	h := startDotnetTransportServer(t)
 	requireTransportProfiles(t, h.https)
 	exerciseTransport(t, dialTransportClient(t, h.https, true))
+	assertUntrustedTLSRefused(t, h.https)
 }
 
 // startGoTransportServer starts the interop go-opcua server with opc.https
@@ -422,12 +438,57 @@ func dotnetClientOverTransport(t *testing.T, endpoint string) {
 
 // TestGoServer_DotnetClient_Transport_WSS: dotnet client → go-opcua server over opc.wss.
 func TestGoServer_DotnetClient_Transport_WSS(t *testing.T) {
-	h := startGoTransportServer(t)
+	h := startGoTransportServer(t,
+		server.Certificate(loadGoServerCert(t)),
+		server.PrivateKey(loadGoServerKey(t)),
+		server.EnableSecurity("Basic256Sha256", ua.MessageSecurityModeSignAndEncrypt),
+		trustPeerClients(t),
+	)
 	dotnetClientOverTransport(t, h.wss)
+	assertDotnetRefusesTLS(t, h.wss)
+
+	// The secure conversation inside TLS (Part 6 §7.5.2: the messages are those
+	// of UASC): policy and mode are those of the endpoint, not of TLS.
+	identity := filepath.Join(pkiDir(t), "dotnet-client")
+	r := runSecureAdapterClientFiles(t, dotnetEnv, defaultDotnetImage, filepath.Join(identity, "cert.crt"), filepath.Join(identity, "cert.key"), nil,
+		h.wss, "read", "Basic256Sha256", "SignAndEncrypt", "--node", "nsu="+interopNamespaceURI+";s=Scalar.Int32")
+	if !r.Success || !strings.Contains(string(r.Results), "-123456789") {
+		t.Errorf("read over opc.wss with Basic256Sha256/SignAndEncrypt: success=%v %s error=%s results=%s", r.Success, r.ServiceResult, r.Error, r.Results)
+	}
+}
+
+// assertDotnetRefusesTLS runs the dotnet client over endpoint with a trust list
+// that does not have the CA of the TLS certificate of go-opcua. The same command
+// with that CA has passed before.
+func assertDotnetRefusesTLS(t *testing.T, endpoint string) {
+	t.Helper()
+	other := filepath.Join(pkiDir(t), "untrusted", "cert.crt")
+	if _, err := os.Stat(other); err != nil {
+		capabilityUnavailable(t, "test PKI file missing (%s): run certs/generate.sh first", other)
+	}
+	raw, _ := runClientContainer(t, []string{"run", "--rm",
+		"--add-host=host.docker.internal:host-gateway",
+		"-v", other + ":/certs/ca.crt:ro",
+		getEnvOr(dotnetEnv, defaultDotnetImage),
+		"client", "read",
+		"--endpoint", strings.ReplaceAll(endpoint, "localhost", "host.docker.internal"),
+		"--trust-list", "/certs/ca.crt",
+		"--node", "nsu=" + interopNamespaceURI + ";s=Scalar.Int32",
+	})
+	r, err := parseAdapterOutput(raw)
+	if err != nil {
+		t.Fatalf("dotnet client over %s with another trust list: %v\nraw: %s", endpoint, err, raw)
+	}
+	if r.Success {
+		t.Errorf("the dotnet client read over %s although it does not trust the TLS certificate: %s", endpoint, r.Results)
+		return
+	}
+	t.Logf("the dotnet client refused the TLS certificate of %s: %s %s", endpoint, r.ServiceResult, r.Error)
 }
 
 // TestGoServer_DotnetClient_Transport_HTTPS: dotnet client → go-opcua server over opc.https.
 func TestGoServer_DotnetClient_Transport_HTTPS(t *testing.T) {
 	h := startGoTransportServer(t)
 	dotnetClientOverTransport(t, h.https)
+	assertDotnetRefusesTLS(t, h.https)
 }

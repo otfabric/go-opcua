@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/otfabric/go-opcua/id"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -814,14 +813,9 @@ func TestGoServer_NodeOpcuaClient_CallMethodFail(t *testing.T) {
 
 func TestGoServer_NodeOpcuaClient_DataValue_GoodWithTimestamps(t *testing.T) {
 	requireNodeOpcuaImage(t)
-	endpoint := startGoServer(t)
-	result := runNodeOpcuaClient(t, endpoint, "read",
-		"--node", "nsu="+interopNamespaceURI+";s=DataValues.GoodWithTimestamps",
-	)
-	if !result.Success {
-		t.Fatalf("read DataValues.GoodWithTimestamps failed: %s error=%s", result.ServiceResult, result.Error)
-	}
-	t.Logf("DataValues.GoodWithTimestamps result: %s", result.Results)
+	t.Run("coverage/datavalue.timestamps/node-opcua-client-to-go-server", func(t *testing.T) {
+		assertPeerClientDataValue(t, runNodeOpcuaClientResult)
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -830,23 +824,9 @@ func TestGoServer_NodeOpcuaClient_DataValue_GoodWithTimestamps(t *testing.T) {
 
 func TestGoServer_NodeOpcuaClient_Access_ReadOnly_WriteRejected(t *testing.T) {
 	requireNodeOpcuaImage(t)
-	endpoint := startGoServer(t)
-	result := runAdapterClientResult(t,
-		"NODE_OPCUA_IMAGE", defaultNodeOpcuaImage,
-		endpoint, "write",
-		"--node", "nsu="+interopNamespaceURI+";s=Access.ReadOnly",
-		"--type", "String",
-		"--value", "should-fail",
-	)
-	if result.Success {
-		t.Fatal("write to Access.ReadOnly succeeded — access level not enforced")
-	}
-	// The rejection must come from the server, not from the adapter's
-	// argument check (with --type the value is a valid String literal).
-	if result.ServiceResult.Severity != "Bad" || statusCodeIs(result.ServiceResult, ua.StatusBadInvalidArgument) {
-		t.Fatalf("write to Access.ReadOnly: want a Bad write status from the server, got %s error=%s", result.ServiceResult, result.Error)
-	}
-	t.Logf("Access.ReadOnly write correctly rejected: %s", result.ServiceResult)
+	t.Run("coverage/access.read-only/node-opcua-client-to-go-server", func(t *testing.T) {
+		assertPeerClientReadOnly(t, runNodeOpcuaClientResult)
+	})
 }
 
 func TestGoServer_NodeOpcuaClient_Access_WriteOnly_ReadRejected(t *testing.T) {
@@ -1460,157 +1440,18 @@ func TestGoServer_NodeOpcuaClient_IndexRangeSubset(t *testing.T) {
 	})
 }
 
-// TestGoServer_NodeOpcuaClient_TimestampsToReturn verifies TimestampsToReturn via
-// Go client and node-opcua CLI --timestamps.
 func TestGoServer_NodeOpcuaClient_TimestampsToReturn(t *testing.T) {
 	requireNodeOpcuaImage(t)
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
-	ctx, nsIdx := findNS(t, c)
-	nodeID := ua.NewStringNodeID(nsIdx, "Scalar.Int32")
-
-	resp, err := c.Read(ctx, &ua.ReadRequest{
-		TimestampsToReturn: ua.TimestampsToReturnNeither,
-		NodesToRead: []*ua.ReadValueID{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-		}},
+	t.Run("coverage/read.timestamps/node-opcua-client-to-go-server", func(t *testing.T) {
+		assertPeerClientTimestamps(t, runNodeOpcuaClientResult)
 	})
-	if err != nil {
-		t.Fatalf("Read Neither: %v", err)
-	}
-	if resp.Results[0].EncodingMask&ua.DataValueSourceTimestamp != 0 ||
-		resp.Results[0].EncodingMask&ua.DataValueServerTimestamp != 0 {
-		t.Errorf("Neither: timestamps present mask=%#x", resp.Results[0].EncodingMask)
-	}
-
-	result := runNodeOpcuaClient(t, endpoint, "read",
-		"--node", "nsu="+interopNamespaceURI+";s=Scalar.Int32",
-		"--timestamps", "Neither",
-	)
-	if !result.Success {
-		t.Fatalf("node-opcua Neither read failed: %s", result.ServiceResult)
-	}
 }
 
-// TestGoServer_NodeOpcuaClient_WriteEncodingMask verifies BadWriteNotSupported for
-// Status/timestamp Writes.
-func TestGoServer_NodeOpcuaClient_WriteEncodingMask(t *testing.T) {
-	requireNodeOpcuaImage(t)
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
-	ctx, nsIdx := findNS(t, c)
-	nodeID := ua.NewStringNodeID(nsIdx, "Access.ReadWrite")
-
-	ok, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(11))},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("value-only Write: %v", err)
-	}
-	if len(ok.Results) == 0 || ok.Results[0] != ua.StatusOK {
-		t.Errorf("value-only Write: got %v", ok.Results)
-	}
-
-	bad, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{
-				EncodingMask:    ua.DataValueValue | ua.DataValueServerTimestamp,
-				Value:           ua.MustVariant(int32(12)),
-				ServerTimestamp: time.Now(),
-			},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("timestamp Write: %v", err)
-	}
-	if len(bad.Results) == 0 || bad.Results[0] != ua.StatusBadWriteNotSupported {
-		t.Errorf("timestamp Write: got %v, want BadWriteNotSupported", bad.Results)
-	}
-}
-
-// TestGoServer_NodeOpcuaClient_BrowseResultMask verifies ResultMask on the Go server
-// and that the node-opcua CLI accepts --result-mask.
 func TestGoServer_NodeOpcuaClient_BrowseResultMask(t *testing.T) {
 	requireNodeOpcuaImage(t)
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
-	ctx, nsIdx := findNS(t, c)
-	objectsID := ua.NewNumericNodeID(nsIdx, id.ObjectsFolder)
-
-	resp, err := c.Browse(ctx, &ua.BrowseRequest{
-		NodesToBrowse: []*ua.BrowseDescription{{
-			NodeID: objectsID, BrowseDirection: ua.BrowseDirectionForward,
-			ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences),
-			IncludeSubtypes: true,
-			ResultMask:      uint32(ua.BrowseResultMaskBrowseName),
-		}},
+	t.Run("coverage/browse.result-mask/node-opcua-client-to-go-server", func(t *testing.T) {
+		assertPeerClientResultMask(t, runNodeOpcuaClientResult)
 	})
-	if err != nil {
-		t.Fatalf("BrowseResultMask: %v", err)
-	}
-	if len(resp.Results) == 0 || len(resp.Results[0].References) == 0 {
-		t.Fatal("no references")
-	}
-	for _, r := range resp.Results[0].References {
-		if r.DisplayName != nil && r.DisplayName.Text != "" {
-			t.Errorf("DisplayName should be cleared")
-		}
-		if r.BrowseName == nil || r.BrowseName.Name == "" {
-			t.Errorf("BrowseName missing")
-		}
-	}
-
-	result := runNodeOpcuaClient(t, endpoint, "browse",
-		"--node", "nsu="+interopNamespaceURI+";i=85",
-		"--result-mask", "8",
-	)
-	if !result.Success {
-		t.Fatalf("node-opcua BrowseResultMask failed: %s", result.ServiceResult)
-	}
-}
-
-// TestGoServer_NodeOpcuaClient_BrowseNextRelease verifies early continuation-point
-// release on the Go server (node-opcua client exercises BrowseNext separately).
-func TestGoServer_NodeOpcuaClient_BrowseNextRelease(t *testing.T) {
-	requireNodeOpcuaImage(t)
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
-	ctx, nsIdx := findNS(t, c)
-	objectsID := ua.NewNumericNodeID(nsIdx, id.ObjectsFolder)
-
-	resp, err := c.Browse(ctx, &ua.BrowseRequest{
-		NodesToBrowse: []*ua.BrowseDescription{{
-			NodeID: objectsID, BrowseDirection: ua.BrowseDirectionForward,
-			ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences),
-			IncludeSubtypes: true, ResultMask: uint32(ua.BrowseResultMaskAll),
-		}},
-		RequestedMaxReferencesPerNode: 2,
-	})
-	if err != nil {
-		t.Fatalf("Browse: %v", err)
-	}
-	cp := resp.Results[0].ContinuationPoint
-	if len(cp) == 0 {
-		t.Fatal("expected non-empty continuation point for BrowseNext release")
-	}
-	if _, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: true,
-	}); err != nil {
-		t.Fatalf("release: %v", err)
-	}
-	again, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp},
-	})
-	if err != nil {
-		t.Fatalf("after release: %v", err)
-	}
-	if again.Results[0].StatusCode != ua.StatusBadContinuationPointInvalid {
-		t.Errorf("after release: got %v", again.Results[0].StatusCode)
-	}
 }
 
 // TestGoServer_NodeOpcuaClient_BrowseFiltering verifies NodeClassMask filtering

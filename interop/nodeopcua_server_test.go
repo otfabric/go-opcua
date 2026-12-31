@@ -1893,74 +1893,18 @@ func TestNodeOpcuaServer_BrowseResultMask(t *testing.T) {
 	}
 }
 
-// TestNodeOpcuaServer_WriteEncodingMask verifies node-opcua rejects Status/timestamp Writes.
-// Soft-accept of timestamp Writes is a promotion blocker (do not skip).
 func TestNodeOpcuaServer_WriteEncodingMask(t *testing.T) {
 	requireNodeOpcuaImage(t)
-	h := startNodeOpcuaServer(t)
-	c := dialClient(t, h.endpoint)
-	ctx, nsIdx := findNS(t, c)
-	nodeID := ua.NewStringNodeID(nsIdx, "Access.ReadWrite")
-
-	ok, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(3))},
-		}},
+	t.Run("coverage/write.encoding-mask/go-client-to-node-opcua-server", func(t *testing.T) {
+		assertPeerWriteEncodingMask(t, startNodeOpcuaServer(t).endpoint)
 	})
-	if err != nil {
-		t.Fatalf("value-only: %v", err)
-	}
-	if ok.Results[0] != ua.StatusOK {
-		t.Errorf("value-only: got %v", ok.Results[0])
-	}
-
-	bad, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{
-				EncodingMask:    ua.DataValueValue | ua.DataValueSourceTimestamp,
-				Value:           ua.MustVariant(int32(4)),
-				SourceTimestamp: time.Now(),
-			},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("timestamp write: %v", err)
-	}
-	if bad.Results[0] != ua.StatusBadWriteNotSupported {
-		// Capability claim is strict: EncodingMask Writes must be rejected with
-		// BadWriteNotSupported. node-opcua soft-accepts → unsupported for this claim
-		// (documented peer variance), not an open peer-capability-unknown.
-		t.Logf("timestamp write: node-opcua returned %v (soft-accept); write.encoding-mask C→M = unsupported for BadWriteNotSupported claim",
-			bad.Results[0])
-		return
-	}
-	t.Logf("node-opcua rejects timestamp Writes with BadWriteNotSupported — eligible to promote verified")
 }
 
-// TestNodeOpcuaServer_TimestampsToReturn verifies peer TimestampsToReturn Neither.
 func TestNodeOpcuaServer_TimestampsToReturn(t *testing.T) {
 	requireNodeOpcuaImage(t)
-	h := startNodeOpcuaServer(t)
-	c := dialClient(t, h.endpoint)
-	ctx, nsIdx := findNS(t, c)
-
-	resp, err := c.Read(ctx, &ua.ReadRequest{
-		TimestampsToReturn: ua.TimestampsToReturnNeither,
-		NodesToRead: []*ua.ReadValueID{{
-			NodeID: ua.NewStringNodeID(nsIdx, "Scalar.Int32"), AttributeID: ua.AttributeIDValue,
-		}},
+	t.Run("coverage/read.timestamps/go-client-to-node-opcua-server", func(t *testing.T) {
+		assertPeerServerTimestamps(t, startNodeOpcuaServer(t).endpoint)
 	})
-	if err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	dv := resp.Results[0]
-	if dv.Status != ua.StatusOK {
-		t.Fatalf("status: %v", dv.Status)
-	}
-	t.Logf("node-opcua Neither mask=%#x sourceZero=%v serverZero=%v",
-		dv.EncodingMask, dv.SourceTimestamp.IsZero(), dv.ServerTimestamp.IsZero())
 }
 
 // TestNodeOpcuaServer_BrowseFiltering verifies NodeClassMask=Variable filtering.

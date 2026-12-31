@@ -80,10 +80,11 @@
     {
       "capability": "discovery.find-servers-on-network",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestDotnetServer_DiscoveryServerUnsupported",
       "nextAction": "The UA-.NETStandard server of the adapter is no Local Discovery Server: it refuses FindServersOnNetwork, RegisterServer and RegisterServer2 with a service fault (pinned by TestDotnetServer_DiscoveryServerUnsupported); the LDS of the stack is a server of its own (Opc.Ua.Lds.Server), which the adapter does not run",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "discovery.find-servers-on-network",
@@ -96,10 +97,11 @@
     {
       "capability": "discovery.lds-registration",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestDotnetServer_DiscoveryServerUnsupported",
       "nextAction": "The UA-.NETStandard server of the adapter is no Local Discovery Server: it refuses FindServersOnNetwork, RegisterServer and RegisterServer2 with a service fault (pinned by TestDotnetServer_DiscoveryServerUnsupported); the LDS of the stack is a server of its own (Opc.Ua.Lds.Server), which the adapter does not run",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "discovery.lds-registration",
@@ -175,9 +177,11 @@
     {
       "capability": "browse.next-release",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
-      "test": "TestGoServer_DotnetClient_BrowseNextRelease",
-      "fixture": "baseline"
+      "status": "unverified",
+      "test": "TestGoServer_BrowseNextRelease",
+      "fixture": "baseline",
+      "reason": "self-test-only",
+      "nextAction": "extend the adapter with a pass-through to the stack: the test runs go-opcua against itself"
     },
     {
       "capability": "browse.result-mask",
@@ -189,9 +193,12 @@
     {
       "capability": "browse.result-mask",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_DotnetClient_BrowseResultMask",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
+      "case": "coverage/browse.result-mask/dotnet-client-to-go-server"
     },
     {
       "capability": "browse.filtering",
@@ -266,16 +273,22 @@
     {
       "capability": "read.timestamps",
       "direction": "go-client-to-dotnet-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestDotnetServer_TimestampsToReturn",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
+      "case": "coverage/read.timestamps/go-client-to-dotnet-server"
     },
     {
       "capability": "read.timestamps",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_DotnetClient_TimestampsToReturn",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
+      "case": "coverage/read.timestamps/dotnet-client-to-go-server"
     },
     {
       "capability": "read.index-range",
@@ -352,14 +365,17 @@
       "direction": "go-client-to-dotnet-server",
       "status": "verified",
       "test": "TestDotnetServer_WriteEncodingMask",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "case": "coverage/write.encoding-mask/go-client-to-dotnet-server"
     },
     {
       "capability": "write.encoding-mask",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
-      "test": "TestGoServer_DotnetClient_WriteEncodingMask",
-      "fixture": "baseline"
+      "status": "unverified",
+      "test": "TestGoServer_WriteEncodingMask",
+      "fixture": "baseline",
+      "reason": "self-test-only",
+      "nextAction": "extend the adapter with a pass-through to the stack: the test runs go-opcua against itself"
     },
     {
       "capability": "datavalue.timestamps",
@@ -371,9 +387,12 @@
     {
       "capability": "datavalue.timestamps",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_DotnetClient_DataValue_GoodWithTimestamps",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
+      "case": "coverage/datavalue.timestamps/dotnet-client-to-go-server"
     },
     {
       "capability": "datavalue.uncertain",
@@ -399,9 +418,12 @@
     {
       "capability": "access.read-only",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_DotnetClient_Access_ReadOnly_WriteRejected",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes",
+      "case": "coverage/access.read-only/dotnet-client-to-go-server"
     },
     {
       "capability": "access.write-only",
@@ -521,10 +543,11 @@
     {
       "capability": "subscription.client.republish",
       "direction": "go-client-to-dotnet-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestDotnetServer_ClientRepublish",
-      "case": "coverage/subscription.client.republish/go-client-to-dotnet-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "subscription.client.republish",
@@ -541,18 +564,20 @@
     {
       "capability": "subscription.server.republish",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_DotnetClient_Republish",
-      "case": "coverage/subscription.server.republish/dotnet-client-to-go-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "subscription.client.transfer",
       "direction": "go-client-to-dotnet-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestDotnetServer_ClientTransferSubscriptions",
-      "case": "coverage/subscription.client.transfer/go-client-to-dotnet-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "subscription.client.transfer",
@@ -597,18 +622,21 @@
     {
       "capability": "subscription.server.transfer",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_DotnetClient_TransferSubscriptions",
-      "case": "coverage/subscription.server.transfer/dotnet-client-to-go-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "subscription.recovery.reconnect",
       "direction": "go-client-to-dotnet-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestDotnetServer_SubscriptionRecoveryReconnect",
       "case": "coverage/subscription.recovery.reconnect/go-client-to-dotnet-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "subscription.recovery.reconnect",
@@ -749,7 +777,10 @@
       "capability": "event.filter.where-clause",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "note": "subscribe-events has no option for a WhereClause"
     },
     {
       "capability": "event.filter.severity-threshold",
@@ -805,7 +836,9 @@
       "capability": "event.emission.custom",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-missing",
+      "nextAction": "write the test"
     },
     {
       "capability": "event.queue-overflow",
@@ -819,7 +852,10 @@
       "capability": "event.queue-overflow",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "note": "subscribe-events has no option for the queue size"
     },
     {
       "capability": "history.read.raw",
@@ -832,10 +868,12 @@
     {
       "capability": "history.read.raw",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_DotnetClient_HistoryReadRaw",
       "case": "coverage/history.read.raw/dotnet-client-to-go-server",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "history.read.continuation",
@@ -857,37 +895,49 @@
       "capability": "history.read.modified",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.read.modified",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.read.at-time",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.read.at-time",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.read.processed",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.read.processed",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.read.events",
@@ -941,13 +991,17 @@
       "capability": "history.update.data",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.update.data",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.update.events",
@@ -969,13 +1023,17 @@
       "capability": "history.delete",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.delete",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "history.delete.events",
@@ -1139,37 +1197,53 @@
       "capability": "security.issued-token",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "security.issued-token",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "security.cert.chains",
       "direction": "go-client-to-dotnet-server",
-      "status": "deferred",
-      "fixture": "baseline"
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "test": "TestCertificateChain_Peers",
+      "nextAction": "promote the row when the test passes in a run"
     },
     {
       "capability": "security.cert.chains",
       "direction": "dotnet-client-to-go-server",
-      "status": "deferred",
-      "fixture": "baseline"
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "test": "TestCertificateChain_Peers",
+      "nextAction": "promote the row when the test passes in a run"
     },
     {
       "capability": "security.cert.crl",
       "direction": "go-client-to-dotnet-server",
-      "status": "deferred",
-      "fixture": "baseline"
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "test": "TestCertificateRevocation_Peers",
+      "nextAction": "promote the row when the test passes in a run"
     },
     {
       "capability": "security.cert.crl",
       "direction": "dotnet-client-to-go-server",
-      "status": "deferred",
-      "fixture": "baseline"
+      "status": "unverified",
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "test": "TestCertificateRevocation_Peers",
+      "nextAction": "promote the row when the test passes in a run"
     },
     {
       "capability": "security.channel.renewal",
@@ -1191,25 +1265,35 @@
       "capability": "query.first",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the server of the peer stack has no Query service"
     },
     {
       "capability": "query.first",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "query.next",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "nextAction": "revisit when a pinned release implements it",
+      "note": "the server of the peer stack has no Query service"
     },
     {
       "capability": "query.next",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test"
     },
     {
       "capability": "nodemgmt.add-nodes",
@@ -1306,11 +1390,15 @@
     {
       "capability": "diagnostics.server-summary",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestDotnetServer_Diagnostics",
       "case": "coverage/diagnostics.server-summary/go-client-to-dotnet-server",
       "nextAction": "The UA-.NETStandard server of the adapter runs with diagnostics off (Server.ServerDiagnostics.EnabledFlag = false, the stack default); the test skips. An adapter that enables them (ServerConfiguration DiagnosticsEnabled) would let the row be verified",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing",
+      "skips": [
+        "coverage/diagnostics.server-summary/go-client-to-dotnet-server"
+      ]
     },
     {
       "capability": "diagnostics.server-summary",
@@ -1338,19 +1426,28 @@
       "capability": "custom.types.registered",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "note": "needs a structured DataType of its own in the fixture of the adapter"
     },
     {
       "capability": "custom.types.registered",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "note": "needs a structured DataType of its own in the fixture of the adapter"
     },
     {
       "capability": "custom.types.dynamic",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
+      "note": "needs a structured DataType of its own in the fixture of the adapter"
     },
     {
       "capability": "custom.types.dynamic",
@@ -1475,7 +1572,8 @@
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
       "nextAction": "UA-.NETStandard 2.0.4 implements no OnDelay / OffDelay behaviour (no reference in Opc.Ua.Core.Types State/AlarmConditionState*.cs or Opc.Ua.Server/Alarms); ReAlarmTime has only the ProcessReAlarm helper, which no stack code calls",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.alarm-timing",
@@ -1506,7 +1604,8 @@
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
       "nextAction": "UA-.NETStandard 2.0.4 does not maintain FirstInGroupFlag: AlarmSuppressionEngine (Opc.Ua.Server/Alarms) only suppresses the other members when the first-in-group alarm activates",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.first-in-group",
@@ -1521,7 +1620,8 @@
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
       "nextAction": "UA-.NETStandard 2.0.4 has no AlarmMetricsType implementation (no AlarmCount maintenance, no Reset handler); Opc.Ua.Server/Alarms/AlarmRateTracker only computes alarm rates",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "alarms.alarm-metrics",
@@ -1535,13 +1635,17 @@
       "capability": "nodeset2.import",
       "direction": "go-client-to-dotnet-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "library-scope",
+      "nextAction": "none: a peer sees the same messages as for any other DataType or node"
     },
     {
       "capability": "nodeset2.import",
       "direction": "dotnet-client-to-go-server",
       "status": "deferred",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "library-scope",
+      "nextAction": "none: a peer sees the same messages as for any other DataType or node"
     },
     {
       "capability": "monitoreditem.deadband",
@@ -1610,716 +1714,818 @@
     {
       "capability": "security.ecc-nistp256.sign",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.sign",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.subscription",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.subscription",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.username.valid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.username.valid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.username.invalid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.username.invalid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.renewal",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256.renewal",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.sign",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.sign",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.subscription",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.subscription",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.username.valid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.username.valid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.username.invalid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.username.invalid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.renewal",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp384.renewal",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.write",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.write",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.subscription",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.subscription",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.valid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.valid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.invalid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.invalid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.renewal",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.renewal",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.write",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.write",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.subscription",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.subscription",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.valid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.valid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.invalid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.invalid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.renewal",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.renewal",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.write",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.write",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.subscription",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.subscription",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.username.valid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.username.valid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.username.invalid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.username.invalid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.renewal",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve25519.renewal",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.write",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.write",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.subscription",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.subscription",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.valid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.valid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.invalid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.invalid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.renewal",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.renewal",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.write",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.write",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.subscription",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.subscription",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.valid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.valid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.invalid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.invalid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.renewal",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.renewal",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.sign-encrypt",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.sign-encrypt",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.write",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.write",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.subscription",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.subscription",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.username.valid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.username.valid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.username.invalid",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.username.invalid",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.renewal",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "security.ecc-curve448.renewal",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 offers only RSA security profiles (capabilities securityProfiles): UA-.NETStandard 2.0.4 refuses the test PKI's ECC application certificates, which the RSA test CA issues; an ECC-signed test CA in opcua-interop would let the adapter enable the ECC policies",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-pki-limit"
     },
     {
       "capability": "transport.reverse-connect",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.4 implements it (ReverseConnectManager), so it is an adapter gap",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "transport.reverse-connect",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.4 implements it (ReverseConnectManager), so it is an adapter gap",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "transport.reverse-connect.subscription",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.4 implements it (ReverseConnectManager), so it is an adapter gap",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "transport.reverse-connect.subscription",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.4 implements it (ReverseConnectManager), so it is an adapter gap",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "transport.reverse-connect.secure",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.4 implements it (ReverseConnectManager), so it is an adapter gap",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "transport.reverse-connect.secure",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 does not offer reverse connect (no --reverse-connect server option or reverse client listener); UA-.NETStandard 2.0.4 implements it (ReverseConnectManager), so it is an adapter gap",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "transport.chunking.secure",
@@ -2338,30 +2544,38 @@
     {
       "capability": "transport.wss",
       "direction": "go-client-to-dotnet-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestDotnetServer_Transport_WSS",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "transport.wss",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_DotnetClient_Transport_WSS",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "transport.https",
       "direction": "go-client-to-dotnet-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestDotnetServer_Transport_HTTPS",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "transport.https",
       "direction": "dotnet-client-to-go-server",
-      "status": "verified",
+      "status": "unverified",
       "test": "TestGoServer_DotnetClient_Transport_HTTPS",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "test-not-run",
+      "nextAction": "the test is stricter than the one of the last recorded run: promote the row when it passes"
     },
     {
       "capability": "transport.wss-uajson",
@@ -2407,8 +2621,9 @@
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestCodec_DotnetEncodes_GoDecodes",
-      "case": "json",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "note": "the member json of each node"
     },
     {
       "capability": "encoding.json.datavalue",
@@ -2423,8 +2638,9 @@
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestCodec_DotnetEncodes_GoDecodes",
-      "case": "dataValueJson",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "note": "the member dataValueJson of each node"
     },
     {
       "capability": "encoding.json-verbose.variant",
@@ -2439,8 +2655,9 @@
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestCodec_DotnetEncodesVerbose_GoDecodes",
-      "case": "json",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "note": "the member json of each node"
     },
     {
       "capability": "encoding.json-verbose.datavalue",
@@ -2455,8 +2672,9 @@
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestCodec_DotnetEncodesVerbose_GoDecodes",
-      "case": "dataValueJson",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "note": "the member dataValueJson of each node"
     },
     {
       "capability": "encoding.xml.variant",
@@ -2471,8 +2689,9 @@
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestCodec_DotnetEncodes_GoDecodes",
-      "case": "xml",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "note": "the member xml of each node"
     },
     {
       "capability": "encoding.xml.datavalue",
@@ -2487,8 +2706,9 @@
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestCodec_DotnetEncodes_GoDecodes",
-      "case": "dataValueXml",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "note": "the member dataValueXml of each node"
     },
     {
       "capability": "discovery.register-server",
@@ -2507,10 +2727,11 @@
     {
       "capability": "discovery.register-server2.mdns",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestDotnetServer_DiscoveryServerUnsupported",
       "nextAction": "The UA-.NETStandard server of the adapter is no Local Discovery Server: it refuses FindServersOnNetwork, RegisterServer and RegisterServer2 with a service fault (pinned by TestDotnetServer_DiscoveryServerUnsupported); the LDS of the stack is a server of its own (Opc.Ua.Lds.Server), which the adapter does not run",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "discovery.register-server2.mdns",
@@ -2523,32 +2744,42 @@
     {
       "capability": "discovery.multicast",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 has no mDNS (multicast extension): UA-.NETStandard 2.0.4 has multicast discovery in its Local Discovery Server only (Opc.Ua.Lds.Server), which the adapter does not run",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "discovery.multicast",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "opcua-interop dotnet v0.28.0 has no mDNS (multicast extension): UA-.NETStandard 2.0.4 has multicast discovery in its Local Discovery Server only (Opc.Ua.Lds.Server), which the adapter does not run",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "pubsub.uadp.codec",
       "direction": "go-client-to-dotnet-server",
       "status": "verified",
       "test": "TestPubSubCodec_GoEncodesUADP_DotnetDecodes",
-      "case": "*; dataset-message-invalid skipped: Opc.Ua.PubSub drops an invalid DataSetMessage (Part 14 §7.2.4.5.4)",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "skips": [
+        "dataset-message-invalid"
+      ],
+      "note": "dataset-message-invalid skipped: Opc.Ua.PubSub drops an invalid DataSetMessage (Part 14 §7.2.4.5.4)"
     },
     {
       "capability": "pubsub.uadp.codec",
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestPubSubCodec_DotnetEncodesUADP_GoDecodes",
-      "case": "*; empty-string: Opc.Ua.PubSub encodes the empty String with length 0, go-opcua with length -1 (both decode alike); dataset-message-invalid skipped",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "skips": [
+        "dataset-message-invalid"
+      ],
+      "note": "empty-string: Opc.Ua.PubSub encodes the empty String with length 0, go-opcua with length -1 (both decode alike); dataset-message-invalid skipped"
     },
     {
       "capability": "pubsub.uadp.delta-frame",
@@ -2697,136 +2928,154 @@
       "direction": "go-client-to-dotnet-server",
       "status": "verified",
       "test": "TestPubSubChunk_GoPublishes_DotnetReassembles",
-      "case": "*; MaxNetworkMessageSize 80 unsecured, 128 with PubSub-Aes256-CTR",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "note": "MaxNetworkMessageSize 80 unsecured, 128 with PubSub-Aes256-CTR"
     },
     {
       "capability": "pubsub.uadp.chunk",
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestPubSubChunk_DotnetPublishes_GoReassembles",
-      "case": "*; MaxNetworkMessageSize 80 unsecured, 128 with PubSub-Aes256-CTR",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "note": "MaxNetworkMessageSize 80 unsecured, 128 with PubSub-Aes256-CTR"
     },
     {
       "capability": "pubsub.uadp.discovery",
       "direction": "go-client-to-dotnet-server",
       "status": "verified",
       "test": "TestPubSubDiscovery_GoProbes_DotnetAnswers",
-      "case": "*; the .NET layout (message.DiscoveryLayoutDotNet)",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "note": "the .NET layout (message.DiscoveryLayoutDotNet)"
     },
     {
       "capability": "pubsub.uadp.discovery",
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestPubSubDiscovery_DotnetProbes_GoAnswers",
-      "case": "*; client pubsub-discover, the .NET layout",
-      "fixture": "baseline"
+      "case": "*",
+      "fixture": "baseline",
+      "note": "client pubsub-discover, the .NET layout"
     },
     {
       "capability": "pubsub.uadp.eth",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter runs no raw Ethernet transport (contract §14.13); UA-.NETStandard 2.0.4 has one (Opc.Ua.PubSub.Eth), so it is an adapter gap",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.eth",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter runs no raw Ethernet transport (contract §14.13); UA-.NETStandard 2.0.4 has one (Opc.Ua.PubSub.Eth), so it is an adapter gap",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.uadp.mqtt",
       "direction": "go-client-to-dotnet-server",
       "status": "verified",
       "test": "TestPubSubMQTT_GoPublishes_DotnetSubscribes",
-      "case": "uadp; dotnet on MQTT 3.1.1",
-      "fixture": "baseline"
+      "case": "uadp",
+      "fixture": "baseline",
+      "note": "dotnet on MQTT 3.1.1"
     },
     {
       "capability": "pubsub.uadp.mqtt",
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestPubSubMQTT_DotnetPublishes_GoReceives",
-      "case": "uadp; dotnet publishes on MQTT 5.0 (Opc.Ua.PubSub.Mqtt cannot publish below 5.0), go-opcua subscribes on 3.1.1",
-      "fixture": "baseline"
+      "case": "uadp",
+      "fixture": "baseline",
+      "note": "dotnet publishes on MQTT 5.0 (Opc.Ua.PubSub.Mqtt cannot publish below 5.0), go-opcua subscribes on 3.1.1"
     },
     {
       "capability": "pubsub.json.mqtt",
       "direction": "go-client-to-dotnet-server",
       "status": "verified",
       "test": "TestPubSubMQTT_GoPublishes_DotnetSubscribes",
-      "case": "json; dotnet on MQTT 3.1.1",
-      "fixture": "baseline"
+      "case": "json",
+      "fixture": "baseline",
+      "note": "dotnet on MQTT 3.1.1"
     },
     {
       "capability": "pubsub.json.mqtt",
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestPubSubMQTT_DotnetPublishes_GoReceives",
-      "case": "json; dotnet publishes on MQTT 5.0 (Opc.Ua.PubSub.Mqtt cannot publish below 5.0), go-opcua subscribes on 3.1.1",
-      "fixture": "baseline"
+      "case": "json",
+      "fixture": "baseline",
+      "note": "dotnet publishes on MQTT 5.0 (Opc.Ua.PubSub.Mqtt cannot publish below 5.0), go-opcua subscribes on 3.1.1"
     },
     {
       "capability": "pubsub.mqtt5",
       "direction": "go-client-to-dotnet-server",
       "status": "verified",
       "test": "TestPubSubMQTT5_GoPublishes_DotnetSubscribes",
-      "case": "uadp, json; Mosquitto 2.0.22, dotnet on MQTT 5.0",
-      "fixture": "baseline"
+      "case": "{uadp,json}",
+      "fixture": "baseline",
+      "note": "Mosquitto 2.0.22, dotnet on MQTT 5.0"
     },
     {
       "capability": "pubsub.mqtt5",
       "direction": "dotnet-client-to-go-server",
       "status": "verified",
       "test": "TestPubSubMQTT5_DotnetPublishes_GoSubscribes",
-      "case": "uadp, json; Mosquitto 2.0.22, dotnet on MQTT 5.0",
-      "fixture": "baseline"
+      "case": "{uadp,json}",
+      "fixture": "baseline",
+      "note": "Mosquitto 2.0.22, dotnet on MQTT 5.0"
     },
     {
       "capability": "pubsub.mqtt5.gzip",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
       "nextAction": "Opc.Ua.PubSub 2.0.4 compresses no PubSub messages (its MQTT transport sends application/json); go-opcua’s compression is tested go-opcua to go-opcua through Mosquitto (TestPubSubMQTT5_GzipJSON)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "pubsub.mqtt5.gzip",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
       "nextAction": "Opc.Ua.PubSub 2.0.4 compresses no PubSub messages (its MQTT transport sends application/json); go-opcua’s compression is tested go-opcua to go-opcua through Mosquitto (TestPubSubMQTT5_GzipJSON)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "pubsub.actions",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter does not offer PubSub Actions; Opc.Ua.PubSub 2.0.4 has the UADP and JSON action messages, so it is an adapter gap; go-opcua’s Actions are tested go-opcua to go-opcua through Mosquitto (TestPubSubMQTT_Actions)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.actions",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter does not offer PubSub Actions; Opc.Ua.PubSub 2.0.4 has the UADP and JSON action messages, so it is an adapter gap; go-opcua’s Actions are tested go-opcua to go-opcua through Mosquitto (TestPubSubMQTT_Actions)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.amqp",
       "direction": "go-client-to-dotnet-server",
       "status": "unsupported",
       "nextAction": "Opc.Ua.PubSub 2.0.4 has no AMQP transport (its PubSub transports are UDP, Ethernet, MQTT and Kafka)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "pubsub.amqp",
       "direction": "dotnet-client-to-go-server",
       "status": "unsupported",
       "nextAction": "Opc.Ua.PubSub 2.0.4 has no AMQP transport (its PubSub transports are UDP, Ethernet, MQTT and Kafka)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented"
     },
     {
       "capability": "pubsub.security.sign",
@@ -2894,58 +3143,66 @@
     {
       "capability": "pubsub.sks.get-security-keys",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter refuses serveSks and sksClient (contract §14.13): only static keys (securityGroups[].keys) are wired; Opc.Ua.PubSub 2.0.4 has an SKS client and server, the adapter would have to host them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.get-security-keys",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter refuses serveSks and sksClient (contract §14.13): only static keys (securityGroups[].keys) are wired; Opc.Ua.PubSub 2.0.4 has an SKS client and server, the adapter would have to host them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.pull",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter refuses serveSks and sksClient (contract §14.13): only static keys (securityGroups[].keys) are wired; Opc.Ua.PubSub 2.0.4 has an SKS client and server, the adapter would have to host them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.pull",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter refuses serveSks and sksClient (contract §14.13): only static keys (securityGroups[].keys) are wired; Opc.Ua.PubSub 2.0.4 has an SKS client and server, the adapter would have to host them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.push",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter refuses serveSks and sksClient (contract §14.13): only static keys (securityGroups[].keys) are wired; Opc.Ua.PubSub 2.0.4 has an SKS client and server, the adapter would have to host them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.push",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter refuses serveSks and sksClient (contract §14.13): only static keys (securityGroups[].keys) are wired; Opc.Ua.PubSub 2.0.4 has an SKS client and server, the adapter would have to host them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.security-groups",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter refuses serveSks and sksClient (contract §14.13): only static keys (securityGroups[].keys) are wired; Opc.Ua.PubSub 2.0.4 has an SKS client and server, the adapter would have to host them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.sks.security-groups",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter refuses serveSks and sksClient (contract §14.13): only static keys (securityGroups[].keys) are wired; Opc.Ua.PubSub 2.0.4 has an SKS client and server, the adapter would have to host them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.runtime",
@@ -2981,16 +3238,18 @@
     {
       "capability": "pubsub.runtime.sks-pull",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter refuses serveSks and sksClient (contract §14.13): only static keys (securityGroups[].keys) are wired; Opc.Ua.PubSub 2.0.4 has an SKS client and server, the adapter would have to host them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.runtime.sks-pull",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter refuses serveSks and sksClient (contract §14.13): only static keys (securityGroups[].keys) are wired; Opc.Ua.PubSub 2.0.4 has an SKS client and server, the adapter would have to host them",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.keepalive",
@@ -3023,30 +3282,34 @@
     {
       "capability": "pubsub.infomodel.methods",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter does not expose the PublishSubscribe information model (contract §14.13): it builds the Opc.Ua.PubSub runtime from --pubsub-config, the server has no PublishSubscribe object",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.infomodel.methods",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter does not expose the PublishSubscribe information model (contract §14.13): it builds the Opc.Ua.PubSub runtime from --pubsub-config, the server has no PublishSubscribe object",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.infomodel.browse",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter does not expose the PublishSubscribe information model (contract §14.13): it builds the Opc.Ua.PubSub runtime from --pubsub-config, the server has no PublishSubscribe object",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "pubsub.infomodel.browse",
       "direction": "dotnet-client-to-go-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "the opcua-interop dotnet adapter does not expose the PublishSubscribe information model (contract §14.13): it builds the Opc.Ua.PubSub runtime from --pubsub-config, the server has no PublishSubscribe object",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-command-missing"
     },
     {
       "capability": "certmgmt.push.trust-list",
@@ -3156,7 +3419,11 @@
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
       "nextAction": "the UA-.NETStandard server of the adapter has no ResetToServerDefaults method (Bad_MethodInvalid; the test skips)",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "peer-not-implemented",
+      "skips": [
+        "dotnet/coverage/certmgmt.push.reset-to-defaults/go-client-to-dotnet-server"
+      ]
     },
     {
       "capability": "certmgmt.push.reset-to-defaults",
@@ -3464,9 +3731,10 @@
     {
       "capability": "discovery.watch-servers",
       "direction": "go-client-to-dotnet-server",
-      "status": "unsupported",
+      "status": "unverified",
       "nextAction": "The UA-.NETStandard server of the adapter is no Local Discovery Server: it refuses FindServersOnNetwork, RegisterServer and RegisterServer2 with a service fault (pinned by TestDotnetServer_DiscoveryServerUnsupported); the LDS of the stack is a server of its own (Opc.Ua.Lds.Server), which the adapter does not run",
-      "fixture": "baseline"
+      "fixture": "baseline",
+      "reason": "adapter-fixture-missing"
     },
     {
       "capability": "discovery.watch-servers",

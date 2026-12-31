@@ -2,7 +2,7 @@
 
 // SPDX-License-Identifier: MIT
 
-// ECC security policies against open62541 (OpenSSL build), both directions.
+// ECC security policies against open62541 (OpenSSL build) and Milo, both directions.
 // COVERAGE.md: security / security.ecc-*
 //
 // Eclipse Milo implements no ECC security policy, so there is no Milo
@@ -67,6 +67,27 @@ var eccProfiles = []eccProfile{
 	{policy: "ECC_curve448", curve: "ecc-curve448", ledger: "security.ecc-curve448", aead: true},
 }
 
+// eccPeer is a stack the ECC tests run against. The names of its identities in
+// the test PKI and of its rows in the ledger are <name>-server and <name>-client.
+type eccPeer struct {
+	name     string
+	env      string
+	image    string
+	profiles []eccProfile
+}
+
+var (
+	open62541ECC = eccPeer{name: "open62541", env: "OPEN62541_IMAGE", image: defaultOpen62541Image, profiles: eccProfiles}
+
+	// Milo 1.2.0 has the ECC policies that name their cipher only: "The original
+	// OPC UA 1.05 suffix-less ECC URIs are deliberately not exposed"
+	// (org.eclipse.milo.opcua.stack.core.security, package documentation).
+	miloECC = eccPeer{name: "milo", env: "MILO_IMAGE", image: defaultMiloImage, profiles: []eccProfile{
+		{policy: "ECC_nistP256_AesGcm", curve: "ecc-nistp256", ledger: "security.ecc-nistp256-aesgcm", aead: true},
+		{policy: "ECC_nistP256_ChaChaPoly", curve: "ecc-nistp256", ledger: "security.ecc-nistp256-chachapoly", aead: true},
+	}}
+)
+
 // eccMode is a message security mode with its name in the ledger.
 type eccMode struct {
 	mode   string
@@ -101,18 +122,19 @@ var eccModes = []eccMode{
 	{"SignAndEncrypt", "sign-encrypt"},
 }
 
-// requireECCProfile makes sure the open62541 adapter image advertises the
+// requireProfile makes sure the adapter image of the peer advertises the
 // security profile in its capabilities.
-func requireECCProfile(t *testing.T, policy, mode string) {
+func (e eccPeer) requireProfile(t *testing.T, policy, mode string) {
 	t.Helper()
-	caps, image := imageCapabilities(t, "OPEN62541_IMAGE", defaultOpen62541Image)
-	requirePinnedVersion(t, "OPEN62541_IMAGE", caps, image)
+	requireOptionalPeer(t, e.env, e.image)
+	caps, image := imageCapabilities(t, e.env, e.image)
+	requirePinnedVersion(t, e.env, caps, image)
 	for _, p := range caps.SecurityProfiles {
 		if p.Policy == policy && p.Mode == mode {
 			return
 		}
 	}
-	capabilityUnavailable(t, "adapter %s does not advertise security profile %s/%s (needs opcua-interop %s: an OpenSSL build with ECC endpoints)", image, policy, mode, interopVersion)
+	capabilityUnavailable(t, "adapter %s does not advertise security profile %s/%s (needs opcua-interop %s)", image, policy, mode, interopVersion)
 }
 
 // eccPKIFile returns the path of an ECC certificate or key in the test PKI.
@@ -139,21 +161,14 @@ func interopFixtureDir(t *testing.T) string {
 	return abs
 }
 
-// startOpen62541ECCServer starts the open62541 adapter with its RSA
-// certificate and the ECC certificates of the test PKI, so it offers the RSA
-// and the ECC endpoints side by side.
-func startOpen62541ECCServer(t *testing.T) *serverHandle {
-	t.Helper()
-	return startOpen62541ECCServerWith(t)
-}
-
-// startOpen62541ECCServerWith is startOpen62541ECCServer with extra adapter
-// server arguments (e.g. --reverse-connect).
-func startOpen62541ECCServerWith(t *testing.T, serverArgs ...string) *serverHandle {
+// startServer starts the adapter of the peer with its RSA certificate and its
+// ECC certificates of the test PKI, so it offers the RSA and the ECC endpoints
+// side by side, and extra adapter server arguments (e.g. --reverse-connect).
+func (e eccPeer) startServer(t *testing.T, serverArgs ...string) *serverHandle {
 	t.Helper()
 
 	pki := pkiDir(t)
-	identity := filepath.Join(pki, "open62541-server")
+	identity := filepath.Join(pki, e.name+"-server")
 	certFile := filepath.Join(identity, "cert.crt")
 	keyFile := filepath.Join(identity, "cert.key")
 	for _, f := range []string{certFile, keyFile, filepath.Join(identity, "pki")} {
@@ -161,9 +176,9 @@ func startOpen62541ECCServerWith(t *testing.T, serverArgs ...string) *serverHand
 			capabilityUnavailable(t, "test PKI file missing (%s): %v — run certs/generate.sh first", f, err)
 		}
 	}
-	for _, p := range eccProfiles {
-		eccPKIFile(t, "open62541-server", p.curve, "cert.crt")
-		eccPKIFile(t, "open62541-server", p.curve, "cert.key")
+	for _, p := range e.profiles {
+		eccPKIFile(t, e.name+"-server", p.curve, "cert.crt")
+		eccPKIFile(t, e.name+"-server", p.curve, "cert.key")
 	}
 
 	// The adapter may write rejected certificates; give it a copy.
@@ -175,7 +190,7 @@ func startOpen62541ECCServerWith(t *testing.T, serverArgs ...string) *serverHand
 		t.Fatalf("share PKI with the container: %v", err)
 	}
 
-	image := getEnvOr("OPEN62541_IMAGE", defaultOpen62541Image)
+	image := getEnvOr(e.env, e.image)
 	containerName := dockerContainerName(t)
 	for range publishAttempts {
 		port := freePort(t)
@@ -300,17 +315,21 @@ func dialECCClient(t *testing.T, endpoint string, p eccProfile, mode string, ext
 }
 
 // ---------------------------------------------------------------------------
-// Go client → open62541 server
+// Go client → peer server
 // ---------------------------------------------------------------------------
 
 // TestOpen62541Server_ECC_Read opens a SecureChannel with every ECC policy
 // and mode and reads a fixture value over it.
-func TestOpen62541Server_ECC_Read(t *testing.T) {
-	for _, p := range eccProfiles {
+func TestOpen62541Server_ECC_Read(t *testing.T) { testECCServerRead(t, open62541ECC) }
+
+func TestMiloServer_ECC_Read(t *testing.T) { testECCServerRead(t, miloECC) }
+
+func testECCServerRead(t *testing.T, e eccPeer) {
+	for _, p := range e.profiles {
 		for _, m := range p.modes() {
-			t.Run("coverage/"+p.ledger+"."+m.ledger+"/go-client-to-open62541-server", func(t *testing.T) {
-				requireECCProfile(t, p.policy, m.mode)
-				h := startOpen62541ECCServer(t)
+			t.Run("coverage/"+p.ledger+"."+m.ledger+"/go-client-to-"+e.name+"-server", func(t *testing.T) {
+				e.requireProfile(t, p.policy, m.mode)
+				h := e.startServer(t)
 				c := dialECCClient(t, h.endpoint, p, m.mode)
 				ctx, nsIdx := findNS(t, c)
 				v, err := c.Node(ua.NewStringNodeID(nsIdx, "Scalar.Int32")).Value(ctx)
@@ -327,11 +346,15 @@ func TestOpen62541Server_ECC_Read(t *testing.T) {
 
 // TestOpen62541Server_ECC_Subscription runs a subscription over an encrypted
 // ECC channel.
-func TestOpen62541Server_ECC_Subscription(t *testing.T) {
-	for _, p := range eccProfiles {
-		t.Run("coverage/"+p.ledger+".subscription/go-client-to-open62541-server", func(t *testing.T) {
-			requireECCProfile(t, p.policy, "SignAndEncrypt")
-			h := startOpen62541ECCServer(t)
+func TestOpen62541Server_ECC_Subscription(t *testing.T) { testECCServerSubscription(t, open62541ECC) }
+
+func TestMiloServer_ECC_Subscription(t *testing.T) { testECCServerSubscription(t, miloECC) }
+
+func testECCServerSubscription(t *testing.T, e eccPeer) {
+	for _, p := range e.profiles {
+		t.Run("coverage/"+p.ledger+".subscription/go-client-to-"+e.name+"-server", func(t *testing.T) {
+			e.requireProfile(t, p.policy, "SignAndEncrypt")
+			h := e.startServer(t)
 			c := dialECCClient(t, h.endpoint, p, "SignAndEncrypt")
 			_, nsIdx := findNS(t, c)
 
@@ -357,7 +380,11 @@ func TestOpen62541Server_ECC_Subscription(t *testing.T) {
 // TestOpen62541Server_ECC_Username authenticates with a user name and
 // password over ECC. The password travels in an EccEncryptedSecret that the
 // peer has to verify and decrypt with the ephemeral key it handed out.
-func TestOpen62541Server_ECC_Username(t *testing.T) {
+func TestOpen62541Server_ECC_Username(t *testing.T) { testECCServerUsername(t, open62541ECC) }
+
+func TestMiloServer_ECC_Username(t *testing.T) { testECCServerUsername(t, miloECC) }
+
+func testECCServerUsername(t *testing.T, e eccPeer) {
 	connect := func(t *testing.T, endpoint string, p eccProfile, password string) (*opcua.Client, error) {
 		c := newECCClient(t, endpoint, p, "SignAndEncrypt", ua.UserTokenTypeUserName, opcua.AuthUsername("test-user", password))
 		ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
@@ -371,10 +398,10 @@ func TestOpen62541Server_ECC_Username(t *testing.T) {
 		return c, err
 	}
 
-	for _, p := range eccProfiles {
-		t.Run("coverage/"+p.ledger+".username.valid/go-client-to-open62541-server", func(t *testing.T) {
-			requireECCProfile(t, p.policy, "SignAndEncrypt")
-			h := startOpen62541ECCServer(t)
+	for _, p := range e.profiles {
+		t.Run("coverage/"+p.ledger+".username.valid/go-client-to-"+e.name+"-server", func(t *testing.T) {
+			e.requireProfile(t, p.policy, "SignAndEncrypt")
+			h := e.startServer(t)
 			c, err := connect(t, h.endpoint, p, "test-password")
 			if err != nil {
 				t.Fatalf("valid credentials rejected over %s: %v", p.policy, err)
@@ -385,9 +412,9 @@ func TestOpen62541Server_ECC_Username(t *testing.T) {
 			}
 		})
 
-		t.Run("coverage/"+p.ledger+".username.invalid/go-client-to-open62541-server", func(t *testing.T) {
-			requireECCProfile(t, p.policy, "SignAndEncrypt")
-			h := startOpen62541ECCServer(t)
+		t.Run("coverage/"+p.ledger+".username.invalid/go-client-to-"+e.name+"-server", func(t *testing.T) {
+			e.requireProfile(t, p.policy, "SignAndEncrypt")
+			h := e.startServer(t)
 			_, err := connect(t, h.endpoint, p, "wrong-password")
 			if err == nil {
 				t.Fatal("wrong password accepted")
@@ -401,11 +428,15 @@ func TestOpen62541Server_ECC_Username(t *testing.T) {
 
 // TestOpen62541Server_ECC_Renewal keeps a subscription running across
 // SecurityToken renewals. Every renewal is a new ephemeral key agreement.
-func TestOpen62541Server_ECC_Renewal(t *testing.T) {
-	for _, p := range eccProfiles {
-		t.Run("coverage/"+p.ledger+".renewal/go-client-to-open62541-server", func(t *testing.T) {
-			requireECCProfile(t, p.policy, "SignAndEncrypt")
-			h := startOpen62541ECCServer(t)
+func TestOpen62541Server_ECC_Renewal(t *testing.T) { testECCServerRenewal(t, open62541ECC) }
+
+func TestMiloServer_ECC_Renewal(t *testing.T) { testECCServerRenewal(t, miloECC) }
+
+func testECCServerRenewal(t *testing.T, e eccPeer) {
+	for _, p := range e.profiles {
+		t.Run("coverage/"+p.ledger+".renewal/go-client-to-"+e.name+"-server", func(t *testing.T) {
+			e.requireProfile(t, p.policy, "SignAndEncrypt")
+			h := e.startServer(t)
 			c := dialECCClient(t, h.endpoint, p, "SignAndEncrypt", opcua.Lifetime(renewalLifetime))
 			_, nsIdx := findNS(t, c)
 			counter := ua.NewStringNodeID(nsIdx, "Dynamic.Counter")
@@ -455,14 +486,18 @@ func TestOpen62541Server_ECC_Renewal(t *testing.T) {
 
 // TestOpen62541Server_ECC_Write writes a value over the policies the adapter
 // offers in SignAndEncrypt mode only and reads it back.
-func TestOpen62541Server_ECC_Write(t *testing.T) {
-	for _, p := range eccProfiles {
+func TestOpen62541Server_ECC_Write(t *testing.T) { testECCServerWrite(t, open62541ECC) }
+
+func TestMiloServer_ECC_Write(t *testing.T) { testECCServerWrite(t, miloECC) }
+
+func testECCServerWrite(t *testing.T, e eccPeer) {
+	for _, p := range e.profiles {
 		if !p.signAndEncryptOnly() {
 			continue
 		}
-		t.Run("coverage/"+p.ledger+".write/go-client-to-open62541-server", func(t *testing.T) {
-			requireECCProfile(t, p.policy, "SignAndEncrypt")
-			h := startOpen62541ECCServer(t)
+		t.Run("coverage/"+p.ledger+".write/go-client-to-"+e.name+"-server", func(t *testing.T) {
+			e.requireProfile(t, p.policy, "SignAndEncrypt")
+			h := e.startServer(t)
 			c := dialECCClient(t, h.endpoint, p, "SignAndEncrypt")
 			ctx, nsIdx := findNS(t, c)
 			node := ua.NewStringNodeID(nsIdx, "Access.ReadWrite")
@@ -483,27 +518,31 @@ func TestOpen62541Server_ECC_Write(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// open62541 client → Go server
+// Peer client → Go server
 // ---------------------------------------------------------------------------
 
-// TestGoServer_Open62541Client_ECC_Write has the open62541 client write a
+// TestGoServer_Open62541Client_ECC_Write has the peer client write a
 // value over the policies the adapter offers in SignAndEncrypt mode only and
 // read it back.
-func TestGoServer_Open62541Client_ECC_Write(t *testing.T) {
-	for _, p := range eccProfiles {
+func TestGoServer_Open62541Client_ECC_Write(t *testing.T) { testECCClientWrite(t, open62541ECC) }
+
+func TestGoServer_MiloClient_ECC_Write(t *testing.T) { testECCClientWrite(t, miloECC) }
+
+func testECCClientWrite(t *testing.T, e eccPeer) {
+	for _, p := range e.profiles {
 		if !p.signAndEncryptOnly() {
 			continue
 		}
-		t.Run("coverage/"+p.ledger+".write/open62541-client-to-go-server", func(t *testing.T) {
-			requireECCProfile(t, p.policy, "SignAndEncrypt")
+		t.Run("coverage/"+p.ledger+".write/"+e.name+"-client-to-go-server", func(t *testing.T) {
+			e.requireProfile(t, p.policy, "SignAndEncrypt")
 			endpoint, _ := startECCGoServer(t)
 			node := "nsu=" + interopNamespaceURI + ";s=Access.ReadWrite"
-			result := runECCAdapterClient(t, endpoint, p, "SignAndEncrypt", "write",
+			result := e.runClient(t, endpoint, p, "SignAndEncrypt", "write",
 				"--node", node, "--type", "Int32", "--value", "271828")
 			if !result.Success {
 				t.Fatalf("write over %s failed: serviceResult=%s error=%s", p.policy, result.ServiceResult, result.Error)
 			}
-			result = runECCAdapterClient(t, endpoint, p, "SignAndEncrypt", "read", "--node", node)
+			result = e.runClient(t, endpoint, p, "SignAndEncrypt", "read", "--node", node)
 			if !result.Success || !strings.Contains(string(result.Results), "271828") {
 				t.Fatalf("read back over %s: success=%v results=%s", p.policy, result.Success, result.Results)
 			}
@@ -654,25 +693,29 @@ func pemCertDER(t *testing.T, raw []byte) []byte {
 	return block.Bytes
 }
 
-// runECCAdapterClient runs the open62541 adapter client with its ECC
+// runClient runs the adapter client of the peer with its ECC
 // certificate of the profile's curve against the Go server.
-func runECCAdapterClient(t *testing.T, endpoint string, p eccProfile, mode, subcmd string, args ...string) adapterResult {
+func (e eccPeer) runClient(t *testing.T, endpoint string, p eccProfile, mode, subcmd string, args ...string) adapterResult {
 	t.Helper()
-	eccPKIFile(t, "open62541-client", p.curve, "cert.crt")
-	eccPKIFile(t, "open62541-client", p.curve, "cert.key")
-	return runSecureAdapterClientResult(t, "OPEN62541_IMAGE", defaultOpen62541Image,
-		filepath.Join("open62541-client", p.curve), endpoint, subcmd, p.policy, mode, args...)
+	eccPKIFile(t, e.name+"-client", p.curve, "cert.crt")
+	eccPKIFile(t, e.name+"-client", p.curve, "cert.key")
+	return runSecureAdapterClientResult(t, e.env, e.image,
+		filepath.Join(e.name+"-client", p.curve), endpoint, subcmd, p.policy, mode, args...)
 }
 
-// TestGoServer_Open62541Client_ECC_Read has the open62541 client open a
+// TestGoServer_Open62541Client_ECC_Read has the peer client open a
 // SecureChannel with every ECC policy and mode and read a value.
-func TestGoServer_Open62541Client_ECC_Read(t *testing.T) {
-	for _, p := range eccProfiles {
+func TestGoServer_Open62541Client_ECC_Read(t *testing.T) { testECCClientRead(t, open62541ECC) }
+
+func TestGoServer_MiloClient_ECC_Read(t *testing.T) { testECCClientRead(t, miloECC) }
+
+func testECCClientRead(t *testing.T, e eccPeer) {
+	for _, p := range e.profiles {
 		for _, m := range p.modes() {
-			t.Run("coverage/"+p.ledger+"."+m.ledger+"/open62541-client-to-go-server", func(t *testing.T) {
-				requireECCProfile(t, p.policy, m.mode)
+			t.Run("coverage/"+p.ledger+"."+m.ledger+"/"+e.name+"-client-to-go-server", func(t *testing.T) {
+				e.requireProfile(t, p.policy, m.mode)
 				endpoint, _ := startECCGoServer(t)
-				result := runECCAdapterClient(t, endpoint, p, m.mode, "read",
+				result := e.runClient(t, endpoint, p, m.mode, "read",
 					"--node", "nsu="+interopNamespaceURI+";s=Scalar.Int32")
 				if !result.Success {
 					t.Fatalf("read over %s/%s failed: serviceResult=%s error=%s", p.policy, m.mode, result.ServiceResult, result.Error)
@@ -685,15 +728,19 @@ func TestGoServer_Open62541Client_ECC_Read(t *testing.T) {
 	}
 }
 
-// TestGoServer_Open62541Client_ECC_Username has the open62541 client
+// TestGoServer_Open62541Client_ECC_Username has the peer client
 // authenticate with user name and password over ECC: the Go server decrypts
 // the EccEncryptedSecret the peer created.
-func TestGoServer_Open62541Client_ECC_Username(t *testing.T) {
-	for _, p := range eccProfiles {
-		t.Run("coverage/"+p.ledger+".username.valid/open62541-client-to-go-server", func(t *testing.T) {
-			requireECCProfile(t, p.policy, "SignAndEncrypt")
+func TestGoServer_Open62541Client_ECC_Username(t *testing.T) { testECCClientUsername(t, open62541ECC) }
+
+func TestGoServer_MiloClient_ECC_Username(t *testing.T) { testECCClientUsername(t, miloECC) }
+
+func testECCClientUsername(t *testing.T, e eccPeer) {
+	for _, p := range e.profiles {
+		t.Run("coverage/"+p.ledger+".username.valid/"+e.name+"-client-to-go-server", func(t *testing.T) {
+			e.requireProfile(t, p.policy, "SignAndEncrypt")
 			endpoint, _ := startECCGoServer(t)
-			result := runECCAdapterClient(t, endpoint, p, "SignAndEncrypt", "read",
+			result := e.runClient(t, endpoint, p, "SignAndEncrypt", "read",
 				"--username", "test-user",
 				"--password", "test-password",
 				"--node", "nsu="+interopNamespaceURI+";s=Scalar.Int32")
@@ -702,10 +749,10 @@ func TestGoServer_Open62541Client_ECC_Username(t *testing.T) {
 			}
 		})
 
-		t.Run("coverage/"+p.ledger+".username.invalid/open62541-client-to-go-server", func(t *testing.T) {
-			requireECCProfile(t, p.policy, "SignAndEncrypt")
+		t.Run("coverage/"+p.ledger+".username.invalid/"+e.name+"-client-to-go-server", func(t *testing.T) {
+			e.requireProfile(t, p.policy, "SignAndEncrypt")
 			endpoint, _ := startECCGoServer(t)
-			result := runECCAdapterClient(t, endpoint, p, "SignAndEncrypt", "read",
+			result := e.runClient(t, endpoint, p, "SignAndEncrypt", "read",
 				"--username", "test-user",
 				"--password", "wrong-password",
 				"--node", "nsu="+interopNamespaceURI+";s=Scalar.Int32")
@@ -722,9 +769,9 @@ func TestGoServer_Open62541Client_ECC_Username(t *testing.T) {
 	}
 }
 
-// eccPeerSubscribe runs an adapter subscription on Dynamic.Counter over an
+// subscribe runs an adapter subscription on Dynamic.Counter over an
 // encrypted ECC channel and returns the counter values it was notified of.
-func eccPeerSubscribe(t *testing.T, endpoint string, p eccProfile, want int, extra ...string) []int64 {
+func (e eccPeer) subscribe(t *testing.T, endpoint string, p eccProfile, want int, extra ...string) []int64 {
 	t.Helper()
 	args := append([]string{
 		"--node", "nsu=" + interopNamespaceURI + ";s=Dynamic.Counter",
@@ -734,7 +781,7 @@ func eccPeerSubscribe(t *testing.T, endpoint string, p eccProfile, want int, ext
 		"--timeout-ms", "60000",
 		"--request-timeout", "20",
 	}, extra...)
-	result := runECCAdapterClient(t, endpoint, p, "SignAndEncrypt", "subscribe", args...)
+	result := e.runClient(t, endpoint, p, "SignAndEncrypt", "subscribe", args...)
 	if !result.Success {
 		t.Fatalf("subscribe over %s failed: serviceResult=%s error=%s", p.policy, result.ServiceResult, result.Error)
 	}
@@ -761,14 +808,20 @@ func eccPeerSubscribe(t *testing.T, endpoint string, p eccProfile, want int, ext
 	return values
 }
 
-// TestGoServer_Open62541Client_ECC_Subscription has the open62541 client
+// TestGoServer_Open62541Client_ECC_Subscription has the peer client
 // subscribe to a changing value over an encrypted ECC channel.
 func TestGoServer_Open62541Client_ECC_Subscription(t *testing.T) {
-	for _, p := range eccProfiles {
-		t.Run("coverage/"+p.ledger+".subscription/open62541-client-to-go-server", func(t *testing.T) {
-			requireECCProfile(t, p.policy, "SignAndEncrypt")
+	testECCClientSubscription(t, open62541ECC)
+}
+
+func TestGoServer_MiloClient_ECC_Subscription(t *testing.T) { testECCClientSubscription(t, miloECC) }
+
+func testECCClientSubscription(t *testing.T, e eccPeer) {
+	for _, p := range e.profiles {
+		t.Run("coverage/"+p.ledger+".subscription/"+e.name+"-client-to-go-server", func(t *testing.T) {
+			e.requireProfile(t, p.policy, "SignAndEncrypt")
 			endpoint, _ := startECCGoServer(t)
-			eccPeerSubscribe(t, endpoint, p, 6)
+			e.subscribe(t, endpoint, p, 6)
 		})
 	}
 }
@@ -777,10 +830,14 @@ func TestGoServer_Open62541Client_ECC_Subscription(t *testing.T) {
 // spans several SecureChannel lifetimes over an encrypted ECC channel. It
 // only completes if the Go server accepts every renewal (a new ephemeral key
 // agreement each time) and keeps publishing afterwards.
-func TestGoServer_Open62541Client_ECC_Renewal(t *testing.T) {
-	for _, p := range eccProfiles {
-		t.Run("coverage/"+p.ledger+".renewal/open62541-client-to-go-server", func(t *testing.T) {
-			requireECCProfile(t, p.policy, "SignAndEncrypt")
+func TestGoServer_Open62541Client_ECC_Renewal(t *testing.T) { testECCClientRenewal(t, open62541ECC) }
+
+func TestGoServer_MiloClient_ECC_Renewal(t *testing.T) { testECCClientRenewal(t, miloECC) }
+
+func testECCClientRenewal(t *testing.T, e eccPeer) {
+	for _, p := range e.profiles {
+		t.Run("coverage/"+p.ledger+".renewal/"+e.name+"-client-to-go-server", func(t *testing.T) {
+			e.requireProfile(t, p.policy, "SignAndEncrypt")
 			endpoint, renewals := startECCGoServer(t)
 
 			// 500 ms publishing over a 250 ms counter: about 2 notifications
@@ -793,7 +850,7 @@ func TestGoServer_Open62541Client_ECC_Renewal(t *testing.T) {
 				notifications, lifetime, want = 44, 5*time.Second, int64(p.renewals())
 			}
 			started := time.Now()
-			eccPeerSubscribe(t, endpoint, p, notifications, "--channel-lifetime-ms", fmt.Sprint(lifetime.Milliseconds()))
+			e.subscribe(t, endpoint, p, notifications, "--channel-lifetime-ms", fmt.Sprint(lifetime.Milliseconds()))
 			if renewed := renewals.Load(); renewed < want {
 				t.Fatalf("Go server handled %d SecurityToken renewals in %s; want at least %d", renewed, time.Since(started), want)
 			}

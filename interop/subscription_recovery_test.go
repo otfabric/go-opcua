@@ -4,13 +4,14 @@
 
 // Go↔Go Republish / TransferSubscriptions companions.
 // COVERAGE.md: subscriptions / subscription.*.republish, subscription.*.transfer
-// (companion only — peer evidence lives in subscription_recovery_peer_test.go)
+// (companion only — peer evidence lives in subscription_handover_test.go)
 
 package interop
 
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,62 +21,10 @@ import (
 	"github.com/otfabric/go-opcua/ua"
 )
 
-// TestGoServer_RepublishAvailableSequence verifies that Republish returns a
-// previously sent notification message.
+// TestGoServer_RepublishAvailableSequence: the server returns the message that
+// was not acknowledged, and no longer once it was.
 func TestGoServer_RepublishAvailableSequence(t *testing.T) {
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
-	_, nsIdx := findNS(t, c)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	nodeID := ua.NewStringNodeID(nsIdx, "Access.ReadWrite")
-	req := opcua.NewMonitoredItemCreateRequestWithDefaults(nodeID, ua.AttributeIDValue, 50)
-	req.RequestedParameters.SamplingInterval = 0
-
-	notifyCh := make(chan *opcua.PublishNotificationData, 32)
-	sub, _, err := c.NewSubscription().
-		Interval(200 * time.Millisecond).
-		NotifyChannel(notifyCh).
-		Timestamps(ua.TimestampsToReturnNeither).
-		MonitorItems(req).
-		Start(ctx)
-	if err != nil {
-		t.Fatalf("Subscribe: %v", err)
-	}
-	cleanup.Register(t, func() { _ = sub.Cancel(ctx) })
-
-	// Wait for initial notification to populate sentMessages.
-	drainInitial(t, notifyCh)
-
-	// Write to trigger another notification.
-	writeInt32(t, c, ctx, nodeID, 999)
-	_ = collectDataChange(t, notifyCh, 1, 5*time.Second)
-
-	// At this point the server's subscription should have stored at least seq=1 and seq=2.
-	// Republish seq=1 (the initial value notification).
-	repubResp, err := c.Republish(ctx, sub.SubscriptionID, 1)
-	if err != nil {
-		// If the seq was already ACKed, we might get BadMessageNotAvailable.
-		if errors.Is(err, ua.StatusBadMessageNotAvailable) {
-			t.Log("seq 1 already acknowledged, trying seq 2")
-			repubResp, err = c.Republish(ctx, sub.SubscriptionID, 2)
-			if err != nil {
-				t.Skipf("all sequences already acknowledged: %v", err)
-			}
-		} else {
-			t.Fatalf("Republish: %v", err)
-		}
-	}
-	if repubResp == nil {
-		t.Fatal("nil republish response")
-	}
-	if repubResp.ResponseHeader.ServiceResult != ua.StatusOK {
-		t.Fatalf("Republish status=%v", repubResp.ResponseHeader.ServiceResult)
-	}
-	if repubResp.NotificationMessage == nil {
-		t.Fatal("Republish returned nil NotificationMessage")
-	}
+	assertPeerRepublish(t, startGoServer(t), ua.StatusOK)
 }
 
 // TestGoServer_RepublishMissingSequence verifies that Republish returns
@@ -193,60 +142,48 @@ func TestGoServer_TransferSubscriptionInvalid(t *testing.T) {
 	}
 }
 
-// TestGoServer_ACKRemovesFromAvailable verifies that acknowledging a sequence
-// number removes it from AvailableSequenceNumbers.
+// TestGoServer_ACKRemovesFromAvailable: AvailableSequenceNumbers has the messages
+// that were not acknowledged, and only those.
 func TestGoServer_ACKRemovesFromAvailable(t *testing.T) {
 	endpoint, _ := startGoServerWithOptions(t, testutil.UserServer()...)
 	c, c2 := dialUserClient(t, endpoint), dialUserClient(t, endpoint)
+	ctx := handoverCtx(t)
 	_, nsIdx := findNS(t, c)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
 	nodeID := ua.NewStringNodeID(nsIdx, "Access.ReadWrite")
-	req := opcua.NewMonitoredItemCreateRequestWithDefaults(nodeID, ua.AttributeIDValue, 70)
-	req.RequestedParameters.SamplingInterval = 0
+	s := newManualSubscription(ctx, t, c, nodeID)
 
-	notifyCh := make(chan *opcua.PublishNotificationData, 32)
-	sub, _, err := c.NewSubscription().
-		Interval(200 * time.Millisecond).
-		NotifyChannel(notifyCh).
-		Timestamps(ua.TimestampsToReturnNeither).
-		MonitorItems(req).
-		Start(ctx)
+	writeInt32(t, c, ctx, nodeID, 801)
+	first := s.awaitValue(ctx, t, c, 801)
+	writeInt32(t, c, ctx, nodeID, 802)
+	second := s.awaitValue(ctx, t, c, 802)
+	acks := make([]*ua.SubscriptionAcknowledgement, 0, len(first))
+	for _, nm := range first {
+		acks = append(acks, &ua.SubscriptionAcknowledgement{SubscriptionID: s.id, SequenceNumber: nm.SequenceNumber})
+	}
+	resp, err := publish(ctx, c, acks...)
 	if err != nil {
-		t.Fatalf("Subscribe: %v", err)
+		t.Fatalf("Publish: %v", err)
 	}
-	cleanup.Register(t, func() { _ = sub.Cancel(ctx) })
-
-	drainInitial(t, notifyCh)
-
-	// Generate notifications so the server has stored messages.
-	for i := int32(0); i < 3; i++ {
-		writeInt32(t, c, ctx, nodeID, 800+i)
+	for i, st := range resp.Results {
+		if st != ua.StatusOK {
+			t.Errorf("acknowledgement of message %d: %v", acks[i].SequenceNumber, st)
+		}
 	}
-	time.Sleep(800 * time.Millisecond)
 
-	// The subscription should have sequences stored. Transfer to see them.
-	var transferResp *ua.TransferSubscriptionsResponse
-	err = c2.Send(ctx, &ua.TransferSubscriptionsRequest{
-		SubscriptionIDs:   []uint32{sub.SubscriptionID},
-		SendInitialValues: false,
-	}, func(r ua.Response) error {
-		transferResp = r.(*ua.TransferSubscriptionsResponse)
-		return nil
-	})
+	transfer, err := c2.TransferSubscriptions(ctx, []uint32{s.id}, false)
 	if err != nil {
 		t.Fatalf("TransferSubscriptions: %v", err)
 	}
-	if len(transferResp.Results) != 1 || transferResp.Results[0].StatusCode != ua.StatusOK {
-		t.Skipf("transfer failed: %v", transferResp.Results)
+	if len(transfer.Results) != 1 || transfer.Results[0].StatusCode != ua.StatusOK {
+		t.Fatalf("transfer: %+v, want Good", transfer.Results)
 	}
-	avail := transferResp.Results[0].AvailableSequenceNumbers
-	t.Logf("available sequences after transfer: %v", avail)
-	if len(avail) == 0 {
-		t.Skip("no available sequences to verify ACK removal")
+	var want []uint32
+	for _, nm := range second {
+		want = append(want, nm.SequenceNumber)
 	}
-
+	if got := transfer.Results[0].AvailableSequenceNumbers; !slices.Equal(got, want) {
+		t.Errorf("available %v, want %v: the messages %v were acknowledged", got, want, describeMessages(first))
+	}
 }
 
 // dialUserClient connects a client as a user of testutil.UserServer.

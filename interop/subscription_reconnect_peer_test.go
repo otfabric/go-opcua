@@ -38,6 +38,19 @@ func backendHostPort(t *testing.T, endpoint string) (hostport, path string) {
 	return net.JoinHostPort(host, port), u.Path
 }
 
+// assertPeerReconnectKeepsSubscription: after a lost connection the client goes
+// on with the subscription it had, by TransferSubscriptions or by activating its
+// session on the new SecureChannel (Part 4 §5.7.3, §5.14.7), and with the
+// messages in between (§5.14.6). A recreated subscription or a gap is a failure:
+// the peer kept both.
+func assertPeerReconnectKeepsSubscription(t *testing.T, endpoint string) {
+	t.Helper()
+	if got := runReconnectRecovery(t, endpoint); got != opcua.SubscriptionRecoveryTransferred && got != opcua.SubscriptionRecoveryRepublished {
+		t.Errorf("recovery after a lost connection: %s, want the subscription kept (%s or %s)", got,
+			opcua.SubscriptionRecoveryTransferred, opcua.SubscriptionRecoveryRepublished)
+	}
+}
+
 func runReconnectRecovery(t *testing.T, peerEndpoint string) opcua.SubscriptionRecoveryOutcome {
 	t.Helper()
 	hostport, path := backendHostPort(t, peerEndpoint)
@@ -143,23 +156,12 @@ func runReconnectRecovery(t *testing.T, peerEndpoint string) opcua.SubscriptionR
 
 func TestOpen62541Server_SubscriptionRecoveryReconnect(t *testing.T) {
 	t.Run("coverage/subscription.recovery.reconnect/go-client-to-open62541-server", func(t *testing.T) {
-		h := startOpen62541Server(t)
-		outcome := runReconnectRecovery(t, h.endpoint)
-		t.Logf("open62541 recovery outcome=%s", outcome)
-		if outcome == "" {
-			t.Fatal("empty recovery outcome")
-		}
+		assertPeerReconnectKeepsSubscription(t, startOpen62541Server(t).endpoint)
 	})
 }
 
 func TestMiloServer_SubscriptionRecoveryReconnect(t *testing.T) {
 	t.Run("coverage/subscription.recovery.reconnect/go-client-to-milo-server", func(t *testing.T) {
-		// Wave 4 confirmed Milo exposes Republish/Transfer service paths.
-		h := startMiloServer(t)
-		outcome := runReconnectRecovery(t, h.endpoint)
-		t.Logf("milo recovery outcome=%s", outcome)
-		if outcome == "" {
-			t.Fatal("empty recovery outcome")
-		}
+		assertPeerReconnectKeepsSubscription(t, startMiloServer(t).endpoint)
 	})
 }
