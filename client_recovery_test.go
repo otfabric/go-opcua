@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -423,6 +424,7 @@ func TestRecovery_InterruptedAgain(t *testing.T) {
 			require.Len(t, evs[s.id], 1)
 			require.Equal(t, opcua.SubscriptionRecoveryRepublished, evs[s.id][0].Outcome, "%+v", evs)
 			require.Contains(t, evs[s.id][0].Detail, "2 notifications")
+			require.Equal(t, tt.transfers == 0, evs[s.id][0].SessionReactivated, "%+v", evs)
 			require.Equal(t, tt.transfers > 0 && !tt.nothingToDo, slices.Contains(evs[s.id][0].AvailableSequenceNumbers, 3), "%+v", evs)
 
 			// Publishing goes on.
@@ -431,6 +433,94 @@ func TestRecovery_InterruptedAgain(t *testing.T) {
 			require.Empty(t, s.ch)
 		})
 	}
+}
+
+// The event tells a subscription that was transferred to a new session from one
+// that stayed in the session of the client, which was activated again.
+//
+// Regression: both were reported as transferred.
+func TestRecovery_SessionReactivated(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name        string
+		lost        func(r *recoveryRig)
+		transfers   int
+		detail      string
+		reactivated bool
+	}{
+		{"reactivated", func(r *recoveryRig) { r.proxy.DropAll() }, 0, "kept, its session was reactivated", true},
+		{"transferred", func(r *recoveryRig) { r.c.TestingInjectChannelError(ua.StatusBadSessionIDInvalid) }, 1, "transferred", false},
+	} {
+		for _, missed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/missed %v", tt.name, missed), func(t *testing.T) {
+				t.Parallel()
+				r := newRecoveryRig(t)
+				s := r.subscribe("IntVar")
+				want := opcua.SubscriptionRecoveryTransferred
+				if missed {
+					s.miss(10)
+					want = opcua.SubscriptionRecoveryRepublished
+				}
+				r.recover(func() { tt.lost(r) })
+				if missed {
+					require.Equal(t, int32(10), s.next())
+				}
+				require.Equal(t, tt.transfers, count[*ua.TransferSubscriptionsRequest](r))
+				evs := r.outcomes()[s.id]
+				require.Len(t, evs, 1)
+				require.Equal(t, want, evs[0].Outcome)
+				require.Equal(t, tt.reactivated, evs[0].SessionReactivated)
+				require.True(t, strings.HasPrefix(evs[0].Detail, tt.detail), evs[0].Detail)
+			})
+		}
+	}
+}
+
+// The server keeps a notification message that the client did not get, so that
+// Republish returns it, and drops it once the client has acknowledged it
+// (OPC 10000-4 §5.14.1.1 and §5.14.6).
+func TestRepublish_UntilAcknowledged(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRecoveryRig(t)
+	s := r.subscribe("IntVar") // the message 1
+	s.miss(10)                 // the message 2
+
+	for range 2 { // Republish does not acknowledge it
+		res, err := r.c.Republish(ctx, s.id, 2)
+		require.NoError(t, err)
+		require.EqualValues(t, 2, res.NotificationMessage.SequenceNumber)
+		require.Len(t, res.NotificationMessage.NotificationData, 1)
+		dc, ok := res.NotificationMessage.NotificationData[0].Value.(*ua.DataChangeNotification)
+		require.True(t, ok)
+		require.Equal(t, int32(10), dc.MonitoredItems[0].Value.Value.Value())
+	}
+
+	// With the message 3 the client finds the gap, fetches the message 2 and
+	// acknowledges both in its next Publish requests.
+	r.mu.Lock()
+	r.hide = false
+	r.mu.Unlock()
+	r.set("IntVar", 20)
+	require.Equal(t, int32(10), s.next())
+	require.Equal(t, int32(20), s.next())
+	for _, seq := range []uint32{1, 2, 3} {
+		require.Eventually(t, func() bool {
+			_, err := r.c.Republish(ctx, s.id, seq)
+			return errors.Is(err, ua.StatusBadMessageNotAvailable)
+		}, recoveryTimeout, time.Millisecond, "the server still has the message %d", seq)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var acked []uint32
+	for _, req := range r.requests {
+		if p, ok := req.(*ua.PublishRequest); ok {
+			for _, a := range p.SubscriptionAcknowledgements {
+				acked = append(acked, a.SequenceNumber)
+			}
+		}
+	}
+	require.Subset(t, acked, []uint32{1, 2, 3})
 }
 
 // The connection is lost in one subscription's turn: the others continue from
