@@ -5,7 +5,7 @@
 // The GDS pull model (Part 12 §6, §7.9) against UA-.NETStandard: the
 // opcua-interop adapter dotnet-gds (opcua-interop v0.24.0, CONTAINER_CONTRACT
 // §16) runs the stack's Global Discovery Server and GDS client on
-// OPCFoundation.NetStandard.Opc.Ua.Gds.Server / .Gds.Client 2.0.3 (the v0.26.3
+// OPCFoundation.NetStandard.Opc.Ua.Gds.Server / .Gds.Client 2.0.3 (the v0.27.0
 // digest).
 //
 //	go-client-to-dotnet-server   gds.PullClient → GlobalDiscoverySampleServer
@@ -49,7 +49,7 @@ const (
 	// defaultDotnetGDSImage is the dotnet-gds adapter of the opcua-interop
 	// release named by interopVersion, by digest; an opt-in peer until it
 	// moves to the pinned peers.
-	defaultDotnetGDSImage = "ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:70366c6ba7491e442c7cd483b96c2031664de0f79ef5839bfdc5b052968a5040"
+	defaultDotnetGDSImage = "ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:463e73fb952e8e2b62014e962adfdb0a44e9ca5478b00ca71309423a87852878"
 
 	// The GDS administrator of the fixture (opcua-interop
 	// fixtures/gds/fixture.json) and of the go GDS.

@@ -38,8 +38,11 @@ import (
 // old source that is still running when it is replaced records nothing,
 // and a KeySource handed out for the old source gives no keys any more.
 // A decision is about the key it read: the current key the gate observed
-// is the one CurrentKeys returns, never a second read of the source. Keys
-// are told apart by a fingerprint of their material, never by their id.
+// is the one CurrentKeys returns, never a second read of the source. A
+// second read only tells whether the keys ahead belong to it: when the
+// current key changed while the gate read them, they count for nothing.
+// Keys are told apart by a fingerprint of their material, never by their
+// id.
 //
 // Library interpretation (labelled in docs/uafx.md#persistence): the gate
 // relies on the key source never offering as a future key a key that was
@@ -116,12 +119,18 @@ func (g *keyGate) observe(ks security.KeySource, gen uint64) (*security.Keys, er
 		}
 		ahead = append(ahead, fingerprint(k))
 	}
+	fp := fingerprint(cur)
+	// The source gives its keys one call at a time. When its current key
+	// changed meanwhile, a key read as the next one may be one the source
+	// made current at once: the keys ahead then count for nothing.
+	if again, err := ks.CurrentKeys(); err != nil || again == nil || fingerprint(again) != fp {
+		ahead = nil
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if gen != g.gen {
 		return cur, nil
 	}
-	fp := fingerprint(cur)
 	switch {
 	case g.tainted[fp]:
 		g.open = false

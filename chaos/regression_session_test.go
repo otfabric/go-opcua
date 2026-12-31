@@ -96,6 +96,15 @@ func TestRegressionReactivatedSessionKeepsSubscriptions(t *testing.T) {
 		}
 	}
 
+	// Every subscription followed, those of the earlier rounds too. One that
+	// is still on its way has an id the server no longer knows, which Cancel
+	// reports.
+	for round, s := range others {
+		if !delivering(s, 1) {
+			t.Fatalf("STUCK: the second subscription of round %d is silent: last delivered %d, node at %d, client %v, subscriptions %v",
+				round, s.lastValue(1), e.counters[1].Load(), c.State(), c.SubscriptionIDs())
+		}
+	}
 	for _, s := range append(others, st) {
 		if err := s.sub.Cancel(ctx); err != nil {
 			t.Errorf("cancel: %v", err)

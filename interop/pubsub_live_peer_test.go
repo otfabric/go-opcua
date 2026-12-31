@@ -470,7 +470,7 @@ func psPeerPublishesMQTT(t *testing.T, p *psPeer) {
 			topic := fmt.Sprintf("go-opcua-interop/%s/%d", name, psFresh())
 			ch := psListen(t, transport.Config{ProfileURI: profile, URL: fmt.Sprintf("mqtt://127.0.0.1:%d", broker)}, topic)
 			pub := startPubSubServer(t, pubsubServerOpts{peer: p, mqtt311: !p.mqtt5Publisher, config: psPublisherConfig(c, profile,
-				fmt.Sprintf("mqtt://host.docker.internal:%d", broker), eo("i=15667", jobj{"QueueName": topic}), json)})
+				fmt.Sprintf("mqtt://host.docker.internal:%d", broker), eo("i=15667", jobj{"QueueName": topic, "RequestedDeliveryGuarantee": 1}), json)})
 			values := psValues(c.vars, psFresh())
 			writePubSubVars(t, pub.endpoint, c.vars, values)
 			if !json {
@@ -521,7 +521,7 @@ func psGoPublishesMQTT(t *testing.T, p *psPeer) {
 			c := psLiveCase{name: name, vars: psVars}
 			topic := fmt.Sprintf("go-opcua-interop/%s/%d", name, psFresh())
 			sub := startPubSubServer(t, pubsubServerOpts{peer: p, mqtt311: true, config: psSubscriberConfig(c, profile,
-				fmt.Sprintf("mqtt://host.docker.internal:%d", broker), eo("i=15670", jobj{"QueueName": topic}), json)})
+				fmt.Sprintf("mqtt://host.docker.internal:%d", broker), eo("i=15670", jobj{"QueueName": topic, "RequestedDeliveryGuarantee": 1}), json)})
 			values := psValues(c.vars, psFresh())
 			conn := psDial(t, transport.Config{ProfileURI: profile, URL: fmt.Sprintf("mqtt://127.0.0.1:%d", broker)})
 			encode := psUADPEncoder(t, c, values)

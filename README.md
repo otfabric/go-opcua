@@ -9,6 +9,8 @@
 
 OPC UA for Go: client, server, PubSub and OPC UA FX in one library.
 
+New to OPC UA? Start with [PROTOCOL.md](PROTOCOL.md).
+
 - **Pure Go.** No cgo and no native libraries: one static binary, cross-compiled
   with the Go toolchain alone.
 - **Client and server.** Reads, writes, browsing, subscriptions, events, alarms,
@@ -249,7 +251,7 @@ when to choose one of them.
 Each ledger row is one capability in one direction (go-opcua client to peer
 server, or peer client to go-opcua server), checked by a test against a pinned
 container of the peer from [opcua-interop](https://github.com/otfabric/opcua-interop)
-v0.26.3. `unsupported` rows record what the peer (or its adapter) lacks or where it
+v0.27.0. `unsupported` rows record what the peer (or its adapter) lacks or where it
 deviates from the specification; the test pins that behaviour or skips with the
 reason. `unverified` rows carry the reason they are still open
 ([`interop/GAPS.md`](interop/GAPS.md)).
@@ -317,6 +319,7 @@ particular: permissions, revocation lists, obsolete policies and more.
 | [PubSub](docs/pubsub.md), [OPC UA FX](docs/uafx.md), [encodings](docs/encodings.md) | The parts with a guide of their own |
 | [Features](docs/features.md), [feature status](docs/FEATURE-STATUS.md), [profiles](docs/profiles.md), [limitations](LIMITATIONS.md) | What there is, what is verified, what is missing |
 | [Upgrading](docs/upgrading.md), [release notes](RELEASE.md), [roadmap](docs/roadmap.md) | What changes |
+| [Protocol introduction](PROTOCOL.md) | OPC UA explained for newcomers |
 | [API](API.md), [errors](ERRORS.md), [observability](OBSERVABILITY.md), [pkg.go.dev](https://pkg.go.dev/github.com/otfabric/go-opcua) | Reference |
 | [Architecture](docs/architecture.md), [testing](TESTING.md), [interop](INTEROP.md), [contributing](CONTRIBUTING.md) | Working on the library |
 

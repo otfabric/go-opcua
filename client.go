@@ -518,6 +518,19 @@ func (c *Client) connect(ctx context.Context) error {
 	}
 	c.setState(Connected)
 
+	// Update the client's namespace table from the server, before the
+	// connection monitor starts: its reads of the server state could
+	// otherwise leave the session while Connect still reads in it.
+	// See https://github.com/otfabric/go-opcua/pull/512 for discussion.
+	if !c.cfg.skipNamespaceUpdate {
+		if err := c.UpdateNamespaces(ctx); err != nil {
+			_ = c.Close(ctx)
+			stats.RecordError(err)
+
+			return err
+		}
+	}
+
 	c.monitorOnce.Do(func() {
 		c.monitorStarted.Store(true)
 		go c.monitor(c.mctx)
@@ -530,17 +543,6 @@ func (c *Client) connect(ctx context.Context) error {
 	if c.mctx.Err() != nil {
 		_ = c.Close(ctx)
 		return ua.StatusBadConnectionClosed
-	}
-
-	// Update the client's namespace table from the server.
-	// See https://github.com/otfabric/go-opcua/pull/512 for discussion.
-	if !c.cfg.skipNamespaceUpdate {
-		if err := c.UpdateNamespaces(ctx); err != nil {
-			_ = c.Close(ctx)
-			stats.RecordError(err)
-
-			return err
-		}
 	}
 
 	return nil

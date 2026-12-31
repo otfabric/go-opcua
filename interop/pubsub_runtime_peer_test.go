@@ -211,7 +211,7 @@ func psRuntimeGoPublishes(t *testing.T, p *psPeer) {
 			var connURL string
 			if c.mqtt {
 				sub = startPubSubServer(t, pubsubServerOpts{peer: p, mqtt311: true, config: psSubscriberConfig(c.psLiveCase, c.profile(),
-					fmt.Sprintf("mqtt://host.docker.internal:%d", broker), eo("i=15670", jobj{"QueueName": topic}), c.json)})
+					fmt.Sprintf("mqtt://host.docker.internal:%d", broker), eo("i=15670", jobj{"QueueName": topic, "RequestedDeliveryGuarantee": 1}), c.json)})
 				connURL = fmt.Sprintf("mqtt://127.0.0.1:%d", broker)
 			} else {
 				port := freeUDPPort(t)
@@ -396,7 +396,7 @@ func psStartPeerPublisherOn(t *testing.T, p *psPeer, c psRuntimeCase, broker int
 	if c.mqtt {
 		sub(fmt.Sprintf("mqtt://127.0.0.1:%d", broker))
 		return startPubSubServer(t, pubsubServerOpts{peer: p, mqtt311: mqtt311, config: psPublisherConfig(c.psLiveCase, c.profile(),
-			fmt.Sprintf("mqtt://host.docker.internal:%d", broker), eo("i=15667", jobj{"QueueName": topic}), c.json)})
+			fmt.Sprintf("mqtt://host.docker.internal:%d", broker), eo("i=15667", jobj{"QueueName": topic, "RequestedDeliveryGuarantee": 1}), c.json)})
 	}
 	port := psBindRuntimeUDP(t, sub)
 	return startPubSubServer(t, pubsubServerOpts{peer: p, config: psUDPPublisherConfig(c.psLiveCase, port)})
