@@ -12,7 +12,9 @@ import (
 
 // RetryPolicy controls retry behaviour for failed client requests.
 // The policy is consulted after each failed attempt to determine whether
-// to retry and how long to wait before the next attempt.
+// to retry and how long to wait before the next attempt. It is not consulted
+// for a request that changes something at the server and that the server may
+// have carried out, see [WithRetryPolicy].
 //
 // Attach an implementation via [WithRetryPolicy].
 type RetryPolicy interface {
@@ -65,6 +67,11 @@ func (e *exponentialBackoff) ShouldRetry(attempt int, err error) (bool, time.Dur
 // ExponentialBackoff returns a RetryPolicy with exponential back-off.
 // delay = base × 2^attempt, capped at maxDelay. Stops after maxAttempts retries.
 // maxAttempts = 0 means unlimited (always pair with a context deadline).
+//
+// Every failure but a timeout is retried, a refusal that will not change
+// (Bad_UserAccessDenied, Bad_ServiceUnsupported) too: use a policy of your own
+// to tell them apart. There is no jitter: clients that lose the same server at
+// the same time try again at the same times.
 func ExponentialBackoff(base, maxDelay time.Duration, maxAttempts int) RetryPolicy {
 	return NewExponentialBackoff(ExponentialBackoffConfig{
 		BaseDelay:   base,

@@ -346,7 +346,7 @@ func (r *RemoteSKS) DisconnectSecurityGroups(ctx context.Context, sks uafx.Secur
 		}
 	}
 	// Bad_NodeIdUnknown: the target or SecurityGroup was removed meanwhile.
-	if err != nil && err != ua.StatusBadNodeIDUnknown {
+	if err != nil && !errors.Is(err, ua.StatusBadNodeIDUnknown) {
 		return fmt.Errorf("fxcm: DisconnectSecurityGroups of %q: %w", applicationURI, err)
 	}
 	return nil

@@ -359,7 +359,7 @@ func (c *Client) UpdateAnnotations(ctx context.Context, nodeID *ua.NodeID, perfo
 	}
 	// The decoder gives each result of the array, so none is nil.
 	if len(resp.Results) != 1 {
-		return nil, ua.StatusBadUnknownResponse
+		return nil, unknownOutcome(ua.StatusBadUnknownResponse)
 	}
 	r := resp.Results[0]
 	if r.StatusCode&ua.StatusBad != 0 {

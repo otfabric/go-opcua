@@ -30,6 +30,8 @@ type DiagnosticInfo struct {
 
 func (d *DiagnosticInfo) Decode(b []byte) (int, error) { return decodeAll(d, b) }
 
+func (d *DiagnosticInfo) reset() { *d = DiagnosticInfo{} }
+
 func (d *DiagnosticInfo) decodeDepth(b []byte, depth int, left *int) (int, error) {
 	return decodeNested(d, b, depth, left)
 }

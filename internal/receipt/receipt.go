@@ -26,6 +26,13 @@ type Options struct {
 	// caller's business only: the fault is returned for the request, and is
 	// not reported to the connection monitor as one that needs a recovery.
 	CallerFault func(ua.StatusCode) bool
+
+	// Sent is called once the whole request may have reached the server: from
+	// then on the server may carry it out, whatever the client gets to know.
+	// It is called before the request returns, on the goroutine that sends
+	// it, and not at all for a request that certainly did not leave the
+	// client in full.
+	Sent func()
 }
 
 type key struct{}
@@ -45,6 +52,13 @@ func From(ctx context.Context) Options {
 func (o Options) Notify(res ua.Response) {
 	if o.Received != nil {
 		o.Received(res)
+	}
+}
+
+// MarkSent calls Sent, if there is one.
+func (o Options) MarkSent() {
+	if o.Sent != nil {
+		o.Sent()
 	}
 }
 

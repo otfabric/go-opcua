@@ -816,15 +816,16 @@ const (
 type SubscriptionRecoveryEvent struct {
     SubscriptionID           uint32
     Outcome                  SubscriptionRecoveryOutcome
-    AvailableSequenceNumbers []uint32 // empty when recreated / transfer failed
+    SessionReactivated       bool     // the session survived: not transferred
+    AvailableSequenceNumbers []uint32 // empty unless transferred
     Detail                   string   // never empty; suitable for logging
 }
 ```
 
 | Outcome | Meaning |
 |---------|---------|
-| `SubscriptionRecoveryTransferred` | Transfer succeeded; nothing needed to republish |
-| `SubscriptionRecoveryRepublished` | Transfer succeeded and buffered notifications were republished |
+| `SubscriptionRecoveryTransferred` | The subscription was transferred to the new session or, with `SessionReactivated`, was still in the session of the client; nothing needed to republish |
+| `SubscriptionRecoveryRepublished` | The same, and buffered notifications were republished |
 | `SubscriptionRecoveryRecreated` | Transfer failed or was refused (`Detail` has the status code); a new subscription was created |
 | `SubscriptionRecoveryPartial` | Some sequence numbers republished; a gap remains. Or: a new subscription was created, but the server did not create all of its triggering links again (`Detail` names them; they are tried again with the next recreation) |
 | `SubscriptionRecoveryUnrecoverableGap` | Expected next sequence is absent from the server retransmission buffer; notifications are permanently lost |
@@ -867,7 +868,14 @@ Attach via:
 
 ```go
 func WithRetryPolicy(p RetryPolicy) Option
+func RetryUnknownOutcome(b bool) Option // default false
 ```
+
+A request that changes something at the server (Write, Call, HistoryUpdate,
+AddNodes, …) is not sent again once the server may have carried it out, and the
+policy is not asked: its error matches `errors.ErrOutcomeUnknown`. See
+[ERRORS.md](ERRORS.md#outcome-of-a-request). `RetryUnknownOutcome(true)` retries
+such a request like any other.
 
 ---
 
@@ -1051,6 +1059,7 @@ All option functions return `Option` and are passed to `NewClient`:
 | `WithMetrics(m ClientMetrics)` | Metrics handler |
 | `WithSecurityObserver(o ClientSecurityObserver, queueSize int)` | Typed security events (`ClientSecurityEvent`) through a bounded queue of `queueSize` events (0: 1024); `Client.SecurityEventsDropped` counts what did not fit. See [OBSERVABILITY.md](OBSERVABILITY.md#security-events) |
 | `WithRetryPolicy(p RetryPolicy)` | Retry policy |
+| `RetryUnknownOutcome(b bool)` | Apply the retry policy also to a request that changes something and may have been carried out (default false) |
 | `WithLogger(l *slog.Logger)` | Logger (`*slog.Logger`; silent by default; `nil` restores silent) |
 | `AllowObsoleteSecurityPolicies(policies...)` | Allow Basic128Rsa15 or Basic256, each by name; refused without it |
 | `InsecureNoSecurity()` | Connect without message security; required for policy None over opc.tcp (INSECURE) |
@@ -4077,6 +4086,7 @@ func NewNodeMonitor(client *opcua.Client) (*NodeMonitor, error)
 
 ```go
 func (m *NodeMonitor) SetErrorHandler(cb ErrHandler)
+func (m *NodeMonitor) SetUnsubscribeWait(wait bool)
 func (m *NodeMonitor) Subscribe(ctx context.Context, params *opcua.SubscriptionParameters, cb MsgHandler, nodes ...string) (*Subscription, error)
 func (m *NodeMonitor) ChanSubscribe(ctx context.Context, params *opcua.SubscriptionParameters, ch chan<- *DataChangeMessage, nodes ...string) (*Subscription, error)
 ```
@@ -4102,6 +4112,8 @@ func (s *Subscription) Stats(ctx context.Context) (*ua.SubscriptionDiagnosticsDa
 func (s *Subscription) Delivered() uint64
 func (s *Subscription) Dropped() uint64
 ```
+
+`Unsubscribe` waits until the `MsgHandler` has returned, bounded by its context, except when the handler itself calls it; the handler is not called afterwards. `SetUnsubscribeWait(false)` turns the wait off.
 
 `AddMonitorItems` succeeds for valid nodes in a batch even when some items are rejected. Per-item failures are returned as `*ItemError` values joined into the error (recover with `errors.As`). `errors.Is(err, ua.StatusBad…)` works via `ItemError.Unwrap`.
 

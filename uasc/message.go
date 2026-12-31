@@ -26,7 +26,7 @@ type MessageHeader struct {
 func (m *MessageHeader) Decode(b []byte) (int, error) {
 	buf := ua.NewBuffer(b)
 
-	m.Header = new(Header)
+	*m = MessageHeader{Header: new(Header)} // only one of the security headers is set
 	buf.ReadStruct(m.Header)
 
 	switch m.MessageType {

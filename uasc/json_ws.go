@@ -15,6 +15,7 @@ import (
 	"github.com/otfabric/go-opcua/internal/callback"
 
 	"github.com/otfabric/go-opcua/errors"
+	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/internal/websocket"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
@@ -450,7 +451,15 @@ func (m *wsMux) exchange(ctx context.Context, handle uint32, body []byte, writeB
 	if err != nil {
 		return nil, err
 	}
-	return m.wait(ctx, c)
+	b, err := m.wait(ctx, c)
+	// Once wait returned, a call that was not written is not written any more.
+	m.mu.Lock()
+	written := c.written
+	m.mu.Unlock()
+	if written {
+		receipt.From(ctx).MarkSent()
+	}
+	return b, err
 }
 
 // wait waits for the response to c. A response delivered as the WebSocket

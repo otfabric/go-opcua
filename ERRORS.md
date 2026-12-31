@@ -65,6 +65,40 @@ Definitions live in [`errors/sentinel.go`](errors/sentinel.go). Match with `erro
 | `ErrSecureChannelClosed` | The secure channel ended while the operation was under way |
 | `ErrSessionClosed`, `ErrSessionNotActivated`, `ErrReconnectAborted` | Defined for API stability; the library does not return them at present |
 
+### Outcome of a request
+
+| Sentinel | Meaning |
+|----------|---------|
+| `ErrOutcomeUnknown` | A request that changes something at the server failed after it was sent: the server may have carried it out, in full, in part or not at all |
+
+`ErrOutcomeUnknown` comes with the error that ended the request, and that error
+matches with `errors.Is` and `errors.As` as if it were alone:
+
+| What happened after the request was sent | Also matches |
+|------------------------------------------|--------------|
+| The connection was lost | `io.EOF`, a `net.Error`, `ua.StatusBadSecureChannelClosed` and the like |
+| No answer within the `RequestTimeout` | `ua.StatusBadTimeout` |
+| The context of the caller ended | `context.Canceled`, `context.DeadlineExceeded` |
+| The server answered with a ServiceResult that does not refuse the request as a whole | that status, for example `ua.StatusBadTimeout`, `ua.StatusBadInternalError`, `ua.StatusBadResponseTooLarge` |
+| The answer does not have a result for each operation | `ua.StatusBadUnknownResponse` |
+| A later part of a request that was split for the OperationLimits failed | the error of that part |
+
+It is reported for Write, Call, HistoryUpdate, AddNodes, AddReferences,
+DeleteNodes, DeleteReferences, UnregisterNodes and the services of
+MonitoredItems, Subscriptions (except Republish) and Sessions, never for a
+request that only reads. An error of such a request **without**
+`ErrOutcomeUnknown` means that the server did not carry it out, or that it
+answered: it is safe to send it again. With it, find out first (read the value
+back, ask for the state the Method changes) or make sure that carrying it out
+twice does no harm. The client does not send such a request again on its own,
+also with a `RetryPolicy`, unless `RetryUnknownOutcome(true)` is set.
+
+```go
+if _, err := c.CallMethod(ctx, objectID, methodID, args...); errors.Is(err, opcuaerrors.ErrOutcomeUnknown) {
+    // The Method may have run: check before calling it again.
+}
+```
+
 ### Configuration
 
 | Sentinel | Meaning |
@@ -271,3 +305,4 @@ Multi-item operations (for example `Read` with several nodes) can return a nil G
 1. If the call returned a non-nil Go `error`, handle that first — the request often did not complete as a normal service exchange.
 2. If the call returned results, check each item’s `ua.StatusCode` for OPC-UA application outcomes.
 3. Use auto-reconnect and retry options for transient connection failures; do not assume a Bad node status means “reconnect”.
+4. Before you send a Write, a Call or another request that changes something again, check for `ErrOutcomeUnknown`: the server may have carried it out ([Outcome of a request](#outcome-of-a-request)).

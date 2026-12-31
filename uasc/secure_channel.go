@@ -1865,7 +1865,11 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 		// send the message
 		var n int
 		_ = s.c.SetWriteDeadline(time.Now().Add(timeout))
-		if n, err = s.c.Write(chunk); err != nil {
+		n, err = s.c.Write(chunk)
+		if i == out.count-1 && !s.incomplete(n, len(chunk), err) {
+			receipt.From(ctx).MarkSent()
+		}
+		if err != nil {
 			// A failed write may still have put (part of) the chunk on
 			// the wire: its number is used up. Giving it back would make
 			// the next chunk reuse it, which an AEAD policy cannot open.
@@ -1887,6 +1891,24 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 	}
 
 	return resp, nil
+}
+
+// incomplete reports whether the write of a chunk of size bytes, which wrote n
+// and failed with err, certainly left out a part of it, so that the peer has
+// no complete message.
+func (s *SecureChannel) incomplete(n, size int, err error) bool {
+	var ne net.Error
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, net.ErrClosed), errors.Is(err, io.ErrClosedPipe):
+		return true
+	case s.c.IsWebSocket(), errors.As(err, &ne) && ne.Timeout():
+		// n says nothing about the frame of a WebSocket, nor on every
+		// platform about a write that was interrupted.
+		return false
+	}
+	return n < size
 }
 
 func (s *SecureChannel) SendResponseWithContext(ctx context.Context, reqID uint32, resp ua.Response) error {

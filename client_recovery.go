@@ -103,20 +103,25 @@ func (r *recovery) forget(id uint32) {
 // republished.
 func (r *recovery) event(id uint32) SubscriptionRecoveryEvent {
 	rr := r.republished[id]
-	ev := SubscriptionRecoveryEvent{SubscriptionID: id, AvailableSequenceNumbers: r.available[id]}
+	available, transferred := r.available[id]
+	ev := SubscriptionRecoveryEvent{SubscriptionID: id, SessionReactivated: !transferred, AvailableSequenceNumbers: available}
+	how := "transferred"
+	if !transferred {
+		how = "kept, its session was reactivated"
+	}
 	switch {
 	case rr.gapDetected && rr.republishedCount > 0:
 		ev.Outcome = SubscriptionRecoveryPartial
-		ev.Detail = fmt.Sprintf("transferred with gap: %d notifications recovered, next sequence number was missing from retransmission buffer", rr.republishedCount)
+		ev.Detail = fmt.Sprintf("%s, with gap: %d notifications recovered, next sequence number was missing from retransmission buffer", how, rr.republishedCount)
 	case rr.gapDetected:
 		ev.Outcome = SubscriptionRecoveryUnrecoverableGap
-		ev.Detail = "transferred but next sequence number not in server retransmission buffer; notifications permanently lost"
+		ev.Detail = how + ", but next sequence number not in server retransmission buffer; notifications permanently lost"
 	case rr.republishedCount > 0:
 		ev.Outcome = SubscriptionRecoveryRepublished
-		ev.Detail = fmt.Sprintf("transferred and %d notifications recovered via Republish", rr.republishedCount)
+		ev.Detail = fmt.Sprintf("%s; %d notifications recovered via Republish", how, rr.republishedCount)
 	default:
 		ev.Outcome = SubscriptionRecoveryTransferred
-		ev.Detail = "transferred successfully; no buffered notifications to recover"
+		ev.Detail = how + "; no buffered notifications to recover"
 	}
 	return ev
 }
