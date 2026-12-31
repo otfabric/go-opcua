@@ -31,7 +31,7 @@ A PublishResponse with 1 and with 1,000 changes of a Double, v1.96.4 against v1.
 
 ### Fixed
 
-- 32-bit platforms: the byte counters of a SecureChannel are aligned for atomic access; sending on a channel could panic there ([PR 250](https://github.com/otfabric/go-opcua/pull/250), by [MatthewReed303](https://github.com/MatthewReed303)).
+- 32-bit platforms: the byte counters of a SecureChannel are aligned for atomic access; the first response of a server panicked there ("unaligned 64-bit atomic operation"). Found on an arm/v7 controller and fixed by [MatthewReed303](https://github.com/MatthewReed303) in [PR 250](https://github.com/otfabric/go-opcua/pull/250): thank you!
 - Encoding a Variant that has a type but no value returns Bad_EncodingError instead of panicking.
 
 ### Added
@@ -49,7 +49,7 @@ A PublishResponse with 1 and with 1,000 changes of a Double, v1.96.4 against v1.
 
 - awcullen/opcua 1.5.0, an independent Go implementation, is a new interop peer, tested as client and as server (`interop/testdata/ledger-awcullen.json`: 171 verified, 9 unverified, 261 unsupported of 512 rows). The rows cover the RSA security policies, user names and X.509 user tokens, reverse connect, the Attribute, View and Method services, subscriptions, events and history in both directions, and node management, TransferSubscriptions and Alarms & Conditions with its client.
 - The interop suite pins opcua-interop v0.28.0 and runs against open62541 1.5.11, Eclipse Milo 1.2.0, async-opcua 0.20.1, UA-.NETStandard 2.0.4, node-opcua 2.198.5, asyncua 3.0.1 and o6-python 3.1.2. Five more rows of these peers are verified with the go-opcua client: JSON DataValues to Milo (compact and verbose), the type check of a Write on async-opcua, the identity check of TransferSubscriptions on asyncua, and GetCertificates on node-opcua. INTEROP.md and docs/interop-gaps.md list what each peer does not provide and where it deviates.
-- The tests of `server` compile on 32-bit platforms.
+- CI runs the tests of the library on linux/386 too, except those of `uafx/fxcm` and `uafx/fxserver`, which need more memory than a 32-bit process has. Until now it only built the library for a 32-bit platform.
 
 ### Documentation
 
