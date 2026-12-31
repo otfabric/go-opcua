@@ -906,11 +906,11 @@ func (p *PubSub) readerTimeout(r *dataSetReader, ref *timerRef) {
 
 // failReader puts a running reader into Error. p.mu is held.
 func (p *PubSub) failReader(r *dataSetReader, err error) {
-	// Drop the merged fields: a key frame starts the stream again. The
+	// Drop the merged fields. The
 	// sequence numbers expire after two MessageReceiveTimeouts (Part 14
 	// §7.2.3, see processDSM).
 	for _, st := range r.streams {
-		st.fields, st.key = nil, false
+		st.forget()
 	}
 	wasOp := r.state == ua.PubSubStateOperational
 	p.setState(&r.base, ua.PubSubStateError, err)

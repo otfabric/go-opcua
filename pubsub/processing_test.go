@@ -268,7 +268,7 @@ func TestProcessingOffsetBound(t *testing.T) {
 	var mu sync.Mutex
 	for i := range maxProcessing + 1 {
 		f.p.lock()
-		f.p.process(f.r, 1, func() { mu.Lock(); got = append(got, i); mu.Unlock() })
+		f.p.process(f.r, 1, 1, func() { mu.Lock(); got = append(got, i); mu.Unlock() })
 		f.p.unlock()
 	}
 	require.Len(t, got, maxProcessing)
@@ -284,7 +284,7 @@ func TestProcessingOffsetBound(t *testing.T) {
 	f.now.Store(30 * int64(time.Millisecond))
 	<-entered // the timer fires within maxClockWait
 	f.p.lock()
-	f.p.process(f.r, 1, func() { mu.Lock(); got = append(got, -2); mu.Unlock() })
+	f.p.process(f.r, 1, 1, func() { mu.Lock(); got = append(got, -2); mu.Unlock() })
 	f.p.processNow(f.r, func() { mu.Lock(); got = append(got, -3); mu.Unlock() })
 	f.p.unlock()
 	require.Nil(t, f.timer(), "a second goroutine would change the order")
@@ -303,7 +303,7 @@ func TestProcessingOffsetFieldsBound(t *testing.T) {
 	for range 2 {
 		for range 2 {
 			f.p.lock()
-			f.p.process(f.r, maxProcessingFields/2, func() { n++ })
+			f.p.process(f.r, maxProcessingFields/2, 1, func() { n++ })
 			f.p.unlock()
 		}
 		f.p.lock()

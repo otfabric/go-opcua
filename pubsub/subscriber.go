@@ -34,6 +34,8 @@ type stream struct {
 	seq    uint32
 	fields []*ua.DataValue
 	key    bool
+	// bytes is the memory of the values of fields (dataSetSize).
+	bytes int
 	// seen is when the stream last had a message, accepted when it last
 	// took one. Two MessageReceiveTimeouts after accepted the sequence
 	// number is expired: the writer may have restarted its sequence
@@ -956,7 +958,7 @@ func (p *PubSub) applyMetaData(c *connection, gen uint64, enc encoding, pub mess
 			// sequence numbers of the writers go on, and a late or
 			// duplicated copy of a message delivered before stays stale.
 			for _, st := range r.streams {
-				st.fields, st.key = nil, false
+				st.forget()
 			}
 			p.log.Info("pubsub: reader metadata updated", "reader", r.name, "fields", len(cp.Fields))
 		}
@@ -1078,29 +1080,39 @@ const (
 	maxAbsentFields = 1 << 20
 	// maxReaderFields bounds the fields that the streams of a reader keep.
 	maxReaderFields = 1 << 20
+	// maxReaderBytes bounds the memory of their values.
+	maxReaderBytes = 64 << 20
 )
+
+// forget drops the merged fields: a key frame starts the stream again.
+func (st *stream) forget() { st.fields, st.key, st.bytes = nil, false, 0 }
 
 // boundFields forgets the fields of the streams that were heard least recently,
 // not those of st, until the streams of the reader keep no more than
-// maxReaderFields. Their delta frames have no key frame then.
+// maxReaderFields and maxReaderBytes. Their delta frames have no key frame then.
 func (r *dataSetReader) boundFields(st *stream) {
-	if len(r.streams)*len(st.fields) <= maxReaderFields {
-		return
-	}
-	n, others := 0, make([]*stream, 0, len(r.streams))
+	n, bytes := 0, 0
 	for _, s := range r.streams {
 		n += len(s.fields)
+		bytes += s.bytes
+	}
+	if n <= maxReaderFields && bytes <= maxReaderBytes {
+		return
+	}
+	others := make([]*stream, 0, len(r.streams))
+	for _, s := range r.streams {
 		if s != st && len(s.fields) > 0 {
 			others = append(others, s)
 		}
 	}
 	slices.SortFunc(others, func(a, b *stream) int { return a.seen.Compare(b.seen) })
 	for _, s := range others {
-		if n <= maxReaderFields {
+		if n <= maxReaderFields && bytes <= maxReaderBytes {
 			return
 		}
 		n -= len(s.fields)
-		s.fields, s.key = nil, false
+		bytes -= s.bytes
+		s.forget()
 	}
 }
 
@@ -1275,13 +1287,11 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 		clear(st.fields)
 		st.fields = slices.Grow(st.fields[:0], n)[:n]
 		st.key = true
-		r.boundFields(st)
 	case message.DataSetMessageDeltaFrame:
 		for len(st.fields) < n {
 			st.fields = append(st.fields, nil)
 		}
 		complete = st.key
-		r.boundFields(st)
 	case message.DataSetMessageEvent, message.DataSetMessageKeepAlive,
 		message.DataSetMessageActionRequest, message.DataSetMessageActionResponse:
 		// Action messages are handled by receiveAction.
@@ -1342,16 +1352,21 @@ func (p *PubSub) processDSM(r *dataSetReader, nm *message.NetworkMessage, dsm *m
 		}
 	}
 
+	size, values := dataSetSize(ds)
+	if dsm.Type != message.DataSetMessageEvent {
+		st.bytes = values
+		r.boundFields(st)
+	}
 	if len(p.opts.dataSetHandlers) > 0 {
 		l := p.laneLocked(r)
-		p.process(r, n, func() { p.deliver(l, ds) })
+		p.process(r, n, size, func() { p.deliver(l, ds, size) })
 	}
-	p.writeTargets(r, ds)
+	p.writeTargets(r, ds, size)
 	if r.mirror != nil {
 		if mw, ok := p.opts.targetWriter.(MirrorWriter); ok {
 			m := &MirrorWrite{Reader: r.id, ReaderName: r.name, Mirror: r.mirror, MetaData: r.md, Fields: ds.Fields, Changed: ds.Changed}
-			l, it := p.itemLocked(r, 1, false, func(ctx context.Context) []error { return []error{mw.WriteMirror(ctx, m)} })
-			p.process(r, n, func() { p.submit(l, it) })
+			l, it := p.itemLocked(r, 1, size, false, func(ctx context.Context) []error { return []error{mw.WriteMirror(ctx, m)} })
+			p.process(r, n, size, func() { p.submit(l, it) })
 		}
 	}
 }
@@ -1451,7 +1466,7 @@ func (r *dataSetReader) targetIndex(j int) int {
 // variables of a reader, applying the OverrideValueHandling to Bad values.
 // p.mu is held; the writes run after it is released, at the ProcessingOffset
 // of the reader.
-func (p *PubSub) writeTargets(r *dataSetReader, ds *ReceivedDataSet) {
+func (p *PubSub) writeTargets(r *dataSetReader, ds *ReceivedDataSet, size int) {
 	tw := p.opts.targetWriter
 	if tw == nil || len(r.targets) == 0 {
 		return
@@ -1492,8 +1507,8 @@ func (p *PubSub) writeTargets(r *dataSetReader, ds *ReceivedDataSet) {
 		}
 		writes = append(writes, TargetWrite{Reader: r.id, Target: t, Value: dv})
 	}
-	if f := p.writesOf(r, writes, false); f != nil {
-		p.process(r, len(writes), f)
+	if f := p.writesOf(r, writes, size, false); f != nil {
+		p.process(r, len(writes), size, f)
 	}
 }
 
@@ -1530,20 +1545,20 @@ func (p *PubSub) applyOverrides(r *dataSetReader) {
 		case ua.OverrideValueHandlingDisabled:
 		}
 	}
-	if f := p.writesOf(r, writes, true); f != nil {
+	if f := p.writesOf(r, writes, 0, true); f != nil {
 		// What was received before is processed before.
 		p.processNow(r, f)
 	}
 }
 
-// writesOf returns what submits the writes of a reader, nil for none;
-// override for its override values. p.mu is held.
-func (p *PubSub) writesOf(r *dataSetReader, writes []TargetWrite, override bool) func() {
+// writesOf returns what submits the writes of a reader, nil for none, of a
+// DataSet of size bytes; override for its override values. p.mu is held.
+func (p *PubSub) writesOf(r *dataSetReader, writes []TargetWrite, size int, override bool) func() {
 	if len(writes) == 0 {
 		return nil
 	}
 	tw := p.opts.targetWriter
-	l, it := p.itemLocked(r, len(writes), override, func(ctx context.Context) []error { return tw.WriteTargets(ctx, writes) })
+	l, it := p.itemLocked(r, len(writes), size, override, func(ctx context.Context) []error { return tw.WriteTargets(ctx, writes) })
 	return func() { p.submit(l, it) }
 }
 

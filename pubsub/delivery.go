@@ -2,14 +2,11 @@
 
 package pubsub
 
-import (
-	"reflect"
-	"sync"
-)
+import "sync"
 
 // maxLaneDataSets and maxLaneBytes bound the DataSets of a reader that wait
 // for its DataSetHandlers: beyond them the oldest ones are dropped. The size
-// of a DataSet is an estimate of its decoded values (dataSetSize).
+// of a DataSet is an estimate of the memory of its values (dataSetSize).
 const (
 	maxLaneDataSets = 256
 	maxLaneBytes    = 16 << 20
@@ -58,9 +55,9 @@ func (p *PubSub) laneLocked(r *dataSetReader) *deliveryLane {
 	return r.lane
 }
 
-// deliver queues ds on its lane. p.mu is not held.
-func (p *PubSub) deliver(l *deliveryLane, ds *ReceivedDataSet) {
-	size := dataSetSize(ds)
+// deliver queues ds, of size bytes (dataSetSize), on its lane. p.mu is not
+// held.
+func (p *PubSub) deliver(l *deliveryLane, ds *ReceivedDataSet, size int) {
 	l.mu.Lock()
 	l.queue = append(l.queue, laneItem{ds: ds, size: size})
 	l.bytes += size
@@ -143,40 +140,3 @@ func (p *PubSub) laneLoop(l *deliveryLane) {
 
 // stopping reports whether Close has begun.
 func (p *PubSub) stopping() bool { return p.closing.Load() }
-
-// dataSetSize estimates the memory of a received DataSet.
-func dataSetSize(ds *ReceivedDataSet) int {
-	n := 256 + 8*len(ds.Changed)
-	for _, f := range ds.Fields {
-		n += 64 + len(f.Name)
-		if f.Value != nil && f.Value.Value != nil {
-			n += valueSize(f.Value.Value.Value())
-		}
-	}
-	return n
-}
-
-// valueSize estimates the memory of the value of a Variant: strings and
-// byte strings by their length, arrays by their elements, other values 16
-// bytes.
-func valueSize(v any) int {
-	return sizeOf(reflect.ValueOf(v), true)
-}
-
-// sizeOf is valueSize of rv; deep sizes the elements of an array.
-func sizeOf(rv reflect.Value, deep bool) int {
-	if rv.Kind() == reflect.String || (rv.Kind() == reflect.Slice && rv.Type().Elem().Kind() == reflect.Uint8) {
-		return rv.Len()
-	}
-	if rv.Kind() != reflect.Slice {
-		return 16
-	}
-	if !deep {
-		return 16 * rv.Len()
-	}
-	n := 0
-	for i := range rv.Len() {
-		n += 16 + sizeOf(rv.Index(i), false)
-	}
-	return n
-}
