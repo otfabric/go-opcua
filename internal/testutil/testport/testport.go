@@ -33,6 +33,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 )
 
 const (
@@ -154,7 +156,7 @@ func reserve(tb testing.TB, dir string, p int) bool {
 		return !errors.Is(err, os.ErrExist)
 	}
 	_ = f.Close()
-	tb.Cleanup(func() { _ = os.Remove(file) })
+	cleanup.Register(tb, func() { _ = os.Remove(file) })
 	return true
 }
 

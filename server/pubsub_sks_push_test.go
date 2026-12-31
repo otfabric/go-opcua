@@ -353,6 +353,9 @@ func TestSKSPush_GoAPI(t *testing.T) {
 		ua.NewStringNodeID(a.Namespace(), a.StringID()+"/LastPushErrorTime"), ua.AttributeIDValue, 1))
 	require.NoError(t, err)
 	before := prop(t, alice, a, "LastPushErrorTime").(time.Time)
+	// The clock of Windows moves in steps of up to 16 ms: an error in the same
+	// one is no change of the value.
+	require.Eventually(t, func() bool { return time.Since(before) > 20*time.Millisecond }, 10*time.Second, time.Millisecond)
 	require.NoError(t, p.TriggerKeyUpdate("urn:a"))
 	for done := false; !done; {
 		select {
