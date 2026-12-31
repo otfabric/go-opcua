@@ -379,17 +379,7 @@ func TestGoServer_NodeOpcuaClient_HistoryReadRaw(t *testing.T) {
 	requireNodeOpcuaImage(t)
 	t.Run("coverage/history.read.raw/node-opcua-client-to-go-server", func(t *testing.T) {
 		requireAdapterOp(t, nodeOpcuaEnv, defaultNodeOpcuaImage, "history-read")
-		endpoint, _, _ := startGoServerWithHistory(t)
-		node := "nsu=" + interopNamespaceURI + ";s=History.Temperature"
-		result := runNodeOpcuaClientResult(t, endpoint, "history-read",
-			"--node", node,
-			"--start", "2026-07-24T10:00:00Z",
-			"--end", "2026-07-24T10:00:20Z",
-			"--num-values", "5",
-		)
-		if !result.Success {
-			t.Fatalf("history-read failed: %+v", result)
-		}
+		assertPeerClientHistoryRaw(t, runNodeOpcuaClientResult)
 	})
 }
 
@@ -481,121 +471,7 @@ func TestGoServer_NodeOpcuaClient_SubscribeTimestamps(t *testing.T) {
 func TestNodeOpcuaServer_SubscriptionRecoveryReconnect(t *testing.T) {
 	requireNodeOpcuaImage(t)
 	t.Run("coverage/subscription.recovery.reconnect/go-client-to-node-opcua-server", func(t *testing.T) {
-		h := startNodeOpcuaServer(t)
-		outcome := runReconnectRecovery(t, h.endpoint)
-		t.Logf("node-opcua recovery outcome=%s", outcome)
-		if outcome == "" {
-			t.Fatal("empty recovery outcome")
-		}
-	})
-}
-
-// qualifyNodeOpcuaSubscriptionService is qualifyMiloSubscriptionService for
-// the node-opcua server: any defined StatusCode other than
-// BadServiceUnsupported / BadNotImplemented proves the service path exists.
-func qualifyNodeOpcuaSubscriptionService(t *testing.T, kind string) (status string, detail string) {
-	t.Helper()
-	h := startNodeOpcuaServer(t)
-	c := dialClient(t, h.endpoint)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	notifyCh := make(chan *opcua.PublishNotificationData, 4)
-	sub, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond}, notifyCh)
-	if err != nil {
-		t.Fatalf("Subscribe: %v", err)
-	}
-	cleanup.Register(t, func() { _ = sub.Cancel(ctx) })
-
-	unsupported := func(msg string) bool {
-		return strings.Contains(msg, "BadServiceUnsupported") || strings.Contains(msg, "BadNotImplemented")
-	}
-	switch kind {
-	case "republish":
-		_, err = c.Republish(ctx, sub.SubscriptionID, 1)
-		if err == nil {
-			return "verified", "Republish returned nil error"
-		}
-		if unsupported(err.Error()) {
-			return "unsupported", err.Error()
-		}
-		return "verified", err.Error()
-	case "transfer":
-		resp, err := c.TransferSubscriptions(ctx, []uint32{sub.SubscriptionID}, false)
-		if err != nil {
-			if unsupported(err.Error()) {
-				return "unsupported", err.Error()
-			}
-			return "verified", err.Error()
-		}
-		if resp == nil {
-			t.Fatal("TransferSubscriptions: nil response")
-		}
-		sc := ua.StatusOK
-		if resp.ResponseHeader != nil {
-			sc = resp.ResponseHeader.ServiceResult
-		}
-		if len(resp.Results) > 0 {
-			sc = resp.Results[0].StatusCode
-		}
-		if sc == ua.StatusBadServiceUnsupported || sc == ua.StatusBadNotImplemented {
-			return "unsupported", sc.Error()
-		}
-		return "verified", sc.Error()
-	default:
-		t.Fatalf("unknown qualify kind %q", kind)
-		return "", ""
-	}
-}
-
-func TestNodeOpcuaServer_ClientRepublish(t *testing.T) {
-	requireNodeOpcuaImage(t)
-	t.Run("coverage/subscription.client.republish/go-client-to-node-opcua-server", func(t *testing.T) {
-		status, detail := qualifyNodeOpcuaSubscriptionService(t, "republish")
-		t.Logf("node-opcua Republish qualification: status=%s detail=%s", status, detail)
-		if status != "verified" {
-			t.Fatalf("Republish not served: %s (%s)", status, detail)
-		}
-	})
-}
-
-func TestNodeOpcuaServer_ClientTransferSubscriptions(t *testing.T) {
-	requireNodeOpcuaImage(t)
-	t.Run("coverage/subscription.client.transfer/go-client-to-node-opcua-server", func(t *testing.T) {
-		status, detail := qualifyNodeOpcuaSubscriptionService(t, "transfer")
-		t.Logf("node-opcua TransferSubscriptions qualification: status=%s detail=%s", status, detail)
-		if status != "verified" {
-			t.Fatalf("TransferSubscriptions not served: %s (%s)", status, detail)
-		}
-	})
-}
-
-func TestGoServer_NodeOpcuaClient_Republish(t *testing.T) {
-	requireNodeOpcuaImage(t)
-	t.Run("coverage/subscription.server.republish/node-opcua-client-to-go-server", func(t *testing.T) {
-		requireAdapterOp(t, nodeOpcuaEnv, defaultNodeOpcuaImage, "republish")
-		endpoint := startGoServer(t)
-		result := runNodeOpcuaClientResult(t, endpoint, "republish",
-			"--subscription-id", "1",
-			"--sequence-number", "1",
-		)
-		if result.ServiceResult.Name == "" {
-			t.Fatalf("expected serviceResult from republish: %+v", result)
-		}
-	})
-}
-
-func TestGoServer_NodeOpcuaClient_TransferSubscriptions(t *testing.T) {
-	requireNodeOpcuaImage(t)
-	t.Run("coverage/subscription.server.transfer/node-opcua-client-to-go-server", func(t *testing.T) {
-		requireAdapterOp(t, nodeOpcuaEnv, defaultNodeOpcuaImage, "transfer-subscriptions")
-		endpoint := startGoServer(t)
-		result := runNodeOpcuaClientResult(t, endpoint, "transfer-subscriptions",
-			"--subscription-id", "1",
-			"--send-initial-values", "false",
-		)
-		if result.ServiceResult.Name == "" {
-			t.Fatalf("expected serviceResult from transfer-subscriptions: %+v", result)
-		}
+		assertPeerReconnectKeepsSubscription(t, startNodeOpcuaServer(t).endpoint)
 	})
 }
 

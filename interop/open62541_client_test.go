@@ -779,14 +779,9 @@ func TestGoServer_Open62541Client_CallMethodFail(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestGoServer_Open62541Client_DataValue_GoodWithTimestamps(t *testing.T) {
-	endpoint := startGoServer(t)
-	result := runOpen62541Client(t, endpoint, "read",
-		"--node", "nsu="+interopNamespaceURI+";s=DataValues.GoodWithTimestamps",
-	)
-	if !result.Success {
-		t.Fatalf("read DataValues.GoodWithTimestamps failed: %s error=%s", result.ServiceResult, result.Error)
-	}
-	t.Logf("DataValues.GoodWithTimestamps result: %s", result.Results)
+	t.Run("coverage/datavalue.timestamps/open62541-client-to-go-server", func(t *testing.T) {
+		assertPeerClientDataValue(t, runOpen62541ClientResult)
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -794,17 +789,9 @@ func TestGoServer_Open62541Client_DataValue_GoodWithTimestamps(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestGoServer_Open62541Client_Access_ReadOnly_WriteRejected(t *testing.T) {
-	endpoint := startGoServer(t)
-	result := runAdapterClientResult(t,
-		"OPEN62541_IMAGE", defaultOpen62541Image,
-		endpoint, "write",
-		"--node", "nsu="+interopNamespaceURI+";s=Access.ReadOnly",
-		"--value", "String:should-fail",
-	)
-	if result.Success {
-		t.Fatal("write to Access.ReadOnly succeeded — access level not enforced")
-	}
-	t.Logf("Access.ReadOnly write correctly rejected: %s", result.ServiceResult)
+	t.Run("coverage/access.read-only/open62541-client-to-go-server", func(t *testing.T) {
+		assertPeerClientReadOnly(t, runOpen62541ClientResult)
+	})
 }
 
 func TestGoServer_Open62541Client_Access_WriteOnly_ReadRejected(t *testing.T) {
@@ -1443,197 +1430,16 @@ func TestGoServer_Open62541Client_IndexRangeSubset(t *testing.T) {
 	})
 }
 
-// TestGoServer_Open62541Client_TimestampsToReturn verifies TimestampsToReturn
-// filtering on Read (Go client → Go server; open62541 CLI exercises Neither).
 func TestGoServer_Open62541Client_TimestampsToReturn(t *testing.T) {
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
-	ctx, nsIdx := findNS(t, c)
-	nodeID := ua.NewStringNodeID(nsIdx, "Scalar.Int32")
-
-	cases := []struct {
-		name string
-		ts   ua.TimestampsToReturn
-		want func(*testing.T, *ua.DataValue)
-	}{
-		{"Neither", ua.TimestampsToReturnNeither, func(t *testing.T, dv *ua.DataValue) {
-			if dv.EncodingMask&ua.DataValueSourceTimestamp != 0 || dv.EncodingMask&ua.DataValueServerTimestamp != 0 {
-				t.Errorf("Neither: timestamps still present mask=%#x", dv.EncodingMask)
-			}
-		}},
-		{"Source", ua.TimestampsToReturnSource, func(t *testing.T, dv *ua.DataValue) {
-			if dv.EncodingMask&ua.DataValueServerTimestamp != 0 {
-				t.Errorf("Source: server timestamp still present")
-			}
-		}},
-		{"Server", ua.TimestampsToReturnServer, func(t *testing.T, dv *ua.DataValue) {
-			if dv.EncodingMask&ua.DataValueSourceTimestamp != 0 {
-				t.Errorf("Server: source timestamp still present")
-			}
-			if dv.EncodingMask&ua.DataValueServerTimestamp == 0 {
-				t.Errorf("Server: missing server timestamp")
-			}
-		}},
-		{"Both", ua.TimestampsToReturnBoth, func(t *testing.T, dv *ua.DataValue) {
-			if dv.EncodingMask&ua.DataValueServerTimestamp == 0 {
-				t.Errorf("Both: missing server timestamp")
-			}
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			resp, err := c.Read(ctx, &ua.ReadRequest{
-				TimestampsToReturn: tc.ts,
-				NodesToRead: []*ua.ReadValueID{{
-					NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-				}},
-			})
-			if err != nil {
-				t.Fatalf("Read: %v", err)
-			}
-			tc.want(t, resp.Results[0])
-		})
-	}
-
-	// Adapter CLI path (Neither).
-	result := runOpen62541Client(t, endpoint, "read",
-		"--node", "nsu="+interopNamespaceURI+";s=Scalar.Int32",
-		"--timestamps", "Neither",
-	)
-	if !result.Success {
-		t.Fatalf("adapter Neither read failed: %s", result.ServiceResult)
-	}
+	t.Run("coverage/read.timestamps/open62541-client-to-go-server", func(t *testing.T) {
+		assertPeerClientTimestamps(t, runOpen62541ClientResult)
+	})
 }
 
-// TestGoServer_Open62541Client_WriteEncodingMask verifies value-only Writes
-// succeed and Status/timestamp Writes return BadWriteNotSupported.
-func TestGoServer_Open62541Client_WriteEncodingMask(t *testing.T) {
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
-	ctx, nsIdx := findNS(t, c)
-	nodeID := ua.NewStringNodeID(nsIdx, "Access.ReadWrite")
-
-	ok, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(7))},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("value-only Write: %v", err)
-	}
-	if len(ok.Results) == 0 || ok.Results[0] != ua.StatusOK {
-		t.Errorf("value-only Write: got %v, want Good", ok.Results)
-	}
-
-	bad, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{
-				EncodingMask:    ua.DataValueValue | ua.DataValueStatusCode | ua.DataValueSourceTimestamp,
-				Value:           ua.MustVariant(int32(8)),
-				Status:          ua.StatusOK,
-				SourceTimestamp: time.Now(),
-			},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("status/timestamp Write: %v", err)
-	}
-	if len(bad.Results) == 0 || bad.Results[0] != ua.StatusBadWriteNotSupported {
-		t.Errorf("status/timestamp Write: got %v, want BadWriteNotSupported", bad.Results)
-	}
-}
-
-// TestGoServer_Open62541Client_BrowseResultMask verifies ResultMask clears
-// omitted ReferenceDescription fields.
 func TestGoServer_Open62541Client_BrowseResultMask(t *testing.T) {
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
-	ctx, nsIdx := findNS(t, c)
-	objectsID := ua.NewNumericNodeID(nsIdx, id.ObjectsFolder)
-
-	resp, err := c.Browse(ctx, &ua.BrowseRequest{
-		NodesToBrowse: []*ua.BrowseDescription{{
-			NodeID: objectsID, BrowseDirection: ua.BrowseDirectionForward,
-			ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences),
-			IncludeSubtypes: true,
-			ResultMask:      uint32(ua.BrowseResultMaskBrowseName),
-		}},
+	t.Run("coverage/browse.result-mask/open62541-client-to-go-server", func(t *testing.T) {
+		assertPeerClientResultMask(t, runOpen62541ClientResult)
 	})
-	if err != nil {
-		t.Fatalf("BrowseResultMask: %v", err)
-	}
-	if len(resp.Results) == 0 || len(resp.Results[0].References) == 0 {
-		t.Fatal("BrowseResultMask: no references")
-	}
-	for _, r := range resp.Results[0].References {
-		if r.BrowseName == nil || r.BrowseName.Name == "" {
-			t.Errorf("BrowseName missing under BrowseName mask")
-		}
-		if r.DisplayName != nil && r.DisplayName.Text != "" {
-			t.Errorf("DisplayName should be cleared, got %+v", r.DisplayName)
-		}
-		if r.ReferenceTypeID != nil && r.ReferenceTypeID.IntID() != 0 {
-			t.Errorf("ReferenceTypeId should be null/0, got %v", r.ReferenceTypeID)
-		}
-		if r.NodeClass != 0 {
-			t.Errorf("NodeClass should be zero, got %v", r.NodeClass)
-		}
-	}
-
-	// Adapter CLI accepts --result-mask.
-	result := runOpen62541Client(t, endpoint, "browse",
-		"--node", "nsu="+interopNamespaceURI+";i=85",
-		"--result-mask", "8",
-	)
-	if !result.Success {
-		t.Fatalf("adapter BrowseResultMask failed: %s", result.ServiceResult)
-	}
-}
-
-// TestGoServer_Open62541Client_BrowseNextRelease verifies early continuation
-// point release on the Go server.
-func TestGoServer_Open62541Client_BrowseNextRelease(t *testing.T) {
-	endpoint := startGoServer(t)
-	c := dialClient(t, endpoint)
-	ctx, nsIdx := findNS(t, c)
-	objectsID := ua.NewNumericNodeID(nsIdx, id.ObjectsFolder)
-
-	resp, err := c.Browse(ctx, &ua.BrowseRequest{
-		NodesToBrowse: []*ua.BrowseDescription{{
-			NodeID: objectsID, BrowseDirection: ua.BrowseDirectionForward,
-			ReferenceTypeID: ua.NewNumericNodeID(0, id.HierarchicalReferences),
-			IncludeSubtypes: true, ResultMask: uint32(ua.BrowseResultMaskAll),
-		}},
-		RequestedMaxReferencesPerNode: 2,
-	})
-	if err != nil {
-		t.Fatalf("Browse: %v", err)
-	}
-	cp := resp.Results[0].ContinuationPoint
-	if len(cp) == 0 {
-		t.Fatal("expected non-empty continuation point for BrowseNext release")
-	}
-	rel, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: true,
-	})
-	if err != nil {
-		t.Fatalf("BrowseNext release: %v", err)
-	}
-	// "the results and diagnosticInfos arrays are empty" (Part 4 §5.9.3.2).
-	if len(rel.Results) != 0 {
-		t.Errorf("release: got %d results, want none", len(rel.Results))
-	}
-	again, err := c.BrowseNext(ctx, &ua.BrowseNextRequest{
-		ContinuationPoints: [][]byte{cp}, ReleaseContinuationPoints: false,
-	})
-	if err != nil {
-		t.Fatalf("BrowseNext after release: %v", err)
-	}
-	if again.Results[0].StatusCode != ua.StatusBadContinuationPointInvalid {
-		t.Errorf("after release: got %v, want BadContinuationPointInvalid", again.Results[0].StatusCode)
-	}
 }
 
 // TestGoServer_Open62541Client_BrowseFiltering verifies NodeClassMask and

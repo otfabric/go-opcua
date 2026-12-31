@@ -4,20 +4,37 @@
 
 Pinned opcua-interop version: **v0.28.0**
 
-## Status totals
+## Status totals of coverage.json (open62541 and Eclipse Milo)
 
-- `deferred`: 52
+- `deferred`: 39
 - `not-applicable`: 94
-- `unsupported`: 287
-- `unverified`: 16
-- `verified`: 575
+- `unsupported`: 251
+- `unverified`: 91
+- `verified`: 549
 
-## Unverified by reason
+## Rows by status and reason, all 7 ledgers
 
-- `adapter-command-missing`: 14
-- `test-missing`: 2
+| Status | Reason | Meaning | open62541 + Milo | async-opcua | asyncua | awcullen | dotnet | node-opcua | o6-python | Total |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| verified | — | — | 549 | 184 | 170 | 163 | 283 | 190 | 172 | 1711 |
+| unverified | `adapter-command-missing` | the opcua-interop adapter has no command or option for it, although the peer stack implements it | 14 | 7 | 88 | 8 | 26 | 19 | 186 | 348 |
+| unverified | `adapter-fixture-missing` | the opcua-interop adapter does not serve or enable it, although the peer stack implements it | 12 | 0 | 8 | 0 | 7 | 6 | 17 | 50 |
+| unverified | `adapter-unreleased` | the opcua-interop adapter has it, but not in the pinned release | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
+| unverified | `peer-experimental` | the peer stack has it as an experimental feature only | 0 | 0 | 0 | 0 | 0 | 96 | 0 | 96 |
+| unverified | `self-test-only` | only go-opcua itself has exercised it, which is no independent evidence | 4 | 2 | 2 | 0 | 2 | 2 | 2 | 14 |
+| unverified | `test-missing` | there is no test, although the adapter has what it takes | 2 | 1 | 1 | 1 | 0 | 1 | 5 | 11 |
+| unverified | `test-not-run` | the test has not passed in a recorded run yet | 59 | 13 | 14 | 17 | 19 | 16 | 13 | 151 |
+| unverified | `test-pki-limit` | the test PKI has no certificates that the peer stack accepts for it | 0 | 0 | 0 | 0 | 96 | 0 | 0 | 96 |
+| unsupported | `peer-deviation` | the peer stack implements it in a way that does not conform | 1 | 16 | 12 | 6 | 0 | 3 | 1 | 39 |
+| unsupported | `peer-not-implemented` | the peer stack does not implement it | 250 | 222 | 146 | 255 | 8 | 114 | 44 | 1039 |
+| deferred | `adapter-command-missing` | the peer stack implements it, the opcua-interop adapter has no command, option or fixture for it | 21 | 7 | 10 | 2 | 19 | 13 | 12 | 84 |
+| deferred | `library-scope` | a feature of this library's API with nothing for a peer to answer | 4 | 2 | 2 | 2 | 2 | 2 | 2 | 16 |
+| deferred | `peer-not-examined` | it has not been examined what the peer stack implements | 2 | 5 | 2 | 5 | 0 | 2 | 7 | 23 |
+| deferred | `peer-not-implemented` | the peer stack does not implement it | 10 | 5 | 9 | 5 | 2 | 0 | 2 | 33 |
+| deferred | `test-missing` | there is no test, although the adapter has what it takes | 2 | 1 | 1 | 1 | 1 | 1 | 1 | 8 |
+| not-applicable | — | — | 94 | 47 | 47 | 47 | 47 | 47 | 47 | 376 |
 
-## Unverified rows
+## Unverified rows of coverage.json
 
 | Capability | Dir | Reason | Next action |
 |---|:---:|---|---|
@@ -35,6 +52,81 @@ Pinned opcua-interop version: **v0.28.0**
 | `security.x509-user-token.valid` | O→S | `adapter-command-missing` | the opcua-interop open62541 adapter (v0.28.0) declares no x509-user-token feature (no --user-certificate / --user-private-key), so X.509 user tokens of open62541 1.5.11 are not exercised |
 | `session.verify-server-endpoints` | M→S | `adapter-command-missing` | the opcua-interop milo adapter (v0.28.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the Eclipse Milo 1.2.0 client is not exercised |
 | `session.verify-server-endpoints` | O→S | `adapter-command-missing` | the opcua-interop open62541 adapter (v0.28.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the open62541 1.5.11 client is not exercised |
+| `alarms.acknowledgeable` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `alarms.alarm-groups` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `alarms.alarm-metrics` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `alarms.alarm-state-methods` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `alarms.alarm-timing` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `alarms.audible-sound` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `alarms.audit-events` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `alarms.branches` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `alarms.condition-refresh` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `alarms.dialog` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `alarms.first-in-group` | C→M | `adapter-fixture-missing` | Eclipse Milo has a Conditions runtime since 1.2.0 (sdk-server org.eclipse.milo.opcua.sdk.server.conditions), which the Milo adapter does not use: it has no alarm fixture and declares no alarms server feature (opcua-interop docs/CAPABILITIES.md). Verify when the adapter builds the fixture |
+| `diagnostics.server-summary` | C→M | `adapter-fixture-missing` | The Milo adapter server runs with server diagnostics off (Server.ServerDiagnostics.EnabledFlag = false); the test skips. Milo has a diagnostics feature: an adapter that enables it would let the row be verified |
+| `browse.next-release` | M→S | `self-test-only` | extend the adapter with a pass-through to the stack: the test runs go-opcua against itself |
+| `browse.next-release` | O→S | `self-test-only` | extend the adapter with a pass-through to the stack: the test runs go-opcua against itself |
+| `write.encoding-mask` | M→S | `self-test-only` | extend the adapter with a pass-through to the stack: the test runs go-opcua against itself |
+| `write.encoding-mask` | O→S | `self-test-only` | extend the adapter with a pass-through to the stack: the test runs go-opcua against itself |
 | `session.verify-server-endpoints` | C→M | `test-missing` | go-opcua's client compares the GetEndpoints list with the serverEndpoints of CreateSession (DiscoveredEndpoints, Part 4 §5.7.2.2); no test against the Eclipse Milo 1.2.0 server records it (TestDotnetServer_VerifyServerEndpoints is the pattern) |
 | `session.verify-server-endpoints` | C→O | `test-missing` | go-opcua's client compares the GetEndpoints list with the serverEndpoints of CreateSession (DiscoveredEndpoints, Part 4 §5.7.2.2); no test against the open62541 1.5.11 server records it (TestDotnetServer_VerifyServerEndpoints is the pattern) |
+| `access.read-only` | M→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `access.read-only` | O→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `browse.result-mask` | M→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `browse.result-mask` | O→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `datavalue.timestamps` | M→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `datavalue.timestamps` | O→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `history.delete` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `history.read.at-time` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `history.read.modified` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `history.read.processed` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `history.read.raw` | M→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `history.read.raw` | O→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `history.update.data` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `read.timestamps` | C→M | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `read.timestamps` | C→O | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `read.timestamps` | M→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `read.timestamps` | O→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `security.cert.chains` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.cert.chains` | C→O | `test-not-run` | promote the row when the test passes in a run |
+| `security.cert.chains` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.cert.chains` | O→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.cert.crl` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.cert.crl` | C→O | `test-not-run` | promote the row when the test passes in a run |
+| `security.cert.crl` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.cert.crl` | O→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.renewal` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.renewal` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.sign-encrypt` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.sign-encrypt` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.subscription` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.subscription` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.username.invalid` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.username.invalid` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.username.valid` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.username.valid` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.write` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-aesgcm.write` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.renewal` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.renewal` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.sign-encrypt` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.sign-encrypt` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.subscription` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.subscription` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.username.invalid` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.username.invalid` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.username.valid` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.username.valid` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.write` | C→M | `test-not-run` | promote the row when the test passes in a run |
+| `security.ecc-nistp256-chachapoly.write` | M→S | `test-not-run` | promote the row when the test passes in a run |
+| `subscription.client.republish` | C→M | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `subscription.client.republish` | C→O | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `subscription.client.transfer` | C→M | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `subscription.client.transfer` | C→O | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `subscription.recovery.reconnect` | C→M | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `subscription.recovery.reconnect` | C→O | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `subscription.server.republish` | M→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `subscription.server.republish` | O→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `subscription.server.transfer` | M→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
+| `subscription.server.transfer` | O→S | `test-not-run` | the test is stricter than the one of the last recorded run: promote the row when it passes |
 

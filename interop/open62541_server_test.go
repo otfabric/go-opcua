@@ -1925,63 +1925,16 @@ func TestOpen62541Server_BrowseResultMask(t *testing.T) {
 	}
 }
 
-// TestOpen62541Server_WriteEncodingMask verifies open62541 rejects Status/timestamp Writes.
 func TestOpen62541Server_WriteEncodingMask(t *testing.T) {
-	h := startOpen62541Server(t)
-	c := dialClient(t, h.endpoint)
-	ctx, nsIdx := findNS(t, c)
-	nodeID := ua.NewStringNodeID(nsIdx, "Access.ReadWrite")
-
-	ok, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(3))},
-		}},
+	t.Run("coverage/write.encoding-mask/go-client-to-open62541-server", func(t *testing.T) {
+		assertPeerWriteEncodingMask(t, startOpen62541Server(t).endpoint)
 	})
-	if err != nil {
-		t.Fatalf("value-only: %v", err)
-	}
-	if ok.Results[0] != ua.StatusOK {
-		t.Errorf("value-only: got %v", ok.Results[0])
-	}
-
-	bad, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{
-				EncodingMask:    ua.DataValueValue | ua.DataValueSourceTimestamp,
-				Value:           ua.MustVariant(int32(4)),
-				SourceTimestamp: time.Now(),
-			},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("timestamp write: %v", err)
-	}
-	if bad.Results[0] != ua.StatusBadWriteNotSupported {
-		t.Errorf("timestamp write: got %v, want BadWriteNotSupported", bad.Results[0])
-	}
 }
 
-// TestOpen62541Server_TimestampsToReturn verifies peer TimestampsToReturn Neither.
 func TestOpen62541Server_TimestampsToReturn(t *testing.T) {
-	h := startOpen62541Server(t)
-	c := dialClient(t, h.endpoint)
-	ctx, nsIdx := findNS(t, c)
-
-	resp, err := c.Read(ctx, &ua.ReadRequest{
-		TimestampsToReturn: ua.TimestampsToReturnNeither,
-		NodesToRead: []*ua.ReadValueID{{
-			NodeID: ua.NewStringNodeID(nsIdx, "Scalar.Int32"), AttributeID: ua.AttributeIDValue,
-		}},
+	t.Run("coverage/read.timestamps/go-client-to-open62541-server", func(t *testing.T) {
+		assertPeerServerTimestamps(t, startOpen62541Server(t).endpoint)
 	})
-	if err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	dv := resp.Results[0]
-	if dv.EncodingMask&ua.DataValueSourceTimestamp != 0 || dv.EncodingMask&ua.DataValueServerTimestamp != 0 {
-		t.Logf("open62541 Neither left timestamps (mask=%#x); accepted if peer soft-filters", dv.EncodingMask)
-	}
 }
 
 // TestOpen62541Server_BrowseFiltering verifies NodeClassMask=Variable filtering.

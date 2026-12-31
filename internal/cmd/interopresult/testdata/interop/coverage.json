@@ -1,0 +1,40 @@
+{
+  "interopVersion": "v0.29.0",
+  "entries": [
+    {
+      "capability": "security.ecc-nistp256-aesgcm.write",
+      "direction": "go-client-to-open62541-server",
+      "status": "verified",
+      "test": "TestOpen62541Server_ECC_Write",
+      "peer": {
+        "stack": "open62541",
+        "version": "1.5.11"
+      }
+    },
+    {
+      "capability": "encoding.binary",
+      "direction": "open62541-client-to-go-server",
+      "status": "verified",
+      "test": "TestCodec_Open62541Encodes_GoDecodes",
+      "case": "{Scalar,Array}.*"
+    },
+    {
+      "capability": "pubsub.uadp.eth",
+      "direction": "go-client-to-open62541-server",
+      "status": "verified",
+      "test": "TestPubSubEth_GoPublishes_Open62541Subscribes"
+    },
+    {
+      "capability": "query.first",
+      "direction": "go-client-to-open62541-server",
+      "status": "unsupported",
+      "reason": "peer-not-implemented",
+      "nextAction": "none"
+    },
+    {
+      "capability": "session.locales",
+      "direction": "go-client-to-open62541-server",
+      "status": "not-applicable"
+    }
+  ]
+}

@@ -5,7 +5,9 @@ older version or another stack might lead you to expect, and the deviations
 of other OPC UA stacks you may meet when you connect go-opcua to them. Every
 peer entry comes from the interop suite ([INTEROP.md](../INTEROP.md)): the
 test that found it skips with the reason or pins the behaviour, and the
-ledger row says `unsupported` with the same reason.
+ledger row says `unsupported` with the reason `peer-deviation`. A limit of the
+opcua-interop adapter or of the test PKI is no deviation: such a row is
+`unverified`.
 
 Versions: the peers are open62541 1.5.11, Eclipse Milo 1.2.0, async-opcua
 0.20.1, UA-.NETStandard 2.0.4, node-opcua 2.198.5, opcua-asyncio
@@ -42,7 +44,7 @@ moved to them (2026-12-31).
 | PubSub: chunked NetworkMessages and UADP discovery use the layout of the OPC Foundation .NET stack 2.x where the specification is ambiguous. They interoperate with UA-.NETStandard 2.0.4; open62541 1.5.11 sends and accepts neither. | open62541 drops chunks and ignores discovery probes. | Keep MaxNetworkMessageSize large enough to avoid chunks towards open62541; configure DataSetMetaData on readers instead of relying on discovery. |
 | PubSub over MQTT: go-opcua speaks MQTT 3.1.1 unless `SetMQTTVersion` asks for 5.0; only 5.0 carries the content type and UAMessageType of a message, a 3.1.1 subscriber tells the mapping from the payload. | Part 14 §7.3.4.4 leaves the default to the implementation; open62541 1.5.11 speaks 3.1.1. | Use `MQTTVersionBestAvailable` with brokers that speak 5.0. |
 | PubSub over AMQP: ExactlyOnce is not supported (the component is in the Error state), and DataSetMetaData is not retained (AMQP has no retained messages). | AMQP 1.0 settlement has no exactly-once in practice; Part 14 B.3. | Put the metadata on a queue address so late subscribers still get it. |
-| ECC: where open62541 1.5.11 and Part 6 1.05.07 differ (curve25519 key material, ChannelThumbprint), go-opcua follows open62541. | open62541 is the only ECC peer that can be tested. | Prefer SignAndEncrypt with ECC_nistP256 / P384 or the AEAD policies with other stacks. See [Security](security.md). |
+| ECC: where open62541 1.5.11 and Part 6 1.05.07 differ (curve25519 key material, ChannelThumbprint), go-opcua follows open62541. | open62541 is the only peer of the interop suite with these curves; with Milo the suite covers nistP256. | Prefer SignAndEncrypt with ECC_nistP256 / P384 or the AEAD policies with other stacks. See [Security](security.md). |
 
 ## Peer deviations
 
@@ -70,7 +72,9 @@ on the side of the application that talks to the peer.
 - XML DateTime keeps milliseconds only.
 - `ReleaseContinuationPoints` of a HistoryRead does not reach the history backend.
 - The server refuses more than 4 connection attempts per second from one address (`Stack.ConnectionLimits`); many clients behind one NAT address can hit it.
-- ECC: 1.2.0 has the policies with the suffixes `_AesGcm` and `_ChaChaPoly` only; the opcua-interop adapter offers the RSA policies, so ECC between go-opcua and Milo is untested.
+- ECC: 1.2.0 has the policies with the suffixes `_AesGcm` and `_ChaChaPoly` only. The interop suite covers `ECC_nistP256_AesGcm` and `ECC_nistP256_ChaChaPoly`; choose one of these with Milo.
+- A TransferSubscriptions to the session that already owns the subscription answers `BadNothingToDo`, as Part 4 §5.14.7.4 has it.
+- `issuer/certs` and `issuer/crl` of its trust list directory hold the intermediate CAs and their CRLs; without the CA there a client certificate that an intermediate CA issued is refused.
 - The conditions of the server SDK (since 1.2.0) are not in the adapter, so go-opcua's client is untested with them.
 - No NodeManagement in the reference server, no reverse connect, no LDS or mDNS, no PubSub.
 
@@ -93,7 +97,8 @@ on the side of the application that talks to the peer.
 - The end time of a raw HistoryRead is exclusive, and releasing a continuation point answers with a null HistoryData.
 - Historical events: DeleteEventDetails answers an unknown EventId with `Bad_NoEntryExists`, as go-opcua does, a deleted one with `Good`; when every operation of a HistoryUpdate fails, the node status is that Bad status (go-opcua: `Bad_NoData`, Part 11 §6.9.7.2). The WhereClause is applied after a page was cut at NumValuesPerNode, so a filtered page can hold fewer events and still carry a continuation point; an `And` element after its operands is `Bad_EventFilterInvalid` (put the `And` first, as Part 4 §7.7.1 does). Insert and update need EventType and Time among the SelectClauses, replace needs EventId (`Bad_ArgumentsMissing`).
 - The XmlDecoder reads namespace-qualified elements only: do not use `ua.WithoutXMLNamespace` with .NET peers.
-- ECC application certificates issued by an RSA CA are refused; ECC between go-opcua and .NET is untested.
+- ECC application certificates issued by an RSA CA are refused. The test PKI has no ECC CA, so ECC between go-opcua and .NET is untested.
+- Over opc.wss and opc.https the server offers SecurityMode None only, unless it asks for a TLS certificate of the client.
 - The server is no discovery server. The stack has an LDS with multicast discovery of its own (`Opc.Ua.Lds.Server`), which the interop suite does not run.
 - Push management: CreateSelfSignedCertificate refuses a certificate slot that holds a certificate (`Bad_InvalidState`) until DeleteCertificate empties it, and DeleteCertificate refuses the only application certificate at once (`Bad_InvalidState`), so with one application certificate there is no slot to create one for; no ResetToServerDefaults. GetCertificates, the TransactionDiagnostics, the HTTPS and UserToken trust lists, PFX keys and the alarms work.
 - Alarms & Conditions: a repeated Acknowledge with the same EventId answers `Bad_ConditionBranchAlreadyAcked`; every method call reports an event with a new Time.
@@ -119,6 +124,7 @@ The Global Discovery Server and GDS client (Opc.Ua.Gds.Server / .Gds.Client 2.0.
 - Alarms & Conditions: RefreshStart / RefreshEnd go only to event items on the Server object (monitor `i=2253` for ConditionRefresh), the source of a condition must be a HasEventSource target, Message is rewritten by each method, and a repeated Acknowledge answers `Bad_EventIdUnknown`.
 - A Write with a SourceTimestamp is accepted (`Good`).
 - UserName over a None endpoint works only with an encrypted password.
+- **TransferSubscriptions** between two anonymous sessions on a None channel is refused with `BadUserAccessDenied`, as Part 4 §5.14.7 requires: transfer between sessions of the same user.
 - Push management: of the Part 12 1.05 additions only GetCertificates and the DefaultUserTokenGroup trust list; the DefaultHttpsGroup TrustList is an empty file, a TransactionDiagnostics variable fails to encode (`Bad_DataTypeIdUnknown`), ResetToServerDefaults answers `Bad_InternalError`, PEM keys only, no CreateSelfSignedCertificate and no TrustListOutOfDate alarm.
 - The server registers only with a discovery server that has a certificate, and reports success when the registration failed: give the go-opcua LDS a secured endpoint (the default) and check `Server.RegisteredServers()`.
 - The server answers AddNodes, DeleteNodes, AddReferences, DeleteReferences, HistoryUpdate and Query with `BadServiceUnsupported`; no open-source PubSub, no Part 6 XML codec. ECC is experimental and not in the opcua-interop adapter, so it is untested.
@@ -142,7 +148,7 @@ o6 is a Python layer over open62541, so most of what you meet is open62541's.
 
 - **Push management:** AddCertificate to the DefaultApplicationGroup checks the KeyUsage of Part 6 §6.2.2 and refuses a certificate without it with `BadCertificateUseNotAllowed`; a self-signed certificate needs keyCertSign as well. GetCertificates, CreateSelfSignedCertificate, DeleteCertificate, the DefaultHttpsGroup trust list, TransactionDiagnostics, the certificate alarms and PFX keys are not provided; ResetToServerDefaults answers `BadNotImplemented`. Give pushed certificates the full KeyUsage.
 - **Reverse connect:** in the interop suite the client reads the endpoints over a reverse connection and then opens the secured channel to the EndpointUrl of the ReverseHello itself. The suite has not tested a client that cannot reach that URL; keep it reachable, or use a plain reverse connection, which stays on the connection the server opened.
-- **Subscriptions:** a percent deadband is untested, the opcua-interop adapter does not declare it; a TransferSubscriptions between two anonymous sessions on a None channel is refused with `BadUserAccessDenied`.
+- **Subscriptions:** a TransferSubscriptions between two anonymous sessions on a None channel is refused with `BadUserAccessDenied`.
 - **Discovery:** the server is no discovery server (RegisterServer answers `BadServiceUnsupported`); no mDNS.
 - **Strings:** a null String reaches o6's Python code as an empty `str`.
 - No DiagnosticInfos for ReturnDiagnostics; no ECC, opc.wss, opc.https or JSON transport in the opcua-interop adapter.
@@ -150,6 +156,7 @@ o6 is a Python layer over open62541, so most of what you meet is open62541's.
 ### awcullen/opcua 1.5.0
 
 - **Subscriptions:** a percent deadband is accepted and not applied: every change is reported, and an item without EURange is not refused. The absolute deadband works with the trigger `StatusValue`; under `StatusValueTimestamp` a timestamp change inside the deadband is reported. Filter in the client.
+- **Republish:** the server removes a message from its retransmission queue when it answers a Republish for it. Part 4 §5.14.5 and §5.14.6 keep it there until it is acknowledged, so a second Republish of the same number answers `BadMessageNotAvailable` and its acknowledgement `BadSequenceNumberUnknown`. Take what the first Republish returns.
 - **Events:** the server evaluates Equals and OfType in a WhereClause; any other operator (`GreaterThanOrEqual`, `And`, …) selects no event. Send OfType alone and filter the rest in the client. Event queues hold 1024 events whatever was requested; there is no EventQueueOverflowEventType.
 - **Not served:** TransferSubscriptions, node management, HistoryUpdate, Query, RegisterServer and FindServersOnNetwork are answered with `BadServiceUnsupported`; there are no conditions and no push management.
 - A Write with a SourceTimestamp is accepted (`Good`), and the value stored with the server's own timestamp.

@@ -11,7 +11,26 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/otfabric/go-opcua/internal/cmd/interopresult/ledger"
 )
+
+// TestLedgerRowsValid checks what holds for a row of every ledger: a reason of the
+// controlled vocabulary for each row that is not verified, and a case and skips
+// that a run can be compared with (internal/cmd/interopresult).
+func TestLedgerRowsValid(t *testing.T) {
+	ledgers, err := ledger.LoadAll(filepath.Join(findModuleRoot(t), "interop"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range ledgers {
+		for _, r := range l.Entries {
+			if err := r.Validate(); err != nil {
+				t.Errorf("%s: %v", filepath.Base(l.Path), err)
+			}
+		}
+	}
+}
 
 func TestCoverageManifestValid(t *testing.T) {
 	root := findModuleRoot(t)
@@ -43,17 +62,6 @@ func TestCoverageManifestValid(t *testing.T) {
 		t.Fatalf("interopVersion = %q, want v0.28.0", cov.InteropVersion)
 	}
 
-	allowedUnverifiedReasons := map[string]bool{
-		"test-missing":            true,
-		"test-not-run":            true,
-		"adapter-command-missing": true,
-		"adapter-unreleased":      true,
-		"adapter-fixture-missing": true,
-		"fault-harness-missing":   true,
-		"consumer-demand-missing": true,
-		"peer-capability-unknown": true,
-	}
-
 	tests := listInteropTestFuncs(t, filepath.Join(root, "interop"))
 	for _, e := range cov.Entries {
 		switch e.Status {
@@ -71,7 +79,7 @@ func TestCoverageManifestValid(t *testing.T) {
 		case "unverified":
 			if e.Reason == "" {
 				t.Errorf("%s/%s: unverified missing controlled reason", e.Capability, e.Direction)
-			} else if !allowedUnverifiedReasons[e.Reason] {
+			} else if ledger.Reasons[ledger.Unverified][e.Reason] == "" {
 				t.Errorf("%s/%s: invalid unverified reason %q", e.Capability, e.Direction, e.Reason)
 			}
 		}

@@ -1818,72 +1818,16 @@ func TestMiloServer_BrowseResultMask(t *testing.T) {
 	}
 }
 
-// TestMiloServer_WriteEncodingMask verifies Milo rejects Status/timestamp Writes.
-// Soft-accept of timestamp Writes is a promotion blocker (do not skip).
 func TestMiloServer_WriteEncodingMask(t *testing.T) {
-	h := startMiloServer(t)
-	c := dialClient(t, h.endpoint)
-	ctx, nsIdx := findNS(t, c)
-	nodeID := ua.NewStringNodeID(nsIdx, "Access.ReadWrite")
-
-	ok, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(3))},
-		}},
+	t.Run("coverage/write.encoding-mask/go-client-to-milo-server", func(t *testing.T) {
+		recordedDeviation(t, "Write with a SourceTimestamp", peerTimestampWrite(t, startMiloServer(t).endpoint), ua.StatusBadWriteNotSupported, ua.StatusOK)
 	})
-	if err != nil {
-		t.Fatalf("value-only: %v", err)
-	}
-	if ok.Results[0] != ua.StatusOK {
-		t.Errorf("value-only: got %v", ok.Results[0])
-	}
-
-	bad, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{
-				EncodingMask:    ua.DataValueValue | ua.DataValueSourceTimestamp,
-				Value:           ua.MustVariant(int32(4)),
-				SourceTimestamp: time.Now(),
-			},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("timestamp write: %v", err)
-	}
-	if bad.Results[0] != ua.StatusBadWriteNotSupported {
-		// Capability claim is strict: EncodingMask Writes must be rejected with
-		// BadWriteNotSupported. Milo soft-accepts → unsupported for this claim
-		// (documented peer variance), not an open peer-capability-unknown.
-		t.Logf("timestamp write: Milo returned %v (soft-accept); write.encoding-mask C→M = unsupported for BadWriteNotSupported claim",
-			bad.Results[0])
-		return
-	}
-	t.Logf("Milo rejects timestamp Writes with BadWriteNotSupported — eligible to promote verified")
 }
 
-// TestMiloServer_TimestampsToReturn verifies peer TimestampsToReturn Neither.
 func TestMiloServer_TimestampsToReturn(t *testing.T) {
-	h := startMiloServer(t)
-	c := dialClient(t, h.endpoint)
-	ctx, nsIdx := findNS(t, c)
-
-	resp, err := c.Read(ctx, &ua.ReadRequest{
-		TimestampsToReturn: ua.TimestampsToReturnNeither,
-		NodesToRead: []*ua.ReadValueID{{
-			NodeID: ua.NewStringNodeID(nsIdx, "Scalar.Int32"), AttributeID: ua.AttributeIDValue,
-		}},
+	t.Run("coverage/read.timestamps/go-client-to-milo-server", func(t *testing.T) {
+		assertPeerServerTimestamps(t, startMiloServer(t).endpoint)
 	})
-	if err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	dv := resp.Results[0]
-	if dv.Status != ua.StatusOK {
-		t.Fatalf("status: %v", dv.Status)
-	}
-	t.Logf("Milo Neither mask=%#x sourceZero=%v serverZero=%v",
-		dv.EncodingMask, dv.SourceTimestamp.IsZero(), dv.ServerTimestamp.IsZero())
 }
 
 // TestMiloServer_BrowseFiltering verifies NodeClassMask=Variable filtering.

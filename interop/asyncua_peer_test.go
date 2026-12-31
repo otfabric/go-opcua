@@ -18,7 +18,6 @@ import (
 	"time"
 
 	opcua "github.com/otfabric/go-opcua"
-	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -249,17 +248,7 @@ func TestGoServer_AsyncuaClient_HistoryReadRaw(t *testing.T) {
 	requireAsyncuaImage(t)
 	t.Run("coverage/history.read.raw/asyncua-client-to-go-server", func(t *testing.T) {
 		requireAdapterOp(t, asyncuaEnv, defaultAsyncuaImage, "history-read")
-		endpoint, _, _ := startGoServerWithHistory(t)
-		node := "nsu=" + interopNamespaceURI + ";s=History.Temperature"
-		result := runAsyncuaClientResult(t, endpoint, "history-read",
-			"--node", node,
-			"--start", "2026-07-24T10:00:00Z",
-			"--end", "2026-07-24T10:00:20Z",
-			"--num-values", "5",
-		)
-		if !result.Success {
-			t.Fatalf("history-read failed: %+v", result)
-		}
+		assertPeerClientHistoryRaw(t, runAsyncuaClientResult)
 	})
 }
 
@@ -313,12 +302,7 @@ func TestGoServer_AsyncuaClient_SubscriptionLifecycle_Delete(t *testing.T) {
 func TestAsyncuaServer_SubscriptionRecoveryReconnect(t *testing.T) {
 	requireAsyncuaImage(t)
 	t.Run("coverage/subscription.recovery.reconnect/go-client-to-asyncua-server", func(t *testing.T) {
-		h := startAsyncuaServer(t)
-		outcome := runReconnectRecovery(t, h.endpoint)
-		t.Logf("asyncua recovery outcome=%s", outcome)
-		if outcome == "" {
-			t.Fatal("empty recovery outcome")
-		}
+		assertPeerReconnectKeepsSubscription(t, startAsyncuaServer(t).endpoint)
 	})
 }
 
@@ -401,36 +385,6 @@ func TestAsyncuaServer_EventFilterSeverityThreshold(t *testing.T) {
 		requirePeerNode(t, h.endpoint, "Events.Source")
 		ef := subscribePeerBaseEvent(t, h.endpoint, false, true)
 		assertPeerBaseEventFields(t, ef)
-	})
-}
-
-func TestGoServer_AsyncuaClient_Republish(t *testing.T) {
-	requireAsyncuaImage(t)
-	t.Run("coverage/subscription.server.republish/asyncua-client-to-go-server", func(t *testing.T) {
-		requireAdapterOp(t, asyncuaEnv, defaultAsyncuaImage, "republish")
-		endpoint := startGoServer(t)
-		result := runAsyncuaClientResult(t, endpoint, "republish",
-			"--subscription-id", "1",
-			"--sequence-number", "1",
-		)
-		if result.ServiceResult.Name == "" {
-			t.Fatalf("expected serviceResult from republish: %+v", result)
-		}
-	})
-}
-
-func TestGoServer_AsyncuaClient_TransferSubscriptions(t *testing.T) {
-	requireAsyncuaImage(t)
-	t.Run("coverage/subscription.server.transfer/asyncua-client-to-go-server", func(t *testing.T) {
-		requireAdapterOp(t, asyncuaEnv, defaultAsyncuaImage, "transfer-subscriptions")
-		endpoint := startGoServer(t)
-		result := runAsyncuaClientResult(t, endpoint, "transfer-subscriptions",
-			"--subscription-id", "1",
-			"--send-initial-values", "false",
-		)
-		if result.ServiceResult.Name == "" {
-			t.Fatalf("expected serviceResult from transfer-subscriptions: %+v", result)
-		}
 	})
 }
 
@@ -527,7 +481,10 @@ func TestAsyncuaServer_DataChangeFilter(t *testing.T) {
 	h := startAsyncuaServer(t)
 	assertPeerDataChangeFilter(t, h.endpoint, dirGoClientToAsyncuaServer)
 	t.Run("coverage/monitoreditem.percent-deadband/go-client-to-asyncua-server", func(t *testing.T) {
-		asyncuaDeviation(t, "a percent deadband is accepted but not applied, also on a node without EURange (MonitoredItemService); the adapter does not advertise percent-deadband")
+		// Also on a node without EURange, and the band is not applied
+		// (MonitoredItemService); the adapter does not declare percent-deadband.
+		recordedDeviation(t, "a percent deadband on a node without EURange",
+			peerPercentDeadbandWithoutRange(t, h.endpoint) != ua.StatusOK, true, false)
 	})
 }
 
@@ -588,51 +545,6 @@ func TestAsyncuaServer_NodeManagementUnsupported(t *testing.T) {
 			t.Errorf("AddNodes item status %v, want BadUserAccessDenied", r.StatusCode)
 		}
 	}
-}
-
-// TestAsyncuaServer_ClientRepublish: Republish of a sequence number the
-// server does not hold must fail with BadMessageNotAvailable (Part 4 §5.14.6.3).
-func TestAsyncuaServer_ClientRepublish(t *testing.T) {
-	requireAsyncuaImage(t)
-	t.Run("coverage/subscription.client.republish/go-client-to-asyncua-server", func(t *testing.T) {
-		h := startAsyncuaServer(t)
-		c := dialClient(t, h.endpoint)
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		notifyCh := make(chan *opcua.PublishNotificationData, 4)
-		sub, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond}, notifyCh)
-		if err != nil {
-			t.Fatalf("Subscribe: %v", err)
-		}
-		cleanup.Register(t, func() { _ = sub.Cancel(ctx) })
-		_, err = c.Republish(ctx, sub.SubscriptionID, 4242)
-		if !errors.Is(err, ua.StatusBadMessageNotAvailable) {
-			t.Fatalf("Republish: %v, want BadMessageNotAvailable", err)
-		}
-	})
-}
-
-// TestAsyncuaServer_ClientTransferSubscriptions: a second session of the same
-// user takes over the first session's subscription. Two anonymous sessions
-// without message security are refused: Part 4 §5.14.7 allows a transfer
-// between anonymous sessions only for the same ApplicationUri with the
-// MessageSecurityMode Sign or SignAndEncrypt (that case is
-// subscription.client.transfer.anonymous).
-func TestAsyncuaServer_ClientTransferSubscriptions(t *testing.T) {
-	requireAsyncuaImage(t)
-	t.Run("coverage/subscription.client.transfer/go-client-to-asyncua-server", func(t *testing.T) {
-		endpoint := startAsyncuaSecureServer(t).endpoint
-		user := func() *opcua.Client { return dialSecureUser(t, endpoint, "test-user", "test-password") }
-		if got := transferBetween(t, user(), user()); got != ua.StatusOK {
-			t.Errorf("test-user → test-user: %v, want Good", got)
-		}
-	})
-	t.Run("anonymous without message security", func(t *testing.T) {
-		endpoint := startAsyncuaServer(t).endpoint
-		if got := transferBetween(t, dialClient(t, endpoint), dialClient(t, endpoint)); got != ua.StatusBadUserAccessDenied {
-			t.Errorf("anonymous → anonymous on MessageSecurityMode None: %v, want BadUserAccessDenied", got)
-		}
-	})
 }
 
 // TestAsyncuaServer_DiscoveryServer: an asyncua server accepts RegisterServer /

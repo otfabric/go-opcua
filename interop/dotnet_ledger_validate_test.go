@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/otfabric/go-opcua/internal/cmd/interopresult/ledger"
 )
 
 // dotnetLedgerDirections are the row directions of testdata/ledger-dotnet.json.
@@ -24,19 +26,6 @@ var dotnetLedgerDirections = map[string]bool{
 var dotnetDirectionConst = map[string]string{
 	"go-client-to-dotnet-server": "dirGoClientToDotnetServer",
 	"dotnet-client-to-go-server": "dirDotnetClientToGoServer",
-}
-
-// dotnetUnverifiedReasons are the controlled reasons of an unverified row
-// (as in TestCoverageManifestValid).
-var dotnetUnverifiedReasons = map[string]bool{
-	"test-missing":            true,
-	"test-not-run":            true,
-	"adapter-command-missing": true,
-	"adapter-unreleased":      true,
-	"adapter-fixture-missing": true,
-	"fault-harness-missing":   true,
-	"consumer-demand-missing": true,
-	"peer-capability-unknown": true,
 }
 
 // TestDotnetLedgerValid checks testdata/ledger-dotnet.json without Docker:
@@ -58,7 +47,7 @@ func TestDotnetLedgerValid(t *testing.T) {
 		capIDs[c.ID] = true
 	}
 
-	ledger := mustReadJSON[struct {
+	led := mustReadJSON[struct {
 		InteropVersion string `json:"interopVersion"`
 		Peer           struct {
 			Stack   string `json:"stack"`
@@ -77,13 +66,13 @@ func TestDotnetLedgerValid(t *testing.T) {
 	}](t, filepath.Join(dir, "testdata", "ledger-dotnet.json"))
 
 	// Keep in step with interopVersion (harness_test.go).
-	if ledger.InteropVersion != "v0.28.0" {
-		t.Errorf("interopVersion = %q, want v0.28.0", ledger.InteropVersion)
+	if led.InteropVersion != "v0.28.0" {
+		t.Errorf("interopVersion = %q, want v0.28.0", led.InteropVersion)
 	}
-	if ledger.Peer.Stack != "opcfoundation-uanetstandard" || ledger.Peer.Version == "" {
-		t.Errorf("peer = %+v, want stack opcfoundation-uanetstandard with a version", ledger.Peer)
+	if led.Peer.Stack != "opcfoundation-uanetstandard" || led.Peer.Version == "" {
+		t.Errorf("peer = %+v, want stack opcfoundation-uanetstandard with a version", led.Peer)
 	}
-	if len(ledger.Entries) == 0 {
+	if len(led.Entries) == 0 {
 		t.Fatal("no entries")
 	}
 
@@ -93,7 +82,7 @@ func TestDotnetLedgerValid(t *testing.T) {
 
 	seen := map[string]bool{}
 	cased := map[string]bool{}
-	for _, e := range ledger.Entries {
+	for _, e := range led.Entries {
 		key := e.Capability + "/" + e.Direction
 		if seen[key] {
 			t.Errorf("%s: duplicate row", key)
@@ -124,7 +113,7 @@ func TestDotnetLedgerValid(t *testing.T) {
 				t.Errorf("%s: unsupported requires nextAction", key)
 			}
 		case "unverified":
-			if !dotnetUnverifiedReasons[e.Reason] {
+			if ledger.Reasons[ledger.Unverified][e.Reason] == "" {
 				t.Errorf("%s: unverified needs a controlled reason, not %q", key, e.Reason)
 			}
 		case "deferred", "not-applicable":

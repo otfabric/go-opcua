@@ -511,7 +511,7 @@ func (rc reverseSecureCase) identityFile(t *testing.T, identity, file string) st
 func (rc reverseSecureCase) require(t *testing.T) {
 	t.Helper()
 	if rc.curve != "" {
-		requireECCProfile(t, rc.policy, rc.mode)
+		open62541ECC.requireProfile(t, rc.policy, rc.mode)
 	}
 }
 
@@ -530,7 +530,7 @@ func TestOpen62541Server_ReverseConnect_Secure(t *testing.T) {
 	cleanup.Register(t, func() { _ = l.Close() })
 	// One server with the RSA and the ECC endpoints; it is only reached
 	// through the connections it opens (every 300 ms while there is none).
-	startOpen62541ECCServerWith(t,
+	open62541ECC.startServer(t,
 		"--reverse-connect", fmt.Sprintf("opc.tcp://host.docker.internal:%d", l.Addr().(*net.TCPAddr).Port),
 		"--reverse-connect-interval-ms", "300")
 
