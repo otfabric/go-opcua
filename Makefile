@@ -217,7 +217,7 @@ fuzz: ## Run every Fuzz target for FUZZTIME (targets discovered, never listed)
 	done
 
 bench: ## Benchmarks
-	@go test -count=1 -run '^$$' -bench . -benchmem . ./ua ./server ./pubsub/uadp
+	@go test -count=1 -run '^$$' -bench . -benchmem . ./ua ./uasc ./server ./pubsub/uadp
 
 e2e: selfintegration ## Alias of selfintegration: Go client against the in-process Go server
 
