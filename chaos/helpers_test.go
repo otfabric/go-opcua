@@ -257,6 +257,9 @@ func (e *env) startServer() {
 		// The clients all connect from 127.0.0.1, one source: the share of a
 		// source has tests of its own in server/.
 		server.WithMaxSessionsPerSource(99), server.WithMaxConnectionsPerSource(999),
+		// A client whose connection is dropped leaves its subscription until its
+		// lifetime is over: a long run has more than the default allows.
+		server.WithMaxSubscriptions(8192), server.WithMaxSubscriptionsPerSource(8192),
 		server.WithUnauthenticatedAuditRate(128, 127)}, opts...)...)
 	if err != nil {
 		e.t.Fatalf("chaos: new server: %v", err)

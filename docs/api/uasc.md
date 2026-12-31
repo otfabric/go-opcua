@@ -717,6 +717,9 @@ type SecureChannel struct {
 	// client has sent with it (secure_channel_renew.go). Both are guarded by
 	// instancesMu.
 
+	// renewed is closed when the token of a client channel is replaced: its
+	// scheduled renewal ends (guarded by instancesMu).
+
 	// maxLifetime is the longest SecurityToken lifetime (ms) a server channel
 	// grants; captured from the configured lifetime on the first open.
 

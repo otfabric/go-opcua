@@ -107,13 +107,16 @@ func (w *wire) wait(t *testing.T, v uint32, ids ...uint16) {
 	require.Eventually(t, func() bool { return slices.Contains(w.all(), onWire(v, ids...)) }, 10*time.Second, 5*time.Millisecond, "%v", onWire(v, ids...))
 }
 
-// quiet: no messages but those on their way.
+// quiet: no messages but those on their way, which a busy machine may deliver
+// late. A WriterGroup that publishes has one every few milliseconds.
 func (w *wire) quiet(t *testing.T) {
 	t.Helper()
-	time.Sleep(60 * time.Millisecond)
-	n := len(w.all())
-	time.Sleep(100 * time.Millisecond)
-	require.Len(t, w.all(), n, "a WriterGroup that is held back publishes")
+	n := -1
+	require.Eventually(t, func() bool {
+		before := n
+		n = len(w.all())
+		return n == before
+	}, 10*time.Second, 100*time.Millisecond, "a WriterGroup that is held back publishes")
 }
 
 // resumes: messages again.

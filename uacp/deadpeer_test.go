@@ -96,20 +96,18 @@ func TestListener_HandshakeShare(t *testing.T) {
 		cleanup.Register(t, func() { _ = c.Close(); _ = s.Close() })
 		return s.(*net.TCPConn)
 	}
-	t0 := time.Now()
-	at := func(i int) time.Time { return t0.Add(time.Duration(i) * time.Millisecond) }
 	a := []*net.TCPConn{dial(), dial(), dial(), dial()}
-	for i, c := range a[:3] {
-		l.admitLocked(c, "a", at(i)) // beyond its share of 1: there is room
+	for _, c := range a[:3] {
+		l.admitLocked(c, "a") // beyond its share of 1: there is room
 	}
 	b1 := dial()
-	l.admitLocked(b1, "b", at(3))
+	l.admitLocked(b1, "b")
 	require.Len(t, l.pending, 4)
 	require.Equal(t, 3, l.pendingOfLocked("a"))
 	require.Equal(t, 0, l.pendingOfLocked("c"))
 
 	// Full: a, at its share, makes room from its own oldest.
-	l.admitLocked(a[3], "a", at(4))
+	l.admitLocked(a[3], "a")
 	require.NotContains(t, l.pending, a[0])
 	require.Contains(t, l.pending, b1)
 	require.Len(t, l.pending, 4)
@@ -117,7 +115,7 @@ func TestListener_HandshakeShare(t *testing.T) {
 	// Full: c, below its share, takes the place of the oldest of a, the
 	// source with the most.
 	c1 := dial()
-	l.admitLocked(c1, "c", at(5))
+	l.admitLocked(c1, "c")
 	require.NotContains(t, l.pending, a[1])
 	require.Contains(t, l.pending, b1)
 	require.Contains(t, l.pending, c1)

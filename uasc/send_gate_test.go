@@ -4,6 +4,8 @@ package uasc
 
 import (
 	"context"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,6 +61,91 @@ func TestSendGate(t *testing.T) {
 	g.RUnlock()
 	require.NoError(t, g.Lock(bg))
 	g.Unlock()
+}
+
+// waitGate waits until writers and readers wait at g.
+func waitGate(t *testing.T, g *sendGate, writers, readers int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		n := 0
+		if g.next != nil {
+			n = g.next.n
+		}
+		return g.waiting == writers && n == readers
+	}, 30*time.Second, time.Millisecond)
+}
+
+// The readers that wait have the gate before the next writer, and a writer
+// before the readers that come after it: renewals one after the other do not
+// keep the requests out, nor requests a renewal.
+func TestSendGate_TakesTurns(t *testing.T) {
+	var g sendGate
+	bg := context.Background()
+	require.NoError(t, g.Lock(bg))
+	order := make(chan string, 3)
+	go func() {
+		require.NoError(t, g.Lock(bg))
+		order <- "writer"
+	}()
+	waitGate(t, &g, 1, 0)
+	for range 2 {
+		go func() {
+			require.NoError(t, g.RLock(bg))
+			order <- "reader"
+		}()
+	}
+	waitGate(t, &g, 1, 2)
+	g.Unlock()
+	require.Equal(t, "reader", <-order)
+	require.Equal(t, "reader", <-order)
+	go func() {
+		require.NoError(t, g.RLock(bg))
+		order <- "late reader"
+	}()
+	waitGate(t, &g, 1, 1)
+	g.RUnlock()
+	g.RUnlock()
+	require.Equal(t, "writer", <-order)
+	g.Unlock()
+	require.Equal(t, "late reader", <-order)
+	g.RUnlock()
+}
+
+// A reader whose context ends as it gets the gate gives it back.
+func TestSendGate_EndsAsAdmitted(t *testing.T) {
+	bg := context.Background()
+	for range 2000 {
+		var g sendGate
+		require.NoError(t, g.Lock(bg))
+		ctx, cancel := context.WithCancel(bg)
+		done := make(chan error)
+		go func() { done <- g.RLock(ctx) }()
+		waitGate(t, &g, 0, 1)
+		go cancel()
+		g.Unlock()
+		if <-done == nil {
+			g.RUnlock()
+		}
+		require.NoError(t, g.Lock(bg))
+		require.Zero(t, g.readers)
+		g.Unlock()
+	}
+}
+
+// The renewal that was scheduled for a token ends when the token is replaced:
+// renewals on demand leave nothing behind.
+func TestRenewal_ReplacedSchedule(t *testing.T) {
+	p := newCovPair(t, covNone, covOpts{})
+	schedules := func() int {
+		b := make([]byte, 16<<20)
+		return strings.Count(string(b[:runtime.Stack(b, true)]), "uasc.(*SecureChannel).scheduleRenewal(")
+	}
+	for range 50 {
+		require.NoError(t, p.client.Renew(context.Background()))
+	}
+	require.Eventually(t, func() bool { return schedules() <= 1 }, 30*time.Second, 10*time.Millisecond)
 }
 
 // A request waits for a renewal in progress as long as its context allows.

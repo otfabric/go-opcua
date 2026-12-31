@@ -120,6 +120,10 @@ type SecureChannel struct {
 	successor     *channelInstance
 	successorUsed bool
 
+	// renewed is closed when the token of a client channel is replaced: its
+	// scheduled renewal ends (guarded by instancesMu).
+	renewed chan struct{}
+
 	// maxLifetime is the longest SecurityToken lifetime (ms) a server channel
 	// grants; captured from the configured lifetime on the first open.
 	maxLifetime uint32
@@ -1295,7 +1299,11 @@ func (s *SecureChannel) handleOpenSecureChannelResponse(resp *ua.OpenSecureChann
 	// A client renews its token before it expires. Retiring superseded
 	// tokens is set up by installClientToken above.
 	if s.kind == client {
-		go s.scheduleRenewal(instance)
+		if s.renewed != nil {
+			close(s.renewed)
+		}
+		s.renewed = make(chan struct{})
+		go s.scheduleRenewal(instance, s.renewed)
 	}
 
 	return
@@ -1537,7 +1545,9 @@ const unstatedLifetime = time.Hour
 // lifetime the server gives it.
 const minRenewalDelay = 50 * time.Millisecond
 
-func (s *SecureChannel) scheduleRenewal(instance *channelInstance) {
+// scheduleRenewal renews instance when it is time, unless its token has been
+// replaced before, which closes renewed.
+func (s *SecureChannel) scheduleRenewal(instance *channelInstance, renewed <-chan struct{}) {
 	when := max(renewalDelay(instance, time.Now()), minRenewalDelay)
 
 	s.log.Debug("security token refresh scheduled", "channel_id", s.c.ID(), "refresh_at", time.Now().UTC().Add(when).Format(time.RFC3339), "timeout", when, "secure_channel_id", instance.secureChannelID, "token_id", instance.securityTokenID)
@@ -1547,6 +1557,8 @@ func (s *SecureChannel) scheduleRenewal(instance *channelInstance) {
 
 	select {
 	case <-s.closing:
+		return
+	case <-renewed:
 		return
 	case <-t.C:
 	}

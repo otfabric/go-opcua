@@ -60,7 +60,7 @@ func TestScheduleRenewalWaitsForSubSecondLifetimes(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		s.scheduleRenewal(instance)
+		s.scheduleRenewal(instance, nil)
 		close(done)
 	}()
 
