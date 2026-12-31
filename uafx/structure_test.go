@@ -354,7 +354,9 @@ func TestStructureErrors(t *testing.T) {
 	assert.Error(t, w.Error())
 	w.fail("second")
 	assert.NotContains(t, w.Error().Error(), "second")
-	assert.False(t, w.length(1<<31, false))
+	if over := int64(1) << 31; int64(int(over)) == over { // int has 64 bits
+		assert.False(t, w.length(int(over), false))
+	}
 	r := &rbuf{Buffer: ua.NewBuffer(nil)}
 	assert.Nil(t, r.extensionObject(nil))
 	r.fail("first")

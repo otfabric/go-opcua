@@ -166,6 +166,28 @@ jobs:
         if: ${{ failure() }}
         run: sudo dmesg | grep -iE 'out of memory|oom-kill|killed process' || echo "none"
 
+  # The tests on a 32-bit platform, where int has 32 bits and a uint64 field is
+  # not always aligned for sync/atomic: the first response of a server panicked
+  # there (#250), and `make cross` only builds. An amd64 runner runs linux/386.
+  # Without uafx/fxcm and uafx/fxserver, whose test processes need 8 GB (see
+  # the server job) of the 4 GB that a 32-bit process can address.
+  test-32bit:
+    name: Test 32-bit (linux/386)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOARCH: "386"
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+      - name: Vet every package
+        run: go vet ./...
+      - name: Test
+        run: go test -count=1 -p 2 -timeout=10m . ./ua ./uacp ./uasc ./uapolicy ./server/... ./monitor ./pubsub/... ./gds/... ./internal/...
+
   # The shared coverage job no longer runs the tests of the root, server,
   # uafx/fxcm, uafx/fxserver and conformance/security packages, so this job
   # runs them with the same -coverpkg and uploads the profile to Codecov,
