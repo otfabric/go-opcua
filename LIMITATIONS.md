@@ -489,11 +489,13 @@ behaviour you may notice, and the deviations of peers are in
 - Tested against open62541, Eclipse Milo, async-opcua, UA-.NETStandard,
   node-opcua, asyncua and awcullen/opcua through
   [opcua-interop](https://github.com/otfabric/opcua-interop), pinned by digest.
-  Each ledger row is one capability in one direction; `unsupported` and
-  `deferred` rows are not verified, and the totals per peer are in the
-  [README](README.md#interop-evidence).
+  Each ledger row is one capability in one direction; only `verified` rows are
+  evidence, the others say whether the peer, the test adapter or a missing test
+  is the reason ([GAPS.md](interop/GAPS.md)), and the totals per peer are in
+  [docs/FEATURE-STATUS.md](docs/FEATURE-STATUS.md).
 - Real mDNS multicast is verified on Linux only.
-- ECC has one testable peer: where open62541 1.5.11 and Part 6 1.05.07 differ,
+- ECC is tested with open62541 1.5.11 and, for `ECC_nistP256_AesGcm` and
+  `ECC_nistP256_ChaChaPoly`, with Eclipse Milo 1.2.0. Where open62541 1.5.11 and Part 6 1.05.07 differ,
   go-opcua follows open62541.
 - Certification: none. OPC Foundation certification has not been attempted.
 
