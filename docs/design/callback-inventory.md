@@ -8,22 +8,22 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 
 | | Sites |
 |---|---:|
-| Application execution points | 893 |
+| Application execution points | 894 |
 | Under an internal lock (static or dispatch path) | 84 |
 | On an essential worker (static or dispatch path) | 244 |
 | Violating R1 | 54 |
 | Violating R2 | 248 |
-| R1? (lock only on a function-value path, or reach possible; review) | 437 |
+| R1? (lock only on a function-value path, or reach possible; review) | 438 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 893 |
+| Category hand classified (kinds.go) | 894 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
 | infeasible | 66 |
-| bounded | 509 |
+| bounded | 510 |
 | open | 0 |
 | unreviewed | 0 |
 
@@ -63,7 +63,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | 4 | 321 | 12 | 33 |
 | 5 | 141 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
-| 7 | 322 | 37 | 144 |
+| 7 | 323 | 37 | 144 |
 
 ## Locks held at application execution points
 
@@ -872,7 +872,7 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | internal/websocket/handshake.go:113 | `internal/websocket.clientHandshake` | `net.Conn.Write` | transport | R1? R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
 | internal/websocket/handshake.go:119 | `internal/websocket.clientHandshake` | `io.Reader.Read`, `net.Conn.Read` | transport | R1? R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
 | internal/websocket/handshake.go:123 | `internal/websocket.clientHandshake` | `io.ReadCloser.Close`, `net.Conn.Close` | transport | R1? R2 |  | client connection monitor (reconnect, recovery); server LDS registration loop |
-| monitor/subscription.go:264 | `(*monitor.Subscription).deliver` | `(*monitor.NodeMonitor).Subscribe param 2` | notification | R2 |  | monitor delivery pump |
+| monitor/subscription.go:273 | `(*monitor.Subscription).deliver` | `(*monitor.NodeMonitor).Subscribe param 2` | notification | R2 |  | monitor delivery pump |
 | ua/dynamic_json.go:53 | `(*ua.jsonDecoder).dynamicType` | `ua.WithDynamicTypes param 0` | data provider | R1 R2 | `pubsub.PubSub.mu` s*, `pubsub/uadp.rawTypes.mu` s | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); SKS key source loop; +7 |
 | ua/json_type_id.go:84 | `(*ua.codecOptions).dataTypeOf` | `ua.DataTypeEncodings.DataTypeOf` | data provider | R1? R2 |  | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); SKS key source loop; +7 |
 | ua/json_type_id.go:102 | `(*ua.jsonDecoder).encodingOf` | `ua.DataTypeEncodings.EncodingOf` | data provider | R1 R2 | `pubsub.PubSub.mu` s*, `pubsub/uadp.rawTypes.mu` s | PubSub Action acknowledgement loop; PubSub publish loop (WriterGroup); SKS key source loop; +7 |

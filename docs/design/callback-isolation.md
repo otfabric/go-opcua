@@ -448,22 +448,22 @@ Generated. The R1 and R2 counts are of static and dispatch paths.
 
 | | Sites |
 |---|---:|
-| Application execution points | 893 |
+| Application execution points | 894 |
 | Under an internal lock (static or dispatch path) | 84 |
 | On an essential worker (static or dispatch path) | 244 |
 | Violating R1 | 54 |
 | Violating R2 | 248 |
-| R1? (lock only on a function-value path, or reach possible; review) | 437 |
+| R1? (lock only on a function-value path, or reach possible; review) | 438 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
-| Category hand classified (kinds.go) | 893 |
+| Category hand classified (kinds.go) | 894 |
 
 Reviews of the violating sites (review.go, §15 items 1 and 2):
 
 | Verdict | Sites |
 |---|---:|
 | infeasible | 66 |
-| bounded | 509 |
+| bounded | 510 |
 | open | 0 |
 | unreviewed | 0 |
 
@@ -503,7 +503,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | 4 | 321 | 12 | 33 |
 | 5 | 141 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
-| 7 | 322 | 37 | 144 |
+| 7 | 323 | 37 | 144 |
 
 <!-- END generated -->
 
