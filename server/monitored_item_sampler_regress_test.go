@@ -32,9 +32,9 @@ func TestSampler_LateTimerDoesNotSampleTwice(t *testing.T) {
 	// The interval ends; the timer has fired but its callback is still
 	// waiting for the lock.
 	f.svc.Mu.Lock()
-	require.Len(t, f.svc.due, 1)
+	require.Equal(t, 1, f.svc.due.len())
 	item.lastSampled = time.Now().Add(-2 * time.Hour)
-	item.sampleDue = time.Now().Add(-time.Millisecond)
+	f.svc.due.move(item, time.Now().Add(-time.Millisecond))
 	f.svc.Mu.Unlock()
 
 	// A change gets in first and is sampled: it is the sample that was
@@ -42,7 +42,7 @@ func TestSampler_LateTimerDoesNotSampleTwice(t *testing.T) {
 	f.set(node, int32(3))
 	require.Equal(t, []any{int32(1), int32(3)}, f.queued(item))
 	f.svc.Mu.Lock()
-	require.Empty(t, f.svc.due, "the postponed sample was taken")
+	require.Zero(t, f.svc.due.len(), "the postponed sample was taken")
 	require.True(t, item.sampleDue.IsZero())
 	require.True(t, f.svc.samplerAt.IsZero(), "nothing is due, so no timer is armed")
 	f.svc.Mu.Unlock()
@@ -57,7 +57,7 @@ func TestSampler_LateTimerDoesNotSampleTwice(t *testing.T) {
 	f.svc.runSampler()
 	require.Equal(t, []any{int32(1), int32(3)}, f.queued(item), "at most one sample per sampling interval")
 	f.svc.Mu.Lock()
-	require.Len(t, f.svc.due, 1)
+	require.Equal(t, 1, f.svc.due.len())
 	f.svc.Mu.Unlock()
 }
 
@@ -69,7 +69,7 @@ func TestSampler_TimerStopsWithLastPostponedSample(t *testing.T) {
 	armed := func(f *samplerFixture) (timer bool, due int) {
 		f.svc.Mu.Lock()
 		defer f.svc.Mu.Unlock()
-		return !f.svc.samplerAt.IsZero(), len(f.svc.due)
+		return !f.svc.samplerAt.IsZero(), f.svc.due.len()
 	}
 	postpone := func(f *samplerFixture, ids ...uint32) []*MonitoredItem {
 		node := f.node("rw_int32")
@@ -128,7 +128,7 @@ func TestSampler_TimerStopsWithLastPostponedSample(t *testing.T) {
 		mis.Mu.Lock()
 		defer mis.Mu.Unlock()
 		require.True(t, mis.samplerAt.IsZero(), "sampler timer still armed for a disabled item")
-		require.Empty(t, mis.due)
+		require.Zero(t, mis.due.len())
 		require.True(t, item.sampleDue.IsZero())
 		require.False(t, mis.sampler.Stop())
 	})

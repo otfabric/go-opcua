@@ -33,7 +33,11 @@ import (
 //   - Due items of the whole service share one timer (armed for the earliest
 //     due time, and only while something is due). There is no goroutine or
 //     ticker per monitored item or per subscription, so a million idle items
-//     cost nothing.
+//     cost nothing. They are in a queue by due time (due_queue.go).
+//   - Samples that ask no code of the application are taken in batches of
+//     sampleBatch: the values are read without Mu and the samples ended with
+//     Mu taken once. The items of a batch count their interval from the same
+//     moment, after the last of them was read, and so become due together.
 //
 // Every sample runs through the item's filter and is compared with the last
 // value that was queued for that item ("last cached value", §7.22.2).
@@ -478,13 +482,19 @@ func (s *MonitoredItemService) takeSample(p itemSample) {
 	defer func() {
 		s.Mu.Lock()
 		defer s.Mu.Unlock()
-		s.endRead(p)
+		s.endRead(&p)
 	}()
+	s.readItem(&p)
+}
+
+// readItem reads the value of p, or finds why it is not read; p.readEnd stays
+// zero when the value function ends the call. Caller must not hold s.Mu.
+func (s *MonitoredItemService) readItem(p *itemSample) {
 	var bound decisionBinding
 	switch p.access, bound = s.boundItemAccess(p.item, accessOnSample); {
 	case p.access != ua.StatusOK:
 		p.dv = deniedValue(p.access)
-	case !s.resolveFilter(&p):
+	case !s.resolveFilter(p):
 	default:
 		p.dv = s.readBoundSample(p.item, &bound)
 	}
@@ -501,7 +511,7 @@ func (s *MonitoredItemService) beginRead(item *MonitoredItem, now time.Time, for
 
 // endRead ends the sample p of beginRead; p.readEnd is zero when its value was
 // not read. Caller must hold s.Mu.
-func (s *MonitoredItemService) endRead(p itemSample) {
+func (s *MonitoredItemService) endRead(p *itemSample) {
 	item := p.item
 	item.reading--
 	if s.Items[item.ID] != item || item.Mode == ua.MonitoringModeDisabled {
@@ -529,8 +539,8 @@ func (s *MonitoredItemService) abandonSamples(ps []itemSample) {
 	}
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	for _, p := range ps {
-		s.endRead(p)
+	for i := range ps {
+		s.endRead(&ps[i])
 	}
 }
 
@@ -559,9 +569,9 @@ func (s *MonitoredItemService) resumeSamples(item *MonitoredItem, ps []itemSampl
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	now := time.Now()
-	for _, p := range ps {
-		s.endRead(p)
-		s.resume(p.item, now)
+	for i := range ps {
+		s.endRead(&ps[i])
+		s.resume(ps[i].item, now)
 	}
 	if item != nil {
 		s.resume(item, now)
@@ -606,7 +616,9 @@ func (s *MonitoredItemService) beginSample(item *MonitoredItem, now time.Time, f
 	// postponed one pending would sample the item a second time within the
 	// same sampling interval: a change can arrive after the interval ended
 	// but before the sampler timer got to run.
-	s.cancelDeferredSample(item)
+	if s.due.has(item) {
+		s.cancelDeferredSample(item)
+	}
 	item.lastSampled = now
 	item.sampleSeq++
 	return itemSample{
@@ -620,7 +632,7 @@ func (s *MonitoredItemService) beginSample(item *MonitoredItem, now time.Time, f
 // endSample queues the sample p when the filter lets its value through. A
 // sample that a later one of the item overtook is dropped: its
 // value is the older. Caller must hold s.Mu.
-func (s *MonitoredItemService) endSample(p itemSample) {
+func (s *MonitoredItemService) endSample(p *itemSample) {
 	item, now, dv := p.item, p.now, p.dv
 	if p.seq <= item.sampleDone {
 		return
@@ -662,24 +674,16 @@ func (s *MonitoredItemService) endSample(p itemSample) {
 	item.enqueue(val)
 	item.setLast(cur)
 	s.triggerLocked(item)
-	// Sampling queues without waking Publish; Reporting wakes the publish loop.
 	if item.Mode == ua.MonitoringModeReporting {
-		select {
-		case item.Sub.NotifyChannel <- val:
-		default:
-		}
+		item.Sub.notifySample(val)
 	}
 }
 
 // deferSample marks the item as due for a sample at the given time and makes
 // sure the sampler timer fires by then. Caller must hold s.Mu.
 func (s *MonitoredItemService) deferSample(item *MonitoredItem, due time.Time) {
-	if item.sampleDue.IsZero() {
-		item.sampleDue = due
-		if s.due == nil {
-			s.due = make(map[uint32]*MonitoredItem)
-		}
-		s.due[item.ID] = item
+	if !s.due.has(item) {
+		s.due.add(item, due)
 	}
 	s.armSampler(item.sampleDue)
 }
@@ -691,15 +695,14 @@ func (s *MonitoredItemService) cancelDeferredSample(item *MonitoredItem) {
 	if item == nil {
 		return
 	}
-	item.sampleDue = time.Time{}
-	delete(s.due, item.ID)
+	s.due.remove(item)
 	s.stopSamplerIfIdle()
 }
 
 // stopSamplerIfIdle stops the sampler timer when nothing is due. Caller must
 // hold s.Mu.
 func (s *MonitoredItemService) stopSamplerIfIdle() {
-	if len(s.due) != 0 || s.samplerAt.IsZero() {
+	if s.due.len() != 0 || s.samplerAt.IsZero() {
 		return
 	}
 	s.samplerAt = time.Time{}
@@ -710,16 +713,19 @@ func (s *MonitoredItemService) stopSamplerIfIdle() {
 }
 
 // armSampler (re)arms the one sampler timer of the service so that it fires
-// no later than due. Caller must hold s.Mu.
+// no later than due. While the sampler takes samples it looks for what is due
+// itself, and the timer stays as it is. Caller must hold s.Mu.
 func (s *MonitoredItemService) armSampler(due time.Time) {
-	if !s.samplerAt.IsZero() && !due.Before(s.samplerAt) {
+	if s.sampling || !s.samplerAt.IsZero() && !due.Before(s.samplerAt) {
 		return // already armed early enough
 	}
-	s.samplerAt = due
-	d := time.Until(due)
-	if d < 0 {
-		d = 0
-	}
+	s.setSampler(due)
+}
+
+// setSampler makes the sampler timer fire at at. Caller must hold s.Mu.
+func (s *MonitoredItemService) setSampler(at time.Time) {
+	s.samplerAt = at
+	d := max(time.Until(at), 0)
 	if s.sampler == nil {
 		s.sampler = time.AfterFunc(d, s.runSampler)
 		return
@@ -727,48 +733,141 @@ func (s *MonitoredItemService) armSampler(due time.Time) {
 	s.sampler.Reset(d)
 }
 
+const (
+	// sampleBatch is how many samples the sampler takes with Mu held once to
+	// begin and once to end them: Mu is not held for long.
+	sampleBatch = 256
+	// samplerGuard is the time after which the sampler timer fires although
+	// the sampler takes samples: another one then goes on with what is due
+	// should that one be held up, by a logger that does not return.
+	samplerGuard = 10 * time.Millisecond
+)
+
 // runSampler is the callback of the sampler timer: it samples every item that
 // is due and re-arms the timer for the next one.
 func (s *MonitoredItemService) runSampler() {
 	s.samplerRuns.Add(1)
 	defer s.samplerRuns.Add(-1)
-	// A value function of the application may panic; that must not end the
-	// process.
-	// Samples that ask the application go to the stages of their
-	// subscriptions: the sampler never waits on the application.
-	s.takeSamples(s.stageSamples(s.beginDueSamples()), "sampling monitored items")
+	batch := s.sampleBuffer()
+	defer func() { s.endSampling(batch) }()
+	for fired := true; ; fired = false {
+		var alone bool
+		if batch, alone = s.beginDueSamples(batch[:0], fired); len(batch) == 0 {
+			return
+		}
+		// Samples that ask the application go to the stages of their
+		// subscriptions: the sampler never waits on the application for a
+		// value.
+		own := s.stageSamples(batch)
+		if !alone {
+			// It may wait for a decision: the timer is armed for the others.
+			s.takeSamples(own, "sampling monitored items")
+			return
+		}
+		s.takeBatch(own, "sampling monitored items")
+		clear(batch)
+	}
 }
 
-// beginDueSamples begins the samples that are due and re-arms the timer for
-// the next one.
-func (s *MonitoredItemService) beginDueSamples() []itemSample {
+// sampleBuffer returns the buffer of the sampler, or a new one while another
+// callback has it.
+func (s *MonitoredItemService) sampleBuffer() []itemSample {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	b := s.batch
+	s.batch = nil
+	return b
+}
+
+// endSampling ends a run of the sampler that began batch last: the timer is
+// armed for what is due next, and stopped when nothing is.
+func (s *MonitoredItemService) endSampling(batch []itemSample) {
+	clear(batch)
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.batch = batch[:0]
+	s.sampling = false
+	if next := s.due.next(); !next.IsZero() {
+		s.setSampler(next)
+		return
+	}
+	s.stopSamplerIfIdle()
+}
+
+// beginDueSamples begins samples that are due and appends them to batch. fired
+// tells that the sampler timer did. With alone no decision about them is the
+// application's: they are at most sampleBatch, and the caller looks for more
+// that is due when it has taken them. Otherwise the timer is armed for the next
+// one.
+func (s *MonitoredItemService) beginDueSamples(batch []itemSample, fired bool) (_ []itemSample, alone bool) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	s.samplerAt = time.Time{}
-	var due []itemSample
+	if fired {
+		s.samplerAt = time.Time{}
+	}
+	alone = !s.SubService.srv.asksApplication()
 	now := time.Now()
-	var next time.Time
-	for id, item := range s.due {
-		if item.sampleDue.After(now) {
-			if next.IsZero() || item.sampleDue.Before(next) {
-				next = item.sampleDue
-			}
-			continue
+	for !alone || len(batch) < sampleBatch {
+		item := s.due.take(now)
+		if item == nil {
+			break
 		}
-		delete(s.due, id)
-		item.sampleDue = time.Time{}
-		if s.Items[id] != item || item.Mode == ua.MonitoringModeDisabled {
+		if s.Items[item.ID] != item || item.Mode == ua.MonitoringModeDisabled {
 			continue
 		}
 		if item.reading > 0 {
 			item.resample = true
 			continue
 		}
-		due = append(due, s.beginRead(item, now, false))
+		batch = append(batch, s.beginRead(item, now, false))
 	}
-	if !next.IsZero() {
+	s.sampling = alone
+	switch next := s.due.next(); {
+	case !alone && !next.IsZero():
 		s.armSampler(next)
+	case alone && s.samplerAt.Before(now.Add(samplerGuard/2)):
+		s.setSampler(now.Add(samplerGuard))
 	}
-	return due
+	return batch, alone
+}
+
+// takeBatch takes the samples ps, whose items ask no code of the application.
+// A read that panics fails its item alone. Caller must not hold s.Mu.
+func (s *MonitoredItemService) takeBatch(ps []itemSample, what string) {
+	read := 0
+	defer func() {
+		// The goroutine ends (runtime.Goexit) while the read-th value is read.
+		if read < len(ps) {
+			s.SubService.srv.itemExited(ps[read].item, what)
+			s.endBatch(ps[:read])
+			s.resumeSamples(nil, ps[read:])
+		}
+	}()
+	for ; read < len(ps); read++ {
+		s.readItemSafe(&ps[read], what)
+	}
+	s.endBatch(ps)
+}
+
+// readItemSafe is readItem that survives a panic.
+func (s *MonitoredItemService) readItemSafe(p *itemSample, what string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(s.SubService.srv.cfg.logger, what, r)
+		}
+	}()
+	s.readItem(p)
+}
+
+// endBatch ends the samples ps, which were read. Caller must not hold s.Mu.
+func (s *MonitoredItemService) endBatch(ps []itemSample) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	// No value was read later: the next sample is an interval after each.
+	at := time.Now()
+	for i := range ps {
+		ps[i].readAt = at
+		s.endRead(&ps[i])
+	}
 }

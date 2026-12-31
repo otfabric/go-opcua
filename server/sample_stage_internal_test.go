@@ -55,7 +55,7 @@ func TestSamplerStagesApplication(t *testing.T) {
 	require.Empty(t, f.svc.stageSamples([]itemSample{p}))
 	f.svc.Mu.Lock()
 	require.Zero(t, appItem.reading)
-	require.Contains(t, f.svc.due, appItem.ID)
+	require.True(t, f.svc.due.has(appItem))
 	f.svc.Mu.Unlock()
 }
 

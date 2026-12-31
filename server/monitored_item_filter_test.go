@@ -188,7 +188,7 @@ func TestSampler_DefersWithinInterval(t *testing.T) {
 	f.set(node, int32(3))
 	require.Equal(t, []any{int32(1)}, f.queued(item))
 	f.svc.Mu.Lock()
-	require.Len(t, f.svc.due, 1)
+	require.Equal(t, 1, f.svc.due.len())
 	require.False(t, item.sampleDue.IsZero())
 	require.NotNil(t, f.svc.sampler)
 	require.Equal(t, item.sampleDue, f.svc.samplerAt)
@@ -198,16 +198,16 @@ func TestSampler_DefersWithinInterval(t *testing.T) {
 	f.svc.runSampler()
 	require.Equal(t, []any{int32(1)}, f.queued(item))
 	f.svc.Mu.Lock()
-	require.Len(t, f.svc.due, 1)
+	require.Equal(t, 1, f.svc.due.len())
 	require.Equal(t, item.sampleDue, f.svc.samplerAt, "re-armed for the pending item")
 	// Let the interval end.
-	item.sampleDue = time.Now().Add(-time.Millisecond)
+	f.svc.due.move(item, time.Now().Add(-time.Millisecond))
 	f.svc.Mu.Unlock()
 
 	f.svc.runSampler()
 	require.Equal(t, []any{int32(1), int32(3)}, f.queued(item), "the latest value of the interval")
 	f.svc.Mu.Lock()
-	require.Empty(t, f.svc.due)
+	require.Zero(t, f.svc.due.len())
 	require.True(t, item.sampleDue.IsZero())
 	require.True(t, f.svc.samplerAt.IsZero())
 	f.svc.Mu.Unlock()
@@ -217,7 +217,7 @@ func TestSampler_DefersWithinInterval(t *testing.T) {
 	f.set(node, int32(4))
 	f.set(node, int32(3))
 	f.svc.Mu.Lock()
-	item.sampleDue = time.Now().Add(-time.Millisecond)
+	f.svc.due.move(item, time.Now().Add(-time.Millisecond))
 	f.svc.Mu.Unlock()
 	f.svc.runSampler()
 	require.Equal(t, []any{int32(1), int32(3)}, f.queued(item))
@@ -246,8 +246,7 @@ func TestSampler_TimerFires(t *testing.T) {
 	// An item becoming due earlier than the armed time pulls the timer in.
 	f.svc.Mu.Lock()
 	require.False(t, f.svc.samplerAt.IsZero(), "timer stays armed for the other item")
-	delete(f.svc.due, early.ID)
-	early.sampleDue = time.Time{}
+	f.svc.due.remove(early)
 	f.svc.deferSample(early, time.Now())
 	f.svc.Mu.Unlock()
 	require.Eventually(t, func() bool { return len(f.queued(early)) == 2 }, 10*time.Second, 2*time.Millisecond)
@@ -266,13 +265,13 @@ func TestSampler_SkipsDeletedAndDisabled(t *testing.T) {
 	f.set(node, int32(1))
 	f.set(node, int32(2))
 	f.svc.Mu.Lock()
-	require.Len(t, f.svc.due, 3)
+	require.Equal(t, 3, f.svc.due.len())
 	// Deleted behind the service's back, so that only the sampler's own
 	// check stands between the item and a sample.
 	delete(f.svc.Items, deleted.ID)
 	disabled.Mode = ua.MonitoringModeDisabled
-	for _, it := range f.svc.due {
-		it.sampleDue = time.Now().Add(-time.Millisecond)
+	for _, it := range []*MonitoredItem{deleted, disabled, sampling} {
+		f.svc.due.move(it, time.Now().Add(-time.Millisecond))
 	}
 	f.svc.Mu.Unlock()
 
@@ -284,11 +283,11 @@ func TestSampler_SkipsDeletedAndDisabled(t *testing.T) {
 	// DeleteMonitoredItem forgets a postponed sample.
 	f.set(node, int32(3))
 	f.svc.Mu.Lock()
-	require.Contains(t, f.svc.due, sampling.ID)
+	require.True(t, f.svc.due.has(sampling))
 	f.svc.Mu.Unlock()
 	f.svc.DeleteMonitoredItem(sampling.ID)
 	f.svc.Mu.Lock()
-	require.NotContains(t, f.svc.due, sampling.ID)
+	require.False(t, f.svc.due.has(sampling))
 	f.svc.Mu.Unlock()
 }
 

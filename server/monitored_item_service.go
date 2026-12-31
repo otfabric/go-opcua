@@ -34,9 +34,13 @@ type MonitoredItemService struct {
 	// due holds the items whose next sample was postponed to the end of
 	// their sampling interval, and sampler is the one timer that serves
 	// them; see monitored_item_filter.go. Guarded by Mu.
-	due       map[uint32]*MonitoredItem
+	due       dueQueue
 	sampler   *time.Timer
 	samplerAt time.Time
+	// sampling is set while the sampler takes samples and looks for what is
+	// due by itself; batch is its buffer. Guarded by Mu.
+	sampling bool
+	batch    []itemSample
 	// samplerRuns is the number of sampler callbacks in flight (for tests).
 	samplerRuns atomic.Int32
 	// aggItems counts the items with an AggregateFilter, so that a
@@ -506,6 +510,8 @@ type MonitoredItem struct {
 	samplingInterval time.Duration // 0 = exception based
 	lastSampled      time.Time
 	sampleDue        time.Time // non-zero while a postponed sample is pending
+	dueIn            *dueGroup // its group in MonitoredItemService.due and its place there
+	dueSlot          int
 	// sampleSeq numbers the samples begun, sampleDone is the latest ended;
 	// see itemSample.
 	sampleSeq, sampleDone uint64
@@ -1089,8 +1095,8 @@ func (s *MonitoredItemService) modifyItems(req *ua.ModifyMonitoredItemsRequest, 
 			s.diagnostics().trackItem(mi)
 			// A sample that was postponed under the old interval becomes
 			// due under the new one.
-			if !mi.sampleDue.IsZero() {
-				mi.sampleDue = mi.lastSampled.Add(mi.samplingInterval)
+			if s.due.has(mi) {
+				s.due.move(mi, mi.lastSampled.Add(mi.samplingInterval))
 				s.armSampler(mi.sampleDue)
 			}
 		}
