@@ -22,17 +22,17 @@ env:
   # Digest-pinned opcua-interop v0.29.0 multi-arch indexes, the same as
   # the harness defaults:
   # https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0
-  # Release run: https://github.com/otfabric/opcua-interop/actions/runs/52963701019
+  # Release run: https://github.com/otfabric/opcua-interop/actions/runs/53011376858
   # Set the *_IMAGE variables in the env to test local builds.
-  OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:b729c9c162113675661c027ee8e289e681d2dadf763461c9313f24c6c114a9d5
-  MILO_IMAGE: ghcr.io/otfabric/opcua-interop-milo@sha256:0b09ecd29b05d84a7bae42049b8c976a66e5469fdb86d92009ab1a5dbc8d9c70
-  ASYNC_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-async-opcua@sha256:8a85442d82dfcf02b3e094241e4e49c4b880dcfb525d8e12bc8b13bf8a8d7564
-  DOTNET_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet@sha256:0b860ee850a2585965354bad20ebf17addac837102eaa1bcf2213e398293ad1a
-  NODE_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-node-opcua@sha256:027d206ce773de1d211d10caf81c2451b81d033d75b176308699d6d997bc92e9
-  ASYNCUA_IMAGE: ghcr.io/otfabric/opcua-interop-asyncua@sha256:bf6784447949d500d7a046c76e7fb87c3c905e07e194dbf90bc32607e859fb1c
-  O6_PYTHON_IMAGE: ghcr.io/otfabric/opcua-interop-o6-python@sha256:ecbfa311ed833f6c43a476290aa36b51c5214d87a4a8d0c4eee3a9d3d9a93a5f
-  AWCULLEN_IMAGE: ghcr.io/otfabric/opcua-interop-awcullen@sha256:ccfa16588521bea3bcb9ade4fd2db8205cde289bfd54aadf69c880c13e4d0531
-  DOTNET_GDS_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:4ec1438f5f50783c2f7ea9b3b48d72a505f07ca0f8e253cd40a096abfc9437d6
+  OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:f49e7164e9faac1bfad7f0a44488f021e8bd118b46b1fe3bc2e2193c551645e3
+  MILO_IMAGE: ghcr.io/otfabric/opcua-interop-milo@sha256:f12f661368343f33e2a4a174e026f16c0a4ca6258a0a9194f8b16c8f14af6859
+  ASYNC_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-async-opcua@sha256:0201fea457b4a69722418c0075194698d2509b87ed347f6bf9c24718dfd62138
+  DOTNET_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet@sha256:732886d4b86085d93f313cb484a09ffeeb1bde92b4a702da1f96074847610299
+  NODE_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-node-opcua@sha256:b7c42ed0f26dcbe78b9877f1c5e09afbb09259075c456359cf926b28fa7a1cf8
+  ASYNCUA_IMAGE: ghcr.io/otfabric/opcua-interop-asyncua@sha256:3e029d05a2008e34a26e4b6fb7b30059c1da6193914c448e728380f4664fe499
+  O6_PYTHON_IMAGE: ghcr.io/otfabric/opcua-interop-o6-python@sha256:cb27a87c86ba53b2333dbd28cb3535c21b00e16cedd040f597027844e9c5ea5c
+  AWCULLEN_IMAGE: ghcr.io/otfabric/opcua-interop-awcullen@sha256:f0c229a3de583037f497606a8c4a3148ec865384af411a2dc8ad89c40645e02a
+  DOTNET_GDS_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:a87cf1331d0f3cbf4a3479abbe6c2a4509cb32ef76d38e1627970878620e6897
 
 jobs:
   # The suite (mostly sequential docker containers, one per test) runs as

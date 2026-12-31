@@ -47,7 +47,7 @@ import (
 
 // defaultAwcullenImage is the awcullen adapter of the opcua-interop release
 // named by interopVersion (multi-arch index digest; see harness_test.go).
-const defaultAwcullenImage = "ghcr.io/otfabric/opcua-interop-awcullen@sha256:ccfa16588521bea3bcb9ade4fd2db8205cde289bfd54aadf69c880c13e4d0531"
+const defaultAwcullenImage = "ghcr.io/otfabric/opcua-interop-awcullen@sha256:f0c229a3de583037f497606a8c4a3148ec865384af411a2dc8ad89c40645e02a"
 
 // awcullenEnv is the image env variable of the awcullen peer, see harness_test.go.
 const awcullenEnv = "AWCULLEN_IMAGE"

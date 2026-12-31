@@ -161,14 +161,14 @@ OPCUA_INTEROP_REQUIRE_CAPABILITIES=1 make interop
 make interop-shard SHARD=2 SHARDS=16
 
 # CI — digest pinned (update interop.yml after each release)
-OPEN62541_IMAGE=ghcr.io/otfabric/opcua-interop-open62541@sha256:b729c9c162113675661c027ee8e289e681d2dadf763461c9313f24c6c114a9d5 \
-MILO_IMAGE=ghcr.io/otfabric/opcua-interop-milo@sha256:0b09ecd29b05d84a7bae42049b8c976a66e5469fdb86d92009ab1a5dbc8d9c70 \
-ASYNC_OPCUA_IMAGE=ghcr.io/otfabric/opcua-interop-async-opcua@sha256:8a85442d82dfcf02b3e094241e4e49c4b880dcfb525d8e12bc8b13bf8a8d7564 \
-DOTNET_IMAGE=ghcr.io/otfabric/opcua-interop-dotnet@sha256:0b860ee850a2585965354bad20ebf17addac837102eaa1bcf2213e398293ad1a \
-NODE_OPCUA_IMAGE=ghcr.io/otfabric/opcua-interop-node-opcua@sha256:027d206ce773de1d211d10caf81c2451b81d033d75b176308699d6d997bc92e9 \
-ASYNCUA_IMAGE=ghcr.io/otfabric/opcua-interop-asyncua@sha256:bf6784447949d500d7a046c76e7fb87c3c905e07e194dbf90bc32607e859fb1c \
-O6_PYTHON_IMAGE=ghcr.io/otfabric/opcua-interop-o6-python@sha256:ecbfa311ed833f6c43a476290aa36b51c5214d87a4a8d0c4eee3a9d3d9a93a5f \
-AWCULLEN_IMAGE=ghcr.io/otfabric/opcua-interop-awcullen@sha256:ccfa16588521bea3bcb9ade4fd2db8205cde289bfd54aadf69c880c13e4d0531 \
+OPEN62541_IMAGE=ghcr.io/otfabric/opcua-interop-open62541@sha256:f49e7164e9faac1bfad7f0a44488f021e8bd118b46b1fe3bc2e2193c551645e3 \
+MILO_IMAGE=ghcr.io/otfabric/opcua-interop-milo@sha256:f12f661368343f33e2a4a174e026f16c0a4ca6258a0a9194f8b16c8f14af6859 \
+ASYNC_OPCUA_IMAGE=ghcr.io/otfabric/opcua-interop-async-opcua@sha256:0201fea457b4a69722418c0075194698d2509b87ed347f6bf9c24718dfd62138 \
+DOTNET_IMAGE=ghcr.io/otfabric/opcua-interop-dotnet@sha256:732886d4b86085d93f313cb484a09ffeeb1bde92b4a702da1f96074847610299 \
+NODE_OPCUA_IMAGE=ghcr.io/otfabric/opcua-interop-node-opcua@sha256:b7c42ed0f26dcbe78b9877f1c5e09afbb09259075c456359cf926b28fa7a1cf8 \
+ASYNCUA_IMAGE=ghcr.io/otfabric/opcua-interop-asyncua@sha256:3e029d05a2008e34a26e4b6fb7b30059c1da6193914c448e728380f4664fe499 \
+O6_PYTHON_IMAGE=ghcr.io/otfabric/opcua-interop-o6-python@sha256:cb27a87c86ba53b2333dbd28cb3535c21b00e16cedd040f597027844e9c5ea5c \
+AWCULLEN_IMAGE=ghcr.io/otfabric/opcua-interop-awcullen@sha256:f0c229a3de583037f497606a8c4a3148ec865384af411a2dc8ad89c40645e02a \
 make interop
 ```
 
@@ -212,13 +212,13 @@ go test -tags=interop -v ./interop/...
 |----------|-------------|---------|
 | `OPEN62541_IMAGE` | open62541 adapter image | digest pin in `harness_test.go` (see [Current status](#current-status)) |
 | `MILO_IMAGE` | Milo (Java) adapter image | digest pin in `harness_test.go` |
-| `ASYNC_OPCUA_IMAGE` | async-opcua (Rust) adapter image (see [go-opcua ↔ async-opcua](#go-opcua--async-opcua)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-async-opcua@sha256:8a85442d…8a8d7564` |
-| `DOTNET_IMAGE` | UA-.NETStandard (C#) adapter image (see [go-opcua ↔ UA-.NETStandard](#go-opcua--ua-netstandard)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-dotnet@sha256:0b860ee8…8293ad1a` |
-| `DOTNET_GDS_IMAGE` | UA-.NETStandard 2.0.4 GDS adapter image (dotnet-gds, opt-in; see [GDS pull model](#gds-pull-model-part-12-6-79)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:4ec1438f…fc9437d6`, used only if present locally |
-| `NODE_OPCUA_IMAGE` | node-opcua (TypeScript / Node.js) adapter image (see [go-opcua ↔ node-opcua](#go-opcua--node-opcua)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-node-opcua@sha256:027d206c…97bc92e9` |
-| `ASYNCUA_IMAGE` | opcua-asyncio (Python, `asyncua`) adapter image (see [go-opcua ↔ opcua-asyncio](#go-opcua--opcua-asyncio)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-asyncua@sha256:bf678444…e859fb1c` |
-| `O6_PYTHON_IMAGE` | o6-python (Python over open62541) adapter image (see [go-opcua ↔ o6-python](#go-opcua--o6-python)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-o6-python@sha256:ecbfa311…d9a93a5f` |
-| `AWCULLEN_IMAGE` | awcullen/opcua (Go) adapter image (see [go-opcua ↔ awcullen/opcua](#go-opcua--awcullenopcua)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-awcullen@sha256:ccfa1658…3e4d0531` |
+| `ASYNC_OPCUA_IMAGE` | async-opcua (Rust) adapter image (see [go-opcua ↔ async-opcua](#go-opcua--async-opcua)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-async-opcua@sha256:0201fea4…dfd62138` |
+| `DOTNET_IMAGE` | UA-.NETStandard (C#) adapter image (see [go-opcua ↔ UA-.NETStandard](#go-opcua--ua-netstandard)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-dotnet@sha256:732886d4…47610299` |
+| `DOTNET_GDS_IMAGE` | UA-.NETStandard 2.0.4 GDS adapter image (dotnet-gds, opt-in; see [GDS pull model](#gds-pull-model-part-12-6-79)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:a87cf133…620e6897`, used only if present locally |
+| `NODE_OPCUA_IMAGE` | node-opcua (TypeScript / Node.js) adapter image (see [go-opcua ↔ node-opcua](#go-opcua--node-opcua)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-node-opcua@sha256:b7c42ed0…fa7a1cf8` |
+| `ASYNCUA_IMAGE` | opcua-asyncio (Python, `asyncua`) adapter image (see [go-opcua ↔ opcua-asyncio](#go-opcua--opcua-asyncio)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-asyncua@sha256:3e029d05…664fe499` |
+| `O6_PYTHON_IMAGE` | o6-python (Python over open62541) adapter image (see [go-opcua ↔ o6-python](#go-opcua--o6-python)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-o6-python@sha256:cb27a87c…e9c5ea5c` |
+| `AWCULLEN_IMAGE` | awcullen/opcua (Go) adapter image (see [go-opcua ↔ awcullen/opcua](#go-opcua--awcullenopcua)) | the v0.29.0 digest `ghcr.io/otfabric/opcua-interop-awcullen@sha256:f0c229a3…0645e02a` |
 | `OPCUA_INTEROP_OTFABRIC_IMAGE` | The image of go-opcua itself (see [Self-interop](#self-interop)) | unset (those tests skip) |
 | `OPCUA_INTEROP_FIXTURE_DIR` | Path to fixture directory containing `baseline.json` | `testdata/` |
 | `OPCUA_INTEROP_PKI_DIR` | Root of the test PKI tree generated by `opcua-interop/certs/generate.sh` of the pinned release (an identity per adapter; the ECC tests need `<identity>/ecc-<curve>/cert.crt\|cert.key`) | `../../opcua-interop/certs/test-pki` |
@@ -767,16 +767,16 @@ Adapter images are pinned to [opcua-interop v0.29.0](https://github.com/otfabric
 
 | Image | Tag |
 |-------|-----|
-| `ghcr.io/otfabric/opcua-interop-open62541` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:b729c9c1…c114a9d5` |
-| `ghcr.io/otfabric/opcua-interop-milo` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:0b09ecd2…bc8d9c70` |
-| `ghcr.io/otfabric/opcua-interop-async-opcua` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:8a85442d…8a8d7564` |
-| `ghcr.io/otfabric/opcua-interop-dotnet` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:0b860ee8…8293ad1a` |
-| `ghcr.io/otfabric/opcua-interop-node-opcua` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:027d206c…97bc92e9` |
-| `ghcr.io/otfabric/opcua-interop-asyncua` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:bf678444…e859fb1c` |
-| `ghcr.io/otfabric/opcua-interop-o6-python` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:ecbfa311…d9a93a5f` |
-| `ghcr.io/otfabric/opcua-interop-awcullen` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:ccfa1658…3e4d0531` |
+| `ghcr.io/otfabric/opcua-interop-open62541` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:f49e7164…551645e3` |
+| `ghcr.io/otfabric/opcua-interop-milo` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:f12f6613…14af6859` |
+| `ghcr.io/otfabric/opcua-interop-async-opcua` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:0201fea4…dfd62138` |
+| `ghcr.io/otfabric/opcua-interop-dotnet` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:732886d4…47610299` |
+| `ghcr.io/otfabric/opcua-interop-node-opcua` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:b7c42ed0…fa7a1cf8` |
+| `ghcr.io/otfabric/opcua-interop-asyncua` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:3e029d05…664fe499` |
+| `ghcr.io/otfabric/opcua-interop-o6-python` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:cb27a87c…e9c5ea5c` |
+| `ghcr.io/otfabric/opcua-interop-awcullen` | [`v0.29.0`](https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0) / `@sha256:f0c229a3…0645e02a` |
 
-> **Pins.** The default images in `harness_test.go` and `.github/workflows/interop.yml` are the multi-arch digests of the [v0.29.0 release run](https://github.com/otfabric/opcua-interop/actions/runs/52963701019) (the defaults of the peers after the first two are in their `*_harness_test.go` files). opcua-interop tags are immutable: on a new release update `interopVersion`, the digests, this table, `coverage.json` and `render-interop-coverage` in lockstep. A capability-gated test fails — it does not skip — when a default image is not the release named by `interopVersion`.
+> **Pins.** The default images in `harness_test.go` and `.github/workflows/interop.yml` are the multi-arch digests of the [v0.29.0 release run](https://github.com/otfabric/opcua-interop/actions/runs/53011376858) (the defaults of the peers after the first two are in their `*_harness_test.go` files). opcua-interop tags are immutable: on a new release update `interopVersion`, the digests, this table, `coverage.json` and `render-interop-coverage` in lockstep. A capability-gated test fails — it does not skip — when a default image is not the release named by `interopVersion`.
 
 > **Local dev images:** Override `OPEN62541_IMAGE`, `MILO_IMAGE`, `ASYNC_OPCUA_IMAGE`, `DOTNET_IMAGE`, `NODE_OPCUA_IMAGE`, `ASYNCUA_IMAGE`, `O6_PYTHON_IMAGE` or `AWCULLEN_IMAGE` when testing unreleased adapter builds.
 
@@ -903,10 +903,10 @@ The Milo adapter prints the elements of a ByteString array as the Java object `{
 
 ### GDS pull model (Part 12 §6, §7.9)
 
-Profiles `discovery` and `certificate-management`: `gds.pull.directory`, `gds.pull.certificate-request`, `gds.pull.trust-list`, `gds.pull.revocation`, `gds.pull.finish-request-client-certificate`, `gds.pull.revoke-replaced`. open62541 1.5.11, Milo 1.2.0, node-opcua 2.198.5, asyncua 3.0.1 and async-opcua 0.20.1 have no Global Discovery Server (`unsupported`). Since opcua-interop v0.15.0 the open62541, Milo, asyncua, async-opcua and dotnet adapters have a `client gds-pull` built on plain method calls (CONTAINER_CONTRACT §16.2): `TestGDSPull_<Peer>Client_GoServer` runs it against `gds/gdsserver`, so their client rows are `verified`; node-opcua has none (`adapter-command-missing`). UA-.NETStandard's Global Discovery Server and GDS client (Opc.Ua.Gds.Server / .Gds.Client 2.0.4) run in the separate opcua-interop adapter **dotnet-gds** (CONTAINER_CONTRACT §16), an opt-in peer (`DOTNET_GDS_IMAGE`, default the v0.29.0 image by digest, `ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:4ec1438f…fc9437d6`; without the variable the tests run only when that image is present locally, and skip otherwise. The Interop workflow pulls it, so CI runs them). `TestDotnetGDSPull_GoClient_DotnetServer` drives `gds.PullClient` against its GlobalDiscoverySampleServer (register / find / update / query / unregister, a P-256 CSR, a new key pair delivered as PFX, the trust list, revocation and the CRL) and `TestDotnetGDSPull_DotnetClient_GoServer` its GlobalDiscoveryServerClient (`client gds-pull`) against `gds/gdsserver`. `TestDotnetGDSPull_GoClient_DotnetServerRequests` checks that the 2.0.3 GDS refuses FinishRequest over another application certificate than that of the request with `Bad_UserAccessDenied` (Part 12 §7.9.5; the second client is the same administrator with a certificate of the test CA that the test issues) and revokes a certificate that a renewal replaced (Part 12 §7.9.6; 2.0.2 answered `Bad_InvalidArgument`). Ten dotnet GDS ledger rows are `verified` against the published image; the two →S rows of the new capabilities wait for an option of `client gds-pull`:
+Profiles `discovery` and `certificate-management`: `gds.pull.directory`, `gds.pull.certificate-request`, `gds.pull.trust-list`, `gds.pull.revocation`, `gds.pull.finish-request-client-certificate`, `gds.pull.revoke-replaced`. open62541 1.5.11, Milo 1.2.0, node-opcua 2.198.5, asyncua 3.0.1 and async-opcua 0.20.1 have no Global Discovery Server (`unsupported`). Since opcua-interop v0.15.0 the open62541, Milo, asyncua, async-opcua and dotnet adapters have a `client gds-pull` built on plain method calls (CONTAINER_CONTRACT §16.2): `TestGDSPull_<Peer>Client_GoServer` runs it against `gds/gdsserver`, so their client rows are `verified`; node-opcua has none (`adapter-command-missing`). UA-.NETStandard's Global Discovery Server and GDS client (Opc.Ua.Gds.Server / .Gds.Client 2.0.4) run in the separate opcua-interop adapter **dotnet-gds** (CONTAINER_CONTRACT §16), an opt-in peer (`DOTNET_GDS_IMAGE`, default the v0.29.0 image by digest, `ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:a87cf133…620e6897`; without the variable the tests run only when that image is present locally, and skip otherwise. The Interop workflow pulls it, so CI runs them). `TestDotnetGDSPull_GoClient_DotnetServer` drives `gds.PullClient` against its GlobalDiscoverySampleServer (register / find / update / query / unregister, a P-256 CSR, a new key pair delivered as PFX, the trust list, revocation and the CRL) and `TestDotnetGDSPull_DotnetClient_GoServer` its GlobalDiscoveryServerClient (`client gds-pull`) against `gds/gdsserver`. `TestDotnetGDSPull_GoClient_DotnetServerRequests` checks that the 2.0.3 GDS refuses FinishRequest over another application certificate than that of the request with `Bad_UserAccessDenied` (Part 12 §7.9.5; the second client is the same administrator with a certificate of the test CA that the test issues) and revokes a certificate that a renewal replaced (Part 12 §7.9.6; 2.0.2 answered `Bad_InvalidArgument`). Ten dotnet GDS ledger rows are `verified` against the published image; the two →S rows of the new capabilities wait for an option of `client gds-pull`:
 
 ```bash
-docker pull ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:4ec1438f5f50783c2f7ea9b3b48d72a505f07ca0f8e253cd40a096abfc9437d6
+docker pull ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:a87cf1331d0f3cbf4a3479abbe6c2a4509cb32ef76d38e1627970878620e6897
 OPCUA_INTEROP_REQUIRE_CAPABILITIES=1 go test -tags=interop -run 'TestDotnetGDSPull' ./interop/
 ```
 
