@@ -727,6 +727,13 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 	if perform != ua.PerformUpdateTypeInsert && s.srv.auditsChanges() {
 		a.oldEvents = s.srv.oldEvents(h, d, stored, events)
 	}
+	if perform == ua.PerformUpdateTypeReplace && (slices.Contains(keys, "SourceNode") || slices.Contains(keys, "EventType")) {
+		// Who may read an event depends on these two.
+		if events, index = s.withoutWithheld(ctx, sc, sess, h, d.NodeID, events, index, ops, fields); len(events) == 0 {
+			a.fields, a.fieldNames = fields, keys
+			return &ua.HistoryUpdateResult{StatusCode: ua.StatusOK, OperationResults: ops}
+		}
+	}
 	// The decision still holds after the events to replace were read.
 	if st := s.srv.holdsUnlessDeleted(&bound, required); st != ua.StatusOK {
 		return &ua.HistoryUpdateResult{StatusCode: st}
@@ -756,6 +763,39 @@ func (s *AttributeService) updateEventHistory(ctx context.Context, sc *uasc.Secu
 	}
 	a.fields, a.fieldNames = fields, keys
 	return &ua.HistoryUpdateResult{StatusCode: res.StatusCode, OperationResults: ops}
+}
+
+// withoutWithheld returns events and their index without those that replace an
+// event that HistoryRead does not give the session (mayReadEvent). They are
+// Bad_NoEntryExists, as one that is not there.
+func (s *AttributeService) withoutWithheld(ctx context.Context, sc *uasc.SecureChannel, sess *session, h HistoryProvider, node *ua.NodeID, events []*HistoricalEvent, index []int, ops []ua.StatusCode, fields [][]int) ([]*HistoricalEvent, []int) {
+	ids := map[string]bool{}
+	for _, e := range events {
+		ids[string(e.EventID())] = true
+	}
+	old, ok := s.srv.eventsByID(h, node, func(id string) bool { return ids[id] })
+	if _, reads := h.(EventHistoryProvider); !ok && !reads {
+		return events, index // No client reads the events of h.
+	}
+	withheld := map[string]bool{}
+	for _, e := range old {
+		if !s.srv.mayReadEvent(ctx, s.srv.requestSecurity(sess, sc), sess, e) {
+			withheld[string(e.EventID())] = true
+		}
+	}
+	var keptEvents []*HistoricalEvent
+	var keptIndex []int
+	for j, e := range events {
+		switch i := index[j]; {
+		case !ok:
+			ops[i], fields[i] = ua.StatusBadHistoryOperationUnsupported, nil
+		case withheld[string(e.EventID())]:
+			ops[i], fields[i] = ua.StatusBadNoEntryExists, nil
+		default:
+			keptEvents, keptIndex = append(keptEvents, e), append(keptIndex, i)
+		}
+	}
+	return keptEvents, keptIndex
 }
 
 // oldEvents returns the events that an update replaces, read from h before it,

@@ -963,3 +963,60 @@ func TestEventNotifierOf_Range(t *testing.T) {
 		require.Equal(t, tc.want, eventNotifierOf(n), "%T %v", tc.v, tc.v)
 	}
 }
+
+// TestReplaceEvent_Withheld: an event that HistoryRead does not give the session is
+// not there for a Replace of its SourceNode or EventType either.
+func TestReplaceEvent_Withheld(t *testing.T) {
+	s, svc, _, src := eventHistoryServer(t)
+	ns := NewNodeNameSpace(s, "urn:test:restricted")
+	part := ns.AddNode(NewNode(ua.NewStringNodeID(ns.ID(), "part"), Attributes{ua.AttributeIDNodeClass: DataValueFromValue(uint32(ua.NodeClassObject))}, nil, nil))
+	require.NoError(t, s.EmitBaseEvent(src.ID(), &BaseEvent{EventID: []byte("part"), EventType: ua.NewNumericNodeID(0, id.BaseEventType),
+		SourceNode: part.ID(), Time: evAt(2), Message: ua.NewLocalizedText("of the part"), Severity: 500}))
+	emitAt(s, src.ID(), "own", 3, nil)
+	require.NoError(t, s.SetNamespaceDefaults("urn:test:restricted", NamespaceDefaults{RolePermissions: []*ua.RolePermissionType{
+		{RoleID: ua.RoleSecurityAdmin.NodeID(), Permissions: ua.PermissionTypeReceiveEvents | ua.PermissionTypeBrowse | ua.PermissionTypeRead}}}))
+
+	sess := s.sb.NewSession()
+	hdr := func() *ua.RequestHeader { return &ua.RequestHeader{AuthenticationToken: sess.AuthTokenID} }
+	names := func() []string {
+		t.Helper()
+		resp, err := svc.HistoryRead(context.Background(), nil, &ua.HistoryReadRequest{RequestHeader: hdr(),
+			HistoryReadDetails: ua.NewExtensionObject(&ua.ReadEventDetails{StartTime: evAt(0), EndTime: evAt(100),
+				Filter: ua.NewEventFilter().Select("EventId").Build()}),
+			TimestampsToReturn: ua.TimestampsToReturnBoth, NodesToRead: []*ua.HistoryReadValueID{{NodeID: src.ID()}}}, 1)
+		require.NoError(t, err)
+		var out []string
+		for _, f := range eventFields(t, resp.(*ua.HistoryReadResponse).Results[0]) {
+			out = append(out, string(f[0].([]byte)))
+		}
+		return out
+	}
+	replace := func(field string, v any) []ua.StatusCode {
+		t.Helper()
+		row := func(id string) *ua.HistoryEventFieldList {
+			return &ua.HistoryEventFieldList{EventFields: []*ua.Variant{ua.MustVariant([]byte(id)), ua.MustVariant(v)}}
+		}
+		resp, err := svc.HistoryUpdate(context.Background(), nil, &ua.HistoryUpdateRequest{RequestHeader: hdr(), HistoryUpdateDetails: []*ua.ExtensionObject{
+			ua.NewExtensionObject(&ua.UpdateEventDetails{NodeID: src.ID(), PerformInsertReplace: ua.PerformUpdateTypeReplace,
+				Filter:    ua.NewEventFilter().Select("EventId", field).Build(),
+				EventData: []*ua.HistoryEventFieldList{row("part"), row("own")}})}}, 1)
+		require.NoError(t, err)
+		r := resp.(*ua.HistoryUpdateResponse).Results[0]
+		require.Equal(t, ua.StatusOK, r.StatusCode)
+		return r.OperationResults
+	}
+
+	sess.setRoles([]*ua.NodeID{ua.RoleAnonymous.NodeID(), ua.RoleOperator.NodeID()})
+	require.Equal(t, []string{"own"}, names())
+	refused := []ua.StatusCode{ua.StatusBadNoEntryExists, ua.StatusGoodEntryReplaced}
+	require.Equal(t, refused, replace("SourceNode", src.ID()))
+	require.Equal(t, refused, replace("EventType", ua.NewNumericNodeID(0, id.BaseEventType)))
+	require.Equal(t, []string{"own"}, names())
+
+	sess.setRoles([]*ua.NodeID{ua.RoleSecurityAdmin.NodeID()})
+	require.Equal(t, []string{"part", "own"}, names())
+	replaced := []ua.StatusCode{ua.StatusGoodEntryReplaced, ua.StatusGoodEntryReplaced}
+	require.Equal(t, replaced, replace("SourceNode", src.ID()))
+	sess.setRoles([]*ua.NodeID{ua.RoleAnonymous.NodeID(), ua.RoleOperator.NodeID()})
+	require.Equal(t, []string{"part", "own"}, names())
+}

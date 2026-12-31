@@ -9,11 +9,11 @@ Generated from [callback-inventory.json](callback-inventory.json); the method, t
 | | Sites |
 |---|---:|
 | Application execution points | 895 |
-| Under an internal lock (static or dispatch path) | 85 |
+| Under an internal lock (static or dispatch path) | 84 |
 | On an essential worker (static or dispatch path) | 245 |
-| Violating R1 | 55 |
-| Violating R2 | 250 |
-| R1? (lock only on a function-value path, or reach possible; review) | 437 |
+| Violating R1 | 54 |
+| Violating R2 | 249 |
+| R1? (lock only on a function-value path, or reach possible; review) | 438 |
 | R2? (reach possible; review) | 46 |
 | Reach possible: application code only through an interface or function-value call inside the standard library | 101 |
 | Category hand classified (kinds.go) | 895 |
@@ -23,9 +23,9 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | Verdict | Sites |
 |---|---:|
 | infeasible | 66 |
-| bounded | 510 |
+| bounded | 511 |
 | open | 0 |
-| unreviewed | 1 |
+| unreviewed | 0 |
 
 ## By category
 
@@ -33,7 +33,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|---|
 | authorization | 116 | 0 | 12 | prepare, isolated bounded decision (executor), revalidate, commit; fail closed |
 | configuration | 1 | 0 | 0 | none: runs on the application's goroutine while it builds or configures a component, before the component serves |
-| data provider | 417 | 45 | 131 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
+| data provider | 417 | 44 | 130 | isolated request execution with a deadline (executor); timeouts reported as uncertain where an effect may have happened |
 | notification | 42 | 0 | 12 | post-commit delivery outside every lock, ordered by commit sequence |
 | observational | 36 | 0 | 6 | bounded asynchronous delivery (internal/callback observational lane, secobs precedent) |
 | persistence | 65 | 0 | 4 | staged transaction: prepare, reserve, persist outside locks (executor), reconcile, finalize; fence on uncertainty |
@@ -44,9 +44,9 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 | Remediation | Sites |
 |---|---:|
 | isolated decision + revalidation | 107 |
-| isolated execution with deadline | 364 |
+| isolated execution with deadline | 365 |
 | move out of lock; isolated decision + revalidation | 9 |
-| move out of lock; isolated execution with deadline | 53 |
+| move out of lock; isolated execution with deadline | 52 |
 | move out of lock; transport deadlines | 19 |
 | none (construction time) | 1 |
 | observational lane | 36 |
@@ -60,7 +60,7 @@ Reviews of the violating sites (review.go, §15 items 1 and 2):
 |---|---:|---:|---:|
 | 2 | 21 | 0 | 0 |
 | 3 | 5 | 0 | 0 |
-| 4 | 321 | 13 | 34 |
+| 4 | 321 | 12 | 33 |
 | 5 | 141 | 4 | 60 |
 | 6 | 83 | 1 | 11 |
 | 7 | 324 | 37 | 145 |
@@ -106,7 +106,6 @@ Static or dispatch paths only.
 | `opcua.Client.connMu` | 2 | transport |
 | `pubsub/security.KeyService.mu` | 2 | data provider, transport |
 | `server.MapNamespace.Mu` | 2 | data provider |
-| `server.handshakeLimiter.mu` | 2 | data provider, transport |
 | `server.namespaceMeta.mu` | 2 | data provider |
 | `server.namespaceMeta.versionMu` | 2 | data provider |
 | `pubsub/sks.Puller.mu` | 1 | data provider |
@@ -178,7 +177,6 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 | `server.FileDirectory.mu` | server/file_directory.go:738 locked in (*server.FileDirectory).moveOrCopy$1 | 1 | 7 |
 | `server.Node.mu` | server/node.go:623 locked in (*server.Node).setAttribute | 1 | 4 |
 | `server.configFile.mu` | server/pubsub_config_file.go:375 locked in (*server.configFile).reservedElsewhere | 1 | 5 |
-| `server.handshakeLimiter.mu` | server/handshake_rate.go:200 locked in (*server.handshakeLimiter).acquire | 1 | 4 |
 | `server.pubsubState.mu` | server/pubsub_model.go:1057 locked in (*server.pubsubModel).refusedNode | 1 | 4 |
 | `server.pubsubState.mu` | server/pubsub_model.go:160 locked in (*server.Server).buildPubSubModel | 1 | 5 |
 | `server.pushManager.mu` | server/push_file.go:201 locked in (*server.pushManager).fileCloseAndUpdate | 1 | 7 |
@@ -694,7 +692,7 @@ Where the locks held at R1 sites are taken (the acquisition of the witness path;
 
 By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = not released by defer). Workers: essential workers that reach the site (static or dispatch path).
 
-### Workstream 4 (34 sites)
+### Workstream 4 (33 sites)
 
 | Site | Function | Application code | Category | Violates | Locks | Workers, resources |
 |---|---|---|---|---|---|---|
@@ -707,7 +705,6 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | server/diagnostic_info.go:260 | `server.addDiagnostics` | `ua.Response.Header` | data provider | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/diagnostics.go:544 | `server.statusOfResult` | `ua.Response.Header` | data provider | R1 R2 | `server.Server.serviceMu` s | server request dispatcher (handles requests inline with WithParallelSessions(false)); server request: the session's request-order slot (later requests of the session wait) and the global in-flight admission slot (inflight_limits.go), until the response |
 | server/discovery_register.go:561 | `(*server.Server).registrationChannelConfig` | `server.RegisterCertificateValidator param 0` | authorization | R2 |  | server LDS registration loop |
-| server/handshake_rate.go:226 | `(*server.handshakeLimiter).acquire` | `server.Clock.AfterFunc result 0` | data provider | R1 R2 | `server.handshakeLimiter.mu` s* |  |
 | server/https.go:847 | `server.requestHandleOf` | `ua.Response.Header` | data provider | R2 |  | server WebSocket JSON receive loop; server channel writer |
 | server/monitored_item_filter.go:362 | `(*server.MonitoredItemService).hasNumericDataType` | `server.NameSpace.Attribute` | data provider | R1? R2 |  | the MonitoredItemService's single sampling timer (server-wide) |
 | server/monitored_item_filter.go:382 | `(*server.MonitoredItemService).hasNumericDataType` | `server.NameSpace.Attribute` | data provider | R1? R2 |  | the MonitoredItemService's single sampling timer (server-wide) |
@@ -949,9 +946,9 @@ By workstream and file. Locks: `name` (s = static path, d = dispatch path; * = n
 | uasc/https.go:363 | `(*uasc.SecureChannel).sendDirect` | `ua.Request.Header` | data provider | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
 | uasc/https.go:386 | `(*uasc.SecureChannel).sendDirect` | `(*opcua.Client).Send param 2`, `(*uasc.SecureChannel).SendRequest param 3`, `(*uasc.SecureChannel).SendRequestWithTimeout param 4` | data provider | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
 | uasc/https.go:390 | `(*uasc.SecureChannel).sendDirect` | `(*opcua.Client).Send param 2`, `(*uasc.SecureChannel).SendRequest param 3`, `(*uasc.SecureChannel).SendRequestWithTimeout param 4` | data provider | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:513 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Close`, `io.ReadCloser.Read`, `io.Reader.Read`, +7 | transport | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:520 | `(*uasc.SecureChannel).postHTTPS$3` | `io.ReadCloser.Close`, `net.Conn.Close` | transport | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
-| uasc/https.go:522 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Read` | transport | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:518 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Close`, `io.ReadCloser.Read`, `io.Reader.Read`, +7 | transport | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:525 | `(*uasc.SecureChannel).postHTTPS$3` | `io.ReadCloser.Close`, `net.Conn.Close` | transport | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
+| uasc/https.go:527 | `(*uasc.SecureChannel).postHTTPS` | `io.ReadCloser.Read` | transport | R1? R2 |  | SKS key source loop; UAFX connection manager verify loop; client connection monitor (reconnect, recovery); +3 |
 | uasc/secure_channel.go:761 | `(*uasc.SecureChannel).decodeAdmitted` | `uasc.Config.DecodeAdmission` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
 | uasc/secure_channel.go:924 | `(*uasc.SecureChannel).readChunk` | `uasc.Config.OpenSecureChannelAdmission` | authorization | R2 |  | client secure channel receive dispatcher; server connection receive loop |
 | uasc/secure_channel.go:932 | `(*uasc.SecureChannel).readChunk` | `uasc.Config.LocalIdentity` | data provider | R2 |  | client secure channel receive dispatcher; server connection receive loop |

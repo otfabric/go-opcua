@@ -41,6 +41,7 @@ A hardening release: no new protocol functionality. Requests with an unknown out
 - server: ModifyMonitoredItems with a smaller QueueSize of a data item trims by DiscardOldest and sets the Overflow bit (OPC 10000-4 §5.13.3.2, §5.13.1.5); it dropped the oldest values always, without a mark.
 - docs: one table of every limit a client, a message, a file or an option can reach, with option, default, share, result and counter (docs/server-guide.md, Capacities), checked against the code by `TestLimitsTable`.
 - server: the SecurityObserver was told that an operation was allowed which the address space then refused (AccessLevel, UserAccessLevel, WriteMask, UserWriteMask, AccessRestrictions, an unknown Node). It is told of the refusal. What clients get is unchanged.
+- server: a HistoryUpdate that replaces the SourceNode or EventType of an event is Bad_NoEntryExists where HistoryRead does not give the session that event.
 - server: removing references from a Node with very many in the order they were added no longer takes time in the square of their number; closing hundreds of UAFX connections took minutes.
 - gds: with `Config.SelfAdmin`, an application was refused with Bad_UserAccessDenied when another of its calls got a certificate at the same moment.
 - gds: the file store works on Windows, which does not sync a directory.

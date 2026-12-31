@@ -199,18 +199,22 @@ func newHandshakeLimiter(cfg *serverConfig, clock Clock) *handshakeLimiter {
 func (l *handshakeLimiter) acquire(ctx context.Context, prio bool, addr string, wait time.Duration) admission {
 	l.mu.Lock()
 	l.refill(l.clock.Now())
-	unlock := l.mu.Unlock
-	if prio && l.payOwed() {
-		unlock = l.serveUnlock // the timer was for the one that was served
-	}
-	if l.idle(prio) && l.tokens >= l.need(prio) {
+	// The timer was for the one that is served now.
+	paid := prio && l.payOwed()
+	admit := l.idle(prio) && l.tokens >= l.need(prio)
+	if admit {
 		l.tokens--
 		l.owed = prio && !l.others.empty()
-		unlock()
-		return admitted
 	}
-	if wait <= 0 {
-		unlock()
+	if admit || wait <= 0 {
+		if paid {
+			l.serveUnlock()
+		} else {
+			l.mu.Unlock()
+		}
+		if admit {
+			return admitted
+		}
 		return refused
 	}
 	w := &hsWaiter{addr: addr, ready: make(chan struct{})}
