@@ -113,9 +113,13 @@ func eventSize(ef *ua.EventFieldList) int {
 	return n
 }
 
+// minNotificationSize is the least of notificationSize: the ClientHandle, the
+// StatusCode and the timestamps.
+const minNotificationSize = 32
+
 // notificationSize is about how many bytes n has in the binary encoding.
 func notificationSize(n *ua.MonitoredItemNotification) int {
-	size := 32 // the ClientHandle, the StatusCode and the timestamps
+	size := minNotificationSize
 	if n.Value != nil {
 		size += variantSize(n.Value.Value)
 	}

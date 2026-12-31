@@ -154,6 +154,11 @@ func variantChanged(a, b *ua.Variant, deadband float64) bool {
 		return true
 	}
 	av, bv := a.Value(), b.Value()
+	if a.ArrayDimensions() == nil && b.ArrayDimensions() == nil {
+		if changed, ok := scalarChanged(av, bv, deadband); ok {
+			return changed
+		}
+	}
 	if isNumericType(a.Type()) {
 		if !slices.Equal(a.ArrayDimensions(), b.ArrayDimensions()) {
 			return true
@@ -161,6 +166,51 @@ func variantChanged(a, b *ua.Variant, deadband float64) bool {
 		return numericChanged(reflect.ValueOf(av), reflect.ValueOf(bv), deadband)
 	}
 	return !reflect.DeepEqual(av, bv)
+}
+
+// scalarChanged is variantChanged for the values of the most common scalar
+// types, without reflection; ok is false for any other.
+func scalarChanged(a, b any, deadband float64) (changed, ok bool) {
+	switch x := a.(type) {
+	case float64:
+		if y, same := b.(float64); same {
+			return floatChanged(x, y, deadband), true
+		}
+	case float32:
+		if y, same := b.(float32); same {
+			return floatChanged(float64(x), float64(y), deadband), true
+		}
+	case int32:
+		if y, same := b.(int32); same {
+			return math.Abs(float64(x)-float64(y)) > deadband, true
+		}
+	case uint32:
+		if y, same := b.(uint32); same {
+			return math.Abs(float64(x)-float64(y)) > deadband, true
+		}
+	case bool:
+		if y, same := b.(bool); same {
+			return x != y, true
+		}
+	case string:
+		if y, same := b.(string); same {
+			return x != y, true
+		}
+	}
+	return false, false
+}
+
+// floatChanged reports whether y is more than the deadband away from x.
+func floatChanged(x, y, deadband float64) bool {
+	if math.IsNaN(x) || math.IsNaN(y) {
+		// Entering or leaving NaN is one change; staying NaN is none
+		// (Part 4 §7.10).
+		return math.IsNaN(x) != math.IsNaN(y)
+	}
+	if x == y {
+		return false // also covers equal infinities
+	}
+	return math.Abs(x-y) > deadband
 }
 
 // numericChanged walks scalars and (nested) slices of Go numbers.
@@ -200,16 +250,7 @@ func numericChanged(a, b reflect.Value, deadband float64) bool {
 		}
 		return float64(x-y) > deadband
 	case reflect.Float32, reflect.Float64:
-		x, y := a.Float(), b.Float()
-		if math.IsNaN(x) || math.IsNaN(y) {
-			// Entering or leaving NaN is one change; staying NaN is none
-			// (Part 4 §7.10).
-			return math.IsNaN(x) != math.IsNaN(y)
-		}
-		if x == y {
-			return false // also covers equal infinities
-		}
-		return math.Abs(x-y) > deadband
+		return floatChanged(a.Float(), b.Float(), deadband)
 	default:
 		return !reflect.DeepEqual(a.Interface(), b.Interface())
 	}
@@ -464,6 +505,9 @@ type itemSample struct {
 	// there, dv the value.
 	readAt, readEnd time.Time
 	dv              *ua.DataValue
+	// n is a Notification with dv as its Value that was made with it, nil if
+	// there is none.
+	n *ua.MonitoredItemNotification
 	// access is the status of reading the item: anything but StatusOK
 	// denies it, and dv is no value.
 	access ua.StatusCode
@@ -490,6 +534,10 @@ func (s *MonitoredItemService) takeSample(p itemSample) {
 // readItem reads the value of p, or finds why it is not read; p.readEnd stays
 // zero when the value function ends the call. Caller must not hold s.Mu.
 func (s *MonitoredItemService) readItem(p *itemSample) {
+	if s.readKept(p) {
+		p.readEnd = time.Now()
+		return
+	}
 	var bound decisionBinding
 	switch p.access, bound = s.boundItemAccess(p.item, accessOnSample); {
 	case p.access != ua.StatusOK:
@@ -499,6 +547,35 @@ func (s *MonitoredItemService) readItem(p *itemSample) {
 		p.dv = s.readBoundSample(p.item, &bound)
 	}
 	p.readEnd = time.Now()
+}
+
+// readKept reads the value of p if a kept decision allows it (access_cache.go)
+// and it is a whole Value that the server has: what readItem reads then,
+// without looking up the Node or asking anybody. It reports false, and has
+// done nothing, otherwise.
+func (s *MonitoredItemService) readKept(p *itemSample) bool {
+	item := p.item
+	if item.Sub == nil || item.exited.Load() || item.indexRange != "" || p.filter.unchecked != nil ||
+		item.Req.ItemToMonitor.AttributeID != ua.AttributeIDValue {
+		return false
+	}
+	sess, sc := item.Sub.access()
+	k := s.SubService.srv.keptAccessOf(item, sess, sc)
+	if k == nil || k.st != ua.StatusOK {
+		return false
+	}
+	dv := k.facts.node.n.storedValue()
+	if dv == nil {
+		return false
+	}
+	// The copy that readBoundSample makes, with its Notification.
+	x := &struct {
+		n  ua.MonitoredItemNotification
+		dv ua.DataValue
+	}{dv: *dv}
+	x.n = ua.MonitoredItemNotification{ClientHandle: p.clientHandle, Value: &x.dv}
+	p.dv, p.n = &x.dv, &x.n
+	return true
 }
 
 // beginRead begins a sample whose value is read without s.Mu; takeSample or
@@ -666,9 +743,9 @@ func (s *MonitoredItemService) endSample(p *itemSample) {
 		dv.EncodingMask |= ua.DataValueServerTimestamp
 	}
 	_ = ua.ApplyTimestampsToReturn(dv, p.timestampsToReturn)
-	val := &ua.MonitoredItemNotification{
-		ClientHandle: p.clientHandle,
-		Value:        dv,
+	val := p.n
+	if val == nil || val.Value != dv {
+		val = &ua.MonitoredItemNotification{ClientHandle: p.clientHandle, Value: dv}
 	}
 	item.forgetLast() // it needs no room any more
 	item.enqueue(val)
@@ -716,16 +793,27 @@ func (s *MonitoredItemService) stopSamplerIfIdle() {
 // no later than due. While the sampler takes samples it looks for what is due
 // itself, and the timer stays as it is. Caller must hold s.Mu.
 func (s *MonitoredItemService) armSampler(due time.Time) {
-	if s.sampling || !s.samplerAt.IsZero() && !due.Before(s.samplerAt) {
-		return // already armed early enough
+	if s.sampling {
+		return
+	}
+	if !s.samplerAt.IsZero() && !due.Before(s.samplerAt) {
+		if !s.samplerLate || s.due.short == 0 {
+			return // already armed early enough
+		}
+		due = s.samplerAt
 	}
 	s.setSampler(due)
 }
 
-// setSampler makes the sampler timer fire at at. Caller must hold s.Mu.
+// setSampler makes the sampler timer fire at at, or up to samplerSlack later
+// while no item with a short sampling interval waits. Caller must hold s.Mu.
 func (s *MonitoredItemService) setSampler(at time.Time) {
 	s.samplerAt = at
 	d := max(time.Until(at), 0)
+	if s.samplerLate = s.due.short == 0; s.samplerLate {
+		// A whole number of milliseconds.
+		d = (d + samplerSlack - 1).Truncate(samplerSlack)
+	}
 	if s.sampler == nil {
 		s.sampler = time.AfterFunc(d, s.runSampler)
 		return
@@ -741,6 +829,14 @@ const (
 	// the sampler takes samples: another one then goes on with what is due
 	// should that one be held up, by a logger that does not return.
 	samplerGuard = 10 * time.Millisecond
+	// samplerSlack is how much later than the first item is due the sampler
+	// timer may fire: the items that are due until then are sampled together,
+	// instead of the timer firing for each of them. The sampling interval is a
+	// "best effort" rate (Part 4 §5.13.1.2). It is no more than a hundredth of
+	// the sampling interval: with an item below minSlackInterval waiting, the
+	// timer has none.
+	samplerSlack     = time.Millisecond
+	minSlackInterval = 100 * samplerSlack
 )
 
 // runSampler is the callback of the sampler timer: it samples every item that

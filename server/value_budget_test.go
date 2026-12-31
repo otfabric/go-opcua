@@ -85,7 +85,7 @@ func TestDataQueueBudget(t *testing.T) {
 	require.Len(t, out, 2)
 	f.srv.cfg.maxQueuedPerSession = 4000
 	f.svc.Mu.Lock()
-	item.sampleDue = time.Now()
+	f.svc.due.move(item, time.Now())
 	f.svc.Mu.Unlock()
 	f.svc.runSampler()
 	require.Equal(t, []int{1001}, lengths())

@@ -224,15 +224,20 @@ func (item *MonitoredItem) setAccess(st ua.StatusCode, now time.Time) {
 // rights are gone replaced by one that has the status. Caller must not hold
 // s.Mu.
 func (s *MonitoredItemService) withoutDenied(out []*ua.MonitoredItemNotification, items []*MonitoredItem) ([]*ua.MonitoredItemNotification, []*MonitoredItem) {
-	access := make(map[*MonitoredItem]ua.StatusCode)
-	denied := false
-	for _, item := range items {
-		if _, ok := access[item]; !ok {
-			access[item] = s.itemAccess(item, accessOnPublish)
-			denied = denied || access[item] != ua.StatusOK
+	// Those of an item follow each other: the queues are drained in turn.
+	var access map[*MonitoredItem]ua.StatusCode // of the items that are denied
+	for i, item := range items {
+		if i > 0 && item == items[i-1] {
+			continue
+		}
+		if st := s.itemAccess(item, accessOnPublish); st != ua.StatusOK {
+			if access == nil {
+				access = make(map[*MonitoredItem]ua.StatusCode)
+			}
+			access[item] = st
 		}
 	}
-	if !denied {
+	if len(access) == 0 {
 		return out, items
 	}
 	s.Mu.Lock()
@@ -243,7 +248,7 @@ func (s *MonitoredItemService) withoutDenied(out []*ua.MonitoredItemNotification
 	var keptItems []*MonitoredItem
 	for i, n := range out {
 		item := items[i]
-		if st := access[item]; st != ua.StatusOK {
+		if st, denied := access[item]; denied {
 			if replaced[item] {
 				continue
 			}
@@ -346,7 +351,10 @@ type sentItem struct {
 // sentValues returns the items whose values the notifications out, taken
 // from the queues of items, have.
 func sentValues(out []*ua.MonitoredItemNotification, items []*MonitoredItem) []sentItem {
-	var sent []sentItem
+	if len(out) == 0 {
+		return nil
+	}
+	sent := make([]sentItem, 0, len(out))
 	for i, n := range out {
 		if n.Value != nil && n.Value.Value != nil {
 			sent = append(sent, sentItem{item: items[i]})

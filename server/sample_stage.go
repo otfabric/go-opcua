@@ -43,6 +43,9 @@ func (s *Subscription) sampleStage(svc *MonitoredItemService) *callback.Stage[it
 // application for its value: a NameSpace of the application or a value
 // function of the application.
 func (s *MonitoredItemService) asksApplication(item *MonitoredItem) bool {
+	if n := item.keptNode(); n != nil {
+		return n.appValue()
+	}
 	srv := s.SubService.srv
 	nid := item.Req.ItemToMonitor.NodeID
 	if nid == nil {

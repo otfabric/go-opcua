@@ -70,6 +70,14 @@ func (s *Server) accessFactsOf(sess *session, sc *uasc.SecureChannel, node nodeR
 	return f
 }
 
+// sameFacts reports whether accessFactsOf sess, sc and the Node of f still
+// returns f.
+func (s *Server) sameFacts(f *accessFacts, sess *session, sc *uasc.SecureChannel) bool {
+	return f.sess == sess && f.sc == sc && f.perms == s.permGen.Load() && f.nodePerms == f.node.n.permGen.Load() &&
+		(sess == nil || f.life == sess.lifeGen.Load() && f.roles == sess.rolesGen.Load()) &&
+		f.security == s.requestSecurity(sess, sc)
+}
+
 // keepsAccess reports whether the library alone decides about the access to
 // the Attribute rv of a Node, by accessFacts.
 func (s *Server) keepsAccess(rv *ua.ReadValueID) bool {
@@ -90,7 +98,7 @@ func (s *Server) keptAccessOf(item *MonitoredItem, sess *session, sc *uasc.Secur
 		}
 		k.space.Store(space)
 	}
-	if s.accessFactsOf(sess, sc, k.facts.node) != k.facts {
+	if !s.sameFacts(&k.facts, sess, sc) {
 		return nil
 	}
 	return k
@@ -113,4 +121,14 @@ func (s *Server) beginKept(item *MonitoredItem, sess *session, sc *uasc.SecureCh
 	k := &keptAccess{facts: s.accessFactsOf(sess, sc, node)}
 	k.space.Store(space)
 	return k
+}
+
+// keptNode returns the Node of what item monitors as its kept decision has it,
+// nil if there is none or a Node was added or deleted since.
+func (item *MonitoredItem) keptNode() *Node {
+	k := item.kept.Load()
+	if k == nil || k.space.Load() != nodeIncarnations.Load() {
+		return nil
+	}
+	return k.facts.node.n
 }

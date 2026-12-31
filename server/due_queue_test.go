@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/otfabric/go-opcua/internal/testhook"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -20,11 +21,13 @@ import (
 func checkDueQueue(t *testing.T, q *dueQueue) {
 	t.Helper()
 	n := 0
-	for i, g := range q.heap {
+	for i, e := range q.heap {
+		g := e.g
 		require.Equal(t, i, g.pos)
+		require.Equal(t, q.key(g.at), e.key)
 		require.NotEmpty(t, g.items)
 		if i > 0 {
-			require.False(t, g.at.Before(q.heap[(i-1)/2].at), "heap order at %d", i)
+			require.False(t, g.at.Before(q.heap[(i-1)/2].g.at), "heap order at %d", i)
 		}
 		for j, item := range g.items {
 			require.Same(t, g, item.dueIn)
@@ -91,7 +94,7 @@ func TestDueQueue_Order(t *testing.T) {
 func TestDueQueue_Groups(t *testing.T) {
 	var q dueQueue
 	at := time.Now()
-	items := make([]*MonitoredItem, maxFreeDueItems*2)
+	items := make([]*MonitoredItem, maxFreeDueGroups*2)
 	for i := range items {
 		items[i] = &MonitoredItem{}
 		q.add(items[i], at)
@@ -283,4 +286,47 @@ func TestModifyMonitoredItems_PostponedSample(t *testing.T) {
 	require.False(t, svc.samplerAt.After(item.sampleDue))
 	checkDueQueue(t, &svc.due)
 	svc.cancelDeferredSample(item)
+}
+
+// TestSampler_Slack: the sampler timer fires at most samplerSlack later than an
+// item is due, and has no slack while an item with a short sampling interval
+// waits, whichever of them was postponed first.
+func TestSampler_Slack(t *testing.T) {
+	f := newSamplerFixture(t)
+	node := f.node("rw_int32")
+	long := f.add(1, node, func(mi *MonitoredItem) { mi.samplingInterval = minSlackInterval })
+	short := f.add(2, node, func(mi *MonitoredItem) { mi.samplingInterval = minSlackInterval - 1 })
+	f.svc.Mu.Lock()
+	defer f.svc.Mu.Unlock()
+	due := time.Now().Add(time.Hour)
+
+	f.svc.deferSample(long, due)
+	require.Equal(t, due, f.svc.samplerAt)
+	require.True(t, f.svc.samplerLate)
+	require.Zero(t, f.svc.due.short)
+
+	// Due later, but maybe before the timer would fire.
+	f.svc.deferSample(short, due.Add(samplerSlack/2))
+	require.Equal(t, due, f.svc.samplerAt)
+	require.False(t, f.svc.samplerLate)
+	require.Equal(t, 1, f.svc.due.short)
+
+	// The interval may be modified while the item waits.
+	short.samplingInterval = time.Hour
+	f.svc.cancelDeferredSample(short)
+	require.Zero(t, f.svc.due.short)
+	f.svc.deferSample(short, due.Add(-time.Second))
+	require.Equal(t, due.Add(-time.Second), f.svc.samplerAt)
+	require.True(t, f.svc.samplerLate)
+}
+
+// TestSamplerState: what the leak checks see of the sampler.
+func TestSamplerState(t *testing.T) {
+	f := newSamplerFixture(t)
+	item := f.add(1, f.node("rw_int32"), nil)
+	require.Equal(t, testhook.ServerSampler{}, f.svc.samplerState())
+	f.svc.Mu.Lock()
+	f.svc.deferSample(item, time.Now().Add(time.Hour))
+	f.svc.Mu.Unlock()
+	require.Equal(t, testhook.ServerSampler{Due: 1, Timers: 1}, f.svc.samplerState())
 }
