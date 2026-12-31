@@ -1,0 +1,17 @@
+{
+  "interopVersion": "v0.29.0",
+  "peer": {
+    "stack": "node-opcua",
+    "version": "2.198.5"
+  },
+  "entries": [
+    {
+      "capability": "subscription.server.transfer",
+      "direction": "node-opcua-client-to-go-server",
+      "status": "unverified",
+      "test": "TestGoServer_NodeOpcuaClient_TransferSubscriptions",
+      "reason": "test-not-run",
+      "nextAction": "promote"
+    }
+  ]
+}
