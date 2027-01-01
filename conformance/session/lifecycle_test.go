@@ -1039,6 +1039,18 @@ func TestClient_RetryPolicy(t *testing.T) {
 		}
 	})
 
+	// QueryNext only reads: it is repeated with either setting.
+	t.Run("RetryUnknownOutcome", func(t *testing.T) {
+		for _, on := range []bool{false, true} {
+			policy := &countingRetry{max: 1}
+			c := newClient(t, url, opcua.WithRetryPolicy(policy), opcua.RetryUnknownOutcome(on))
+			_, err := c.QueryNext(ctx, &ua.QueryNextRequest{ContinuationPoint: []byte("nope")})
+			require.ErrorIs(t, err, ua.StatusBadContinuationPointInvalid)
+			require.NotErrorIs(t, err, errors.ErrOutcomeUnknown)
+			require.Equal(t, int32(2), policy.attempts.Load())
+		}
+	})
+
 	t.Run("NotConsultedOnSuccess", func(t *testing.T) {
 		policy := &countingRetry{max: 3}
 		c := newClient(t, url, opcua.WithRetryPolicy(policy))

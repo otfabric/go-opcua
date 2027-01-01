@@ -5,7 +5,9 @@ package uasc
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -377,4 +379,31 @@ func TestHTTPSUnreachable(t *testing.T) {
 	// A second loss while one is pending is not queued.
 	err = sc.SendRequest(context.Background(), &ua.ReadRequest{}, nil, func(ua.Response) error { return nil })
 	require.ErrorIs(t, err, io.EOF)
+}
+
+// TestHTTPSUntrustedCertificate: the error of a TLS certificate that is not
+// accepted tells why, as the one of opc.wss does.
+func TestHTTPSUntrustedCertificate(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.NotFoundHandler())
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	defer srv.Close()
+	client := NewHTTPSClient(&tls.Config{RootCAs: x509.NewCertPool(), MinVersion: tls.VersionTLS12})
+	sc, err := NewHTTPSChannel("opc.https://"+srv.Listener.Addr().String(), client, noneConfig(), make(chan error, 1))
+	require.NoError(t, err)
+	defer func() { _ = sc.Close() }()
+	err = sc.SendRequest(context.Background(), &ua.ReadRequest{}, nil, func(ua.Response) error { return nil })
+	require.ErrorIs(t, err, io.EOF)
+	var unknown x509.UnknownAuthorityError
+	require.ErrorAs(t, err, &unknown)
+}
+
+// A request without a handler that comes as the channel closes is not sent.
+func TestHTTPSSendAsItCloses(t *testing.T) {
+	peer := newHTTPSPeer(t, func(http.ResponseWriter, *http.Request, ua.Request) { t.Error("must not be sent") })
+	sc, _ := newHTTPSTestChannel(t, peer)
+	sc.direct.mu.Lock()
+	sc.direct.closed = true
+	sc.direct.mu.Unlock()
+	require.ErrorIs(t, sc.SendRequest(context.Background(), &ua.GetEndpointsRequest{}, nil, nil), errors.ErrSecureChannelClosed)
 }

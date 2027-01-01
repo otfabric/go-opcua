@@ -217,7 +217,7 @@ func TestHistoryPermissions(t *testing.T) {
 		{update(ua.PerformUpdateTypeInsert), ins},
 		{update(ua.PerformUpdateTypeReplace), mod},
 		{update(ua.PerformUpdateTypeUpdate), ins | mod},
-		{&ua.DeleteRawModifiedDetails{NodeID: v.ID(), StartTime: time.Now().Add(-time.Hour), EndTime: time.Now()}, del},
+		{&ua.DeleteRawModifiedDetails{NodeID: v.ID(), StartTime: time.Now().Add(-30 * time.Minute), EndTime: time.Now()}, del},
 		{&ua.DeleteAtTimeDetails{NodeID: v.ID(), ReqTimes: []time.Time{time.Now()}}, del},
 	}
 	check := func(name string, granted ua.PermissionType) {

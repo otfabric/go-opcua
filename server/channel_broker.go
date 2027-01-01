@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/rsa"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"maps"
@@ -234,6 +235,9 @@ func (c *channelBroker) RegisterConn(ctx context.Context, conn *uacp.Conn, local
 		}
 	}
 	cfg.ECCSignLegacyKeyLength = c.eccSignLegacyKeyLength
+	cfg.DecodeAdmission = func(messageType string, reqID uint32, message []byte, memory int) error {
+		return c.admitDecode(ctx, w, messageType, reqID, message, memory)
+	}
 	if c.admit != nil {
 		cfg.OpenSecureChannelAdmission = c.openAdmission(ctx, conn.RemoteAddr(), time.Now())
 	}
@@ -454,6 +458,9 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 		}
 	}()
 
+	// The request that was being decoded when the channel ended.
+	defer w.dropDecoding()
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -465,7 +472,20 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 		default:
 		}
 
+		// A request takes its in-flight slot and its place among the requests
+		// of all channels in Receive, before it is decoded (admitDecode):
+		// what it holds is given back here unless it is handed on.
 		msg := sc.Receive(ctx)
+		w.openLoad.release()
+		w.openLoad = nil
+		switch {
+		case stderrors.Is(msg.Err, errDecodeEnded):
+			return
+		case stderrors.Is(msg.Err, errRequestDropped):
+			w.dropDecoding()
+			c.logger.Debug("dropping a request of a client whose certificate is not accepted", "secure_channel_id", secureChannelID, "request_id", msg.RequestID)
+			continue
+		}
 		if msg.Err == io.EOF {
 			// The client sent CloseSecureChannel (Part 4 §5.6.3) or closed
 			// the connection: the normal end of a channel, logged at the
@@ -485,14 +505,10 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 			if msg.RequestID != 0 {
 				c.logger.Warn("request error, returning service fault",
 					"secure_channel_id", secureChannelID, "request_id", msg.RequestID, "error", msg.Err)
+				if !w.admitted(ctx, msg.RequestID, 0, 0) {
+					return
+				}
 				fault := &ua.ServiceFault{ResponseHeader: faultHeader(msg.Err)}
-				if !w.acquire(ctx) {
-					return
-				}
-				if !w.inflight.admit(ctx, w.done, msg.RequestID, 0, 0, w.transport) {
-					w.release()
-					return
-				}
 				if err := w.send(msg.RequestID, fault); err != nil {
 					c.logger.Error("error sending service fault", "secure_channel_id", secureChannelID, "error", err)
 					return
@@ -511,36 +527,83 @@ func (c *channelBroker) receive(ctx context.Context, sc *uasc.SecureChannel, w *
 			if resp := msg.Response(); resp != nil {
 				c.logger.Error("server received a response", "secure_channel_id", secureChannelID, "type", fmt.Sprintf("%T", resp))
 			}
+			w.dropDecoding()
 			continue
 		}
 
 		if w.refused.Load() {
+			w.dropDecoding()
 			c.logger.Debug("dropping a request of a client whose certificate is not accepted", "secure_channel_id", secureChannelID, "request_id", msg.RequestID)
 			continue
 		}
 
-		w.touch()
-		if c.onRequest != nil {
-			if hdr := msg.Request().Header(); hdr != nil {
-				c.onRequest(sc, hdr)
-			}
-		}
-
-		// Take an in-flight slot before queueing the request. This is what
-		// applies back pressure to a client that sends requests faster than
-		// it reads the responses, and it keeps the queue from filling up: it
-		// has room for every slot.
-		if !w.acquire(ctx) {
-			return
-		}
-		// Then a place among the requests in flight of all channels
-		// (WithMaxRequestsInFlight): the channel is not read meanwhile.
-		if !w.inflight.admit(ctx, w.done, msg.RequestID, int64(msg.Memory()), w.inflight.reservation(msg.Request()), w.transport) {
-			w.release()
+		// The slot and the place it has now have room in the queue, which
+		// holds one for every slot.
+		if !w.admitted(ctx, msg.RequestID, int64(msg.Memory()), w.inflight.reservation(msg.Request())) {
 			return
 		}
 		queue <- inbound{reqID: msg.RequestID, req: msg.Request(), sc: sc, secureChannelID: secureChannelID, w: w}
 	}
+}
+
+var (
+	// errDecodeEnded is the error of a message that was not decoded because
+	// its channel or the server ended.
+	errDecodeEnded = stderrors.New("server: channel ended before a message was decoded")
+
+	// errRequestDropped is that of a message whose client certificate is not
+	// accepted any more (channelWriter.refused).
+	errRequestDropped = stderrors.New("server: the client certificate is not accepted")
+)
+
+// admitDecode admits a message of the channel of w before it is decoded
+// (uasc.Config.DecodeAdmission), on the goroutine that reads the channel.
+//
+// A request takes an in-flight slot of its channel first. This is what applies
+// back pressure to a client that sends requests faster than it reads the
+// responses. Then it takes a place among the requests in flight of all channels
+// (WithMaxRequestsInFlight), with the memory it takes at most once it is
+// decoded: the channel is not read meanwhile. OpenSecureChannel is answered by
+// the channel itself and takes no place, only its memory.
+func (c *channelBroker) admitDecode(ctx context.Context, w *channelWriter, messageType string, reqID uint32, message []byte, memory int) error {
+	if messageType == "OPN" {
+		w.openLoad.release()
+		w.openLoad = w.inflight.limiter().reserve(ctx, w.done, "", int64(memory), w.transport)
+		if w.openLoad == nil {
+			return errDecodeEnded
+		}
+		return nil
+	}
+	if w.refused.Load() {
+		// Dropped without a place, which the channel waits for as it ends.
+		return errRequestDropped
+	}
+	w.touch()
+	if c.onRequest != nil {
+		// The session is in use while its request waits.
+		if token := requestToken(message); token != nil {
+			c.onRequest(w.sc, &ua.RequestHeader{AuthenticationToken: token})
+		}
+	}
+	if !w.decode(ctx, int64(memory)) {
+		return errDecodeEnded
+	}
+	return nil
+}
+
+// requestToken returns the AuthenticationToken of an encoded request, which its
+// RequestHeader begins with (Part 4 §7.33), or nil.
+func requestToken(message []byte) *ua.NodeID {
+	var typeID ua.ExpandedNodeID
+	n, err := typeID.Decode(message)
+	if err != nil {
+		return nil
+	}
+	token := new(ua.NodeID)
+	if _, err := token.Decode(message[n:]); err != nil {
+		return nil
+	}
+	return token
 }
 
 // refusedDrainTimeout bounds how long a channel whose client certificate a

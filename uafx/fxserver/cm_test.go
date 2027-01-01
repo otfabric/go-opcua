@@ -902,8 +902,8 @@ func nextEvent(t *testing.T, ch <-chan []*ua.Variant, typ *ua.NodeID) []*ua.Vari
 // key is the SetKey of the set of f.
 func (f *cmFX) key() fxcm.SetKey { return fxcm.SetKey{Folder: []string{"Plant"}, Name: "Line1"} }
 
-// TestConnectionManagerFileHandles: the handles that are open at once are
-// bounded.
+// TestConnectionManagerFileHandles: the handles that the clients of one address
+// have open at once are bounded, by a quarter of the 32 of the file.
 func TestConnectionManagerFileHandles(t *testing.T) {
 	t.Parallel()
 	f := newCMFX(t, fxserver.ConnectionManagerOptions{File: true})
@@ -917,7 +917,7 @@ func TestConnectionManagerFileHandles(t *testing.T) {
 		return res.OutputArguments, res.StatusCode
 	}
 	var h uint32
-	for range 32 {
+	for range 8 {
 		out, sc := call("Open", uint8(0x01))
 		require.Equal(t, ua.StatusOK, sc)
 		h = out[0].Value().(uint32)

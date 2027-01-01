@@ -277,7 +277,10 @@ type responseFields[R any] struct {
 // that fails, or that has another number of results than operations, fails
 // the request: undo, when not nil, gets the joined responses of the parts
 // before it, when there are any, to undo what they left on the server.
-func sendSplit[Res, R any](bounds [][2]int, what string, fields func(*Res) responseFields[R], part func(lo, hi int) (*Res, error), undo func(*Res)) (*Res, error) {
+// changes tells that the request is not repeatable: a failure after the first
+// part that is not undone, or a wrong number of results, then leaves what the
+// server did unknown to the caller.
+func sendSplit[Res, R any](bounds [][2]int, what string, fields func(*Res) responseFields[R], part func(lo, hi int) (*Res, error), undo func(*Res), changes bool) (*Res, error) {
 	if len(bounds) == 1 {
 		return part(bounds[0][0], bounds[0][1])
 	}
@@ -287,10 +290,14 @@ func sendSplit[Res, R any](bounds [][2]int, what string, fields func(*Res) respo
 	of := fields(out)
 	for i, b := range bounds {
 		res, err := part(b[0], b[1])
-		if err == nil {
+		answered := err == nil
+		if answered {
 			err = resultCount(len(*fields(res).results), b[1]-b[0], what)
 		}
 		if err != nil {
+			if changes && (answered || i > 0 && undo == nil) {
+				err = unknownOutcome(err)
+			}
 			if undo != nil && i > 0 {
 				undo(out)
 			}
@@ -325,7 +332,7 @@ func (c *Client) readChunks(req *ua.ReadRequest, bounds [][2]int, read func(*ua.
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.NodesToRead = req.NodesToRead[lo:hi]
 			return read(&part)
-		}, nil)
+		}, nil, false)
 }
 
 // writeChunks is Write for a request with more operations than
@@ -340,7 +347,7 @@ func (c *Client) writeChunks(ctx context.Context, req *ua.WriteRequest, bounds [
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.NodesToWrite = req.NodesToWrite[lo:hi]
 			return send[ua.WriteResponse](ctx, c, &part)
-		}, nil)
+		}, nil, true)
 }
 
 // browseChunks is Browse for a request with more operations than
@@ -357,7 +364,7 @@ func (c *Client) browseChunks(ctx context.Context, req *ua.BrowseRequest, bounds
 			part.NodesToBrowse = req.NodesToBrowse[lo:hi]
 			return c.sendBrowse(ctx, &part)
 		},
-		func(done *ua.BrowseResponse) { c.releaseBrowse(ctx, done.Results) })
+		func(done *ua.BrowseResponse) { c.releaseBrowse(ctx, done.Results) }, false)
 }
 
 // browseNextChunks is BrowseNext for a request with more continuation points
@@ -389,7 +396,7 @@ func (c *Client) browseNextChunks(ctx context.Context, req *ua.BrowseNextRequest
 			part.ContinuationPoints = req.ContinuationPoints[lo:hi]
 			return c.sendBrowseNext(ctx, &part)
 		},
-		func(done *ua.BrowseNextResponse) { c.releaseBrowse(ctx, done.Results) })
+		func(done *ua.BrowseNextResponse) { c.releaseBrowse(ctx, done.Results) }, false)
 }
 
 // releaseBrowse releases the continuation points of results, best effort
@@ -433,19 +440,22 @@ func (c *Client) registerChunks(ctx context.Context, req *ua.RegisterNodesReques
 			if _, err := c.UnregisterNodes(ctx, &ua.UnregisterNodesRequest{NodesToUnregister: done.RegisteredNodeIDs}); err != nil {
 				c.cfg.logger.Debug("unregistering the nodes of a failed RegisterNodes failed", "error", err)
 			}
-		})
+		}, false)
 }
 
 // unregisterChunks is UnregisterNodes for a request with more nodes than
 // MaxNodesPerRegisterNodes. Its response has no results.
 func (c *Client) unregisterChunks(ctx context.Context, req *ua.UnregisterNodesRequest, bounds [][2]int) (*ua.UnregisterNodesResponse, error) {
 	var header joinedHeader
-	for _, b := range bounds {
+	for i, b := range bounds {
 		part := *req
 		part.RequestHeader = chunkHeader(req.RequestHeader)
 		part.NodesToUnregister = req.NodesToUnregister[b[0]:b[1]]
 		res, err := c.sendUnregister(ctx, &part)
 		if err != nil {
+			if i > 0 {
+				err = unknownOutcome(err)
+			}
 			return nil, err
 		}
 		header.add(res.ResponseHeader)
@@ -465,7 +475,7 @@ func (c *Client) translateChunks(ctx context.Context, req *ua.TranslateBrowsePat
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.BrowsePaths = req.BrowsePaths[lo:hi]
 			return c.sendTranslate(ctx, &part)
-		}, nil)
+		}, nil, false)
 }
 
 // addNodesChunks is AddNodes for a request with more nodes than
@@ -480,7 +490,7 @@ func (c *Client) addNodesChunks(ctx context.Context, req *ua.AddNodesRequest, bo
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.NodesToAdd = req.NodesToAdd[lo:hi]
 			return send[ua.AddNodesResponse](ctx, c, &part)
-		}, nil)
+		}, nil, true)
 }
 
 // deleteNodesChunks is DeleteNodes for a request with more nodes than
@@ -495,7 +505,7 @@ func (c *Client) deleteNodesChunks(ctx context.Context, req *ua.DeleteNodesReque
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.NodesToDelete = req.NodesToDelete[lo:hi]
 			return send[ua.DeleteNodesResponse](ctx, c, &part)
-		}, nil)
+		}, nil, true)
 }
 
 // addReferencesChunks is AddReferences for a request with more references
@@ -510,7 +520,7 @@ func (c *Client) addReferencesChunks(ctx context.Context, req *ua.AddReferencesR
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.ReferencesToAdd = req.ReferencesToAdd[lo:hi]
 			return send[ua.AddReferencesResponse](ctx, c, &part)
-		}, nil)
+		}, nil, true)
 }
 
 // deleteReferencesChunks is DeleteReferences for a request with more
@@ -525,7 +535,7 @@ func (c *Client) deleteReferencesChunks(ctx context.Context, req *ua.DeleteRefer
 			part.RequestHeader = chunkHeader(req.RequestHeader)
 			part.ReferencesToDelete = req.ReferencesToDelete[lo:hi]
 			return send[ua.DeleteReferencesResponse](ctx, c, &part)
-		}, nil)
+		}, nil, true)
 }
 
 // sendHistoryRead sends a HistoryRead request, split by
@@ -577,7 +587,7 @@ func (c *Client) sendHistoryRead(ctx context.Context, req *ua.HistoryReadRequest
 				}
 			}
 			c.releaseHistory(ctx, details, nodes...)
-		})
+		}, false)
 }
 
 // sendHistoryUpdate sends a HistoryUpdate request with details, split by
@@ -589,7 +599,7 @@ func (c *Client) sendHistoryUpdate(ctx context.Context, details []*ua.ExtensionO
 		},
 		func(lo, hi int) (*ua.HistoryUpdateResponse, error) {
 			return send[ua.HistoryUpdateResponse](ctx, c, &ua.HistoryUpdateRequest{HistoryUpdateDetails: details[lo:hi]})
-		}, nil)
+		}, nil, true)
 }
 
 // historyUpdateDataLimit and historyUpdateEventsLimit are the limits of
@@ -616,7 +626,7 @@ func (s *Subscription) createItems(ctx context.Context, subID uint32, ts ua.Time
 				TimestampsToReturn: ts,
 				ItemsToCreate:      items[lo:hi],
 			})
-		}, undo)
+		}, undo, true)
 }
 
 // deleteCreatedItems deletes the items of done, best effort: the items of a
@@ -668,7 +678,7 @@ func (s *Subscription) setTriggering(ctx context.Context, trigger uint32, add, r
 	var header joinedHeader
 	var addDiags, removeDiags joinedDiags
 	out := &ua.SetTriggeringResponse{}
-	for _, b := range bounds {
+	for i, b := range bounds {
 		r := remove[min(b[0], len(remove)):min(b[1], len(remove))]
 		a := add[max(b[0]-len(remove), 0):max(b[1]-len(remove), 0)]
 		res, err := part(a, r)
@@ -679,6 +689,9 @@ func (s *Subscription) setTriggering(ctx context.Context, trigger uint32, add, r
 			err = resultCount(len(res.AddResults), len(a), "triggering links to add")
 		}
 		if err != nil {
+			if i > 0 || res != nil {
+				err = unknownOutcome(err)
+			}
 			return nil, err
 		}
 		offset := header.add(res.ResponseHeader)

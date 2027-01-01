@@ -188,33 +188,34 @@ func testManagedKeyCredentials(t *testing.T, ctrl server.AccessController) {
 	require.Eventually(t, func() bool { return b.ClientCount() == 1 }, 10*time.Second, 5*time.Millisecond)
 	require.Equal(t, "g00d-s3cret", saved[0].Secret)
 
+	audited := func(typ uint32, ok ...bool) {
+		t.Helper()
+		for _, want := range ok {
+			select {
+			case ev := <-events:
+				require.True(t, nid(typ).Equal(ev[0].Value().(*ua.NodeID)), "%v", ev[0].Value())
+				require.Equal(t, brokerResource, ev[1].Value())
+				require.Equal(t, want, ev[2].Value())
+				for _, v := range ev[3].Value().([]*ua.Variant) {
+					require.NotContains(t, fmt.Sprintf("%s", v.Value()), "s3cret")
+				}
+				require.NotContains(t, ev[4].Value().(*ua.LocalizedText).Text, "s3cret")
+			case <-time.After(10 * time.Second):
+				t.Fatal("no audit event")
+			}
+		}
+	}
+	audited(id.KeyCredentialUpdatedAuditEventType, false, false, true, true)
 	require.ErrorIs(t, uamethod.CallKeyCredentialConfigurationTypeDeleteCredential(ctx, bob, obj, nil), ua.StatusBadUserAccessDenied)
+	// Before the next call: who may receive an event is decided once, and not in
+	// favour of an event whose Node is deleted meanwhile (docs/security.md).
+	audited(id.KeyCredentialDeletedAuditEventType, false)
 	require.NoError(t, uamethod.CallKeyCredentialConfigurationTypeDeleteCredential(ctx, alice, obj, nil))
+	audited(id.KeyCredentialDeletedAuditEventType, true)
 	require.Empty(t, saved)
 	_, err = alice.Node(obj).BrowseName(ctx)
 	require.ErrorIs(t, err, ua.StatusBadNodeIDUnknown)
 
-	for _, want := range []struct {
-		typ uint32
-		ok  bool
-	}{
-		{id.KeyCredentialUpdatedAuditEventType, false}, {id.KeyCredentialUpdatedAuditEventType, false},
-		{id.KeyCredentialUpdatedAuditEventType, true}, {id.KeyCredentialUpdatedAuditEventType, true},
-		{id.KeyCredentialDeletedAuditEventType, false}, {id.KeyCredentialDeletedAuditEventType, true},
-	} {
-		select {
-		case ev := <-events:
-			require.True(t, nid(want.typ).Equal(ev[0].Value().(*ua.NodeID)), "%v", ev[0].Value())
-			require.Equal(t, brokerResource, ev[1].Value())
-			require.Equal(t, want.ok, ev[2].Value())
-			for _, v := range ev[3].Value().([]*ua.Variant) {
-				require.NotContains(t, fmt.Sprintf("%s", v.Value()), "s3cret")
-			}
-			require.NotContains(t, ev[4].Value().(*ua.LocalizedText).Text, "s3cret")
-		case <-time.After(10 * time.Second):
-			t.Fatal("no audit event")
-		}
-	}
 	require.Empty(t, none, "bob is no SecurityAdmin")
 	require.NotContains(t, logs.String(), "s3cret")
 }

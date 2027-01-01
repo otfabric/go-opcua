@@ -112,6 +112,7 @@ type Config struct {
 	recoveryFunc        func(SubscriptionRecoveryEvent)
 	metrics             ClientMetrics
 	retryPolicy         RetryPolicy
+	retryUnknown        bool // RetryUnknownOutcome
 	skipNamespaceUpdate bool
 	certValidator       serverCertValidator
 	// returnDiagnostics is the ReturnDiagnostics mask of every request
@@ -224,6 +225,19 @@ type Option func(*Config) error
 // WithRetryPolicy sets the retry policy for failed client requests.
 // By default no retries are performed.
 //
+// A request that changes something at the server is not sent again once the
+// server may have carried it out: when the connection was lost, or the request
+// timed out, after it was sent, or when the server answered it with a
+// ServiceResult that does not refuse it as a whole. The policy is not asked
+// then, and the error matches [errors.ErrOutcomeUnknown]. These are Write,
+// Call, HistoryUpdate, AddNodes, AddReferences, DeleteNodes, DeleteReferences,
+// UnregisterNodes and the services of MonitoredItems, Subscriptions (except
+// Republish) and Sessions. They are retried when they certainly were not
+// carried out: there was no connection to send them on, or the server refused
+// them (Bad_SessionIdInvalid, Bad_TcpServerTooBusy and the like). A request
+// that only reads is retried after every failure. [RetryUnknownOutcome]
+// retries all requests alike.
+//
 // Example:
 //
 //	// Retry up to 4 times with exponential back-off.
@@ -231,6 +245,20 @@ type Option func(*Config) error
 func WithRetryPolicy(p RetryPolicy) Option {
 	return func(cfg *Config) error {
 		cfg.retryPolicy = p
+		return nil
+	}
+}
+
+// RetryUnknownOutcome makes the policy of [WithRetryPolicy] apply to every
+// failed request, also to one that changes something at the server and that the
+// server may have carried out already, as before v1.98.0. The default is false.
+//
+// A Method the server runs may then run twice, and so may a Write, without the
+// application getting to know: use it only when every such request of the
+// application may be carried out more than once.
+func RetryUnknownOutcome(b bool) Option {
+	return func(cfg *Config) error {
+		cfg.retryUnknown = b
 		return nil
 	}
 }

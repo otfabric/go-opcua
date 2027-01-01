@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +109,11 @@ func TestCrash(t *testing.T) {
 			store, err := fxstore.OpenFile(dir, fxstore.Limits{})
 			require.NoError(t, err)
 			cleanup.Register(t, func() { _ = store.Close() })
-			require.Equal(t, fxstore.DurabilityPowerLoss, store.Durability())
+			want := fxstore.DurabilityPowerLoss
+			if runtime.GOOS == "windows" {
+				want = fxstore.DurabilityProcessCrash
+			}
+			require.Equal(t, want, store.Durability())
 			f := newFX(t, fxserver.ConnectionOptions{Store: store})
 			require.Empty(t, f.conns.Quarantined())
 			sc.check(t, f)

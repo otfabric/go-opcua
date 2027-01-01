@@ -24,6 +24,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/internal/channelsec"
+	"github.com/otfabric/go-opcua/internal/decodemem"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uacp"
 	"github.com/otfabric/go-opcua/uasc"
@@ -133,9 +134,10 @@ type clientShare struct {
 // heldRequest is a request that holds a slot of its client, and the bytes it
 // holds of those of the server in flight.
 type heldRequest struct {
-	share  *clientShare
-	size   int64
-	audits int64
+	share *clientShare
+	claim inflightClaim
+	// load is the memory of the request, given back with its slot.
+	load *addressLoad
 }
 
 var (
@@ -169,8 +171,8 @@ func newVirtualChannel(sc *uasc.SecureChannel, logger *callback.Logger, timeout 
 
 // acquire takes an in-flight slot for a request of client, of those of the
 // client first, then of those of the clients of its kind and then a place
-// among the requests in flight of the server for its size bytes, and gives the
-// request its id. It returns errTooManyRequests if too many wait for one, and
+// among the requests in flight of the server, and gives the request its id. size
+// are the bytes that count for the client: 0 for a request with an addressLoad. It returns errTooManyRequests if too many wait for one, and
 // errRequestEnded if ctx ended first. transport names the connection for
 // LimitRequestBackpressure.
 func (c *virtualChannel) acquire(ctx context.Context, client requestClient, size, audits int64, transport string) (uint32, error) {
@@ -210,7 +212,11 @@ func (c *virtualChannel) acquire(ctx context.Context, client requestClient, size
 		c.mu.Unlock()
 		return 0, errRequestEnded
 	}
-	if !c.lim.admit(ctx, nil, &sh.holder, size, audits, transport) {
+	claim := requestClaim(size, audits)
+	if size == 0 {
+		claim.loads = 0
+	}
+	if c.lim != nil && !c.lim.take(ctx, nil, &sh.holder, claim, transport) {
 		c.mu.Lock()
 		<-pool.slots
 		<-sh.slots
@@ -220,7 +226,7 @@ func (c *virtualChannel) acquire(ctx context.Context, client requestClient, size
 	}
 	c.mu.Lock()
 	reqID := c.newIDLocked()
-	c.held[reqID] = heldRequest{share: sh, size: size, audits: audits}
+	c.held[reqID] = heldRequest{share: sh, claim: claim}
 	c.mu.Unlock()
 	if !c.w.acquire(ctx) {
 		c.releaseShare(reqID)
@@ -262,7 +268,20 @@ func (c *virtualChannel) releaseShare(reqID uint32) {
 	<-h.share.slots
 	<-h.share.pool.slots
 	c.unuse(h.share)
-	c.lim.release(&h.share.holder, h.size, h.audits)
+	if c.lim != nil {
+		c.lim.end(&h.share.holder, h.claim)
+	}
+	h.load.release()
+}
+
+// carry has request reqID, which acquire returned, give load back when it is
+// no longer in flight.
+func (c *virtualChannel) carry(reqID uint32, load *addressLoad) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	h := c.held[reqID]
+	h.load = load
+	c.held[reqID] = h
 }
 
 // deliver hands resp to the request reqID if it still waits for it. It never
@@ -421,8 +440,10 @@ func hostOf(remote string) string {
 
 // serve has req of the client at address remote served on the virtual channel
 // of policy and returns its response, or nil if ctx or the channels ended
-// first. size is about the memory req holds (decodeDirectRequest).
-func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req ua.Request, size int64) ua.Response {
+// first. load is the memory req holds (receiveDirectRequest), which serve gives
+// back when the request is no longer in flight.
+func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req ua.Request, load *addressLoad) ua.Response {
+	defer func() { load.release() }()
 	// The clients of a virtual channel are told apart by their address.
 	ctx = withRequestRemote(ctx, remote)
 	if policy == "" {
@@ -445,15 +466,17 @@ func (v *virtualChannels) serve(ctx context.Context, policy, remote string, req 
 	// Take an in-flight slot like a request on a secure conversation; it
 	// is released when the response has been handed over, also when the
 	// client has gone: until then the request occupies the server.
-	reqID, err := c.acquire(ctx, v.clientOf(c.sc, req, remote), size, c.lim.reservation(req), v.transport)
+	reqID, err := c.acquire(ctx, v.clientOf(c.sc, req, remote), 0, c.lim.reservation(req), v.transport)
 	if stderrors.Is(err, errTooManyRequests) {
 		v.srv.cfg.logger.Warn("request refused: too many wait to be served", "remote_addr", remote)
 		v.srv.limitHit(limRequestRefused, v.transport, 1)
-		return &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), ua.StatusBadResourceUnavailable)}
+		return &ua.ServiceFault{ResponseHeader: responseHeader(requestHandle(req), ua.StatusBadServerTooBusy)}
 	}
 	if err != nil {
 		return nil
 	}
+	c.carry(reqID, load)
+	load = nil
 	resp := c.wait(reqID)
 
 	select {
@@ -699,7 +722,8 @@ func (h *httpsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req, fault, size, status := h.read(w, r, isJSON)
+	req, fault, load, status := h.read(w, r, isJSON)
+	defer func() { load.release() }()
 	if status != http.StatusOK {
 		if status == http.StatusServiceUnavailable {
 			w.Header().Set("Retry-After", "1")
@@ -722,7 +746,9 @@ func (h *httpsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	resp := fault
 	if req != nil {
-		resp = h.vc.serve(r.Context(), r.Header.Get(uasc.HTTPSSecurityPolicyHeader), r.RemoteAddr, req, size)
+		held := load
+		load = nil
+		resp = h.vc.serve(r.Context(), r.Header.Get(uasc.HTTPSSecurityPolicyHeader), r.RemoteAddr, req, held)
 	}
 	_ = rc.SetWriteDeadline(time.Now().Add(h.writeTimeout()))
 	if resp == nil {
@@ -757,14 +783,14 @@ func (h *httpsServer) writeTimeout() time.Duration {
 	return defaultResponseWriteTimeout
 }
 
-// read reads and decodes a request, and returns it with about the memory it
-// holds. It returns the HTTP status of one that cannot be read, and the fault
-// of one that cannot be decoded.
-func (h *httpsServer) read(w http.ResponseWriter, r *http.Request, isJSON bool) (ua.Request, ua.Response, int64, int) {
+// read reads and decodes a request, and returns it with the memory it holds. It
+// returns the HTTP status of one that cannot be read, or for which there was no
+// memory in time, and the fault of one that cannot be decoded.
+func (h *httpsServer) read(w http.ResponseWriter, r *http.Request, isJSON bool) (ua.Request, ua.Response, *addressLoad, int) {
 	host := hostOf(r.RemoteAddr)
 	if !h.startReading(host) {
 		h.srv.limitHit(limRequestRefused, transportHTTPS, 1)
-		return nil, nil, 0, http.StatusServiceUnavailable
+		return nil, nil, nil, http.StatusServiceUnavailable
 	}
 	defer h.endReading(host)
 	body, status := readHTTPSBody(w, r, isJSON)
@@ -772,10 +798,13 @@ func (h *httpsServer) read(w http.ResponseWriter, r *http.Request, isJSON bool) 
 		h.srv.limitHit(limRequestRefused, transportHTTPS, 1)
 	}
 	if status != http.StatusOK {
-		return nil, nil, 0, status
+		return nil, nil, nil, status
 	}
-	req, fault, size := h.srv.decodeDirectRequest(r.Context(), body, isJSON)
-	return req, fault, size, http.StatusOK
+	req, fault, load := h.srv.receiveDirectRequest(r.Context(), host, transportHTTPS, body, isJSON)
+	if req == nil && fault == nil {
+		return nil, nil, nil, http.StatusServiceUnavailable
+	}
+	return req, fault, load, http.StatusOK
 }
 
 // readHTTPSBody reads the body of a request, at most httpsMaxRequestSize
@@ -831,19 +860,88 @@ func (s *Server) jsonCodec() *uasc.JSONCodec {
 // takes many times its size in memory while it is decoded.
 var jsonDecodes = make(chan struct{}, max(2, runtime.GOMAXPROCS(0)))
 
+// receiveDirectRequest decodes the request of a transport without secure
+// conversation from address once there is room for the memory that takes
+// (WithMaxRequestBytesInFlight), and returns it with that memory, or the fault
+// that answers it. It returns neither if ctx ended first.
+func (s *Server) receiveDirectRequest(ctx context.Context, address, transport string, body []byte, isJSON bool) (ua.Request, ua.Response, *addressLoad) {
+	size := int64(decodemem.Bound(len(body)))
+	if isJSON {
+		size = jsonMemory(body)
+	}
+	for {
+		req, fault, load, took := s.decodeWithin(ctx, address, transport, body, isJSON, size)
+		if req == nil || took <= size {
+			return req, fault, load
+		}
+		// It took more than nearly all of its length do: it is dropped, and
+		// decoded again once there is room for that.
+		load.release()
+		size = took
+	}
+}
+
+// decodeWithin is receiveDirectRequest for a request that takes size bytes. took
+// is what it takes, which may be more.
+func (s *Server) decodeWithin(ctx context.Context, address, transport string, body []byte, isJSON bool, size int64) (req ua.Request, fault ua.Response, load *addressLoad, took int64) {
+	held := s.inflight.reserve(ctx, nil, address, size, transport)
+	if held == nil {
+		return nil, nil, nil, 0
+	}
+	defer func() {
+		// Without a request, also when the decoder panics.
+		if load == nil {
+			held.release()
+		}
+	}()
+	req, fault, took = s.decodeDirectRequest(ctx, body, isJSON)
+	if req == nil {
+		return nil, fault, nil, 0
+	}
+	held.resize(min(took, size))
+	return req, nil, held, took
+}
+
+// jsonValueMemory is what each value of a JSON document counts for: an array
+// element that is an empty object takes up to about 330 bytes once it is
+// decoded, and counts twice, with its comma.
+const jsonValueMemory = 256
+
+// jsonMemory returns about how many bytes of memory the request in the JSON
+// document body takes once it is decoded: those of the document, which bound
+// its strings, and jsonValueMemory for each of its objects, arrays and
+// separators; no more than the decoder allows, which is 16 bytes for each byte
+// of the document, or 16 MiB.
+func jsonMemory(body []byte) int64 {
+	var values int64
+	quoted := false
+	for i := 0; i < len(body); i++ {
+		switch b := body[i]; {
+		case b == '"':
+			quoted = !quoted
+		case quoted && b == '\\':
+			i++
+		case !quoted && (b == ',' || b == '{' || b == '['):
+			values++
+		}
+	}
+	n := int64(len(body))
+	return n + min(values*jsonValueMemory, max(16*n, 16<<20))
+}
+
 // decodeDirectRequest decodes the request of a transport without secure
 // conversation, in UA Binary or as a JSON message. A body that is not a
 // request is answered with the ServiceFault it returns instead.
 // It returns neither if ctx ended first. size is about the memory the request
-// holds: what ua.DecodeServiceMemory counts for UA Binary, the length of the
-// document for JSON.
+// holds: what ua.DecodeServiceMemory counts for UA Binary, jsonMemory for JSON.
 func (s *Server) decodeDirectRequest(ctx context.Context, body []byte, isJSON bool) (req ua.Request, fault ua.Response, size int64) {
 	var (
 		v      any
 		err    error
-		memory = len(body)
+		memory int
 	)
 	if isJSON {
+		memory = int(jsonMemory(body))
 		// Decoding only computes: more at the same time would take more
 		// memory and no less time.
 		select {

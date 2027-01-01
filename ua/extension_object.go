@@ -88,6 +88,8 @@ func NewExtensionObject(value interface{}) *ExtensionObject {
 
 func (e *ExtensionObject) Decode(b []byte) (int, error) { return decodeAll(e, b) }
 
+func (e *ExtensionObject) reset() { *e = ExtensionObject{} }
+
 func (e *ExtensionObject) decodeDepth(b []byte, depth int, left *int) (int, error) {
 	return decodeNested(e, b, depth, left)
 }

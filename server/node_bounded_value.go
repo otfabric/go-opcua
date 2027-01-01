@@ -15,7 +15,10 @@ import (
 // that value functions that do not return never take the slots of codec
 // code (appcall.Call), nor codec code theirs. A call beyond them is
 // Bad_Timeout at once.
-var valueCalls = appcall.NewPool(256)
+var valueCalls = appcall.NewPool(maxValueCalls)
+
+// maxValueCalls is the size of valueCalls.
+const maxValueCalls = 256
 
 // boundedValue is f, a value function of the application of n, as the
 // library calls it outside a request: on a goroutine of its own with the

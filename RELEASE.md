@@ -1,5 +1,82 @@
 # go-opcua Releases
 
+## v1.98.0
+
+**Date:** 2027-01-01
+**Previous release:** v1.97.0
+
+A hardening release: no new protocol functionality. Requests with an unknown outcome are not repeated, everything a client can make the server or a subscriber keep has a bound and a share for each source, and the evidence says what it is evidence of. Some defaults change; [docs/upgrading.md](docs/upgrading.md) lists them with the option that restores the previous behaviour.
+
+### Behaviour changes
+
+- client: with a `RetryPolicy`, a request that changes something at the server (Write, Call, HistoryUpdate, AddNodes, AddReferences, DeleteNodes, DeleteReferences, UnregisterNodes, the services of MonitoredItems, Subscriptions except Republish, and Sessions) is not sent again once the server may have carried it out: after a lost connection or a timeout, and after a ServiceResult that does not refuse the request as a whole. Before, a Method or a Write could run twice. Requests that only read, and requests that were certainly not carried out, are retried as before. `RetryUnknownOutcome(true)` restores the previous behaviour.
+- monitor: `Subscription.Unsubscribe` waits, bounded by its context, until the `MsgHandler` has returned, unless the handler itself calls it; the handler is not called afterwards and the channel of `ChanSubscribe` may be closed. Before, it returned while the handler was running. `NodeMonitor.SetUnsubscribeWait(false)` restores the previous behaviour. An application that holds a lock in `Unsubscribe` that its handler takes has to pass a context that ends, or release the lock first.
+- server: what the clients of one address (an IPv4 address, an IPv6 /64) keep in the server has a limit of its own, as their Sessions and connections do: Subscriptions 256 of 1024 (`WithMaxSubscriptionsPerSource`), MonitoredItems 25000 of 100000 (`WithMaxMonitoredItemsPerSource`), memory of the Subscriptions 768 MiB of 3 GiB (`WithMaxQueuedBytesPerSource`), memory of the Browse and Query continuation points 32 MiB of 128 MiB (`WithMaxContinuationPointBytesPerSource`), handles of a file 8 of 32 (`FileConfig.MaxHandlesPerSource`). In general a quarter of the total, or what one Session may have if that is more, up to half; a total below 8 has none. A Subscription counts for the source of its Session, also after that has ended, until it is deleted, expires or is transferred. The total or more lifts a limit: set it when many clients share one address (gateway, address translation, tests on 127.0.0.1). The files of the server itself (TrustLists, PubSubConfiguration, UAFX ConnectionManager) have no option: 8 of 32 handles for one address.
+
+### Added
+
+- `errors.ErrOutcomeUnknown`: a request that changes something failed after it was sent (connection lost, timeout, context ended, a fault or an answer that does not tell), and the server may have carried it out. The error matches everything it matched before with `errors.Is` and `errors.As`, and `errors.Unwrap` returns it; a direct comparison (`err == ua.StatusBadTimeout`) of such a request no longer holds. See ERRORS.md, "Outcome of a request".
+- `opcua.RetryUnknownOutcome`, `monitor.NodeMonitor.SetUnsubscribeWait`.
+- `SubscriptionRecoveryEvent.SessionReactivated`: the session survived the loss of the connection and the subscription was still in it.
+- uasc: `Config.DecodeAdmission`, called before a complete message is decoded.
+- server: `WithMaxSubscriptionsPerSource`, `WithMaxMonitoredItemsPerSource`, `WithMaxQueuedBytesPerSource`, `WithMaxContinuationPointBytesPerSource`, `FileConfig.MaxHandlesPerSource`.
+- server: new `LimitKind`s: `subscription_source_refused`, `monitored_item_source_refused`, `continuation_point_source_refused`, `file_handle_source_refused`, `admission_source_refused`.
+- Examples that run as tests: a SecurityObserver, ReadEventHistory and Query. Every program in `examples/` is built and run by a test.
+
+### Changed
+
+- server: a request takes its place among the requests in flight, and its part of `WithMaxRequestBytesInFlight`, before it is decoded: with up to 256 bytes for each byte of the message, corrected once it is decoded. `opc.tcp`, `opc.wss` and `opcua+uajson` wait as before; an `opc.https` request without memory for 10 s gets the HTTP status 503 with `Retry-After`. The bytes of requests on `opc.https` and `opcua+uajson` are shared by network address. A JSON request counts with its values, not only with the length of the document.
+- server: a server without an ApplicationUri logs a warning when a reverse connect target is added: its ReverseHello has no ServerUri (OPC 10000-6 §7.1.2.6).
+- server: while new connections wait for a token of `WithHandshakeRate` they get every second one; renewals and ActivateSession take turns by source like new connections. A source is an IPv4 address or an IPv6 /64, also for the requests of `opc.https` and `opcua+uajson`.
+- server: on `opc.https` and `opcua+uajson` a request beyond those that may wait for its address or session is Bad_ServerTooBusy (OPC 10000-4 §7.38.2) and no longer Bad_ResourceUnavailable: a client knows then that nothing was carried out.
+- server: `opcua+uajson` connections have the share of a source that SecureChannels and `opc.https` connections have (`WithMaxConnectionsPerSource`).
+- server: a second `Close` waits for the first; a SessionEndGuard or another function that the server calls while it closes must not call `Close`, or the shutdown takes its full time.
+- pubsub: the 16 MiB of DataSets that wait for a DataSetHandler count the memory of values of any type. The calls of a TargetWriter that wait have the same bound; the values that the streams of a reader keep, and what waits for a ProcessingOffset, have one of 64 MiB.
+
+### Fixed
+
+- server: after a renewal of the SecurityToken the server secured its messages with the new token at once. It now goes on with the existing one until that expires or the client has used the new one (OPC 10000-4 §5.6.2.1). A client that was still processing the renewal could refuse the next message and close the connection: with github.com/awcullen/opcua as the client, many notifications and short token lifetimes, each of 36 runs lost its connection to v1.97.0, and none to this version. uasc: on a server `SecureChannel.SecurityTokenID` is the token issued last.
+- client: `SubscriptionRecoveryEvent` reported a subscription as transferred when the session was only activated again. `SessionReactivated` and `Detail` now tell the two apart; the values of `Outcome` are unchanged.
+- ua: decoding into a variable that held another value kept parts of it: the optional fields of a `DataValue`, `Variant` (value of a null Variant, dimensions of an array), `DiagnosticInfo`, `NodeID` and `ExpandedNodeID`, null arrays and ByteStrings of structures, and the rest of a Go array. `Decode`, `Buffer.ReadStruct` and the `Decode` methods now set the variable to exactly the decoded value. The same for the security headers of `uasc.MessageHeader`.
+- docs: the retry backoff has no jitter (docs/features.md claimed it).
+- server: `Start` during a `Close` returned nil and left a server that did not serve; it waits for the `Close`, up to its context. A second `Close` waits for the first and returns its result. The comment of `Close` lists how long each of its steps can take.
+- server: ModifyMonitoredItems with a smaller QueueSize during a ConditionRefresh kept neither the events of the refresh nor the EventQueueOverflowEvent; an event queue is now trimmed by the discard policy of the item (OPC 10000-4 §5.13.3.2), without the events of a refresh (§5.13.1.5), marks the loss and counts lost audit events.
+- server: ModifyMonitoredItems with a smaller QueueSize of a data item trims by DiscardOldest and sets the Overflow bit (OPC 10000-4 §5.13.3.2, §5.13.1.5); it dropped the oldest values always, without a mark.
+- docs: one table of every limit a client, a message, a file or an option can reach, with option, default, share, result and counter (docs/server-guide.md, Capacities), checked against the code by `TestLimitsTable`.
+- server: the SecurityObserver was told that an operation was allowed which the address space then refused (AccessLevel, UserAccessLevel, WriteMask, UserWriteMask, AccessRestrictions, an unknown Node). It is told of the refusal. What clients get is unchanged.
+- client: the session of a client ended when a request took longer than one and a half times the session timeout, for example a long method call: the keep-alive waited for its last answer, which the server gave after that request. It goes on meanwhile now.
+- client: a request could wait without end while the application renewed the SecurityToken over and over (`SecureChannel.Renew`), and each such renewal left a goroutine until its token was due. Requests and renewals take turns now, and the schedule of a token ends when it is replaced.
+- server: an event that many clients monitor takes less time: the check of its type against each selected field no longer allocates and takes less than half the time.
+- server: of the connections in the handshake the oldest makes room, also when the clock did not move between two of them.
+- server: the Time of a condition's event could be up to a microsecond earlier than that of the one before when the wall clock is coarser than the monotonic clock, as on Windows. It also stays in order when the wall clock is corrected by less than a second.
+- server: a HistoryUpdate that replaces the SourceNode, EventType or Changes of an event is Bad_NoEntryExists where HistoryRead does not give the session that event.
+- server: removing references from a Node with very many in the order they were added no longer takes time in the square of their number; closing hundreds of UAFX connections took minutes.
+- gds: with `Config.SelfAdmin`, an application was refused with Bad_UserAccessDenied when another of its calls got a certificate at the same moment.
+- gds: the file store works on Windows, which does not sync a directory.
+- uacp: a client whose ReverseHello is refused gets the Error message; the connection was reset before it could read it.
+- uasc: a data race between the renewal of a channel and the configuration of the next one of the same client.
+- monitor: a subscription whose first nodes were refused stayed open at the server.
+- uafx: `Connections.Persistence` said that the store is no longer fenced a moment before `Quarantined` and the numbers of records followed what was settled.
+- uasc: the error of an `opc.https` certificate that is not accepted wraps that of crypto/tls (`errors.As` with `x509.UnknownAuthorityError`), as over `opc.wss`.
+
+### Interoperability evidence
+
+- The suite pins opcua-interop v0.29.0.
+- Republish and TransferSubscriptions are tested for what they deliver: the retransmitted message is the one that was sent, value for value, and a transferred subscription goes on delivering in the new session, in both directions and with every peer that has the services.
+- Timestamps, refused writes, the ResultMask and raw history reads of the peer clients are compared with what was asked for.
+- New: certificates of an intermediate CA and revoked certificates with every peer that has a store for them; ECC_nistP256_AesGcm and ECC_nistP256_ChaChaPoly with Eclipse Milo; at-time, processed and modified history reads, updates and deletes of data with the clients of Milo and awcullen/opcua; a TLS certificate of an unknown CA is refused over opc.wss and opc.https, and UA-.NETStandard signs and encrypts over opc.wss.
+- The ledgers tell apart what a peer stack does not do (`unsupported`), what our adapter or test PKI does not reach (`unverified`) and what is outside the claim (`deferred`), each with a reason. Rows that only go-opcua itself had exercised no longer count as independent evidence.
+- Every run is compared with the ledgers: a verified row that was skipped or did not run, and a recorded deviation that is gone, fail it. The result of every row is kept as the artifact `interop-result`.
+- The interop suite and the self-interop tests run every week.
+
+### Tests
+
+- `TestOutcome_*` (executions counted at the server for Write, Call, HistoryUpdate and AddNodes, connection lost, timeout, cancellation, all transports), `TestRepeatableKnowsEveryRequest` (every registered request is classified), `TestRecovery_SessionReactivated`, `TestRepublish_UntilAcknowledged`, `TestUnsubscribe*`, `TestProperty_DecodeIntoUsedBuiltin`, `TestEveryStructureDecodeIntoUsed`.
+- The unit tests run on linux/arm64, macOS and Windows as well. A nightly soak runs the fault injection for five minutes a scenario, half an hour of clients that come and go, and nine packages on a quarter of a processor.
+- `make vuln` and CI use one pinned govulncheck; `benchmarks/` is built, vetted and checked in CI.
+
+---
+
 ## v1.97.0
 
 **Date:** 2026-12-31

@@ -1,0 +1,5 @@
+=== RUN   TestPubSubEth_GoPublishes_Open62541Subscribes
+--- PASS: TestPubSubEth_GoPublishes_Open62541Subscribes (3.41s)
+=== RUN   TestPubSubEth_Open62541Publishes_GoSubscribes
+--- PASS: TestPubSubEth_Open62541Publishes_GoSubscribes (2.87s)
+PASS

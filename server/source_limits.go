@@ -14,14 +14,24 @@ import (
 
 // A source is where a client connects from: an IPv4 address (also one mapped
 // into IPv6), the /64 prefix of an IPv6 address, or, for every client without
-// a usable remote address, one source together (auditSource). The sessions and
-// the connections of one source are bounded by a share of the limits of the
-// server, so that one client, authenticated or not, cannot take them all.
+// a usable remote address, one source together (auditSource). What the clients
+// of one source may have together is bounded by a share of the limits of the
+// server: its sessions and connections, and what its sessions make the server
+// keep, their subscriptions, monitored items, continuation points and file
+// handles. A subscription counts for the source of its session, also once
+// that session has ended.
 
 const (
 	// sourceShareDivisor makes the default share of a source: an eighth of
 	// the limit, at least 1.
 	sourceShareDivisor = 8
+	// workShareDivisor makes the default share of a source of what its
+	// sessions keep: a quarter of the limit, which has room for all that one
+	// session may have with the default limits.
+	workShareDivisor = 4
+	// minSharedLimit is the smallest such limit that has a share by default:
+	// the parts of a smaller one are less than an ordinary client uses.
+	minSharedLimit = 8
 	// pendingReclaimAge is how long a session must have waited for its
 	// ActivateSession before a CreateSession from another source may close it
 	// to make room at WithMaxSessions. A client activates its session at
@@ -37,6 +47,149 @@ const (
 // at least 1.
 func defaultSourceShare(total int) int {
 	return max(1, total/sourceShareDivisor)
+}
+
+// workShare is the default share of a source of the limit total of what its
+// sessions keep, of which one session may have perSession: a quarter, or what
+// one session may have if that is more, up to half. A total below
+// minSharedLimit has none: total itself.
+func workShare(total, perSession int64) int64 {
+	if total < minSharedLimit {
+		return total
+	}
+	return max(total/workShareDivisor, min(perSession, total-total/2))
+}
+
+// shareOr is the share n of an option, or def when it was not set, at most
+// total: a share of the total or more bounds nothing.
+func shareOr(n, def, total int64) int64 {
+	if n > 0 {
+		def = n
+	}
+	return min(def, total)
+}
+
+// WithMaxSubscriptionsPerSource sets how many subscriptions the clients of one
+// source may have together: an IPv4 address, the /64 prefix of an IPv6
+// address, or, for all clients without a usable remote address, one source
+// together. A subscription counts for the source of the client that created
+// its session, also after that session was closed without deleting it, until
+// it is deleted, its lifetime expires or TransferSubscriptions moves it to a
+// session of another source. CreateSubscription beyond it, and the
+// TransferResult of a subscription of another source, is
+// Bad_TooManySubscriptions (LimitSubscriptionSourceRefused).
+//
+// The default is a quarter of WithMaxSubscriptions, 256 of the default 1024,
+// or WithMaxSubscriptionsPerSession if that is more, up to half of
+// WithMaxSubscriptions; a server with WithMaxSubscriptions below 8 has no
+// share. Raise it when many clients come from one address (a gateway, address
+// translation, tests on 127.0.0.1); WithMaxSubscriptions or more lifts it. A
+// value below 1 is an error.
+func WithMaxSubscriptionsPerSource(n int) Option {
+	return func(s *serverConfig) error {
+		if n < 1 {
+			return fmt.Errorf("server: WithMaxSubscriptionsPerSource: %d, want at least 1", n)
+		}
+		s.maxSubscriptionsPerSource = n
+		return nil
+	}
+}
+
+// WithMaxMonitoredItemsPerSource sets how many monitored items the
+// subscriptions of one source (WithMaxSubscriptionsPerSource) may have
+// together. CreateMonitoredItems answers Bad_TooManyMonitoredItems for the
+// items beyond it (LimitMonitoredItemSourceRefused); a subscription of another
+// source whose items do not fit is not transferred
+// (Bad_TooManySubscriptions).
+//
+// The default is a quarter of WithMaxMonitoredItems, 25000 of the default
+// 100000, or WithMaxMonitoredItemsPerSession if that is more, up to half of
+// WithMaxMonitoredItems; a server with WithMaxMonitoredItems below 8 has no
+// share. WithMaxMonitoredItems or more lifts it. A value below 1 is an error.
+func WithMaxMonitoredItemsPerSource(n int) Option {
+	return func(s *serverConfig) error {
+		if n < 1 {
+			return fmt.Errorf("server: WithMaxMonitoredItemsPerSource: %d, want at least 1", n)
+		}
+		s.maxMonitoredItemsPerSource = n
+		return nil
+	}
+}
+
+// WithMaxContinuationPointBytesPerSource sets about how many bytes of memory
+// the Browse and Query continuation points of the sessions of one source
+// (WithMaxSessionsPerSource) may hold together. A new point that does not fit
+// is refused as WithMaxContinuationPointBytes describes
+// (LimitContinuationPointSourceRefused).
+//
+// The default is a quarter of WithMaxContinuationPointBytes, 32 MiB of the
+// default 128 MiB, or what one session may hold (twice
+// WithMaxContinuationPointBytesPerSession) if that is more, up to half of
+// WithMaxContinuationPointBytes. WithMaxContinuationPointBytes or more lifts
+// it. A value below 1 is an error.
+func WithMaxContinuationPointBytesPerSource(n int) Option {
+	return func(s *serverConfig) error {
+		if n < 1 {
+			return fmt.Errorf("server: WithMaxContinuationPointBytesPerSource: %d, want at least 1", n)
+		}
+		s.maxContinuationPointBytesPerSource = n
+		return nil
+	}
+}
+
+// WithMaxQueuedBytesPerSource sets about how many bytes of WithMaxQueuedBytes
+// the subscriptions of one source (WithMaxSubscriptionsPerSource) may hold
+// together, beside the part that each subscription may always use. Beyond it
+// the server treats that source as it treats all when WithMaxQueuedBytes is
+// used up: its queues overflow, its CreateSubscription and CreateMonitoredItems
+// are Bad_OutOfMemory (LimitAdmissionSourceRefused), its
+// NotificationMessages are smaller, and a subscription of another source is
+// not transferred to it. Messages kept for Republish are kept as before.
+//
+// The default is a quarter of WithMaxQueuedBytes, 768 MiB of the default
+// 3 GiB, or what the queues of one session may hold (80 bytes for each field
+// of WithMaxQueuedPerSession) if that is more, up to half of
+// WithMaxQueuedBytes. WithMaxQueuedBytes or more lifts it. A value below 1 is
+// an error.
+func WithMaxQueuedBytesPerSource(n int64) Option {
+	return func(s *serverConfig) error {
+		if n < 1 {
+			return fmt.Errorf("server: WithMaxQueuedBytesPerSource: %d, want at least 1", n)
+		}
+		s.maxQueuedBytesPerSource = n
+		return nil
+	}
+}
+
+// subscriptionsPerSourceLimit is the limit of WithMaxSubscriptionsPerSource.
+func (s *serverConfig) subscriptionsPerSourceLimit() int {
+	total := int64(s.subscriptionLimit())
+	return int(shareOr(int64(s.maxSubscriptionsPerSource), workShare(total, int64(s.subscriptionsPerSessionLimit())), total))
+}
+
+// monitoredItemsPerSourceLimit is the limit of WithMaxMonitoredItemsPerSource.
+func (s *serverConfig) monitoredItemsPerSourceLimit() int {
+	total := int64(s.monitoredItemLimit())
+	return int(shareOr(int64(s.maxMonitoredItemsPerSource), workShare(total, int64(s.monitoredItemsPerSessionLimit())), total))
+}
+
+// continuationPointBytesPerSource is the limit of
+// WithMaxContinuationPointBytesPerSource.
+func (s *serverConfig) continuationPointBytesPerSource() int64 {
+	total := s.continuationPointBytes()
+	return shareOr(int64(s.maxContinuationPointBytesPerSource), workShare(total, 2*s.continuationPointBytesPerSession()), total)
+}
+
+// queuedBytesPerSource is the limit of WithMaxQueuedBytesPerSource.
+func (s *serverConfig) queuedBytesPerSource() int64 {
+	total := s.queuedBytesLimit()
+	return shareOr(s.maxQueuedBytesPerSource, workShare(total, s.queueBudget()*poolBytesPerField), total)
+}
+
+// fileHandlesPerSource is the share of a source of the max handles of a file:
+// n of FileConfig.MaxHandlesPerSource, a quarter of max by default.
+func fileHandlesPerSource(n, max int) int {
+	return int(shareOr(int64(n), workShare(int64(max), 0), int64(max)))
 }
 
 // WithMaxSessionsPerSource lowers how many sessions the clients of one source
@@ -133,6 +286,15 @@ func requestSource(ctx context.Context, sc *uasc.SecureChannel) string {
 		return sourceOfString(remote)
 	}
 	return auditSource(remoteAddrOf(sc))
+}
+
+// sourceOf is the source of the client that created sess, which what the
+// session has counts for.
+func sourceOf(sess *session) string {
+	if sess == nil {
+		return ""
+	}
+	return sess.source
 }
 
 // sourceOfString returns the source of the address "host:port" or "host".

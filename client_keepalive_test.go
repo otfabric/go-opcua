@@ -91,6 +91,26 @@ func TestSessionKeepAliveKeepsIdleSessionOpen(t *testing.T) {
 	require.ErrorIs(t, err, ua.StatusBadSessionIDInvalid)
 }
 
+// TestSessionKeepAliveDuringCall: a Call that runs for longer than the revised
+// session timeout does not end the session. The server answers the first
+// keep-alive after the Call, so more than one is sent before it returns.
+func TestSessionKeepAliveDuringCall(t *testing.T) {
+	t.Parallel()
+	const timeout = 4 * time.Second // see TestSessionKeepAliveKeepsIdleSessionOpen
+	srv, url := newScriptedServer(t, nil)
+	obj, method := ua.NewNumericNodeID(0, id.ObjectsFolder), ua.NewStringNodeID(1, "slow")
+	srv.RegisterMethod(obj, method, func(context.Context, *ua.NodeID, *ua.NodeID, []*ua.Variant) ([]*ua.Variant, ua.StatusCode) {
+		time.Sleep(timeout + timeout/2)
+		return nil, ua.StatusOK
+	})
+	c := connectCovClient(t, url, opcua.SessionTimeout(timeout), opcua.SessionKeepAlive(200*time.Millisecond))
+	res, err := c.Call(t.Context(), &ua.CallMethodRequest{ObjectID: obj, MethodID: method})
+	require.NoError(t, err)
+	require.Equal(t, ua.StatusOK, res.StatusCode)
+	_, err = c.NamespaceArray(t.Context())
+	require.NoError(t, err, "the session is open after the Call")
+}
+
 // TestSessionKeepAliveOnlyWhenIdle: a client in use sends no keep-alive,
 // and an idle one sends one per interval.
 func TestSessionKeepAliveOnlyWhenIdle(t *testing.T) {

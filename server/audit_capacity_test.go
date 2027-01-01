@@ -79,17 +79,16 @@ func TestInflightAuditBackpressure(t *testing.T) {
 	require.Equal(t, int64(7), o.auditsInFlightLimit())
 }
 
-// TestInflightRequestsAudits: requests with the same id share their audit
-// records equally when they end.
+// TestInflightRequestsAudits: of requests with the same id the one with the
+// least audit records ends first.
 func TestInflightRequestsAudits(t *testing.T) {
 	l := newInflightLimiter(&serverConfig{}, new(atomic.Int64), nil, func(string) {})
 	r := &inflightRequests{lim: l}
-	ctx := context.Background()
-	require.True(t, r.admit(ctx, nil, 1, 10, 4, transportTCP))
-	require.True(t, r.admit(ctx, nil, 1, 10, 2, transportTCP))
+	requireRequest(t, r, 1, 10, 4)
+	requireRequest(t, r, 1, 20, 2)
 	r.release(1)
 	_, _, audits := l.usage()
-	require.Equal(t, int64(3), audits)
+	require.Equal(t, int64(4), audits)
 	r.release(1)
 	_, _, audits = l.usage()
 	require.Equal(t, int64(0), audits)

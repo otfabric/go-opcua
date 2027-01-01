@@ -16,7 +16,6 @@ import (
 	"time"
 
 	opcua "github.com/otfabric/go-opcua"
-	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/server"
 	"github.com/otfabric/go-opcua/ua"
 )
@@ -245,113 +244,7 @@ func TestGoServer_DotnetClient_SubscribeTimestamps(t *testing.T) {
 
 func TestDotnetServer_SubscriptionRecoveryReconnect(t *testing.T) {
 	t.Run("coverage/subscription.recovery.reconnect/go-client-to-dotnet-server", func(t *testing.T) {
-		h := startDotnetServer(t)
-		outcome := runReconnectRecovery(t, h.endpoint)
-		t.Logf("dotnet recovery outcome=%s", outcome)
-		if outcome == "" {
-			t.Fatal("empty recovery outcome")
-		}
-	})
-}
-
-// TestDotnetServer_ClientRepublish: Republish of a sequence number the
-// server never sent must be answered with BadMessageNotAvailable (Part 4
-// §5.14.6), which proves the service path end to end.
-func TestDotnetServer_ClientRepublish(t *testing.T) {
-	t.Run("coverage/subscription.client.republish/go-client-to-dotnet-server", func(t *testing.T) {
-		h := startDotnetServer(t)
-		c := dialClient(t, h.endpoint)
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		notifyCh := make(chan *opcua.PublishNotificationData, 4)
-		sub, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond}, notifyCh)
-		if err != nil {
-			t.Fatalf("Subscribe: %v", err)
-		}
-		cleanup.Register(t, func() { _ = sub.Cancel(ctx) })
-		_, err = c.Republish(ctx, sub.SubscriptionID, 99999)
-		if !errors.Is(err, ua.StatusBadMessageNotAvailable) {
-			t.Fatalf("Republish(seq 99999): %v, want BadMessageNotAvailable", err)
-		}
-	})
-}
-
-// TestDotnetServer_ClientTransferSubscriptions: a second go-opcua session
-// takes over a subscription of the first. UA-.NETStandard transfers only
-// between sessions of the same user (Part 4 §5.14.7), so both sessions log in
-// as the fixture user; two anonymous sessions on a None channel carry no
-// identity to compare and are refused with BadUserAccessDenied.
-func TestDotnetServer_ClientTransferSubscriptions(t *testing.T) {
-	transfer := func(t *testing.T, c1, c2 *opcua.Client) ua.StatusCode {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		notifyCh := make(chan *opcua.PublishNotificationData, 4)
-		sub, err := c1.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond}, notifyCh)
-		if err != nil {
-			t.Fatalf("Subscribe: %v", err)
-		}
-		resp, err := c2.TransferSubscriptions(ctx, []uint32{sub.SubscriptionID}, false)
-		if err != nil {
-			t.Fatalf("TransferSubscriptions: %v", err)
-		}
-		if len(resp.Results) != 1 {
-			t.Fatalf("TransferSubscriptions: %d results, want 1", len(resp.Results))
-		}
-		t.Logf("TransferSubscriptions(%d): %v, available sequence numbers %v",
-			sub.SubscriptionID, resp.Results[0].StatusCode, resp.Results[0].AvailableSequenceNumbers)
-		return resp.Results[0].StatusCode
-	}
-	dialUser := func(t *testing.T, endpoint string) *opcua.Client {
-		t.Helper()
-		c, err := dialUsernameClient(t, endpoint, "test-user", "test-password")
-		if err != nil {
-			t.Fatalf("dial as test-user: %v", err)
-		}
-		return c
-	}
-
-	t.Run("coverage/subscription.client.transfer/go-client-to-dotnet-server", func(t *testing.T) {
-		h := startDotnetServer(t)
-		if st := transfer(t, dialUser(t, h.endpoint), dialUser(t, h.endpoint)); st != ua.StatusOK {
-			t.Fatalf("transfer between two sessions of test-user: %v, want Good", st)
-		}
-	})
-	t.Run("anonymous-refused", func(t *testing.T) {
-		h := startDotnetServer(t)
-		if st := transfer(t, dialClient(t, h.endpoint), dialClient(t, h.endpoint)); st != ua.StatusBadUserAccessDenied {
-			t.Fatalf("transfer between two anonymous sessions: %v, want BadUserAccessDenied", st)
-		}
-	})
-}
-
-func TestGoServer_DotnetClient_Republish(t *testing.T) {
-	t.Run("coverage/subscription.server.republish/dotnet-client-to-go-server", func(t *testing.T) {
-		requireAdapterOp(t, dotnetEnv, defaultDotnetImage, "republish")
-		endpoint := startGoServer(t)
-		result := runDotnetClientResult(t, endpoint, "republish",
-			"--subscription-id", "1",
-			"--sequence-number", "1",
-		)
-		if result.ServiceResult.Name == "" {
-			t.Fatalf("expected serviceResult from republish: %+v", result)
-		}
-		t.Logf("republish of an unknown subscription: %s", result.ServiceResult)
-	})
-}
-
-func TestGoServer_DotnetClient_TransferSubscriptions(t *testing.T) {
-	t.Run("coverage/subscription.server.transfer/dotnet-client-to-go-server", func(t *testing.T) {
-		requireAdapterOp(t, dotnetEnv, defaultDotnetImage, "transfer-subscriptions")
-		endpoint := startGoServer(t)
-		result := runDotnetClientResult(t, endpoint, "transfer-subscriptions",
-			"--subscription-id", "1",
-			"--send-initial-values", "false",
-		)
-		if result.ServiceResult.Name == "" {
-			t.Fatalf("expected serviceResult from transfer-subscriptions: %+v", result)
-		}
-		t.Logf("transfer of an unknown subscription: %s %s", result.ServiceResult, result.Results)
+		assertPeerReconnectKeepsSubscription(t, startDotnetServer(t).endpoint)
 	})
 }
 
@@ -507,19 +400,7 @@ func TestDotnetServer_HistoryReadContinuation(t *testing.T) {
 func TestGoServer_DotnetClient_HistoryReadRaw(t *testing.T) {
 	t.Run("coverage/history.read.raw/dotnet-client-to-go-server", func(t *testing.T) {
 		requireAdapterOp(t, dotnetEnv, defaultDotnetImage, "history-read")
-		endpoint, _, _ := startGoServerWithHistory(t)
-		node := "nsu=" + interopNamespaceURI + ";s=History.Temperature"
-		result := runDotnetClientResult(t, endpoint, "history-read",
-			"--node", node,
-			"--start", "2026-07-24T10:00:00Z",
-			"--end", "2026-07-24T10:00:20Z",
-			"--num-values", "5",
-		)
-		if !result.Success {
-			t.Fatalf("history-read failed: %+v", result)
-		}
-		items := parseHistoryReadItems(t, result.Results)
-		t.Logf("history-read: %s", items[0].Values)
+		assertPeerClientHistoryRaw(t, runDotnetClientResult)
 	})
 }
 

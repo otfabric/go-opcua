@@ -180,8 +180,9 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 	// A limit above the largest int is no limit, where int has 32 bits
 	// too.
 	var ok bool
+	cps := s.begin(sess)
 	s.srv.outsideSpaces(ctx, func(context.Context) {
-		resp.ContinuationPoint, resp.QueryDataSets, ok = s.page(scope, s.begin(sess), queryContinuation{
+		resp.ContinuationPoint, resp.QueryDataSets, ok = s.page(scope, cps, queryContinuation{
 			filter: req.Filter,
 			view:   view,
 			max:    intOfUint32(req.MaxDataSetsToReturn),
@@ -191,7 +192,7 @@ func (s *QueryService) QueryFirst(ctx context.Context, sc *uasc.SecureChannel, r
 	if !ok {
 		// No room for the nodes left: "Not enough memory to complete the
 		// operation" (Part 4 Table 178).
-		s.srv.limitHit(limContinuationPointRejected, "", 1)
+		s.srv.limitHit(cps.refusal(), "", 1)
 		return nil, ua.StatusBadOutOfMemory
 	}
 
@@ -426,7 +427,8 @@ func (s *QueryService) readDataDescription(scope *queryScope, node *Node, dd *ua
 func (s *QueryService) begin(sess *session) *cpRequest[queryContinuation] {
 	cfg := s.srv.cfg
 	return s.store().begin(sessionKey(sess), cfg.queryContinuationPointLimit()).
-		bounded(&s.srv.cpMemory, cfg.continuationPointBytesPerSession(), cfg.continuationPointBytes())
+		bounded(&s.srv.cpMemory, cfg.continuationPointBytesPerSession(), cfg.continuationPointBytes()).
+		ofSource(sourceOf(sess), cfg.continuationPointBytesPerSource())
 }
 
 // The memory of a Query continuation point: the struct, each node left and

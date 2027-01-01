@@ -110,7 +110,7 @@ func (s *ViewService) Browse(ctx context.Context, sc *uasc.SecureChannel, r ua.R
 			// be processed because all continuation points have been
 			// allocated" (Part 4 Table 179).
 			result = &ua.BrowseResult{StatusCode: ua.StatusBadNoContinuationPoints}
-			s.srv.limitHit(limContinuationPointRejected, "", 1)
+			s.srv.limitHit(cps.refusal(), "", 1)
 		}
 		result.ContinuationPoint, result.References = cp, refs
 		resp.Results[i] = result
@@ -253,6 +253,7 @@ func (s *Server) boundBrowseAccess(ctx context.Context, sc *uasc.SecureChannel, 
 // request: the callers bind the decision (bindDecision) and check that it
 // still holds afterwards. No caller holds another lock of the server.
 func (s *Server) browseAccess(ctx context.Context, sc *uasc.SecureChannel, sess *session, node *ua.NodeID) (st ua.StatusCode) {
+	ctx = s.withServiceCheck(ctx, func() ua.StatusCode { return s.browseStatus(sc, node) })
 	if s.asksApplication() || s.ofApplication(node) {
 		s.outsideAccess(ctx, func(ctx context.Context) {
 			st = s.checkBrowse(ctx, sess, node, func() ua.StatusCode { return s.browseRestricted(sc, node) })
@@ -441,7 +442,8 @@ func (s *ViewService) next(ctx context.Context, cps *cpRequest[browseContinuatio
 func (s *ViewService) begin(sess *session) *cpRequest[browseContinuation] {
 	cfg := s.srv.cfg
 	return s.store().begin(sessionKey(sess), cfg.browseContinuationPointLimit()).
-		bounded(&s.srv.cpMemory, cfg.continuationPointBytesPerSession(), cfg.continuationPointBytes())
+		bounded(&s.srv.cpMemory, cfg.continuationPointBytesPerSession(), cfg.continuationPointBytes()).
+		ofSource(sourceOf(sess), cfg.continuationPointBytesPerSource())
 }
 
 // store returns the continuation point store, creating it for a ViewService

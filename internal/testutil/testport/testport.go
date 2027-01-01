@@ -10,8 +10,9 @@
 // take it before the test binds it. These ports come from a range outside
 // the ephemeral ranges of Linux (32768-60999 by default, the configured
 // range when it reaches lower), macOS and Windows (49152-65535), are free on
-// IPv4 and IPv6 when handed out, and are never handed out twice in one
-// process.
+// IPv4 and IPv6 when handed out, are never handed out twice in one process, and
+// not to another process on the host that uses this package (a package tested
+// beside this one, the child of a crash test) while the test runs.
 //
 // A port that is free when it is handed out can still be taken before the
 // test binds it. Where the test binds the port itself, BindUDP and BindTCP
@@ -25,10 +26,15 @@ import (
 	"math/rand/v2"
 	"net"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
+	"time"
+
+	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 )
 
 const (
@@ -37,7 +43,14 @@ const (
 
 	// bindAttempts bounds the ports BindUDP and BindTCP try.
 	bindAttempts = 20
+
+	// staleAfter is the age of a reservation that its process left behind.
+	staleAfter = 30 * time.Minute
 )
+
+// reservations is the directory with a file for each port that a test of any
+// process on this host has.
+var reservations = filepath.Join(os.TempDir(), "go-opcua-testport")
 
 var (
 	mu   sync.Mutex
@@ -104,11 +117,11 @@ func pick(tb testing.TB, proto string, free func(int) bool) int {
 	mu.Lock()
 	defer mu.Unlock()
 	ok := func(p int) bool {
-		if used[p] || ephemeral(p) || !free(p) {
+		if used[p] || ephemeral(p) || !reserve(tb, reservations, p) {
 			return false
 		}
 		used[p] = true
-		return true
+		return free(p)
 	}
 	for range 400 {
 		if p := lowPort + rand.IntN(highPort-lowPort); ok(p) {
@@ -125,6 +138,26 @@ func pick(tb testing.TB, proto string, free func(int) bool) int {
 	}
 	tb.Fatalf("testport: no free %s port", proto)
 	return 0
+}
+
+// reserve takes port p from the tests of other processes until tb ends. It is
+// false if one of them has it. Without a directory to write to nothing is
+// reserved.
+func reserve(tb testing.TB, dir string, p int) bool {
+	if os.MkdirAll(dir, 0o777) != nil {
+		return true
+	}
+	file := filepath.Join(dir, strconv.Itoa(p))
+	if st, err := os.Stat(file); err == nil && time.Since(st.ModTime()) > staleAfter {
+		_ = os.Remove(file)
+	}
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL, 0o666)
+	if err != nil {
+		return !errors.Is(err, os.ErrExist)
+	}
+	_ = f.Close()
+	cleanup.Register(tb, func() { _ = os.Remove(file) })
+	return true
 }
 
 // ephemeral reports whether p is in the kernel's ephemeral range. When that

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/appcert"
+	"github.com/otfabric/go-opcua/internal/testutil/fileperm"
 	"github.com/otfabric/go-opcua/ua"
 	"github.com/otfabric/go-opcua/uapolicy"
 	"github.com/stretchr/testify/require"
@@ -87,7 +88,7 @@ func TestDefaultCertificateCreated(t *testing.T) {
 
 	info, err := os.Stat(keyFile)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	fileperm.Require(t, 0o600, info)
 	require.True(t, cfg.canSecure())
 	der, key := cfg.primaryIdentity()
 	require.Equal(t, cert.Raw, der)

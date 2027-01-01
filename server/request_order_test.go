@@ -269,16 +269,16 @@ func TestSessionOrderKey(t *testing.T) {
 	}
 }
 
-// TestDispatchPanic: a panic around the handler of a request (here: no
-// writer to queue the response on) is recovered, and the order of its
+// TestDispatchPanic: a panic around the handler of a request is recovered, and the order of its
 // session goes on.
 func TestDispatchPanic(t *testing.T) {
 	s := newTestServer()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	tok := ua.NewNumericNodeID(1, 42)
+	w := &channelWriter{waiting: func(uint32) bool { panic("around the handler") }}
 	for range 2 {
-		s.dispatch(ctx, inbound{req: &ua.ReadRequest{RequestHeader: &ua.RequestHeader{AuthenticationToken: tok}}})
+		s.dispatch(ctx, inbound{w: w, req: &ua.ReadRequest{RequestHeader: &ua.RequestHeader{AuthenticationToken: tok}}})
 	}
 	require.Eventually(t, func() bool { return s.order.pending() == 0 }, 10*time.Second, time.Millisecond)
 }

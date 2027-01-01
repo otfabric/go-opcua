@@ -29,6 +29,9 @@ func newDataChangeLoad(tb testing.TB, vars, subs int, interval time.Duration) *d
 	for i := range vars {
 		l.nodes = append(l.nodes, ns.AddNewVariableStringNode("Object_"+strconv.Itoa(i/28)+"/Variable_"+strconv.Itoa(i%28), float64(0)))
 	}
+	// The server announces the changes of the namespace meanwhile.
+	l.svc.Mu.Lock()
+	defer l.svc.Mu.Unlock()
 	for i := range subs {
 		sub := NewSubscription()
 		sub.srv, sub.ID, sub.Session = srv.SubscriptionService, uint32(i+1), srv.sb.NewSession()

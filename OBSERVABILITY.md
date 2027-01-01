@@ -234,7 +234,9 @@ the check that decided it (`DecisionDiagnostics`, `DecisionRolePermissions`,
 `DecisionMandated`, `DecisionAccessController`, `DecisionGuard`) and, with
 `SecurityObserverOptions.Decisions`, each operation of Read, Write,
 HistoryRead, HistoryUpdate, Browse and Call that every check allowed
-(`DecisionAllowed`). `SecurityObserverOptions.Responses` adds
+(`DecisionAllowed`). What the address space refuses after the decision points
+(`UserAccessLevel`, `UserWriteMask`, a node that does not exist) is
+`DecisionMandated` too, and never `DecisionAllowed`. `SecurityObserverOptions.Responses` adds
 `SecurityResponsePrepared` (the stage of `ServerMetrics.OnResponse`) and
 `SecurityResponseSent` (the response was written to the connection, or handed to
 the HTTP request of opc.https) for every request.
@@ -294,7 +296,7 @@ below.
 | `HTTPSConnections`, `UAJSONConnections` | Connections of `opc.https` and of `opcua+uajson` (`WithMaxConnections` each) |
 | `Sessions`, `UnactivatedSessions` | Sessions (`WithMaxSessions`), and those not activated yet |
 | `QueuedPublishRequests` | Publish requests waiting in the queues of the sessions |
-| `RequestsInFlight`, `RequestBytesInFlight` | Requests of all transports received and not answered yet (`WithMaxRequestsInFlight`), and about the memory they hold decoded (`WithMaxRequestBytesInFlight`) |
+| `RequestsInFlight`, `RequestBytesInFlight` | Requests of all transports received and not answered yet (`WithMaxRequestsInFlight`), and about the memory they take, decoded or being decoded (`WithMaxRequestBytesInFlight`) |
 | `Subscriptions`, `OrphanedSubscriptions` | Subscriptions (`WithMaxSubscriptions`), and those whose session has ended |
 | `MonitoredItems` | Monitored items of all subscriptions (`WithMaxMonitoredItems`) |
 | `QueuedBytes`, `QueuedBytesLimit` | About how many bytes the subscriptions hold together (queues, items, messages kept for Republish, also of subscriptions whose session ended), and `WithMaxQueuedBytes` |
@@ -321,10 +323,10 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `queue_overflow` | A monitored item queue drops a notification (as MonitoringQueueOverflowCount and EventQueueOverflowCount count it), or the events sent on `EventNotifyChannel` drop their oldest |
 | `queue_starved` | A data item reports Bad_OutOfMemory: the queue budget (`WithMaxQueuedPerSession`) has no room for the value |
 | `retransmission_discarded` | The retransmission queue of a session drops an unacknowledged NotificationMessage |
-| `request_refused` | A request on `opc.https` or `opcua+uajson` is refused before it is served: HTTP 503 (too many being read), HTTP 413 (body above 2 MiB), Bad_ResourceUnavailable (too many of its client wait) |
+| `request_refused` | A request on `opc.https` or `opcua+uajson` is refused before it is served: HTTP 503 (too many being read), HTTP 413 (body above 2 MiB), Bad_ServerTooBusy (too many of its client wait) |
 | `file_handle_rejected` | Open of a FileType object fails with Bad_TooManyOperations (`FileConfig.MaxHandles`) |
 | `admission_rejected` | CreateSubscription, an item of CreateMonitoredItems, or a SetTriggering request that adds links (once per link), is Bad_OutOfMemory: the memory of the subscriptions (`WithMaxQueuedBytes`) is used up |
-| `request_backpressure` | A request waits before it is served because the requests in flight of the server reached `WithMaxRequestsInFlight` or `WithMaxRequestBytesInFlight`; its connection is not read meanwhile. Nothing is refused |
+| `request_backpressure` | A request waits before it is served because the requests in flight of the server reached `WithMaxRequestsInFlight` or `WithMaxRequestBytesInFlight`; its connection is not read meanwhile. Nothing is refused, but on `opc.https` after 10 s (HTTP 503) |
 | `handshake_delayed` | An OpenSecureChannel, TLS handshake, CreateSession or ActivateSession waited for a token of `WithHandshakeRate` and then went ahead (a renewal that waited 10 s in vain too) |
 | `handshake_refused` | One of them found no token in time: OpenSecureChannel `Bad_TcpServerTooBusy`, the TLS handshake failed, CreateSession or ActivateSession `Bad_ResourceUnavailable` |
 | `audit_aggregated` | A request made before authentication (a refused OpenSecureChannel, a None OpenSecureChannel and its end, a CreateSession or refused ActivateSession on a None channel) was beyond `WithUnauthenticatedAuditRate`: it is in a summary audit event, not audited one by one |
@@ -333,7 +335,13 @@ dropped thing (a CreateMonitoredItems request with 10 refused items counts
 | `security_event_lost` | An audit event did not reach the event history, or a monitored item's full event queue discarded it; counted apart from the other events |
 | `event_history_abandoned` | A call of the `EventHistoryProvider` did not return within 5 s; the server stopped waiting for it |
 | `rejection_not_reported` | An `OnRejected` report was not made: its lane was full |
+| `session_event_not_reported` | A call of the `SessionObserver` was not made: 64 of them already waited for one that did not return |
 | `session_source_refused` | CreateSession failed with Bad_TooManySessions: its source had `WithMaxSessionsPerSource` sessions and none could make room |
+| `subscription_source_refused` | CreateSubscription, or a TransferSubscriptions result, is Bad_TooManySubscriptions: the source has `WithMaxSubscriptionsPerSource` subscriptions |
+| `monitored_item_source_refused` | A CreateMonitoredItems item is Bad_TooManyMonitoredItems, or a TransferSubscriptions result Bad_TooManySubscriptions: the source has `WithMaxMonitoredItemsPerSource` monitored items |
+| `continuation_point_source_refused` | A Browse operation is Bad_NoContinuationPoints, or a QueryFirst Bad_OutOfMemory: the source holds `WithMaxContinuationPointBytesPerSource` |
+| `file_handle_source_refused` | Open of a FileType object fails with Bad_TooManyOperations: the source has `FileConfig.MaxHandlesPerSource` handles of it |
+| `admission_source_refused` | As `admission_rejected`, or a TransferSubscriptions result is Bad_OutOfMemory: the source has used up `WithMaxQueuedBytesPerSource` |
 | `connection_source_refused` | A connection was refused: its source had `WithMaxConnectionsPerSource` connections and none could make room (`Bad_TcpServerTooBusy` on opc.tcp and opc.wss) |
 
 To be told as it happens, give `server.WithMetrics` a value that also

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"strings"
@@ -365,7 +366,9 @@ func (s *SecureChannel) sendDirect(ctx context.Context, req ua.Request, authToke
 		return err
 	}
 	if h == nil {
-		if !s.direct.goAsync(func() { _, _ = s.exchange(context.WithoutCancel(ctx), reqID, body, timeout) }) {
+		// The options are those of the caller, who does not wait.
+		bg := receipt.With(context.WithoutCancel(ctx), receipt.Options{})
+		if !s.direct.goAsync(func() { _, _ = s.exchange(bg, reqID, body, timeout) }) {
 			return errors.ErrSecureChannelClosed
 		}
 		return nil
@@ -436,8 +439,13 @@ func (s *SecureChannel) exchange(ctx context.Context, reqID uint32, body []byte,
 		// The connection to the server is gone. The monitor recovers it
 		// the way it recovers a closed TCP connection. The cause is kept
 		// as text only: an error that is a connection refusal would make
-		// the monitor give up instead of retrying.
+		// the monitor give up instead of retrying. A TLS certificate that is
+		// not accepted is none, and the caller can tell why it is not.
 		err = unreachable.Mark(fmt.Errorf("%w: %s: %v", io.EOF, s.directName(), lost.err), lost.err)
+		var untrusted *tls.CertificateVerificationError
+		if stderrors.As(lost.err, &untrusted) {
+			err = unreachable.Mark(fmt.Errorf("%w: %s: %w", io.EOF, s.directName(), lost.err), lost.err)
+		}
 		if stderrors.Is(lost.err, errors.ErrMessageTooLarge) {
 			err = fmt.Errorf("%w: %s: %w", io.EOF, s.directName(), lost.err)
 		}
@@ -482,9 +490,24 @@ func (s *SecureChannel) directName() string {
 	return "https"
 }
 
+// tellsConn reports whether rt calls the hooks of an httptrace.ClientTrace
+// for every request it finds a connection for.
+func tellsConn(rt http.RoundTripper) bool {
+	_, ok := rt.(*http.Transport)
+	return ok || rt == nil
+}
+
 // postHTTPS posts an encoded request and returns the body of the response.
 func (s *SecureChannel) postHTTPS(ctx context.Context, body []byte) ([]byte, error) {
 	t := s.direct
+	// Without a connection to send it on the request was not sent. An
+	// http.RoundTripper other than http.Transport may not tell when it looks
+	// for one and when it has one: it may have sent the request.
+	var wanted, got atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GetConn: func(string) { wanted.Store(true) },
+		GotConn: func(httptrace.GotConnInfo) { got.Store(true) },
+	})
 	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, t.url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -493,6 +516,9 @@ func (s *SecureChannel) postHTTPS(ctx context.Context, body []byte) ([]byte, err
 	hreq.Header.Set(HTTPSSecurityPolicyHeader, s.cfg.SecurityPolicyURI)
 
 	resp, err := t.client.Do(hreq)
+	if got.Load() || !wanted.Load() && !tellsConn(t.client.Transport) {
+		receipt.From(ctx).MarkSent()
+	}
 	if err != nil {
 		return nil, &lostError{err}
 	}

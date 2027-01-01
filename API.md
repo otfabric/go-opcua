@@ -816,15 +816,16 @@ const (
 type SubscriptionRecoveryEvent struct {
     SubscriptionID           uint32
     Outcome                  SubscriptionRecoveryOutcome
-    AvailableSequenceNumbers []uint32 // empty when recreated / transfer failed
+    SessionReactivated       bool     // the session survived: not transferred
+    AvailableSequenceNumbers []uint32 // empty unless transferred
     Detail                   string   // never empty; suitable for logging
 }
 ```
 
 | Outcome | Meaning |
 |---------|---------|
-| `SubscriptionRecoveryTransferred` | Transfer succeeded; nothing needed to republish |
-| `SubscriptionRecoveryRepublished` | Transfer succeeded and buffered notifications were republished |
+| `SubscriptionRecoveryTransferred` | The subscription was transferred to the new session or, with `SessionReactivated`, was still in the session of the client; nothing needed to republish |
+| `SubscriptionRecoveryRepublished` | The same, and buffered notifications were republished |
 | `SubscriptionRecoveryRecreated` | Transfer failed or was refused (`Detail` has the status code); a new subscription was created |
 | `SubscriptionRecoveryPartial` | Some sequence numbers republished; a gap remains. Or: a new subscription was created, but the server did not create all of its triggering links again (`Detail` names them; they are tried again with the next recreation) |
 | `SubscriptionRecoveryUnrecoverableGap` | Expected next sequence is absent from the server retransmission buffer; notifications are permanently lost |
@@ -867,7 +868,14 @@ Attach via:
 
 ```go
 func WithRetryPolicy(p RetryPolicy) Option
+func RetryUnknownOutcome(b bool) Option // default false
 ```
+
+A request that changes something at the server (Write, Call, HistoryUpdate,
+AddNodes, …) is not sent again once the server may have carried it out, and the
+policy is not asked: its error matches `errors.ErrOutcomeUnknown`. See
+[ERRORS.md](ERRORS.md#outcome-of-a-request). `RetryUnknownOutcome(true)` retries
+such a request like any other.
 
 ---
 
@@ -1051,6 +1059,7 @@ All option functions return `Option` and are passed to `NewClient`:
 | `WithMetrics(m ClientMetrics)` | Metrics handler |
 | `WithSecurityObserver(o ClientSecurityObserver, queueSize int)` | Typed security events (`ClientSecurityEvent`) through a bounded queue of `queueSize` events (0: 1024); `Client.SecurityEventsDropped` counts what did not fit. See [OBSERVABILITY.md](OBSERVABILITY.md#security-events) |
 | `WithRetryPolicy(p RetryPolicy)` | Retry policy |
+| `RetryUnknownOutcome(b bool)` | Apply the retry policy also to a request that changes something and may have been carried out (default false) |
 | `WithLogger(l *slog.Logger)` | Logger (`*slog.Logger`; silent by default; `nil` restores silent) |
 | `AllowObsoleteSecurityPolicies(policies...)` | Allow Basic128Rsa15 or Basic256, each by name; refused without it |
 | `InsecureNoSecurity()` | Connect without message security; required for policy None over opc.tcp (INSECURE) |
@@ -2045,7 +2054,7 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithParallelSessions(enabled bool)` | Serve the requests of different sessions in parallel (default true); `false` serves all sessions from one goroutine, as v1.42 did |
 | `WithDefaultCertificate(certFile, keyFile string)` | Read the application instance certificate from these PEM files, or create a self-signed one there on the first start; ignored with a certificate or key of another option |
 | `WithMaxPendingResponses(n int)` | Stop reading a client's requests while `n` of its responses are unwritten (default 256; waiting Publish requests do not count) |
-| `WithMaxRequestsInFlight(n int)`, `WithMaxRequestBytesInFlight(n int64)` | Most requests received and not answered yet over all connections and transports (default `WithMaxConnections` × `WithMaxPendingResponses`), and about how many bytes of decoded requests (default 1 GiB); beyond them a request waits and its connection is not read, nothing is refused; a connection below its fair share is still admitted up to twice the limit |
+| `WithMaxRequestsInFlight(n int)`, `WithMaxRequestBytesInFlight(n int64)` | Most requests received and not answered yet over all connections and transports (default `WithMaxConnections` × `WithMaxPendingResponses`), and about how many bytes of memory they take, admitted before they are decoded (default 1 GiB); beyond them a request waits and its connection is not read, nothing is refused; a connection below its fair share is still admitted up to twice the limit |
 | `WithMaxQueuedBytes(n int64)` | About how many bytes the subscriptions hold together: item queues, items and NotificationMessages kept for Republish (default 3 GiB); beyond it queues overflow, and while it is used up CreateSubscription and the items of CreateMonitoredItems are `BadOutOfMemory` |
 | `WithHandshakeRate(perSecond float64, burst int)` | Paces the asymmetric cryptography of clients that have not authenticated yet: OpenSecureChannel chunks, CreateSession, ActivateSession, TLS handshakes of `opc.https` and `opc.wss` (default 200 a second, burst 2 per connection and 4 per session, 2400). New connections wait up to 10 s, then `BadTcpServerTooBusy` or `BadResourceUnavailable`; renewals and ActivateSession go first, waiting connections take turns by IP address (docs/security.md) |
 | `WithMaxSessions(n int)` | Most sessions the server keeps, activated or not (default 100); at the limit CreateSession closes the oldest session that is not activated (Part 4 §5.7.2) of its own source, one of another source only after 10 s, else one whose SecureChannel is gone, else fails with `BadTooManySessions`; published as ServerCapabilities `MaxSessions` |
@@ -2055,6 +2064,7 @@ server publishes it with `SetServerState`. Without one every request is
 | `WithMaxAuditsInFlight(n int64)` | Audit records the requests in flight may reserve (default 65536); beyond it a request waits (back pressure), it is not refused |
 | `WithMaxUnactivatedSessionsPerChannel(n int)` | Most sessions that are not activated on one SecureChannel (default 4); CreateSession beyond it closes the oldest of them. Not applied on `opc.https` and `opcua+uajson`, whose clients share a channel |
 | `WithMaxSubscriptions(n int)` | Most subscriptions over all sessions (default 1024); CreateSubscription beyond it fails with `BadTooManySubscriptions`; published as `MaxSubscriptions` |
+| `WithMaxSubscriptionsPerSource(n int)`, `WithMaxMonitoredItemsPerSource(n int)`, `WithMaxQueuedBytesPerSource(n int64)`, `WithMaxContinuationPointBytesPerSource(n int)` | What the sessions of one source (as for `WithMaxSessionsPerSource`) have together of the limit of the server; default a quarter of it, or what one session may have if that is more, up to half; the limit of the server or more lifts it; below 1 is an error. Refused as the limit of the server is (`LimitSubscriptionSourceRefused`, `LimitMonitoredItemSourceRefused`, `LimitAdmissionSourceRefused`, `LimitContinuationPointSourceRefused`) |
 | `WithMaxSubscriptionsPerSession(n int)` | Most subscriptions one session owns (default 64); CreateSubscription and TransferSubscriptions beyond it give `BadTooManySubscriptions`; published as `MaxSubscriptionsPerSession`. A session queues max(100, n+1) Publish requests, more than it can have subscriptions (Part 4 §5.14.5.1); a new one beyond that answers the oldest with `BadTooManyPublishRequests` |
 | `WithMaxSubscriptionLifetime(d time.Duration)` | Longest lifetime of a subscription that is not durable (default 1 hour; zero or negative: the default, at least 30 ms): CreateSubscription and ModifySubscription revise PublishingInterval × LifetimeCount to at most `d`: the LifetimeCount, the MaxKeepAliveCount to a third of it, and the PublishingInterval when even the smallest counts do not fit |
 | `WithOperationLimits(l OperationalLimits)` | Per-call OperationLimits (default 32 each, a zero field is no limit); a request with more operations fails with `BadTooManyOperations`; published as ServerCapabilities `OperationLimits` |
@@ -3429,6 +3439,7 @@ type FileConfig struct {
     MaxByteStringLength uint32            // most bytes of one Read; 0: DefaultFileMaxByteStringLength (1 MiB)
     MimeType            string            // "": no MimeType Property
     MaxHandles          int               // 0: 32; beyond it Bad_TooManyOperations
+    MaxHandlesPerSource int               // of the clients of one address; 0: a quarter of MaxHandles (8); beyond it Bad_TooManyOperations
     Authorize           func(ctx context.Context, caller *MethodCaller, mode ua.OpenFileMode) ua.StatusCode
     OnChange            func()            // after OpenCount, Size or LastModifiedTime may have changed
 }
@@ -4077,6 +4088,7 @@ func NewNodeMonitor(client *opcua.Client) (*NodeMonitor, error)
 
 ```go
 func (m *NodeMonitor) SetErrorHandler(cb ErrHandler)
+func (m *NodeMonitor) SetUnsubscribeWait(wait bool)
 func (m *NodeMonitor) Subscribe(ctx context.Context, params *opcua.SubscriptionParameters, cb MsgHandler, nodes ...string) (*Subscription, error)
 func (m *NodeMonitor) ChanSubscribe(ctx context.Context, params *opcua.SubscriptionParameters, ch chan<- *DataChangeMessage, nodes ...string) (*Subscription, error)
 ```
@@ -4102,6 +4114,8 @@ func (s *Subscription) Stats(ctx context.Context) (*ua.SubscriptionDiagnosticsDa
 func (s *Subscription) Delivered() uint64
 func (s *Subscription) Dropped() uint64
 ```
+
+`Unsubscribe` waits until the `MsgHandler` has returned, bounded by its context, except when the handler itself calls it; the handler is not called afterwards. `SetUnsubscribeWait(false)` turns the wait off.
 
 `AddMonitorItems` succeeds for valid nodes in a batch even when some items are rejected. Per-item failures are returned as `*ItemError` values joined into the error (recover with `errors.As`). `errors.Is(err, ua.StatusBad…)` works via `ItemError.Unwrap`.
 

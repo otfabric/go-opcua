@@ -195,7 +195,8 @@ func (b *Buffer) readLen(n uint32) []byte {
 }
 
 // ReadStruct reads r, a pointer to any value there is an encoding for. When it
-// fails, b stays before the value.
+// fails, b stays before the value. As with [Decode], nothing of a previous value
+// stays in r.
 func (b *Buffer) ReadStruct(r interface{}) {
 	if b.err != nil {
 		return
@@ -212,7 +213,7 @@ func (b *Buffer) readStruct(r any) {
 	switch x := r.(type) {
 	case binaryReader:
 		if appcall.Library(r) {
-			x.readBinary(b)
+			readUsed(b, x)
 		} else {
 			b.readDecoder(r)
 		}

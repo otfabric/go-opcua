@@ -28,7 +28,7 @@
 //	awcullen-client-to-go-server   awcullen adapter client → go-opcua server
 //
 // The secure tests use the awcullen-server / awcullen-client identities of the
-// test PKI (opcua-interop v0.28.0 certs/generate.sh, or --add-awcullen on an
+// test PKI (opcua-interop v0.29.0 certs/generate.sh, or --add-awcullen on an
 // older PKI): a PKI without them skips. What awcullen/opcua or its adapter does
 // not offer is an unsupported row of the ledger with its reason; a test that
 // pins such a refusal is named in the row.
@@ -47,7 +47,7 @@ import (
 
 // defaultAwcullenImage is the awcullen adapter of the opcua-interop release
 // named by interopVersion (multi-arch index digest; see harness_test.go).
-const defaultAwcullenImage = "ghcr.io/otfabric/opcua-interop-awcullen@sha256:ccfa16588521bea3bcb9ade4fd2db8205cde289bfd54aadf69c880c13e4d0531"
+const defaultAwcullenImage = "ghcr.io/otfabric/opcua-interop-awcullen@sha256:f0c229a3de583037f497606a8c4a3148ec865384af411a2dc8ad89c40645e02a"
 
 // awcullenEnv is the image env variable of the awcullen peer, see harness_test.go.
 const awcullenEnv = "AWCULLEN_IMAGE"

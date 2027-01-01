@@ -1885,80 +1885,20 @@ func TestAsyncuaServer_BrowseResultMask(t *testing.T) {
 	}
 }
 
-// TestAsyncuaServer_WriteEncodingMask verifies Asyncua rejects Status/timestamp Writes.
-// Soft-accept of timestamp Writes is a promotion blocker (do not skip).
 func TestAsyncuaServer_WriteEncodingMask(t *testing.T) {
 	requireAsyncuaImage(t)
-	h := startAsyncuaServer(t)
-	c := dialClient(t, h.endpoint)
-	ctx, nsIdx := findNS(t, c)
-	nodeID := ua.NewStringNodeID(nsIdx, "Access.ReadWrite")
-
-	ok, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{EncodingMask: ua.DataValueValue, Value: ua.MustVariant(int32(3))},
-		}},
+	t.Run("coverage/write.encoding-mask/go-client-to-asyncua-server", func(t *testing.T) {
+		recordedDeviation(t, "Write with a SourceTimestamp", peerTimestampWrite(t, startAsyncuaServer(t).endpoint), ua.StatusBadWriteNotSupported, ua.StatusOK)
 	})
-	if err != nil {
-		t.Fatalf("value-only: %v", err)
-	}
-	if ok.Results[0] != ua.StatusOK {
-		t.Errorf("value-only: got %v", ok.Results[0])
-	}
-
-	bad, err := c.Write(ctx, &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{{
-			NodeID: nodeID, AttributeID: ua.AttributeIDValue,
-			Value: &ua.DataValue{
-				EncodingMask:    ua.DataValueValue | ua.DataValueSourceTimestamp,
-				Value:           ua.MustVariant(int32(4)),
-				SourceTimestamp: time.Now(),
-			},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("timestamp write: %v", err)
-	}
-	// A server that does not write timestamps answers BadWriteNotSupported
-	// (Part 4 §5.11.4). Accepting the Write is the stack's deviation.
-	switch bad.Results[0] {
-	case ua.StatusBadWriteNotSupported:
-	case ua.StatusOK:
-		asyncuaDeviation(t, "a Write with a SourceTimestamp in the DataValue is accepted (Good) instead of BadWriteNotSupported")
-	default:
-		t.Errorf("timestamp write: got %v, want BadWriteNotSupported", bad.Results[0])
-	}
 }
 
-// TestAsyncuaServer_TimestampsToReturn verifies peer TimestampsToReturn Neither.
 func TestAsyncuaServer_TimestampsToReturn(t *testing.T) {
 	requireAsyncuaImage(t)
-	h := startAsyncuaServer(t)
-	c := dialClient(t, h.endpoint)
-	ctx, nsIdx := findNS(t, c)
-
-	resp, err := c.Read(ctx, &ua.ReadRequest{
-		TimestampsToReturn: ua.TimestampsToReturnNeither,
-		NodesToRead: []*ua.ReadValueID{{
-			NodeID: ua.NewStringNodeID(nsIdx, "Scalar.Int32"), AttributeID: ua.AttributeIDValue,
-		}},
+	t.Run("coverage/read.timestamps/go-client-to-asyncua-server", func(t *testing.T) {
+		// asyncua returns both timestamps, whatever was asked for.
+		got := readTimestamps(t, startAsyncuaServer(t).endpoint, ua.TimestampsToReturnNeither)
+		recordedDeviation(t, "timestamps of a Read with TimestampsToReturn Neither", got, 0, ua.DataValueSourceTimestamp|ua.DataValueServerTimestamp)
 	})
-	if err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	dv := resp.Results[0]
-	if dv.Status != ua.StatusOK {
-		t.Fatalf("status: %v", dv.Status)
-	}
-	if v, ok := dv.Value.Value().(int32); !ok || v != -123456789 {
-		t.Errorf("value: %v, want -123456789", dv.Value.Value())
-	}
-	// Part 4 §7.39: Neither returns no SourceTimestamp and no ServerTimestamp.
-	if dv.EncodingMask&(ua.DataValueSourceTimestamp|ua.DataValueServerTimestamp) != 0 {
-		asyncuaDeviation(t, "the server does not apply TimestampsToReturn: "+
-			"Read with Neither returned mask=%#x (source and server timestamps)", dv.EncodingMask)
-	}
 }
 
 // asyncuaReadNeitherMask reads Scalar.Int32 with TimestampsToReturn Neither

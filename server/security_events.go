@@ -100,9 +100,10 @@ const (
 	// DecisionRolePermissions: the RolePermissions of the node or its
 	// namespace (Part 3 §4.9, §8.55).
 	DecisionRolePermissions DecisionCheck = "role_permissions"
-	// DecisionMandated: what the specification makes the result for every
-	// user: the node does not exist, its AccessRestrictions, its AccessLevel,
-	// WriteMask or Executable.
+	// DecisionMandated: what the address space itself refuses: the node does
+	// not exist, its AccessRestrictions, its AccessLevel, WriteMask or
+	// Executable, for every user, and its UserAccessLevel or UserWriteMask,
+	// for this one.
 	DecisionMandated DecisionCheck = "mandated"
 	// DecisionAccessController: the AccessController or one of its optional
 	// interfaces.
@@ -337,7 +338,8 @@ func (s *Server) refusedBy(ctx context.Context, by DecisionCheck, nid *ua.NodeID
 }
 
 // allowedOp reports that every check allowed the operation, when the
-// observer asked for the allowed decisions too, and returns StatusOK.
+// observer asked for the allowed decisions too, and returns StatusOK. What the
+// service itself refuses then (withServiceCheck) is reported as refused.
 func (s *Server) allowedOp(ctx context.Context, nid *ua.NodeID, attr ua.AttributeID) ua.StatusCode {
 	s.reportAllowed(ctx, nid, attr)
 	return ua.StatusOK
@@ -345,7 +347,14 @@ func (s *Server) allowedOp(ctx context.Context, nid *ua.NodeID, attr ua.Attribut
 
 // reportAllowed is allowedOp without the result.
 func (s *Server) reportAllowed(ctx context.Context, nid *ua.NodeID, attr ua.AttributeID) {
-	if s.secq != nil && s.cfg.securityOptions.Decisions {
+	if s.secq == nil || requestObsOf(ctx) == nil {
+		return
+	}
+	if st := serviceCheck(ctx); st != ua.StatusOK {
+		s.decision(ctx, DecisionMandated, nid, attr, st)
+		return
+	}
+	if s.cfg.securityOptions.Decisions {
 		s.decision(ctx, DecisionAllowed, nid, attr, ua.StatusOK)
 	}
 }

@@ -64,6 +64,8 @@ func TestEventQueueBudget(t *testing.T) {
 	for range 10 {
 		require.Equal(t, ua.StatusOK, srv.conditionRefresh(ctx, 1, 0, false))
 	}
+	// A commit waits for the delivery itself, but not for ever.
+	srv.modelJournal().waitIdle()
 	fields, markers := queuedFields(sub)
 	require.LessOrEqual(t, fields, maxSubscriptionEventFields)
 	require.Equal(t, n, markers, "every item says that events were lost")
@@ -76,6 +78,7 @@ func TestEventQueueBudget(t *testing.T) {
 	require.Zero(t, sub.evWeight)
 	require.Zero(t, sub.Session.eventWeight.Load())
 	emitN(srv, 1, 0)
+	srv.modelJournal().waitIdle()
 	require.Positive(t, sub.evWeight)
 	srv.MonitoredItemService.DeleteSub(1)
 	require.Zero(t, sub.Session.eventWeight.Load())
@@ -187,6 +190,7 @@ func TestRefreshFilterSteps(t *testing.T) {
 		return out
 	}
 	require.Equal(t, ua.StatusOK, srv.conditionRefresh(sessionCallerCtx(sub.Session), 1, 0, false))
+	srv.modelJournal().waitIdle()
 	got := counts(sub)
 	require.Equal(t, n, got[id.RefreshStartEventType])
 	require.Equal(t, n, got[id.RefreshEndEventType])
@@ -195,6 +199,7 @@ func TestRefreshFilterSteps(t *testing.T) {
 	require.Equal(t, n-got[id.AlarmConditionType], got[id.EventQueueOverflowEventType])
 
 	emitN(srv, 1, 0)
+	srv.modelJournal().waitIdle()
 	require.InDelta(t, most, counts(sub)[id.BaseEventType], 1)
 	require.Equal(t, map[uint32]int{id.BaseEventType: 1}, counts(other))
 }

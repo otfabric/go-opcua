@@ -467,7 +467,10 @@ func (s *Server) superType(t *ua.NodeID) *ua.NodeID {
 	if n == nil {
 		return nil
 	}
-	for _, r := range n.refsSnapshot() {
+	// Each event asks for every item and field: no refsSnapshot.
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	for _, r := range n.refs {
 		if r != nil && !r.IsForward && r.ReferenceTypeID != nil && standardID(r.ReferenceTypeID) == id.HasSubtype && r.NodeID != nil {
 			return r.NodeID.NodeID
 		}

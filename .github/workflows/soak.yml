@@ -1,0 +1,76 @@
+name: Soak
+run-name: "Soak (${{ github.event_name }}) on ${{ github.ref_name }} by @${{ github.actor }}"
+
+# What a pull request has no time for: the fault injection and the turnover of
+# clients for longer, and the tests on a fraction of a processor, which shows
+# starvation and tests that depend on real time. Not a required check: a
+# failure is an issue to look at, never a run to repeat.
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: Length of each scenario (Go duration)
+        default: 5m
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  turnover:
+    name: Client turnover
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+      # Memory, goroutines and files after 30 minutes of clients that come and go.
+      - run: go test -count=1 -v -timeout=50m -run '^TestSoakClientTurnover$' ./chaos
+        env:
+          CHAOS_DURATION: 30m
+
+  chaos:
+    name: Chaos ${{ matrix.package }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [., secure, datachange, reverse, discovery, codec, certmgmt, gdspull, pubsub, session, uafx]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+      - run: go test -race -count=1 -timeout=110m ./chaos/${{ matrix.package }}
+        env:
+          CHAOS_DURATION: ${{ inputs.duration || '5m' }}
+
+  slow-processor:
+    name: A quarter of a processor (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [., ua, uacp, uasc, server, monitor, pubsub, gds/gdsserver, chaos]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+      # Only the tests are slowed down, not the compiler.
+      - run: go test -c -o "$RUNNER_TEMP/package.test" ./${{ matrix.package }}
+      - name: Test
+        working-directory: ${{ matrix.package }}
+        run: |
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --working-directory="$PWD" \
+            -p CPUQuota=25% -E HOME="$HOME" -E PATH="$PATH" -E GOMAXPROCS=1 \
+            "$RUNNER_TEMP/package.test" -test.timeout=50m

@@ -8,9 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/otfabric/go-opcua/internal/testutil/fileperm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -642,12 +644,12 @@ func TestOSDirectory(t *testing.T) {
 	require.ErrorIs(t, d.CreateFile("var/log"), fs.ErrExist)
 	fi, err := os.Stat(filepath.Join(dir, "var", "log"))
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
+	fileperm.Require(t, 0o600, fi)
 	d.Perm = 0o640
 	require.NoError(t, d.CreateFile("var/log2"))
 	fi, err = os.Stat(filepath.Join(dir, "var", "log2"))
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o640), fi.Mode().Perm())
+	fileperm.Require(t, 0o640, fi)
 	require.Error(t, d.CreateFile("../escape"), "no path leaves the root")
 
 	// The files of the directory.
@@ -692,7 +694,8 @@ func TestOSDirectory(t *testing.T) {
 	_, err = os.Stat(filepath.Join(dir, "etc3"))
 	require.ErrorIs(t, err, fs.ErrNotExist)
 
-	// What cannot be read is not copied (as root everything can be).
+	// What cannot be read is not copied (as root everything can be, and
+	// Windows has no mode that forbids it).
 	require.NoError(t, d.Mkdir("locked"))
 	require.NoError(t, d.CreateFile("locked/f"))
 	require.NoError(t, os.Chmod(filepath.Join(dir, "locked", "f"), 0))
@@ -701,7 +704,7 @@ func TestOSDirectory(t *testing.T) {
 	require.NoError(t, os.Chmod(filepath.Join(dir, "locked"), 0o300))
 	errDir := d.Copy("locked", "locked3")
 	require.NoError(t, os.Chmod(filepath.Join(dir, "locked"), 0o700))
-	if os.Geteuid() == 0 {
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
 		require.NoError(t, errFile)
 		require.NoError(t, errDir)
 	} else {

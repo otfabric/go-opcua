@@ -1,0 +1,9 @@
+=== RUN   TestAsyncuaServer_WriteEncodingMask
+[asyncua] ready file written: /run/opcua-interop/ready
+    asyncua_server_test.go:1928: asyncua 3.0.1 deviation: a Write with a SourceTimestamp in the DataValue is accepted (Good) instead of BadWriteNotSupported
+[asyncua] shutdown signal received
+--- SKIP: TestAsyncuaServer_WriteEncodingMask (2.81s)
+--- PASS: TestGoServer_NodeOpcuaClient_TransferSubscriptions (1.53s)
+    --- PASS: TestGoServer_NodeOpcuaClient_TransferSubscriptions/coverage/subscription.server.transfer/node-opcua-client-to-go-server (1.53s)
+PASS
+ok  	github.com/otfabric/go-opcua/interop	361.402s

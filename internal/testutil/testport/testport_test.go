@@ -5,9 +5,11 @@ package testport
 import (
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -43,6 +45,25 @@ func TestTCP(t *testing.T) {
 	defer func() { _ = l.Close() }()
 	require.False(t, freeTCP(p))
 	require.NotEqual(t, p, UDP(t), "no number twice")
+}
+
+// TestReserve: a port that a test has is not given to another process until
+// that test ends, or its process left the reservation behind long ago.
+func TestReserve(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ports")
+	t.Run("a test", func(t *testing.T) {
+		require.True(t, reserve(t, dir, 20001))
+		require.False(t, reserve(t, dir, 20001), "another process has it")
+		require.True(t, reserve(t, dir, 20002))
+		old := time.Now().Add(-2 * staleAfter)
+		require.NoError(t, os.Chtimes(filepath.Join(dir, "20002"), old, old))
+		require.True(t, reserve(t, dir, 20002), "left behind")
+	})
+	require.True(t, reserve(t, dir, 20001), "the test has ended")
+	require.True(t, reserve(t, filepath.Join(dir, "20001", "no directory"), 20001), "nothing is reserved")
+
+	_, err := os.Stat(filepath.Join(reservations, strconv.Itoa(TCP(t))))
+	require.NoError(t, err)
 }
 
 func TestFreeOnIPv6Wildcard(t *testing.T) {

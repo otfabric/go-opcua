@@ -26,6 +26,7 @@ func serveGoOPCUA(l load, port int) (func(i int, value any, now time.Time), erro
 		server.WithMaxMonitoredItemsPerSubscription(n),
 		server.WithMaxMonitoredItemsPerSession(n),
 		server.WithMaxMonitoredItems(n * l.clients),
+		server.WithMaxMonitoredItemsPerSource(n * l.clients), // they come from one address
 	}
 	if l.secure {
 		cert, key, err := readKeyPair(filepath.Join(l.dir, "server"))

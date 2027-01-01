@@ -10,7 +10,6 @@
 package interop
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +20,6 @@ import (
 
 	opcua "github.com/otfabric/go-opcua"
 	"github.com/otfabric/go-opcua/id"
-	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
 	"github.com/otfabric/go-opcua/ua"
 )
 
@@ -268,28 +266,15 @@ func assertAwcullenSetPublishingMode(t *testing.T, endpoint string) {
 func TestAwcullenServer_ClientRepublish(t *testing.T) {
 	h := startAwcullenServer(t)
 	t.Run("coverage/subscription.client.republish/go-client-to-awcullen-server", func(t *testing.T) {
-		// Part 4 §5.14.6.3.
-		c := dialClient(t, h.endpoint)
-		ctx := shortTestCtx(t)
-		sub, err := c.Subscribe(ctx, &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond}, make(chan *opcua.PublishNotificationData, 4))
-		if err != nil {
-			t.Fatalf("Subscribe: %v", err)
-		}
-		cleanup.Register(t, func() { _ = sub.Cancel(context.Background()) })
-		if _, err := c.Republish(ctx, sub.SubscriptionID, 4242); !errors.Is(err, ua.StatusBadMessageNotAvailable) {
-			t.Errorf("Republish of a sequence number the server does not hold: %v, want BadMessageNotAvailable", err)
-		}
-		if _, err := c.Republish(ctx, sub.SubscriptionID+1000, 1); !errors.Is(err, ua.StatusBadSubscriptionIDInvalid) {
-			t.Errorf("Republish of an unknown subscription: %v, want BadSubscriptionIdInvalid", err)
-		}
+		// awcullen/opcua drops a message when it has republished it
+		// (docs/interop-gaps.md).
+		assertPeerRepublish(t, h.endpoint, ua.StatusBadSequenceNumberUnknown)
 	})
 	t.Run("coverage/subscription.recovery.reconnect/go-client-to-awcullen-server", func(t *testing.T) {
 		// The client activates its session on a new SecureChannel (Part 4
 		// §5.7.3), which keeps the subscription: the server has no
 		// TransferSubscriptions, and a new subscription would be "recreated".
-		if got := runReconnectRecovery(t, h.endpoint); got != opcua.SubscriptionRecoveryTransferred && got != opcua.SubscriptionRecoveryRepublished {
-			t.Errorf("recovery after a lost connection: %s, want the subscription kept", got)
-		}
+		assertPeerReconnectKeepsSubscription(t, h.endpoint)
 	})
 }
 
@@ -340,7 +325,7 @@ func TestGoServer_AwcullenClient_SubscriptionServices(t *testing.T) {
 	t.Run("coverage/subscription.timestamps/awcullen-client-to-go-server", func(t *testing.T) {
 		assertAdapterSubscribeTimestamps(t, endpoint, runAwcullenClientResult)
 	})
-	t.Run("coverage/subscription.server.republish/awcullen-client-to-go-server", func(t *testing.T) {
+	t.Run("republish outside the session of the subscription", func(t *testing.T) {
 		// The command runs in a session of its own, which has no subscription
 		// (Part 4 §5.14.6.3): neither the one of another session nor an
 		// unknown one.
@@ -357,35 +342,17 @@ func TestGoServer_AwcullenClient_SubscriptionServices(t *testing.T) {
 	})
 }
 
-// TestGoServer_AwcullenClient_TransferSubscriptions: TransferSubscriptions of
-// the awcullen client takes over a subscription that a go-opcua client created
-// for the same user; one of another user and an unknown one it does not (Part 4
-// §5.14.7).
+func TestGoServer_AwcullenClient_Republish(t *testing.T) {
+	requireAwcullenImage(t)
+	t.Run("coverage/subscription.server.republish/awcullen-client-to-go-server", func(t *testing.T) {
+		assertPeerClientRepublish(t, awcullenEnv, defaultAwcullenImage, awcullenClientPKI)
+	})
+}
+
 func TestGoServer_AwcullenClient_TransferSubscriptions(t *testing.T) {
 	requireAwcullenImage(t)
 	t.Run("coverage/subscription.server.transfer/awcullen-client-to-go-server", func(t *testing.T) {
-		endpoint := startSecureGoServer(t)
-		owner := dialSecureUser(t, endpoint, "test-user", "test-password")
-		sub, err := owner.Subscribe(shortTestCtx(t), &opcua.SubscriptionParameters{Interval: 200 * time.Millisecond}, make(chan *opcua.PublishNotificationData, 16))
-		if err != nil {
-			t.Fatalf("Subscribe: %v", err)
-		}
-		transfer := func(subID uint32, args ...string) statusCodeObj {
-			t.Helper()
-			r := runSecureAdapterClientResult(t, awcullenEnv, defaultAwcullenImage, awcullenClientPKI, endpoint, "transfer-subscriptions", "Basic256Sha256", "SignAndEncrypt",
-				append(args, "--subscription-id", strconv.FormatUint(uint64(subID), 10))...)
-			return awcullenItems[awcullenItemStatus](t, r, 1)[0].StatusCode
-		}
-		user := []string{"--username", "test-user", "--password", "test-password"}
-		if got := transfer(sub.SubscriptionID); !statusCodeIs(got, ua.StatusBadUserAccessDenied) {
-			t.Errorf("an anonymous session takes the subscription of test-user: %s, want BadUserAccessDenied", got)
-		}
-		if got := transfer(sub.SubscriptionID+1000, user...); !statusCodeIs(got, ua.StatusBadSubscriptionIDInvalid) {
-			t.Errorf("an unknown subscription: %s, want BadSubscriptionIdInvalid", got)
-		}
-		if got := transfer(sub.SubscriptionID, user...); !statusCodeIs(got, ua.StatusOK) {
-			t.Errorf("test-user takes its subscription: %s, want Good", got)
-		}
+		assertPeerClientTransfer(t, awcullenEnv, defaultAwcullenImage, awcullenClientPKI)
 	})
 }
 

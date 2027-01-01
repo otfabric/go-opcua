@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
+	"github.com/otfabric/go-opcua/internal/testutil/fileperm"
 	"github.com/otfabric/go-opcua/uapolicy"
 	"github.com/stretchr/testify/require"
 )
@@ -68,7 +69,7 @@ func TestLoadCreates(t *testing.T) {
 		for path, mode := range map[string]os.FileMode{c.KeyFile: 0o600, filepath.Dir(c.KeyFile): 0o700} {
 			info, err := os.Stat(path)
 			require.NoError(t, err)
-			require.Equal(t, mode, info.Mode().Perm(), path)
+			fileperm.Require(t, mode, info)
 		}
 	}
 

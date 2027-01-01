@@ -5,6 +5,7 @@ package opcua
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/otfabric/go-opcua/errors"
@@ -62,29 +63,43 @@ func (c *Client) startKeepAlive(ctx context.Context) (stop func()) {
 }
 
 // keepSessionAlive sends a keep-alive whenever the session has been idle for
-// its keep-alive interval, until ctx is done.
+// its keep-alive interval, until ctx is done. It does not wait for the
+// response: a server may handle the requests of a session in turn, and the
+// one sent while a Call runs for longer than the session timeout is answered
+// after that Call. The session stays open by the requests that follow it, half
+// the session timeout apart: each takes one of the places that the server has
+// for the requests of a channel, and ends with the RequestTimeout.
 func (c *Client) keepSessionAlive(ctx context.Context) {
 	// The session has just been activated.
 	c.noteSessionRequest()
-	t := time.NewTimer(c.keepAliveStep(ctx))
+	var sent sync.WaitGroup
+	defer sent.Wait()
+	send := func(s *Session) {
+		c.openKeepAlives.Add(1)
+		sent.Go(func() {
+			defer c.openKeepAlives.Add(-1)
+			c.sendKeepAlive(ctx, s)
+		})
+	}
+	t := time.NewTimer(c.keepAliveStep(send))
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			t.Reset(c.keepAliveStep(ctx))
+			t.Reset(c.keepAliveStep(send))
 		}
 	}
 }
 
-// keepAliveStep sends a keep-alive if the session has been idle for its
+// keepAliveStep calls send for the session if it has been idle for its
 // keep-alive interval and returns how long to wait before the next step.
 //
 // Nothing is sent while the client is not Connected: during a reconnect the
 // connection monitor sends the requests, and a client that has given up
 // (Disconnected without AutoReconnect, Closed) has nothing to keep alive.
-func (c *Client) keepAliveStep(ctx context.Context) time.Duration {
+func (c *Client) keepAliveStep(send func(*Session)) time.Duration {
 	s := c.Session()
 	if s == nil {
 		return keepAlivePoll
@@ -96,10 +111,15 @@ func (c *Client) keepAliveStep(ctx context.Context) time.Duration {
 	if c.State() != Connected {
 		return min(iv, keepAlivePoll)
 	}
-	if idle := c.sessionIdle(); idle < iv {
+	idle := c.sessionIdle()
+	if idle < iv {
 		return iv - idle
 	}
-	c.sendKeepAlive(ctx, s)
+	if need := s.RevisedTimeout() / 2; idle < need && c.openKeepAlives.Load() > 0 {
+		// One without a response tells about the connection already.
+		return min(iv, need-idle)
+	}
+	send(s)
 	return iv
 }
 

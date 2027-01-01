@@ -63,6 +63,8 @@ type ChaosProxy struct {
 	backend string
 	links   map[*chaosLink]struct{}
 	closed  bool
+	// dialErr is why the backend was last not reached.
+	dialErr error
 	// drops counts DropAll calls. A connection accepted before one is
 	// reset when it registers its link: DropAll did not see it.
 	drops uint64
@@ -139,6 +141,14 @@ func (p *ChaosProxy) SetBackend(addr string) {
 
 // Accepted returns the number of connections accepted so far.
 func (p *ChaosProxy) Accepted() int64 { return p.accepted.Load() }
+
+// DialErr returns why the backend was last not reached, nil if it always was: a
+// client sees only a reset connection.
+func (p *ChaosProxy) DialErr() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.dialErr
+}
 
 // ActiveLinks returns the number of currently proxied connections.
 func (p *ChaosProxy) ActiveLinks() int {
@@ -342,6 +352,9 @@ func (p *ChaosProxy) serve(client net.Conn, drops uint64) {
 
 	server, err := net.DialTimeout("tcp", backend, 10*time.Second)
 	if err != nil {
+		p.mu.Lock()
+		p.dialErr = err
+		p.mu.Unlock()
 		abort(client)
 		return
 	}

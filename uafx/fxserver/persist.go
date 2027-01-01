@@ -68,6 +68,10 @@ type persistence struct {
 	// backoff and next pace the settling of a fenced domain (monitor).
 	backoff time.Duration
 	next    time.Time
+	// settling: settle writes the store, and what p holds does not follow it
+	// yet. beforeReload, set by a test, runs between the two.
+	settling     bool
+	beforeReload func()
 }
 
 // epRecord is a decoded endpoint record.
@@ -1102,7 +1106,15 @@ func (p *persistence) settle(now time.Time) {
 	ctx, cancel := p.ctx()
 	var ok bool
 	var err error
-	p.outside(func() { ok, err = p.d.Settle(ctx) })
+	hook := p.beforeReload
+	p.settling = true
+	defer func() { p.settling = false }()
+	p.outside(func() {
+		ok, err = p.d.Settle(ctx)
+		if hook != nil {
+			hook()
+		}
+	})
 	cancel()
 	if !ok && permanentStoreError(err) {
 		// A required write that can never commit was dropped: the
@@ -1174,6 +1186,8 @@ type PersistenceStatus struct {
 	Durability fxstore.Durability
 	// Store is the state of the records in the store: its revision and
 	// whether a write with an unknown outcome or an owed write fences it.
+	// It is fenced until the numbers below, Connections.Quarantined and
+	// Connections.StoredVariables follow the settled store.
 	Store fxstore.DomainStatus
 	// Restored are the endpoints the start restored.
 	Restored []*ua.NodeID
@@ -1210,7 +1224,9 @@ func (c *Connections) Persistence() PersistenceStatus {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return PersistenceStatus{Enabled: true, Store: p.d.Status(), Restored: slices.Clone(p.restored),
+	st := p.d.Status()
+	st.Fenced = st.Fenced || p.settling
+	return PersistenceStatus{Enabled: true, Store: st, Restored: slices.Clone(p.restored),
 		Records: len(p.eps), Quarantined: len(p.quar), Diverged: p.diverged,
 		StoredVariables: len(p.vars), StoredNotApplied: len(p.notApplied), Durability: dur}
 }

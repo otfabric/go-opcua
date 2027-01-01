@@ -153,7 +153,10 @@ func TestSampler_Batches(t *testing.T) {
 		require.Zero(t, item.reading)
 		starts[item.lastSampled]++
 	}
-	require.Len(t, starts, 3, "one for each batch")
+	require.LessOrEqual(t, len(starts), 3, "one for each batch")
+	if runtime.GOOS != "windows" { // its clock can give two batches the same time
+		require.Len(t, starts, 3, "one for each batch")
+	}
 }
 
 // TestSampler_WhileSampling: an item that becomes due while the sampler takes

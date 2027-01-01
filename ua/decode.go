@@ -25,6 +25,10 @@ type BinaryDecoder interface {
 	Decode([]byte) (int, error)
 }
 
+// Decode reads v, a pointer, from b and returns the number of bytes that it took.
+// What v held before is gone: a field that is not in the encoding, such as one
+// that the encoding mask of a DataValue leaves out or a null array, has its zero
+// value afterwards. When Decode fails, the content of v is unspecified.
 func Decode(b []byte, v interface{}) (int, error) {
 	return decode(b, reflect.ValueOf(v), traceDepth(0), nil)
 }
@@ -44,9 +48,21 @@ func decode(b []byte, val reflect.Value, depth int, left *int) (n int, err error
 // binaryReader is implemented by the types of this package that decode
 // themselves; see binaryAppender.
 type binaryReader interface {
-	// readBinary reads the value from b. When it fails, b has the error and
-	// is after what was read.
+	// readBinary reads the value from b into the zero value. When it fails, b
+	// has the error and is after what was read.
 	readBinary(b *Buffer)
+	// reset sets the value to the zero value. readBinary leaves what is not in
+	// the encoding as it is; a value that is allocated to be read needs no
+	// reset, one of the caller does (readUsed).
+	reset()
+}
+
+// readUsed reads x, a value of the caller, which may hold a previous value.
+func readUsed(b *Buffer, x binaryReader) {
+	if b.err == nil {
+		x.reset()
+		x.readBinary(b)
+	}
 }
 
 // decodeFunc reads a value of one type from b. It sets the error of b when it
@@ -90,7 +106,7 @@ func newDecoder(t reflect.Type, made map[reflect.Type]*decodeFunc) decodeFunc {
 	switch {
 	case t.Implements(binaryDecoder):
 		if _, ok := newValues[t]; ok {
-			return func(b *Buffer, v reflect.Value) { v.Interface().(binaryReader).readBinary(b) }
+			return func(b *Buffer, v reflect.Value) { readUsed(b, v.Interface().(binaryReader)) }
 		}
 		return func(b *Buffer, v reflect.Value) { b.readDecoder(v.Interface()) }
 	case t == timeType:
@@ -230,10 +246,13 @@ func newSliceDecoder(t reflect.Type, made map[reflect.Type]*decodeFunc) decodeFu
 	elemType := t.Elem()
 	if elemType.Kind() == reflect.Uint8 {
 		return func(b *Buffer, v reflect.Value) {
-			if n, ok := b.readArrayLength(); ok {
-				// A copy, as ReadBytes makes.
-				v.SetBytes(bytes.Clone(b.ReadN(n)))
+			n, ok := b.readArrayLength()
+			if !ok {
+				v.SetZero()
+				return
 			}
+			// A copy, as ReadBytes makes.
+			v.SetBytes(bytes.Clone(b.ReadN(n)))
 		}
 	}
 
@@ -248,6 +267,7 @@ func newSliceDecoder(t reflect.Type, made map[reflect.Type]*decodeFunc) decodeFu
 	return func(b *Buffer, v reflect.Value) {
 		n, ok := b.readArrayLength()
 		if !ok {
+			v.SetZero()
 			return
 		}
 		// The length is the claim of the sender; the slice must not be
@@ -324,6 +344,7 @@ func newArrayDecoder(t reflect.Type, made map[reflect.Type]*decodeFunc) decodeFu
 	}
 	return func(b *Buffer, v reflect.Value) {
 		n, ok := b.readArrayLength()
+		v.SetZero()
 		if !ok {
 			return
 		}

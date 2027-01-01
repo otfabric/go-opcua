@@ -311,6 +311,8 @@ const nodeIDFlags = 0xC0
 // that Part 6 §5.2.2.9 Table 17 does not have, is an error.
 func (n *NodeID) Decode(b []byte) (int, error) { return decodeAll(n, b) }
 
+func (n *NodeID) reset() { *n = NodeID{} }
+
 func (n *NodeID) readBinary(b *Buffer) { n.read(b, 0) }
 
 // read is Decode of a NodeId that may have flags.

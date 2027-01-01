@@ -562,6 +562,8 @@ if _, err := c.Read(ctx, req); err != nil {
 | `AuthIssuedTokenSource(source)` | Issued tokens that expire: asked for at each ActivateSession and before the expiration ([security.md](security.md#issued-tokens)) |
 | `AutoReconnect(bool)` | Enable automatic reconnection |
 | `ReconnectInterval(d)` | Time between reconnect attempts |
+| `WithRetryPolicy(p)` | Send failed requests again, see [Retries](#retries-and-requests-with-an-unknown-outcome); none by default |
+| `RetryUnknownOutcome(bool)` | Let the policy also repeat a request that changes something and may have been carried out (default false) |
 | `SessionTimeout(d)` | Session timeout duration |
 | `SessionKeepAlive(d)` | Idle time after which the client sends a keep-alive Read (default: half the revised session timeout; `0` turns it off), see [Session keep-alive](#session-keep-alive) |
 | `MonitorServerState(d, handler)` | Read the ServerStatus every `d`, report state changes and disconnect from a server that shuts down, see [Server state](#server-state) |
@@ -1503,6 +1505,13 @@ sub, err := m.Subscribe(ctx, &opcua.SubscriptionParameters{
 )
 ```
 
+`Unsubscribe` waits for the handler: once it has returned nil, the handler does
+not run and is not called again, and a channel of `ChanSubscribe` may be closed.
+The wait ends with the context of `Unsubscribe`, whose error it then returns.
+The handler may call `Unsubscribe` itself. Do not hold a lock in `Unsubscribe`
+that the handler takes: both would wait until the context ends.
+`NodeMonitor.SetUnsubscribeWait(false)` turns the wait off.
+
 `AddMonitorItems` with a zero-value `monitor.Request.MonitoringMode` defaults to **Reporting**. To disable an item, call `SetMonitoringMode` after create.
 
 ---
@@ -1722,6 +1731,11 @@ opcua.WithSubscriptionRecoveryHandler(func(ev opcua.SubscriptionRecoveryEvent) {
 })
 ```
 
+`SubscriptionRecoveryTransferred` means that the client has its subscription and
+missed nothing. `SessionReactivated` of the event tells how: when it is set, the
+session was activated again with the subscription in it, and nothing was
+transferred; otherwise TransferSubscriptions moved it to a new session.
+
 Manual protocol helpers (do not mutate subscription notify channels):
 
 ```go
@@ -1762,6 +1776,11 @@ c, _ := opcua.NewClient(endpoint,
   transferred). This is how a connection that is gone without being closed,
   a peer that vanished or a network that drops everything, is noticed while
   the client sends nothing else.
+- The next keep-alive does not wait for the response to the last one: a server
+  may handle the requests of a session in turn, so during a Call that runs for
+  longer than the session timeout the session stays open by the keep-alives
+  that wait behind it. They follow each other at half the session timeout, also
+  with a shorter interval, and each still has the `RequestTimeout`.
 - Any other answer, `Bad_UserAccessDenied` for example, changes nothing: the
   server received the request, and that is what keeps the session open. The
   value read is not used.
@@ -2270,6 +2289,41 @@ if dv.Status != ua.StatusOK {
     return dv.Status
 }
 ```
+
+### Retries and requests with an unknown outcome
+
+`WithRetryPolicy` sends failed requests again, by default none:
+
+```go
+opcua.WithRetryPolicy(opcua.ExponentialBackoff(200*time.Millisecond, 5*time.Second, 4))
+```
+
+When the connection is lost, or a request times out, after it was sent, the
+client cannot know whether the server carried it out. A request that only reads
+is sent again. One that changes something at the server (Write, Call,
+HistoryUpdate, AddNodes and the others listed in
+[ERRORS.md](../ERRORS.md#outcome-of-a-request)) is not: a Method would run
+twice. The error then matches `errors.ErrOutcomeUnknown`, besides what it
+matches otherwise (`io.EOF`, `ua.StatusBadTimeout`, `context.Canceled`), with
+and without a policy:
+
+```go
+status, err := c.WriteValue(ctx, nodeID, value)
+switch {
+case errors.Is(err, opcuaerrors.ErrOutcomeUnknown):
+    // The server may have written the value: read it back before writing again.
+case err != nil:
+    // Not written.
+}
+```
+
+Such a request is still retried when it certainly was not carried out: the
+client had no connection to send it on, or the server refused it as a whole
+(`Bad_SessionIdInvalid`, `Bad_TcpServerTooBusy`). `RetryUnknownOutcome(true)`
+makes the policy apply to all requests alike, as before v1.98.0; use it only when
+each of them may be carried out more than once. A policy also repeats a refusal
+that will not change, such as `Bad_UserAccessDenied`: a `RetryPolicy` of your own
+can tell them apart. The built-in backoff has no jitter.
 
 ### Common Status Codes
 

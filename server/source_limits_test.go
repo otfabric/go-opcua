@@ -333,7 +333,15 @@ func TestHTTPConns_SourceShare(t *testing.T) {
 		return &addrConn{stateConn: newStateConn(), addr: &net.TCPAddr{IP: ip, Port: 1}}
 	}
 	a1, a2, a3 := conn(net.IPv4(192, 0, 2, 1)), conn(net.IPv4(192, 0, 2, 1)), conn(net.IPv4(192, 0, 2, 1))
+	age := func(c net.Conn, by time.Duration) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		hc := h.conns[c]
+		hc.opened = hc.opened.Add(-by)
+		h.conns[c] = hc
+	}
 	h.state(a1, http.StateNew)
+	age(a1, time.Second) // the clock need not have moved between the two
 	h.state(a2, http.StateNew)
 	h.state(a3, http.StateNew)
 	require.True(t, a1.isClosed(), "the source makes room from its own")
@@ -353,11 +361,7 @@ func TestHTTPConns_SourceShare(t *testing.T) {
 	h.state(c1, http.StateNew)
 	require.True(t, c1.isClosed(), "full, and the connection of b is young")
 
-	h.mu.Lock()
-	hb := h.conns[b]
-	hb.opened = hb.opened.Add(-channelReclaimAge)
-	h.conns[b] = hb
-	h.mu.Unlock()
+	age(b, channelReclaimAge)
 	c2 := conn(net.IPv4(203, 0, 113, 1))
 	h.state(c2, http.StateNew)
 	require.False(t, c2.isClosed())

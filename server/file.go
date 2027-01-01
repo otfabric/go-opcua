@@ -112,6 +112,14 @@ type FileConfig struct {
 	// Bad_TooManyOperations beyond it. Zero is 32.
 	MaxHandles int
 
+	// MaxHandlesPerSource bounds the handles that the sessions of one source
+	// have open at once: an IPv4 address, the /64 prefix of an IPv6 address,
+	// or all clients without a usable remote address together. Open returns
+	// Bad_TooManyOperations beyond it. Zero or a negative value is a quarter
+	// of MaxHandles, 8 of the default 32, and MaxHandles itself when that is
+	// below 8; MaxHandles or more lifts the bound.
+	MaxHandlesPerSource int
+
 	// Authorize, if set, decides whether the caller may open the file with
 	// the mode, after the checks of the mode: ua.StatusOK allows it, a Bad
 	// status is the result of Open, and another one refuses it with
@@ -167,6 +175,7 @@ type FileObject struct {
 // handle (busy) uses without the lock: the content is application code.
 type fileHandle struct {
 	session *ua.NodeID
+	source  string // of the client that created the session
 	mode    ua.OpenFileMode
 	opening bool // the backend is opening the content
 	// authorized: Authorize decides every use, not only the Open.
@@ -212,6 +221,7 @@ func (s *Server) NewFile(cfg FileConfig) (*FileObject, error) {
 	if cfg.MaxHandles <= 0 {
 		cfg.MaxHandles = defaultFileMaxHandles
 	}
+	cfg.MaxHandlesPerSource = fileHandlesPerSource(cfg.MaxHandlesPerSource, cfg.MaxHandles)
 	cfg.Modes = slices.Clone(cfg.Modes)
 	f := &FileObject{s: s, cfg: cfg, handles: map[uint32]*fileHandle{}}
 	// Read's length is an Int32.
@@ -560,6 +570,7 @@ func (f *FileObject) OpenBytes(ctx context.Context, data []byte) (uint32, ua.Sta
 // opens the content, so that a second writer is refused before the first
 // one erased the file.
 func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, authorized, past bool, open func() (FileContent, error)) (uint32, ua.StatusCode) {
+	source := sourceOf(f.s.sb.byID(sess))
 	f.mu.Lock()
 	f.pruneLocked()
 	if f.held && !past {
@@ -589,6 +600,17 @@ func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, authorized,
 		f.s.limitHit(limFileHandleRejected, "", 1)
 		return 0, ua.StatusBadTooManyOperations
 	}
+	ofSource := 0
+	for _, o := range f.handles {
+		if o.source == source {
+			ofSource++
+		}
+	}
+	if ofSource >= f.cfg.MaxHandlesPerSource {
+		f.mu.Unlock()
+		f.s.limitHit(limFileHandleSourceRefused, "", 1)
+		return 0, ua.StatusBadTooManyOperations
+	}
 	// A handle is never 0: CreateFile returns 0 for no handle (OPC
 	// 10000-20 §4.3.4).
 	for {
@@ -598,7 +620,7 @@ func (f *FileObject) openWith(sess *ua.NodeID, mode ua.OpenFileMode, authorized,
 		}
 	}
 	h := f.next
-	x := &fileHandle{session: sess, mode: mode, opening: true, authorized: authorized}
+	x := &fileHandle{session: sess, source: source, mode: mode, opening: true, authorized: authorized}
 	f.handles[h] = x
 	f.mu.Unlock()
 

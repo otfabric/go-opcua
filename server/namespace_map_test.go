@@ -4,6 +4,7 @@ package server
 
 import (
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -304,11 +305,17 @@ func TestMapNamespace_ChangeNotificationLocked(t *testing.T) {
 // end the process.
 func TestMapNamespace_AnnouncePanic(t *testing.T) {
 	f := newSamplerFixture(t)
+	var armed atomic.Bool
+	f.srv.cfg.testStop = func(what string, _ *ua.NodeID) {
+		if armed.Load() {
+			panic(what)
+		}
+	}
 	ns := NewMapNamespace(f.srv, "map_ns")
 	ns.SetValue("k", int32(0))
 	nid := ua.NewStringNodeID(ns.ID(), "k")
-	item := f.add(1, nid, nil)
-	item.Req = &ua.MonitoredItemCreateRequest{} // no ItemToMonitor
+	f.add(1, nid, nil)
+	armed.Store(true)
 	require.Panics(t, func() { f.srv.changeNotification(nid) })
 	require.NotPanics(t, func() { ns.announceNode(nid) })
 }

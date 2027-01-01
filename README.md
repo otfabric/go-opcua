@@ -251,20 +251,20 @@ when to choose one of them.
 Each ledger row is one capability in one direction (go-opcua client to peer
 server, or peer client to go-opcua server), checked by a test against a pinned
 container of the peer from [opcua-interop](https://github.com/otfabric/opcua-interop)
-v0.28.0. `unsupported` rows record what the peer (or its adapter) lacks or where it
+v0.29.0. `unsupported` rows record what the peer (or its adapter) lacks or where it
 deviates from the specification; the test pins that behaviour or skips with the
 reason. `unverified` rows carry the reason they are still open
 ([`interop/GAPS.md`](interop/GAPS.md)).
 
 | Peer | Ledger | Verified | Unverified | Unsupported | Deferred | Not applicable |
 |---|---|---:|---:|---:|---:|---:|
-| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 575 | 16 | 287 | 52 | 94 |
-| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 197 | 8 | 236 | 24 | 47 |
-| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 300 | 2 | 135 | 28 | 47 |
-| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 203 | 12 | 228 | 22 | 47 |
-| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 182 | 8 | 247 | 28 | 47 |
-| awcullen/opcua | [`ledger-awcullen.json`](interop/testdata/ledger-awcullen.json) | 171 | 9 | 261 | 24 | 47 |
-| o6-python ¹ | [`ledger-o6-python.json`](interop/testdata/ledger-o6-python.json) | 183 | 6 | 248 | 28 | 47 |
+| open62541 and Eclipse Milo | [`interop/coverage.json`](interop/COVERAGE.md) | 608 | 32 | 251 | 39 | 94 |
+| async-opcua | [`ledger-async-opcua.json`](interop/testdata/ledger-async-opcua.json) | 197 | 10 | 238 | 20 | 47 |
+| UA-.NETStandard | [`ledger-dotnet.json`](interop/testdata/ledger-dotnet.json) | 302 | 131 | 8 | 24 | 47 |
+| node-opcua | [`ledger-node-opcua.json`](interop/testdata/ledger-node-opcua.json) | 206 | 124 | 117 | 18 | 47 |
+| asyncua | [`ledger-asyncua.json`](interop/testdata/ledger-asyncua.json) | 184 | 99 | 158 | 24 | 47 |
+| awcullen/opcua | [`ledger-awcullen.json`](interop/testdata/ledger-awcullen.json) | 180 | 9 | 261 | 15 | 47 |
+| o6-python ¹ | [`ledger-o6-python.json`](interop/testdata/ledger-o6-python.json) | 185 | 211 | 45 | 24 | 47 |
 
 ¹ o6-python is a Python layer over open62541 (master commit `7a932c1d`), not an
 independent stack: its rows show that go-opcua works with that layer
@@ -296,7 +296,8 @@ are listed in [Interop gaps and workarounds](docs/interop-gaps.md).
 
 - The server samples a Variable when the application reports a change; it does not
   poll ([server guide](docs/server-guide.md)).
-- Tests run on Linux amd64 in CI; other platforms are cross-built only
+- CI runs the race detector, the chaos tests and the peers of the interop suite on Linux
+  amd64 only; the other tests also on Linux 386 and arm64, macOS and Windows
   ([platforms](docs/FEATURE-STATUS.md#versions-and-platforms)).
 - Ethernet PubSub has no TSN scheduling, and the Brainpool curves are not constant time.
 - What is not implemented or not verified: [LIMITATIONS.md](LIMITATIONS.md). Deviations

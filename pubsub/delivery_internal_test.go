@@ -18,12 +18,19 @@ import (
 // blockingLane is a lane whose handler records the DataSets it gets and
 // waits for release on the first one.
 type blockingLane struct {
+	p       *PubSub
 	l       *deliveryLane
 	entered chan struct{}
 	release chan struct{}
 	mu      sync.Mutex
 	got     []uint32
 	gap     []uint64
+}
+
+// deliver queues ds as a reader does.
+func (b *blockingLane) deliver(ds *ReceivedDataSet) {
+	size, _ := dataSetSize(ds)
+	b.p.deliver(b.l, ds, size)
 }
 
 func (b *blockingLane) gaps() []uint64 {
@@ -33,7 +40,7 @@ func (b *blockingLane) gaps() []uint64 {
 }
 
 func newBlockingLane(p *PubSub) *blockingLane {
-	b := &blockingLane{entered: make(chan struct{}), release: make(chan struct{})}
+	b := &blockingLane{p: p, entered: make(chan struct{}), release: make(chan struct{})}
 	first := true
 	h := func(ds *ReceivedDataSet) {
 		if first {
@@ -68,11 +75,11 @@ func TestDeliveryLaneOverflow(t *testing.T) {
 	p, err := New(nil)
 	require.NoError(t, err)
 	b := newBlockingLane(p)
-	p.deliver(b.l, seqDataSet(0))
+	b.deliver(seqDataSet(0))
 	<-b.entered
 	const extra = 10
 	for i := range maxLaneDataSets + extra {
-		p.deliver(b.l, seqDataSet(uint32(i+1)))
+		b.deliver(seqDataSet(uint32(i + 1)))
 	}
 	p.lock()
 	require.Equal(t, uint64(extra), b.l.r.ctr.DataSetsDropped)
@@ -98,13 +105,13 @@ func TestDeliveryLaneBytes(t *testing.T) {
 	p, err := New(nil)
 	require.NoError(t, err)
 	b := newBlockingLane(p)
-	p.deliver(b.l, seqDataSet(0))
+	b.deliver(seqDataSet(0))
 	<-b.entered
 	big := strings.Repeat("x", maxLaneBytes/3)
 	for i := range 4 {
 		ds := seqDataSet(uint32(i + 1))
 		ds.Fields = []ReceivedField{{Value: &ua.DataValue{Value: ua.MustVariant(big)}}}
-		p.deliver(b.l, ds)
+		b.deliver(ds)
 	}
 	p.lock()
 	require.Equal(t, uint64(2), b.l.r.ctr.DataSetsDropped)
@@ -123,35 +130,21 @@ func TestDeliveryLaneClose(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, p.Start(context.Background()))
 	b := newBlockingLane(p)
-	p.deliver(b.l, seqDataSet(0))
+	b.deliver(seqDataSet(0))
 	<-b.entered
-	p.deliver(b.l, seqDataSet(1))
+	b.deliver(seqDataSet(1))
 	closed := make(chan error)
 	go func() { closed <- p.Close() }()
 	require.Eventually(t, p.stopping, 5*time.Second, time.Millisecond)
 	close(b.release)
 	require.NoError(t, <-closed)
 	require.Equal(t, []uint32{0}, b.received())
-	p.deliver(b.l, seqDataSet(2))
+	b.deliver(seqDataSet(2))
 	require.Equal(t, []uint32{0}, b.received())
 	b.l.mu.Lock()
 	defer b.l.mu.Unlock()
 	require.False(t, b.l.running)
 	require.Empty(t, b.l.queue)
-}
-
-func TestValueSize(t *testing.T) {
-	t.Parallel()
-	require.Equal(t, 3, valueSize("abc"))
-	require.Equal(t, 2, valueSize([]byte{1, 2}))
-	require.Equal(t, 16+1+16+2, valueSize([]string{"a", "bc"}))
-	require.Equal(t, 96, valueSize([]int32{1, 2, 3}))
-	require.Equal(t, 16+3+16+1, valueSize([][]byte{{1, 2, 3}, {4}}))
-	require.Equal(t, 16+32, valueSize([][]int32{{1, 2}}))
-	type named []byte
-	require.Equal(t, 4, valueSize(named{1, 2, 3, 4}))
-	require.Equal(t, 16, valueSize(int32(1)))
-	require.Equal(t, 256+8+64+1+16, dataSetSize(&ReceivedDataSet{Changed: []int{0}, Fields: []ReceivedField{{Name: "a", Value: &ua.DataValue{Value: ua.MustVariant(int32(1))}}}}))
 }
 
 // A DataSetHandler that does not return does not hold up the receiving

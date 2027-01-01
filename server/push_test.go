@@ -281,16 +281,20 @@ func TestPushFileHandles(t *testing.T) {
 
 func TestPushFileHandleLimitAndPrune(t *testing.T) {
 	s := newPushServer(t, PushManagement{})
-	ctx, sess := adminCtx(s)
-	for range maxTrustListHandles {
+	sessions := openFromSources(t, s, maxTrustListHandles, func(ctx context.Context) ua.StatusCode {
 		_, sc := tlCall(t, s, ctx, mOpen, byte(0x01))
-		require.Equal(t, ua.StatusOK, sc)
-	}
-	_, sc := tlCall(t, s, ctx, mOpen, byte(0x01))
+		return sc
+	})
+	require.Zero(t, s.ResourceUsage().Rejected[LimitFileHandleRejected])
+	other, _ := adminCtx(s)
+	_, sc := tlCall(t, s, other, mOpen, byte(0x01))
 	require.Equal(t, ua.StatusBadTooManyOperations, sc)
+	require.EqualValues(t, 1, s.ResourceUsage().Rejected[LimitFileHandleRejected])
 
 	// The handles of a closed session are dropped.
-	require.NoError(t, s.sb.Close(sess.AuthTokenID))
+	for _, sess := range sessions {
+		require.NoError(t, s.sb.Close(sess.AuthTokenID))
+	}
 	ctx2, _ := adminCtx(s)
 	_, sc = tlCall(t, s, ctx2, mOpen, byte(0x06))
 	require.Equal(t, ua.StatusOK, sc)

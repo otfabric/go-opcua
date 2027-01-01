@@ -102,6 +102,8 @@ func NewByteStringExpandedNodeID(ns uint16, id []byte) *ExpandedNodeID {
 
 func (e *ExpandedNodeID) Decode(b []byte) (int, error) { return decodeAll(e, b) }
 
+func (e *ExpandedNodeID) reset() { *e = ExpandedNodeID{} }
+
 func (e *ExpandedNodeID) readBinary(b *Buffer) { e.readInto(b, new(NodeID)) }
 
 // readInto is readBinary with n as the NodeID of e.

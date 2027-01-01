@@ -15,7 +15,7 @@ import (
 
 // TestSelfAdminWithoutLock: Config.SelfAdmin is asked with no lock of the
 // GDS held, so it may call the GDS; its answer counts only if the
-// application was not replaced meanwhile.
+// record it was asked about was not replaced by another meanwhile.
 func TestSelfAdminWithoutLock(t *testing.T) {
 	t.Parallel()
 	var e *env
@@ -27,8 +27,9 @@ func TestSelfAdminWithoutLock(t *testing.T) {
 		if replace.Load() {
 			e.gds.mu.Lock()
 			id := e.gds.byURI[rec.ApplicationURI]
-			a := *e.gds.apps[id]
-			e.gds.apps[id] = &a
+			a := cloneApplication(e.gds.apps[id])
+			a.Record.ProductURI += ":changed"
+			e.gds.apps[id] = a
 			e.gds.mu.Unlock()
 		}
 		return true

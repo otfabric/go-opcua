@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 
-// Command render-interop-coverage validates interop/capabilities.json and
-// interop/coverage.json, then writes interop/COVERAGE.md.
+// Command render-interop-coverage validates interop/capabilities.json,
+// interop/coverage.json and the ledgers of the other peers
+// (interop/testdata/ledger-*.json), then writes interop/COVERAGE.md.
 //
 //	go run ./internal/cmd/render-interop-coverage
 //	go run ./internal/cmd/render-interop-coverage -summary
 //	go run ./internal/cmd/render-interop-coverage -summary -group-by=status,reason
+//	go run ./internal/cmd/render-interop-coverage -write-status=docs/FEATURE-STATUS.md
 package main
 
 import (
@@ -16,10 +18,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/otfabric/go-opcua/internal/cmd/interopresult/ledger"
 )
 
 const (
-	interopVersionPin = "v0.28.0"
+	interopVersionPin = "v0.29.0"
 )
 
 var allowedStatuses = map[string]string{
@@ -29,18 +33,6 @@ var allowedStatuses = map[string]string{
 	"not-applicable": "N/A",
 	"deferred":       "Deferred",
 	"blocked":        "Blocked",
-}
-
-// Controlled vocabulary for unverified rows (plan: Close core interop evidence gaps).
-var allowedUnverifiedReasons = map[string]bool{
-	"test-missing":            true,
-	"test-not-run":            true,
-	"adapter-command-missing": true,
-	"adapter-unreleased":      true,
-	"adapter-fixture-missing": true,
-	"fault-harness-missing":   true,
-	"consumer-demand-missing": true,
-	"peer-capability-unknown": true,
 }
 
 var allDirections = []string{
@@ -64,51 +56,29 @@ type capability struct {
 	ApplicableDirections []string `json:"applicableDirections"`
 }
 
-type peerInfo struct {
-	Stack   string `json:"stack,omitempty"`
-	Version string `json:"version,omitempty"`
-}
-
-type coverageEntry struct {
-	Capability     string    `json:"capability"`
-	Direction      string    `json:"direction"`
-	Status         string    `json:"status"`
-	Test           string    `json:"test,omitempty"`
-	Case           string    `json:"case,omitempty"`
-	Fixture        string    `json:"fixture,omitempty"`
-	InteropVersion string    `json:"interopVersion,omitempty"`
-	Peer           *peerInfo `json:"peer,omitempty"`
-	Issue          string    `json:"issue,omitempty"`
-	Reason         string    `json:"reason,omitempty"`
-	NextAction     string    `json:"nextAction,omitempty"`
-}
-
 type catalogFile struct {
 	Capabilities []capability `json:"capabilities"`
-}
-
-type coverageFile struct {
-	InteropVersion string          `json:"interopVersion"`
-	Entries        []coverageEntry `json:"entries"`
 }
 
 func main() {
 	summary := flag.Bool("summary", false, "print gap summary grouped by status/reason and exit")
 	groupBy := flag.String("group-by", "status,reason", "comma-separated grouping keys for -summary (status,reason,capability,profile)")
 	writeGaps := flag.String("write-gaps", "", "with -summary, also write markdown report to this path")
+	writeStatus := flag.String("write-status", "", "write the counts of the ledgers between the markers of this markdown file and exit")
 	flag.Parse()
 
 	root := findRepoRoot()
 	capPath := filepath.Join(root, "interop", "capabilities.json")
-	covPath := filepath.Join(root, "interop", "coverage.json")
 	outPath := filepath.Join(root, "interop", "COVERAGE.md")
 
 	caps, err := loadCatalog(capPath)
 	must(err)
-	cov, err := loadCoverage(covPath)
+	ledgers, err := ledger.LoadAll(filepath.Join(root, "interop"))
 	must(err)
+	cov := ledgers[0]
 
 	must(validate(caps, cov))
+	must(validateRows(ledgers))
 
 	if *summary {
 		must(printSummary(os.Stdout, caps, cov, strings.Split(*groupBy, ",")))
@@ -118,10 +88,24 @@ func main() {
 				path = filepath.Join(root, path)
 			}
 			var b strings.Builder
-			must(writeGapsMarkdown(&b, caps, cov))
+			must(writeGapsMarkdown(&b, ledgers))
 			must(os.WriteFile(path, []byte(b.String()), 0o644))
 			fmt.Printf("wrote %s\n", path)
 		}
+		return
+	}
+
+	if *writeStatus != "" {
+		path := *writeStatus
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(root, path)
+		}
+		doc, err := os.ReadFile(path)
+		must(err)
+		out, err := replaceStatus(string(doc), statusTables(caps, ledgers))
+		must(err)
+		must(os.WriteFile(path, []byte(out), 0o644))
+		fmt.Printf("wrote the counts of %s\n", path)
 		return
 	}
 
@@ -160,22 +144,23 @@ func loadCatalog(path string) ([]capability, error) {
 	return f.Capabilities, nil
 }
 
-func loadCoverage(path string) (*coverageFile, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
+// validateRows checks the rows of every ledger, whatever its directions, and
+// that the ledgers are written against the same release of opcua-interop.
+func validateRows(ledgers []*ledger.Ledger) error {
+	for _, l := range ledgers {
+		if l.InteropVersion != interopVersionPin {
+			return fmt.Errorf("%s: interopVersion %q != pinned %q", l.Path, l.InteropVersion, interopVersionPin)
+		}
+		for _, r := range l.Entries {
+			if err := r.Validate(); err != nil {
+				return fmt.Errorf("%s: %w", l.Path, err)
+			}
+		}
 	}
-	var f coverageFile
-	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, err
-	}
-	if f.InteropVersion == "" {
-		return nil, fmt.Errorf("%s: missing interopVersion", path)
-	}
-	return &f, nil
+	return nil
 }
 
-func validate(caps []capability, cov *coverageFile) error {
+func validate(caps []capability, cov *ledger.Ledger) error {
 	byID := map[string]capability{}
 	for _, c := range caps {
 		if c.ID == "" || c.Title == "" || c.Profile == "" {
@@ -226,24 +211,8 @@ func validate(caps []capability, cov *coverageFile) error {
 			return fmt.Errorf("entry[%d]: %s/%s not in applicableDirections (use not-applicable)", i, e.Capability, e.Direction)
 		}
 
-		switch e.Status {
-		case "verified", "blocked":
-			if e.Test == "" {
-				return fmt.Errorf("entry[%d]: %s requires test", i, e.Status)
-			}
-			if e.Status == "blocked" && (e.Issue == "" || e.Reason == "") {
-				return fmt.Errorf("entry[%d]: blocked requires issue and reason", i)
-			}
-			if e.InteropVersion != "" && e.InteropVersion != cov.InteropVersion {
-				return fmt.Errorf("entry[%d]: interopVersion %q != file %q", i, e.InteropVersion, cov.InteropVersion)
-			}
-		case "unverified":
-			if e.Reason == "" {
-				return fmt.Errorf("entry[%d]: unverified %s/%s requires controlled reason", i, e.Capability, e.Direction)
-			}
-			if !allowedUnverifiedReasons[e.Reason] {
-				return fmt.Errorf("entry[%d]: unverified reason %q not in vocabulary", i, e.Reason)
-			}
+		if e.InteropVersion != "" && e.InteropVersion != cov.InteropVersion {
+			return fmt.Errorf("entry[%d]: interopVersion %q != file %q", i, e.InteropVersion, cov.InteropVersion)
 		}
 	}
 
@@ -263,7 +232,7 @@ func validate(caps []capability, cov *coverageFile) error {
 	return nil
 }
 
-func printSummary(w *os.File, caps []capability, cov *coverageFile, groups []string) error {
+func printSummary(w *os.File, caps []capability, cov *ledger.Ledger, groups []string) error {
 	profileOf := map[string]string{}
 	for _, c := range caps {
 		profileOf[c.ID] = c.Profile
@@ -358,7 +327,7 @@ func printSummary(w *os.File, caps []capability, cov *coverageFile, groups []str
 	if err := write("\n## Unverified rows\n"); err != nil {
 		return err
 	}
-	var unverified []coverageEntry
+	var unverified []*ledger.Row
 	for _, e := range cov.Entries {
 		if e.Status == "unverified" {
 			unverified = append(unverified, e)
@@ -386,24 +355,17 @@ func printSummary(w *os.File, caps []capability, cov *coverageFile, groups []str
 	return nil
 }
 
-func writeGapsMarkdown(b *strings.Builder, caps []capability, cov *coverageFile) error {
-	profileOf := map[string]string{}
-	for _, c := range caps {
-		profileOf[c.ID] = c.Profile
-	}
+func writeGapsMarkdown(b *strings.Builder, ledgers []*ledger.Ledger) error {
+	cov := ledgers[0]
 	b.WriteString("# Interop coverage gaps\n\n")
 	b.WriteString("<!-- Generated by render-interop-coverage -summary -write-gaps. DO NOT EDIT. -->\n\n")
 	fmt.Fprintf(b, "Pinned opcua-interop version: **%s**\n\n", cov.InteropVersion)
 
 	statusCounts := map[string]int{}
-	reasonCounts := map[string]int{}
 	for _, e := range cov.Entries {
 		statusCounts[e.Status]++
-		if e.Status == "unverified" {
-			reasonCounts[e.Reason]++
-		}
 	}
-	b.WriteString("## Status totals\n\n")
+	b.WriteString("## Status totals of coverage.json (open62541 and Eclipse Milo)\n\n")
 	var statuses []string
 	for s := range statusCounts {
 		statuses = append(statuses, s)
@@ -412,18 +374,10 @@ func writeGapsMarkdown(b *strings.Builder, caps []capability, cov *coverageFile)
 	for _, s := range statuses {
 		fmt.Fprintf(b, "- `%s`: %d\n", s, statusCounts[s])
 	}
-	b.WriteString("\n## Unverified by reason\n\n")
-	var reasons []string
-	for r := range reasonCounts {
-		reasons = append(reasons, r)
-	}
-	sort.Strings(reasons)
-	for _, r := range reasons {
-		fmt.Fprintf(b, "- `%s`: %d\n", r, reasonCounts[r])
-	}
-	b.WriteString("\n## Unverified rows\n\n")
+	writeReasons(b, ledgers)
+	b.WriteString("\n## Unverified rows of coverage.json\n\n")
 	b.WriteString("| Capability | Dir | Reason | Next action |\n|---|:---:|---|---|\n")
-	var unverified []coverageEntry
+	var unverified []*ledger.Row
 	for _, e := range cov.Entries {
 		if e.Status == "unverified" {
 			unverified = append(unverified, e)
@@ -450,6 +404,66 @@ func writeGapsMarkdown(b *strings.Builder, caps []capability, cov *coverageFile)
 	return nil
 }
 
+// ledgerName is the short name of a ledger: that of the peer, or of the two
+// peers of coverage.json.
+func ledgerName(l *ledger.Ledger) string {
+	name := strings.TrimSuffix(filepath.Base(l.Path), ".json")
+	if name == "coverage" {
+		return "open62541 + Milo"
+	}
+	return strings.TrimPrefix(name, "ledger-")
+}
+
+// writeReasons writes how many rows of each ledger have each status and reason:
+// a limit of the peer stack, of the adapter or test PKI, and what nobody tried
+// are three different things.
+func writeReasons(b *strings.Builder, ledgers []*ledger.Ledger) {
+	type key struct{ status, reason string }
+	counts := map[key][]int{}
+	for i, l := range ledgers {
+		for _, r := range l.Entries {
+			k := key{r.Status, r.Reason}
+			if counts[k] == nil {
+				counts[k] = make([]int, len(ledgers))
+			}
+			counts[k][i]++
+		}
+	}
+	order := map[string]int{ledger.Verified: 0, ledger.Unverified: 1, ledger.Unsupported: 2, ledger.Deferred: 3, ledger.Blocked: 4, ledger.NotApplicable: 5}
+	keys := make([]key, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].status != keys[j].status {
+			return order[keys[i].status] < order[keys[j].status]
+		}
+		return keys[i].reason < keys[j].reason
+	})
+	fmt.Fprintf(b, "\n## Rows by status and reason, all %d ledgers\n\n", len(ledgers))
+	b.WriteString("| Status | Reason | Meaning |")
+	for _, l := range ledgers {
+		b.WriteString(" " + ledgerName(l) + " |")
+	}
+	b.WriteString(" Total |\n|---|---|---|" + strings.Repeat("---:|", len(ledgers)+1) + "\n")
+	for _, k := range keys {
+		reason, meaning := "—", "—"
+		if k.reason != "" {
+			reason = "`" + k.reason + "`"
+			if m := ledger.Reasons[k.status][k.reason]; m != "" {
+				meaning = m
+			}
+		}
+		fmt.Fprintf(b, "| %s | %s | %s |", k.status, reason, meaning)
+		total := 0
+		for _, n := range counts[k] {
+			total += n
+			fmt.Fprintf(b, " %d |", n)
+		}
+		fmt.Fprintf(b, " %d |\n", total)
+	}
+}
+
 func normalizeGroups(groups []string) []string {
 	allowed := map[string]bool{
 		"status": true, "reason": true, "capability": true, "profile": true, "direction": true,
@@ -471,8 +485,8 @@ func normalizeGroups(groups []string) []string {
 	return out
 }
 
-func writeMarkdown(path string, caps []capability, cov *coverageFile) error {
-	byCapDir := map[string]coverageEntry{}
+func writeMarkdown(path string, caps []capability, cov *ledger.Ledger) error {
+	byCapDir := map[string]*ledger.Row{}
 	for _, e := range cov.Entries {
 		byCapDir[e.Capability+"|"+e.Direction] = e
 	}
@@ -496,10 +510,10 @@ func writeMarkdown(path string, caps []capability, cov *coverageFile) error {
 	fmt.Fprintf(&b, "Pinned opcua-interop version: **%s**\n\n", cov.InteropVersion)
 	b.WriteString("| Status | Meaning |\n|---|---|\n")
 	b.WriteString("| ✅ verified | Peer direction proven by named non-skipping interop test |\n")
-	b.WriteString("| ⬜ unverified | Relevant to current scope; evidence pending (requires controlled `reason`) |\n")
-	b.WriteString("| N/A unsupported | Peer stack cannot exercise the operation |\n")
+	b.WriteString("| ⬜ unverified | No evidence, but not because of the peer stack: no test yet, or a limit of the opcua-interop adapter or test PKI (the `reason` says which, [GAPS.md](GAPS.md)) |\n")
+	b.WriteString("| N/A unsupported | The peer stack does not implement it, or not in a way that conforms (`reason`) |\n")
 	b.WriteString("| N/A not-applicable | Direction is nonsensical for this capability |\n")
-	b.WriteString("| Deferred | Deliberately excluded from the current parity claim |\n")
+	b.WriteString("| Deferred | Excluded from the current parity claim, with a `reason` |\n")
 	b.WriteString("| Blocked | Temporary; requires linked issue |\n\n")
 	b.WriteString("Directions: **C→O** Go client→open62541, **C→M** Go client→Milo, **O→S** open62541→Go server, **M→S** Milo→Go server.\n")
 	b.WriteString("Go↔Go tests never earn ✅.\n\n")

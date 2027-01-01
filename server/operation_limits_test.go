@@ -143,7 +143,7 @@ func TestNothingToDo(t *testing.T) {
 		{&ua.AddReferencesRequest{}, &ua.AddReferencesRequest{ReferencesToAdd: []*ua.AddReferencesItem{{}}}},
 		{&ua.DeleteNodesRequest{}, &ua.DeleteNodesRequest{NodesToDelete: []*ua.DeleteNodesItem{{}}}},
 		{&ua.DeleteReferencesRequest{}, &ua.DeleteReferencesRequest{ReferencesToDelete: []*ua.DeleteReferencesItem{{}}}},
-		{&ua.BrowseRequest{}, &ua.BrowseRequest{NodesToBrowse: []*ua.BrowseDescription{{}}}},
+		{&ua.BrowseRequest{}, &ua.BrowseRequest{NodesToBrowse: []*ua.BrowseDescription{{NodeID: ua.NewTwoByteNodeID(85)}}}},
 		{&ua.BrowseNextRequest{}, &ua.BrowseNextRequest{ContinuationPoints: [][]byte{cp}}},
 		{&ua.TranslateBrowsePathsToNodeIDsRequest{}, &ua.TranslateBrowsePathsToNodeIDsRequest{BrowsePaths: []*ua.BrowsePath{{}}}},
 		{&ua.RegisterNodesRequest{}, &ua.RegisterNodesRequest{NodesToRegister: []*ua.NodeID{ua.NewTwoByteNodeID(85)}}},

@@ -83,6 +83,9 @@ type Node struct {
 	id   *ua.NodeID
 	attr Attributes
 	refs References
+	// removedAt is where the last reference was removed from refs: a hint for
+	// removeRefEnd, which may be past the end.
+	removedAt int
 	// remoteRefs are the References to Nodes of other servers that
 	// AddReferences added (addRemoteRef).
 	remoteRefs References
@@ -1205,7 +1208,9 @@ func (n *Node) removeRef(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, forw
 // removal of the nodes of the session created last (newSessionWithin
 // closes the oldest session that is not activated, often a recent one)
 // checks the newest references, that of the oldest session the oldest
-// ones, instead of all of them.
+// ones, instead of all of them. Before that it looks around the place of the
+// removal before: the nodes of one thing (a component of PubSub, a session)
+// were added together and go together, so that the next one is often there.
 func (n *Node) removeRefEnd(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, forward bool) bool {
 	if targetID == nil || targetID.NodeID == nil || refTypeID == nil {
 		return false
@@ -1216,8 +1221,15 @@ func (n *Node) removeRefEnd(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, f
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	matches := func(ref *ua.ReferenceDescription) bool {
+		// The target tells more references apart than their type.
 		return ref != nil && ref.IsForward == forward && ref.NodeID != nil && ref.NodeID.ServerIndex == 0 &&
-			sameNodeID(ref.ReferenceTypeID, refTypeID) && sameNodeID(ref.NodeID.NodeID, targetID.NodeID)
+			sameNodeID(ref.NodeID.NodeID, targetID.NodeID) && sameNodeID(ref.ReferenceTypeID, refTypeID)
+	}
+	for i := max(0, n.removedAt-nearRemoved); i < min(len(n.refs), n.removedAt+nearRemoved); i++ {
+		if matches(n.refs[i]) {
+			n.removeRefAt(i)
+			return true
+		}
 	}
 	for lo, hi := 0, len(n.refs)-1; lo <= hi; lo, hi = lo+1, hi-1 {
 		i := hi
@@ -1226,14 +1238,24 @@ func (n *Node) removeRefEnd(targetID *ua.ExpandedNodeID, refTypeID *ua.NodeID, f
 		} else if !matches(n.refs[hi]) {
 			continue
 		}
-		ref := n.refs[i]
-		n.refs = slices.Delete(n.refs, i, i+1)
-		n.noteSubtypeRef(ref)
-		n.invalidateTypeDef()
-		n.nodeVersionKnown = false
+		n.removeRefAt(i)
 		return true
 	}
 	return false
+}
+
+// nearRemoved is how many references on each side of the last one removed
+// removeRefEnd looks at first.
+const nearRemoved = 8
+
+// removeRefAt removes the reference i. The caller holds n.mu.
+func (n *Node) removeRefAt(i int) {
+	ref := n.refs[i]
+	n.refs = slices.Delete(n.refs, i, i+1)
+	n.removedAt = i
+	n.noteSubtypeRef(ref)
+	n.invalidateTypeDef()
+	n.nodeVersionKnown = false
 }
 
 // removeRefsTo removes the references of n, which has no NodeVersion, to the

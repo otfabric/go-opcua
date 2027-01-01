@@ -196,10 +196,13 @@ type keyWatch struct {
 	ks   *security.KeyService
 	sg   string
 	past uint32
+	// dropped is how far behind the current token one is that only the
+	// housekeeping of the subscriber asks for.
+	dropped uint32
 
 	mu    sync.Mutex
 	first uint32 // the tokens up to first are those of the recorded messages
-	aged  int    // lookups for a token past the group's past keys
+	aged  int    // lookups of messages for a token past the group's past keys
 	old   int    // aged lookups for a token up to first
 	lost  []string
 }
@@ -214,6 +217,11 @@ func (w *keyWatch) KeysForToken(id uint32) (*security.Keys, error) {
 	cur, cerr := w.ks.CurrentTokenID(w.sg)
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if cerr == nil && id > w.first && id < cur && cur-id > w.dropped {
+		// No message is this late: the subscriber asks whether the source
+		// has the token of a sender that is gone, to forget it.
+		return k, err
+	}
 	if cerr == nil && id < cur && cur-id > w.past {
 		w.aged++
 		if id <= w.first {
@@ -257,7 +265,7 @@ func TestChaosKeyRotationStorm(t *testing.T) {
 	const life = 80 * time.Millisecond
 	const future, past = 2, 3
 	ks := keyService(t, "sg", security.PolicyURIAes256CTR, life, future, past)
-	watch := &keyWatch{KeySource: keySource(t, ks, "sg"), ks: ks, sg: "sg", past: past}
+	watch := &keyWatch{KeySource: keySource(t, ks, "sg"), ks: ks, sg: "sg", past: past, dropped: uint32(30 * time.Second / life)}
 	p := newUDPPair(t, seed, pairOpts{writers: 2, mode: ua.MessageSecurityModeSignAndEncrypt, pubKeys: keySource(t, ks, "sg"), subKeys: watch})
 	p.chk.waitGrowth(t, 5, p.readers...)
 
@@ -306,12 +314,14 @@ func TestChaosKeyRotationStorm(t *testing.T) {
 	// Every message the subscriber could not decode was rejected for its
 	// key (not for a signature or a decryption gone wrong with the key of
 	// another token), and that key was past the past keys. The counter
-	// is raised after the lookup: wait for it.
+	// is raised after the lookup: wait for it. In a long run the subscriber
+	// also asks once for each of the recorded tokens, to forget its sender.
 	var ctr pubsub.Counters
 	agreed := chaoskit.Eventually(settle, func() bool {
 		ctr = status(t, p.sub, sub).Counters
 		aged, _, lost := watch.counts()
-		return ctr.DecodeErrors == uint64(aged+len(lost))
+		more := int64(aged+len(lost)) - int64(ctr.DecodeErrors)
+		return more >= 0 && more <= int64(first)
 	})
 	aged, rejected, lost := watch.counts()
 	t.Logf("tokens %d..%d, injected %d old messages, %d rejected for an old key, of which %d late real messages; subscriber %+v",

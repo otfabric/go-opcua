@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/otfabric/go-opcua/id"
 
 	"github.com/otfabric/go-opcua/ua"
@@ -281,5 +283,21 @@ func TestMessageAbortCodec(t *testing.T) {
 	got := ma.MessageAbort()
 	if got == "" {
 		t.Error("MessageAbort() returned empty string")
+	}
+}
+
+// TestMessageHeaderDecodeIntoUsed: a header that is decoded into the variable
+// of a previous one has the security header of its own type only.
+func TestMessageHeaderDecodeIntoUsed(t *testing.T) {
+	opn := []byte("OPNF\x00\x00\x00\x00\x01\x00\x00\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff")
+	msg := []byte("MSGF\x00\x00\x00\x00\x01\x00\x00\x00\x07\x00\x00\x00")
+	var h MessageHeader
+	for _, b := range [][]byte{opn, msg, opn} {
+		var want MessageHeader
+		_, err := want.Decode(b)
+		require.NoError(t, err)
+		_, err = h.Decode(b)
+		require.NoError(t, err)
+		require.Equal(t, want, h)
 	}
 }

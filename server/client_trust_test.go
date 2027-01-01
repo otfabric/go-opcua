@@ -364,10 +364,11 @@ func TestRecheckApplications(t *testing.T) {
 		if exit.Load() {
 			runtime.Goexit()
 		}
-		if err := *refuse.Load(); err != nil {
-			return err
+		err := refuse.Load()
+		if err == nil {
+			panic("validator")
 		}
-		return nil
+		return *err
 	}))
 	reinitHandlers(t, srv)
 	const policy = ua.SecurityPolicyURIBasic256Sha256

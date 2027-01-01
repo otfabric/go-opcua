@@ -76,15 +76,28 @@ func startServer(wd *chaoskit.Watchdog, opts ...server.Option) (*server.Server, 
 }
 
 // mustStart is startServer for the goroutine of the test. The server is
-// closed when the test ends unless the test closed it before.
+// closed when the test ends unless the test closed it before (closeServer): then
+// nothing here keeps it, since a long run closes hundreds of them.
 func mustStart(t *testing.T, wd *chaoskit.Watchdog, opts ...server.Option) *server.Server {
 	t.Helper()
 	srv, err := startServer(wd, opts...)
 	if err != nil {
 		t.Fatalf("discovery chaos: %v", err)
 	}
-	cleanup.Register(t, func() { _ = srv.Close() })
+	key := started.next.Add(1)
+	started.servers.Store(key, srv)
+	cleanup.Register(t, func() {
+		if srv, ok := started.servers.LoadAndDelete(key); ok {
+			_ = srv.(*server.Server).Close()
+		}
+	})
 	return srv
+}
+
+// started are the servers of mustStart that nobody closed yet, by number.
+var started struct {
+	next    atomic.Int64
+	servers sync.Map
 }
 
 // closeServer closes a server under the watchdog and reports a violation if
@@ -92,6 +105,12 @@ func mustStart(t *testing.T, wd *chaoskit.Watchdog, opts ...server.Option) *serv
 func closeServer(sink *chaoskit.ErrSink, wd *chaoskit.Watchdog, name string, srv *server.Server, bound time.Duration) time.Duration {
 	begin := time.Now()
 	_ = wd.Do("Server.Close "+name, srv.Close)
+	started.servers.Range(func(key, s any) bool {
+		if s == srv {
+			started.servers.Delete(key)
+		}
+		return true
+	})
 	d := time.Since(begin)
 	if d > bound {
 		sink.Addf("Close of %s took %v, more than %v", name, d, bound)

@@ -174,7 +174,8 @@ type Config struct {
 	KeepAlive   time.Duration
 
 	// UDP settings: the TTL of multicast datagrams (default 1, at most 255) and whether
-	// this host receives its own multicast datagrams (default true).
+	// this host receives its own multicast datagrams (default true). On Windows
+	// false has no effect: IP_MULTICAST_LOOP is an option of the receiving socket there.
 	// Ethernet uses MulticastLoopback for the frames this host sends.
 	MulticastTTL      int
 	MulticastLoopback *bool

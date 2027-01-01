@@ -47,6 +47,11 @@
 // sessions in the middle of one, and the proxy drops the connections; every
 // page continues the previous one in time order without repeating an event.
 //
+// TestSoakClientTurnover (soak_test.go) lets clients come and go and compares
+// the memory, goroutines and files of the process early and late. The
+// scheduled Soak workflow runs it for 30 minutes and the randomized scenarios
+// for 5 minutes each.
+//
 // Regression tests (regression_test.go) pin down every product bug the
 // suite found with a small deterministic test.
 //

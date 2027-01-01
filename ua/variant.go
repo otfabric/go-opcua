@@ -175,6 +175,8 @@ func (m *Variant) unwrapped() *Variant {
 // Decode implements the codec interface.
 func (m *Variant) Decode(b []byte) (int, error) { return decodeAll(m, b) }
 
+func (m *Variant) reset() { *m = Variant{} }
+
 func (m *Variant) decodeDepth(b []byte, depth int, left *int) (int, error) {
 	return decodeNested(m, b, depth, left)
 }

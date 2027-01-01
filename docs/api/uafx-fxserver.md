@@ -902,6 +902,8 @@ type PersistenceStatus struct {
 	Durability fxstore.Durability
 	// Store is the state of the records in the store: its revision and
 	// whether a write with an unknown outcome or an owed write fences it.
+	// It is fenced until the numbers below, Connections.Quarantined and
+	// Connections.StoredVariables follow the settled store.
 	Store fxstore.DomainStatus
 	// Restored are the endpoints the start restored.
 	Restored []*ua.NodeID

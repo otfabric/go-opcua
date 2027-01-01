@@ -257,6 +257,9 @@ func (e *env) startServer() {
 		// The clients all connect from 127.0.0.1, one source: the share of a
 		// source has tests of its own in server/.
 		server.WithMaxSessionsPerSource(99), server.WithMaxConnectionsPerSource(999),
+		// A client whose connection is dropped leaves its subscription until its
+		// lifetime is over: a long run has more than the default allows.
+		server.WithMaxSubscriptions(8192), server.WithMaxSubscriptionsPerSource(8192),
 		server.WithUnauthenticatedAuditRate(128, 127)}, opts...)...)
 	if err != nil {
 		e.t.Fatalf("chaos: new server: %v", err)
@@ -492,6 +495,12 @@ func (e *env) settleRequests() {
 		e.t.Fatalf("server still holds %d channel(s) after the storm", e.resources().Channels)
 	}
 	e.requireNoRequests()
+	if e.server().Auditing() {
+		// The reconnects of the storm used up the channels with the policy
+		// None that an auditing server opens for a source in a second
+		// (WithUnauthenticatedAuditRate): the server closes the next one.
+		time.Sleep(1100 * time.Millisecond)
+	}
 	c := e.connect(nil, opcua.AutoReconnect(false))
 	closeClient(c, nil)
 	e.requireNoRequests()
@@ -766,10 +775,15 @@ func (w *watchdog) do(name string, fn func() error) error {
 	return err
 }
 
-// wait waits for wg and reports a deadlock if it does not finish in time.
+// wait waits for wg and reports a deadlock if it does not finish in time. The
+// goroutines of wg may run for CHAOS_DURATION, which comes on top.
 func (w *watchdog) wait(what string, wg *sync.WaitGroup) bool {
 	w.t.Helper()
-	if waitGroupTimeout(wg, w.limit) {
+	limit := w.limit
+	if os.Getenv(envDuration) != "" {
+		limit += chaosDuration(w.t)
+	}
+	if waitGroupTimeout(wg, limit) {
 		return true
 	}
 	w.mu.Lock()
@@ -777,7 +791,7 @@ func (w *watchdog) wait(what string, wg *sync.WaitGroup) bool {
 	w.fired = true
 	w.mu.Unlock()
 	if !fired {
-		w.t.Errorf("DEADLOCK: %s did not finish within %v\n%s", what, w.limit, allStacks())
+		w.t.Errorf("DEADLOCK: %s did not finish within %v\n%s", what, limit, allStacks())
 	}
 	return false
 }

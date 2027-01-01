@@ -418,6 +418,21 @@ type Config struct {
 	// request.
 	OpenSecureChannelAdmission func(renewal bool) error
 
+	// DecodeAdmission, when set on a server SecureChannel, is called before
+	// a complete message is decoded, on the goroutine that reads the
+	// channel, with the MessageType ("MSG" or "OPN"), the id of the request
+	// and the message, which it must not keep. memory is about how many
+	// bytes the decoded request takes at most: 256 for each byte of the
+	// message, but no more than the 16 for each byte and 16 MiB that the
+	// decoder allows. It may block until there is room for them.
+	//
+	// A message that took more is dropped and decoded once more, after a
+	// second call with the memory it takes, which replaces the first. The
+	// memory of a message that is delivered is MessageBody.Memory. An error
+	// ends Receive, which returns it with the id of the request: the message
+	// is not decoded. Nil admits every message.
+	DecodeAdmission func(messageType string, reqID uint32, message []byte, memory int) error
+
 	// HTTPSJSONContentType is the Content-Type of the requests of an
 	// https-uajson channel (NewHTTPSJSONChannel). Empty means
 	// HTTPSJSONContentType (Part 6 §7.4.2); HTTPSJSONContentTypeLegacy
@@ -696,6 +711,14 @@ type SecureChannel struct {
 	// requestID is a "global" counter shared between multiple channels and tokens
 
 	// instances maps secure channel IDs to a list to channel states
+
+	// successor is the token a server channel issued in a renewal and does
+	// not send with yet, nil without one, and successorUsed records that the
+	// client has sent with it (secure_channel_renew.go). Both are guarded by
+	// instancesMu.
+
+	// renewed is closed when the token of a client channel is replaced: its
+	// scheduled renewal ends (guarded by instancesMu).
 
 	// maxLifetime is the longest SecurityToken lifetime (ms) a server channel
 	// grants; captured from the configured lifetime on the first open.
@@ -1096,7 +1119,7 @@ SecurityPolicyURI returns the security policy URI configured for this channel.
 func (s *SecureChannel) SecurityTokenID() uint32
 ```
 
-SecurityTokenID returns the TokenId of the SecurityToken that secures the messages the channel sends (Part 6 §6.7.6), 0 while the channel is not open. A renewal of the token changes it; with SecureChannelID it names a generation of the keys of the channel. It is not a secret.
+SecurityTokenID returns the TokenId of the last SecurityToken of the channel (Part 6 §6.7.6), 0 while the channel is not open. A renewal of the token changes it, on a server before it sends with the new one (Part 4 §5.6.2.1); with SecureChannelID it names a generation of the keys of the channel. It is not a secret.
 
 #### func (SecureChannel) SendMsgWithContext
 

@@ -44,7 +44,7 @@ func encodeNested(x binaryAppender, depth int) ([]byte, error) {
 // decodeNested is decodeDepth of x, a value that may nest.
 func decodeNested(x binaryReader, b []byte, depth int, left *int) (int, error) {
 	buf := Buffer{buf: b, depth: depth, left: left}
-	x.readBinary(&buf)
+	readUsed(&buf, x)
 	return buf.pos, buf.err
 }
 

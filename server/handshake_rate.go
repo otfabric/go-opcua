@@ -65,9 +65,11 @@ const (
 //     cannot, and wait before them. A renewal is never refused: after 10 s
 //     it goes ahead. ActivateSession fails with Bad_ResourceUnavailable
 //     after up to 10 s (or its TimeoutHint); the session stays.
-//   - New connections that wait get their tokens in turn by remote address
-//     (IP address, port ignored): an address with many waiting connections
-//     gets no more of them than an address with one.
+//   - While new connections wait too, they get every second token, so that
+//     no number of ActivateSession requests keeps them out.
+//   - Those that wait get their tokens in turn by source, among the new
+//     connections and among the others: an IPv4 address or an IPv6 /64 with
+//     many that wait gets no more of them than one with a single one.
 //
 // With WithParallelSessions(false) a CreateSession or ActivateSession that
 // finds no token fails at once, so that it does not hold up the requests of
@@ -115,7 +117,8 @@ const (
 
 // handshakeLimiter is the token bucket of WithHandshakeRate. Waiters are
 // served by a timer when the bucket has refilled enough for the first of
-// them: priority waiters in order, then the others in turn by address.
+// them: priority waiters, then the others, each in turn by source. While both
+// wait they alternate.
 type handshakeLimiter struct {
 	rate, burst, reserve float64
 	clock                Clock
@@ -123,15 +126,59 @@ type handshakeLimiter struct {
 	mu     sync.Mutex
 	tokens float64
 	last   time.Time
-	// prio are the priority waiters in order; queues the others by address,
-	// ring the addresses with waiters in the order they are served.
-	prio   []*hsWaiter
-	queues map[string][]*hsWaiter
-	ring   []string
-	stop   timerStop
+	// prio are the priority waiters, others the others. owed is set when a
+	// priority operation took a token while others waited: the next one that
+	// a priority operation asks for is theirs.
+	prio, others hsTurns
+	owed         bool
+	stop         timerStop
 }
 
-// hsWaiter is an operation that waits for a token.
+// hsTurns are waiters that take turns by source: queues has them by source,
+// ring the sources with waiters in the order they are served.
+type hsTurns struct {
+	queues map[string][]*hsWaiter
+	ring   []string
+}
+
+func (t *hsTurns) empty() bool { return len(t.ring) == 0 }
+
+func (t *hsTurns) add(w *hsWaiter) {
+	if t.queues == nil {
+		t.queues = make(map[string][]*hsWaiter)
+	}
+	if len(t.queues[w.addr]) == 0 {
+		t.ring = append(t.ring, w.addr)
+	}
+	t.queues[w.addr] = append(t.queues[w.addr], w)
+}
+
+// next takes out the waiter whose turn it is. There is one.
+func (t *hsTurns) next() *hsWaiter {
+	addr := t.ring[0]
+	q := t.queues[addr]
+	t.ring = t.ring[1:]
+	if len(q) == 1 {
+		delete(t.queues, addr)
+	} else {
+		t.queues[addr] = q[1:]
+		t.ring = append(t.ring, addr)
+	}
+	return q[0]
+}
+
+// remove takes out a waiter that gave up.
+func (t *hsTurns) remove(w *hsWaiter) {
+	q := slices.DeleteFunc(t.queues[w.addr], func(o *hsWaiter) bool { return o == w })
+	if len(q) > 0 {
+		t.queues[w.addr] = q
+		return
+	}
+	delete(t.queues, w.addr)
+	t.ring = slices.DeleteFunc(t.ring, func(a string) bool { return a == w.addr })
+}
+
+// hsWaiter is an operation of the source addr that waits for a token.
 type hsWaiter struct {
 	addr    string
 	ready   chan struct{}
@@ -143,33 +190,39 @@ func newHandshakeLimiter(cfg *serverConfig, clock Clock) *handshakeLimiter {
 	return &handshakeLimiter{
 		rate: rate, burst: burst, reserve: math.Floor(burst / handshakeReserveDivisor),
 		clock: clock, tokens: burst, last: clock.Now(),
-		queues: make(map[string][]*hsWaiter),
 	}
 }
 
 // acquire takes a token, waiting at most wait or until ctx ends. prio
-// operations go first; the others take turns by addr.
+// operations go first, every second time while others wait; both take turns by
+// addr, the source.
 func (l *handshakeLimiter) acquire(ctx context.Context, prio bool, addr string, wait time.Duration) admission {
 	l.mu.Lock()
 	l.refill(l.clock.Now())
-	if l.idle(prio) && l.tokens >= l.need(prio) {
+	// The timer was for the one that is served now.
+	paid := prio && l.payOwed()
+	admit := l.idle(prio) && l.tokens >= l.need(prio)
+	if admit {
 		l.tokens--
-		l.mu.Unlock()
-		return admitted
+		l.owed = prio && !l.others.empty()
 	}
-	if wait <= 0 {
-		l.mu.Unlock()
+	if admit || wait <= 0 {
+		if paid {
+			l.serveUnlock()
+		} else {
+			l.mu.Unlock()
+		}
+		if admit {
+			return admitted
+		}
 		return refused
 	}
 	w := &hsWaiter{addr: addr, ready: make(chan struct{})}
+	turns := &l.others
 	if prio {
-		l.prio = append(l.prio, w)
-	} else {
-		if len(l.queues[addr]) == 0 {
-			l.ring = append(l.ring, addr)
-		}
-		l.queues[addr] = append(l.queues[addr], w)
+		turns = &l.prio
 	}
+	turns.add(w)
 	l.serveUnlock()
 
 	expired := make(chan struct{})
@@ -186,7 +239,7 @@ func (l *handshakeLimiter) acquire(ctx context.Context, prio bool, addr string, 
 		l.mu.Unlock()
 		return delayed
 	}
-	l.remove(w, prio)
+	turns.remove(w)
 	l.serveUnlock()
 	return refused
 }
@@ -202,7 +255,10 @@ func (l *handshakeLimiter) take() {
 
 // idle reports whether no waiter comes before an operation of the class.
 func (l *handshakeLimiter) idle(prio bool) bool {
-	return len(l.prio) == 0 && (prio || len(l.ring) == 0)
+	if prio {
+		return l.prio.empty() && (!l.owed || l.others.empty())
+	}
+	return l.prio.empty() && l.others.empty()
 }
 
 // need is how many tokens the bucket must hold for an operation of the class
@@ -238,29 +294,23 @@ func (l *handshakeLimiter) serveUnlock() {
 // calls once it released l.mu. l.mu is held.
 func (l *handshakeLimiter) serve() (old timerStop) {
 	l.refill(l.clock.Now())
-	for len(l.prio) > 0 && l.tokens >= l.need(true) {
-		w := l.prio[0]
-		l.prio = l.prio[1:]
-		l.grant(w)
-	}
-	for len(l.prio) == 0 && len(l.ring) > 0 && l.tokens >= l.need(false) {
-		addr := l.ring[0]
-		q := l.queues[addr]
-		w := q[0]
-		l.ring = l.ring[1:]
-		if len(q) == 1 {
-			delete(l.queues, addr)
-		} else {
-			l.queues[addr] = q[1:]
-			l.ring = append(l.ring, addr)
+	for !l.prio.empty() {
+		l.payOwed()
+		if l.tokens < l.need(true) {
+			break
 		}
-		l.grant(w)
+		l.grant(l.prio.next())
+		l.owed = !l.others.empty()
+	}
+	for l.prio.empty() && !l.others.empty() && l.tokens >= l.need(false) {
+		l.grant(l.others.next())
+		l.owed = false
 	}
 	old, l.stop = l.stop, nil
-	if len(l.prio) == 0 && len(l.ring) == 0 {
+	if l.prio.empty() && l.others.empty() {
 		return old
 	}
-	need := l.need(len(l.prio) > 0)
+	need := l.need(!l.prio.empty())
 	d := time.Duration(math.Ceil((need - l.tokens) / l.rate * float64(time.Second)))
 	l.stop = l.clock.AfterFunc(max(d, time.Microsecond), l.tick)
 	return old
@@ -277,31 +327,16 @@ func (l *handshakeLimiter) grant(w *hsWaiter) {
 	close(w.ready)
 }
 
-// remove takes a waiter that gave up out of the queues. l.mu is held.
-func (l *handshakeLimiter) remove(w *hsWaiter, prio bool) {
-	if prio {
-		l.prio = slices.DeleteFunc(l.prio, func(o *hsWaiter) bool { return o == w })
-		return
+// payOwed gives the others the token that is theirs before the next priority
+// operation, also out of the reserve, and reports whether it did. l.mu is
+// held.
+func (l *handshakeLimiter) payOwed() bool {
+	if !l.owed || l.others.empty() || l.tokens < l.need(true) {
+		return false
 	}
-	q := slices.DeleteFunc(l.queues[w.addr], func(o *hsWaiter) bool { return o == w })
-	if len(q) > 0 {
-		l.queues[w.addr] = q
-		return
-	}
-	delete(l.queues, w.addr)
-	l.ring = slices.DeleteFunc(l.ring, func(a string) bool { return a == w.addr })
-}
-
-// hostOfAddr is the IP address of a remote address, the key by which waiting
-// connections take turns; "" when there is none.
-func hostOfAddr(a net.Addr) string {
-	if a == nil {
-		return ""
-	}
-	if host, _, err := net.SplitHostPort(a.String()); err == nil {
-		return host
-	}
-	return a.String()
+	l.grant(l.others.next())
+	l.owed = false
+	return true
 }
 
 // admitHandshake takes a token for a new connection's handshake or a
@@ -312,7 +347,7 @@ func (s *Server) admitHandshake(ctx context.Context, renewal bool, remote net.Ad
 	if l == nil {
 		return true
 	}
-	switch l.acquire(ctx, renewal, hostOfAddr(remote), wait) {
+	switch l.acquire(ctx, renewal, auditSource(remote), wait) {
 	case admitted:
 		return true
 	case delayed:
@@ -331,10 +366,8 @@ func (s *Server) admitHandshake(ctx context.Context, renewal bool, remote net.Ad
 }
 
 // admitSessionCrypto takes a token for the asymmetric work of CreateSession
-// (prio false) or ActivateSession (prio true) on sc, which is not nil. The
-// requests of opc.https and opcua+uajson, whose channel has no remote
-// address, take turns as one address. It returns
-// Bad_ResourceUnavailable if none came in time.
+// (prio false) or ActivateSession (prio true) on sc, which is not nil. It
+// returns Bad_ResourceUnavailable if none came in time.
 func (s *Server) admitSessionCrypto(ctx context.Context, sc *uasc.SecureChannel, hdr *ua.RequestHeader, prio bool) ua.StatusCode {
 	l := s.handshakes
 	if l == nil {
@@ -347,7 +380,7 @@ func (s *Server) admitSessionCrypto(ctx context.Context, sc *uasc.SecureChannel,
 	if s.cfg.serialRequests {
 		wait = 0
 	}
-	switch l.acquire(ctx, prio, hostOfAddr(sc.RemoteAddr()), wait) {
+	switch l.acquire(ctx, prio, requestSource(ctx, sc), wait) {
 	case admitted:
 		return ua.StatusOK
 	case delayed:

@@ -1,0 +1,13 @@
+--- PASS: TestOpen62541Server_ECC_Write (5.14s)
+    --- PASS: TestOpen62541Server_ECC_Write/coverage/security.ecc-nistp256-aesgcm.write/go-client-to-open62541-server (0.87s)
+    --- PASS: TestOpen62541Server_ECC_Write/coverage/security.ecc-nistp256-chachapoly.write/go-client-to-open62541-server (0.87s)
+--- PASS: TestCodec_Open62541Encodes_GoDecodes (0.79s)
+    --- PASS: TestCodec_Open62541Encodes_GoDecodes/Scalar.Int32 (0.00s)
+    --- PASS: TestCodec_Open62541Encodes_GoDecodes/Array.Empty (0.00s)
+    --- PASS: TestCodec_Open62541Encodes_GoDecodes/DataValues.GoodWithTimestamps (0.00s)
+=== RUN   TestPubSubEth_GoPublishes_Open62541Subscribes
+    pubsub_eth_peer_test.go:107: raw Ethernet sockets need root
+--- SKIP: TestPubSubEth_GoPublishes_Open62541Subscribes (0.00s)
+=== RUN   TestPubSubEth_Open62541Publishes_GoSubscribes
+    pubsub_eth_peer_test.go:135: raw Ethernet sockets need root
+--- SKIP: TestPubSubEth_Open62541Publishes_GoSubscribes (0.00s)

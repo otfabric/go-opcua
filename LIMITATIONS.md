@@ -114,7 +114,7 @@ behaviour you may notice, and the deviations of peers are in
   secured SecurityGroup is not protection against a key source rolled back
   to keys used before the restart that the process never saw current. `fxstore.FileStore` survives a power
   loss on Unix systems, only a crash of the process on Windows (no
-  directory fsync), and does not support network file systems. The
+  directory fsync; `gdsserver.FileStore` neither), and does not support network file systems. The
   Methods Verify of a FunctionalEntity (§6.4.3) and VerifyAsset of an Asset
   (§6.3.3), called on their own, are not served (their checks are commands of
   EstablishConnections), and Parts 82 to 84 are not implemented. None of the pinned references of opcua-interop
@@ -468,6 +468,11 @@ behaviour you may notice, and the deviations of peers are in
   A session there has no certificate of its channel: no registration with a
   discovery server, no ApplicationSelfAdmin of a GDS, and no SetSecurityKeys where
   the configuration names the SKS.
+- Dialers of the application: the client takes one for `opc.tcp`, `opc.wss` and
+  `opc.https` (`Dialer`, `HTTPClient`). The connections to an MQTT or AMQP
+  broker (`pubsub/transport/mqtt`, `pubsub/transport/amqp`) and those of
+  `server.WithReverseConnect` use the dialer of the `net` package: a broker or a
+  client that is reached only through a proxy needs a tunnel of the system.
 - Profiles of OPC 10000-7: the server claims the Micro Embedded Device 2025
   Server Profile, whose mandatory ConformanceUnits are all evidenced in
   [docs/profiles.md](docs/profiles.md), in its default ServerProfileArray. It
@@ -489,16 +494,23 @@ behaviour you may notice, and the deviations of peers are in
 - Tested against open62541, Eclipse Milo, async-opcua, UA-.NETStandard,
   node-opcua, asyncua and awcullen/opcua through
   [opcua-interop](https://github.com/otfabric/opcua-interop), pinned by digest.
-  Each ledger row is one capability in one direction; `unsupported` and
-  `deferred` rows are not verified, and the totals per peer are in the
-  [README](README.md#interop-evidence).
+  Each ledger row is one capability in one direction; only `verified` rows are
+  evidence, the others say whether the peer, the test adapter or a missing test
+  is the reason ([GAPS.md](interop/GAPS.md)), and the totals per peer are in
+  [docs/FEATURE-STATUS.md](docs/FEATURE-STATUS.md).
 - Real mDNS multicast is verified on Linux only.
-- ECC has one testable peer: where open62541 1.5.11 and Part 6 1.05.07 differ,
+- ECC is tested with open62541 1.5.11 and, for `ECC_nistP256_AesGcm` and
+  `ECC_nistP256_ChaChaPoly`, with Eclipse Milo 1.2.0. Where open62541 1.5.11 and Part 6 1.05.07 differ,
   go-opcua follows open62541.
 - Certification: none. OPC Foundation certification has not been attempted.
 
 ## Known deviations
 
+- On Windows a nil pointer that application code dereferences (a callback, a
+  Method, a NameSpace) can end the process, although its panics are recovered:
+  on processors with Intel AMX the Go runtime has too little room on the stack
+  for the exception ([golang/go#81238](https://github.com/golang/go/issues/81238),
+  open with Go 1.27.5). An explicit `panic` is recovered as elsewhere.
 - The process-wide random source, `crypto/rand.Reader`, is outside the
   callback isolation of the library ([design](docs/design/callback-isolation.md)
   §4.2): nonces, keys, certificates and identifiers are drawn from it while

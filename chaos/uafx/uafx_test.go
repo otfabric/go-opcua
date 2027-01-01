@@ -74,6 +74,9 @@ func client(t *testing.T, url string, opts ...opcua.Option) *opcua.Client {
 		opcua.InsecureNoSecurity(),
 		opcua.DialTimeout(10 * time.Second),
 		opcua.RequestTimeout(60 * time.Second),
+		// A session whose response a fault ate is lost: the server must be rid
+		// of it before a long run has filled its table.
+		opcua.SessionTimeout(10 * time.Second),
 	}, opts...)
 	if l := chaoskit.Logger(); l != nil {
 		all = append(all, opcua.WithLogger(l.With("side", "client")))

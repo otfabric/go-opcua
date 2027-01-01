@@ -18,7 +18,7 @@
 //	MILO_IMAGE                 Docker image for the Milo adapter      (default: digest pin below)
 //	OPCUA_INTEROP_FIXTURE_DIR  Directory containing baseline.json     (default: testdata)
 //	OPCUA_INTEROP_PKI_DIR      Root of the test PKI tree, with the ECC certificates of
-//	                           opcua-interop v0.28.0 certs/generate.sh (default: ../../opcua-interop/certs/test-pki)
+//	                           opcua-interop v0.29.0 certs/generate.sh (default: ../../opcua-interop/certs/test-pki)
 //	OPCUA_INTEROP_REQUIRE_CAPABILITIES=1
 //	                           Fail instead of skip when the image lacks an operation or
 //	                           feature the suite has evidence for, or the PKI is missing.
@@ -70,18 +70,18 @@ const (
 	// opcua-interop tags are immutable: on a new release update the version
 	// and the digests below in lockstep (harness defaults, interop.yml,
 	// INTEROP.md, coverage.json, render-interop-coverage).
-	interopVersion = "v0.28.0"
+	interopVersion = "v0.29.0"
 
-	// Digests are the GHCR multi-arch indexes of the v0.28.0 publication
+	// Digests are the GHCR multi-arch indexes of the v0.29.0 publication
 	// (the async-opcua, dotnet, node-opcua, asyncua, o6-python and awcullen defaults are in their
 	// *_harness_test.go files):
-	// https://github.com/otfabric/opcua-interop/releases/tag/v0.28.0
-	// https://github.com/otfabric/opcua-interop/actions/runs/52963701019
+	// https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0
+	// https://github.com/otfabric/opcua-interop/actions/runs/53011376858
 	// A capability-gated test fails (it does not skip) when a default image
 	// is not the release named by interopVersion: see requirePinnedVersion.
 
-	defaultOpen62541Image = "ghcr.io/otfabric/opcua-interop-open62541@sha256:b729c9c162113675661c027ee8e289e681d2dadf763461c9313f24c6c114a9d5"
-	defaultMiloImage      = "ghcr.io/otfabric/opcua-interop-milo@sha256:0b09ecd29b05d84a7bae42049b8c976a66e5469fdb86d92009ab1a5dbc8d9c70"
+	defaultOpen62541Image = "ghcr.io/otfabric/opcua-interop-open62541@sha256:f49e7164e9faac1bfad7f0a44488f021e8bd118b46b1fe3bc2e2193c551645e3"
+	defaultMiloImage      = "ghcr.io/otfabric/opcua-interop-milo@sha256:f12f661368343f33e2a4a174e026f16c0a4ca6258a0a9194f8b16c8f14af6859"
 	defaultFixtureDir     = "testdata"
 
 	interopNamespaceURI = "urn:otfabric:opcua-interop:model"
@@ -760,15 +760,7 @@ func startGoServerWithOptions(t *testing.T, extra ...server.Option) (string, *se
 			ua.AttributeIDValueRank:       server.DataValueFromValue(int32(-1)),
 		},
 		nil,
-		func() *ua.DataValue {
-			now := time.Now()
-			return &ua.DataValue{
-				EncodingMask:    ua.DataValueValue | ua.DataValueSourceTimestamp | ua.DataValueServerTimestamp,
-				Value:           ua.MustVariant(float64(3.14159)),
-				SourceTimestamp: now,
-				ServerTimestamp: now,
-			}
-		},
+		goodWithTimestamps,
 	)
 	ns.AddNode(dvNode)
 	objs.AddRef(dvNode, server.RefTypeIDHasComponent, true)
@@ -1391,6 +1383,23 @@ func startSecureAdapterServerIn(t *testing.T, imageEnvVar, defaultImage, adapter
 // server besides those of the test PKI.
 func startSecureAdapterServerTrusting(t *testing.T, imageEnvVar, defaultImage, adapterPKIName, fixtureDir, trusted string, serverArgs ...string) *serverHandle {
 	t.Helper()
+	return startSecureAdapterServerPKI(t, imageEnvVar, defaultImage, adapterPKIName, fixtureDir, func(dir string) error {
+		if trusted == "" {
+			return nil
+		}
+		cert, err := os.ReadFile(trusted)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, "trusted", "certs", "trusted-by-test.crt"), cert, 0o644)
+	}, serverArgs...)
+}
+
+// startSecureAdapterServerPKI is startSecureAdapterServerIn with a function that
+// changes the --pki-dir of the server, a copy of that of the test PKI, before
+// the server starts.
+func startSecureAdapterServerPKI(t *testing.T, imageEnvVar, defaultImage, adapterPKIName, fixtureDir string, change func(dir string) error, serverArgs ...string) *serverHandle {
+	t.Helper()
 	requireOptionalPeer(t, imageEnvVar, defaultImage)
 
 	pki := pkiDir(t)
@@ -1412,14 +1421,8 @@ func startSecureAdapterServerTrusting(t *testing.T, imageEnvVar, defaultImage, a
 	if err := copyDir(adapterPKI, runtimePKI); err != nil {
 		t.Fatalf("copy PKI to temp dir: %v", err)
 	}
-	if trusted != "" {
-		cert, err := os.ReadFile(trusted)
-		if err == nil {
-			err = os.WriteFile(filepath.Join(runtimePKI, "trusted", "certs", "trusted-by-test.crt"), cert, 0o644)
-		}
-		if err != nil {
-			t.Fatalf("trust list of the server: %v", err)
-		}
+	if err := change(runtimePKI); err != nil {
+		t.Fatalf("trust list of the server: %v", err)
 	}
 	if err := shareWithContainers(runtimePKI); err != nil {
 		t.Fatalf("share PKI with the container: %v", err)
@@ -1689,25 +1692,29 @@ func loadGoServerCert(t *testing.T) []byte {
 // test PKI. Accepts both PKCS#8 and PKCS#1 PEM formats.
 func loadGoServerKey(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
-	pki := pkiDir(t)
-	keyPath := filepath.Join(pki, "go-server", "cert.key")
+	return loadRSAKey(t, filepath.Join(pkiDir(t), "go-server", "cert.key"))
+}
+
+// loadRSAKey reads a PEM file of the test PKI with an RSA key.
+func loadRSAKey(t *testing.T, keyPath string) *rsa.PrivateKey {
+	t.Helper()
 	raw, err := os.ReadFile(keyPath)
 	if err != nil {
-		capabilityUnavailable(t, "go-server key missing (%s): run certs/generate.sh first", keyPath)
+		capabilityUnavailable(t, "key missing (%s): run certs/generate.sh first", keyPath)
 	}
 	block, _ := pem.Decode(raw)
 	if block == nil {
-		t.Fatalf("go-server key %s: not PEM", keyPath)
+		t.Fatalf("key %s: not PEM", keyPath)
 	}
 	if k, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
 		if rk, ok := k.(*rsa.PrivateKey); ok {
 			return rk
 		}
-		t.Fatalf("go-server key: PKCS#8 parsed but not RSA")
+		t.Fatalf("key %s: PKCS#8 parsed but not RSA", keyPath)
 	}
 	rk, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 	if err != nil {
-		t.Fatalf("go-server key %s: parse failed: %v", keyPath, err)
+		t.Fatalf("key %s: parse failed: %v", keyPath, err)
 	}
 	return rk
 }
@@ -1858,12 +1865,17 @@ func runSecureAdapterClientResult(t *testing.T, imageEnvVar, defaultImage, clien
 // client arguments name).
 func runSecureAdapterClientResultWith(t *testing.T, imageEnvVar, defaultImage, clientPKIName string, dockerArgs []string, endpoint, subcmd, policy, mode string, extraArgs ...string) adapterResult {
 	t.Helper()
+	dir := filepath.Join(pkiDir(t), clientPKIName)
+	return runSecureAdapterClientFiles(t, imageEnvVar, defaultImage, filepath.Join(dir, "cert.crt"), filepath.Join(dir, "cert.key"), dockerArgs, endpoint, subcmd, policy, mode, extraArgs...)
+}
+
+// runSecureAdapterClientFiles is runSecureAdapterClientResultWith with the
+// certificate and key of the client from any files.
+func runSecureAdapterClientFiles(t *testing.T, imageEnvVar, defaultImage, certFile, keyFile string, dockerArgs []string, endpoint, subcmd, policy, mode string, extraArgs ...string) adapterResult {
+	t.Helper()
 	requireOptionalPeer(t, imageEnvVar, defaultImage)
 
-	pki := pkiDir(t)
-	certFile := filepath.Join(pki, clientPKIName, "cert.crt")
-	keyFile := filepath.Join(pki, clientPKIName, "cert.key")
-	caCert := filepath.Join(pki, "ca", "ca.crt")
+	caCert := filepath.Join(pkiDir(t), "ca", "ca.crt")
 
 	for _, f := range []string{certFile, keyFile, caCert} {
 		if _, err := os.Stat(f); err != nil {

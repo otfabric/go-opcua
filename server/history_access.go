@@ -48,7 +48,7 @@ func (s *Server) checkBoundHistory(ctx context.Context, sc *uasc.SecureChannel, 
 		pre = func() ua.StatusCode { return s.historyMandated(sc, nodeID, write) }
 		*bound = s.bindDecision(sess, required, nodeID)
 	}
-	if st := s.checkHistory(ctx, sess, nodeID, required, over, pre); st != ua.StatusOK {
+	if st := s.checkHistory(s.withServiceCheck(ctx, func() ua.StatusCode { return s.historyStatus(sc, nodeID, write) }), sess, nodeID, required, over, pre); st != ua.StatusOK {
 		return st
 	}
 	if st := s.stillAsked(ctx, sess); st != ua.StatusOK {

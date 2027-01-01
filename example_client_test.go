@@ -226,3 +226,39 @@ func ExampleAutoReconnect() {
 	// Connecting
 	// Connected
 }
+
+// The values of all nodes of a type, wherever they are (OPC 10000-4 §5.10.3).
+// Few servers support the Query service, and one of this library only with
+// WithQuery: the others answer Bad_ServiceUnsupported, and Walk is what remains.
+func ExampleClient_QueryFirst() {
+	plant := examplekit.New(server.WithQuery(true)).Start()
+	defer plant.Close()
+	c, ctx := plant.Connect(), context.Background()
+
+	res, err := c.QueryFirst(ctx, &ua.QueryFirstRequest{
+		NodeTypes: []*ua.NodeTypeDescription{{
+			TypeDefinitionNode: ua.NewExpandedNodeID(ua.NewNumericNodeID(0, id.BaseDataVariableType), "", 0),
+			DataToReturn:       []*ua.QueryDataDescription{{AttributeID: ua.AttributeIDValue}},
+		}},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	sets, more := res.QueryDataSets, res.ContinuationPoint
+	for len(more) > 0 {
+		next, err := c.QueryNext(ctx, &ua.QueryNextRequest{ContinuationPoint: more})
+		if err != nil {
+			log.Fatal(err)
+		}
+		sets, more = append(sets, next.QueryDataSets...), next.RevisedContinuationPoint
+	}
+	for _, s := range sets {
+		if s.NodeID.NodeID.Namespace() == plant.NS.ID() { // the server has some of its own
+			fmt.Println(s.NodeID.NodeID, s.Values[0].Value())
+		}
+	}
+	// Unordered output:
+	// ns=1;s=Temperature 21.5
+	// ns=1;s=Setpoint 60
+	// ns=1;s=Running true
+}

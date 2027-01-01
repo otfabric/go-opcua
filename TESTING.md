@@ -10,12 +10,14 @@ How to run each tier. How to work with the suites: [CONTRIBUTING.md](CONTRIBUTIN
 | Crash | the `TestCrash` tests of `uafx/fxserver` and `uafx/fxcm`, part of `make test`: a subprocess on a FileStore killed at each failure window, then restarted | none | yes |
 | End-to-end | `make e2e` (alias of `make selfintegration`): Go client against the in-process Go server | none | no |
 | Integration | `make integration`: Go client against the FreeOpcUa Python server | Python 3.11 or later, `make install-py-opcua` | no |
+| Other platforms | `go test` without `-race` | none | yes, `test-32bit` (linux/386, without `uafx`) and `platforms` (Linux arm64, macOS, Windows) jobs |
+| Soak | `CHAOS_DURATION=30m go test -run TestSoakClientTurnover ./chaos`, each chaos package for 5 minutes, the tests on a quarter of a processor | none | nightly, `soak.yml` |
 | Conformance | `./conformance/...`, part of `make coverage` | none | yes |
 | Chaos, parallelism | `make chaos` (`CHAOS_DURATION`, default 30s; `CHAOS_SEED`) | none | yes, `chaos` job |
 | Fuzz | `make fuzz` (`FUZZTIME`, default 10s; targets discovered) | none | yes, 10s per target, about 16 minutes in all |
 | Benchmarks | `make bench` | none | no |
 | Interop | `make interop`, `make interop-shard SHARD=n SHARDS=m` | Docker | Interop workflow |
-| Examples | `go test ./examples/...` | none | yes, `examples` job |
+| Examples | `go test ./examples/...`: also builds each program of `examples/` and runs it | none | yes, `examples` job |
 | Cross-compile | `make cross` | none | no |
 | Generated code | `make check-gen` | none | yes, `gen-drift` job |
 | Callback inventory | `make callback-inventory` (part of `make check`): the sites where the library calls application code, each classified and reviewed ([design](docs/design/callback-isolation.md)) | none | yes, `Callback inventory` job |
@@ -59,7 +61,7 @@ A failing input is written to `testdata/fuzz/<target>/` of the package. Commit i
 | Pull request | `pr.yml` | `docs.yml` (docsync, otfabric-policy) always; `ci.yml`, `interop.yml` unless every changed file is documentation; then `OT Fabric Required Checks` |
 | Push to a branch | none | nothing; dispatch `ci.yml`, `interop.yml` to test a branch without a pull request |
 | Push to `main` | `docs.yml` | the light checks; the merged commit was tested as the pull request's merge commit |
-| Schedule | `schema-check.yml` | the scheduled runs, on `main` |
+| Schedule | `schema-check.yml`, `soak.yml` | the scheduled runs, on `main` |
 | Release | `release.yml` | the release workflow tests the release commit again |
 
 Documentation means an added or modified `*.md` file outside `.github/`, `testdata/` and `vendor/`, other than `AGENTS.md` and `CLAUDE.md`. A deleted or renamed document, or any other file, runs everything. `OT Fabric Required Checks` fails unless every job that applies succeeded; its summary lists them.

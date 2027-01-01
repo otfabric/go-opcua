@@ -488,6 +488,8 @@ type Client struct {
 	// lastSessionRequest is when the client last sent a request in its
 	// session (since keepAliveEpoch), see keepAliveStep.
 
+	// openKeepAlives is how many keep-alives have no response yet.
+
 	// pausech pauses the subscription publish loop
 
 	// resumech resumes subscription publish loop
@@ -1507,7 +1509,7 @@ func (c *Client) Send(ctx context.Context, req ua.Request, h func(ua.Response) e
 
 Send sends the request via the secure channel and registers a handler for the response. If the client has an active session it injects the authentication token.
 
-When a [RetryPolicy](#type-retrypolicy) is configured via [WithRetryPolicy](#func-withretrypolicy), failed requests are retried according to the policy. Between retries the method sleeps for the policy-specified delay while respecting context cancellation.
+When a [RetryPolicy](#type-retrypolicy) is configured via [WithRetryPolicy](#func-withretrypolicy), failed requests are retried according to the policy. Between retries the method sleeps for the policy-specified delay while respecting context cancellation. A request that changes something at the server and that the server may have carried out is not sent again, see [WithRetryPolicy](#func-withretrypolicy); its error matches [errors.ErrOutcomeUnknown](https://pkg.go.dev/errors#ErrOutcomeUnknown), with or without a policy.
 
 #### func (Client) ServerDiagnosticsEnabled
 
@@ -1805,7 +1807,7 @@ func (c *Client) Write(ctx context.Context, req *ua.WriteRequest) (*ua.WriteResp
 
 Write executes a synchronous write request.
 
-The client honours the OperationLimits of the server (OPC 10000-5 §6.3.11; the ConformanceUnit Base Info Client Honour Operation Limits of OPC 10000-7), in every service they apply to. The first request of a session with more than one operation reads them. A request with more operations than its limit is sent as several requests of at most that many, one after the other. The results come back as one response, in the order of the operations; its header is that of the first response, with the string tables of all of them, and the DiagnosticInfos refer to that table. When one of the requests fails, the call fails with its error, and the operations of the requests before it have been carried out: for Write, those values are written; RegisterNodes, Browse, HistoryRead and [Subscription.Monitor](#func-subscription-monitor) undo, best effort, what the caller does not get. A response with another number of results than its request fails the call with [ua.StatusBadUnknownResponse](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadUnknownResponse). A server that exposes no limit, or whose limits cannot be read, gets the request whole.
+The client honours the OperationLimits of the server (OPC 10000-5 §6.3.11; the ConformanceUnit Base Info Client Honour Operation Limits of OPC 10000-7), in every service they apply to. The first request of a session with more than one operation reads them. A request with more operations than its limit is sent as several requests of at most that many, one after the other. The results come back as one response, in the order of the operations; its header is that of the first response, with the string tables of all of them, and the DiagnosticInfos refer to that table. When one of the requests fails, the call fails with its error, and the operations of the requests before it have been carried out: for Write, those values are written, and the error matches [errors.ErrOutcomeUnknown](https://pkg.go.dev/errors#ErrOutcomeUnknown) whatever became of the request that failed; RegisterNodes, Browse, HistoryRead and [Subscription.Monitor](#func-subscription-monitor) undo, best effort, what the caller does not get. A response with another number of results than its request fails the call with [ua.StatusBadUnknownResponse](https://pkg.go.dev/github.com/otfabric/go-opcua/ua#StatusBadUnknownResponse). A server that exposes no limit, or whose limits cannot be read, gets the request whole.
 
 #### func (Client) WriteAttribute
 
@@ -2102,6 +2104,8 @@ IsRefreshStart reports whether the event is the RefreshStartEvent of a Condition
 
 ```go
 type Config struct {
+
+	// RetryUnknownOutcome
 
 	// returnDiagnostics is the ReturnDiagnostics mask of every request
 	// (ReturnDiagnostics option).
@@ -3171,6 +3175,16 @@ func RequestTimeout(t time.Duration) Option
 
 RequestTimeout sets the timeout for all requests over SecureChannel.
 
+#### func RetryUnknownOutcome
+
+```go
+func RetryUnknownOutcome(b bool) Option
+```
+
+RetryUnknownOutcome makes the policy of [WithRetryPolicy](#func-withretrypolicy) apply to every failed request, also to one that changes something at the server and that the server may have carried out already, as before v1.98.0. The default is false.
+
+A Method the server runs may then run twice, and so may a Write, without the application getting to know: use it only when every such request of the application may be carried out more than once.
+
 #### func ReturnDiagnostics
 
 ```go
@@ -3466,6 +3480,8 @@ func WithRetryPolicy(p RetryPolicy) Option
 
 WithRetryPolicy sets the retry policy for failed client requests. By default no retries are performed.
 
+A request that changes something at the server is not sent again once the server may have carried it out: when the connection was lost, or the request timed out, after it was sent, or when the server answered it with a ServiceResult that does not refuse it as a whole. The policy is not asked then, and the error matches [errors.ErrOutcomeUnknown](https://pkg.go.dev/errors#ErrOutcomeUnknown). These are Write, Call, HistoryUpdate, AddNodes, AddReferences, DeleteNodes, DeleteReferences, UnregisterNodes and the services of MonitoredItems, Subscriptions (except Republish) and Sessions. They are retried when they certainly were not carried out: there was no connection to send them on, or the server refused them (Bad\_SessionIdInvalid, Bad\_TcpServerTooBusy and the like). A request that only reads is retried after every failure. [RetryUnknownOutcome](#func-retryunknownoutcome) retries all requests alike.
+
 Example:
 
 	// Retry up to 4 times with exponential back-off.
@@ -3584,7 +3600,7 @@ type RetryPolicy interface {
 }
 ```
 
-RetryPolicy controls retry behaviour for failed client requests. The policy is consulted after each failed attempt to determine whether to retry and how long to wait before the next attempt.
+RetryPolicy controls retry behaviour for failed client requests. The policy is consulted after each failed attempt to determine whether to retry and how long to wait before the next attempt. It is not consulted for a request that changes something at the server and that the server may have carried out, see [WithRetryPolicy](#func-withretrypolicy).
 
 Attach an implementation via [WithRetryPolicy](#func-withretrypolicy).
 
@@ -3595,6 +3611,8 @@ func ExponentialBackoff(base, maxDelay time.Duration, maxAttempts int) RetryPoli
 ```
 
 ExponentialBackoff returns a RetryPolicy with exponential back-off. delay = base × 2^attempt, capped at maxDelay. Stops after maxAttempts retries. maxAttempts = 0 means unlimited (always pair with a context deadline).
+
+Every failure but a timeout is retried, a refusal that will not change (Bad\_UserAccessDenied, Bad\_ServiceUnsupported) too: use a policy of your own to tell them apart. There is no jitter: clients that lose the same server at the same time try again at the same times.
 
 #### func NewExponentialBackoff
 
@@ -4175,9 +4193,17 @@ type SubscriptionRecoveryEvent struct {
 	// Outcome describes the recovery result for this subscription.
 	Outcome SubscriptionRecoveryOutcome
 
+	// SessionReactivated is set when the session of the client survived the loss
+	// of the connection and was activated again, with the subscription in it:
+	// the subscription was not transferred. It is not set when the subscription
+	// was transferred to a new session (TransferSubscriptions, OPC 10000-4
+	// §5.14.7) or recreated.
+	SessionReactivated bool
+
 	// AvailableSequenceNumbers contains the sequence numbers that the server
 	// reported as available for retransmission at the time of recovery.
-	// It is empty when the subscription was recreated or transfer failed.
+	// It is empty when the subscription was recreated, transfer failed or the
+	// session was reactivated: only TransferSubscriptions reports them.
 	AvailableSequenceNumbers []uint32
 
 	// Detail is a human-readable description of the outcome, suitable for
@@ -4198,12 +4224,15 @@ SubscriptionRecoveryOutcome describes what happened to a subscription during aut
 
 ```go
 const (
-	// SubscriptionRecoveryTransferred means the subscription was successfully
-	// transferred to the new session and all expected messages were republished.
+	// SubscriptionRecoveryTransferred means that the client has the subscription
+	// that it had, and that no notification was missing. The subscription was
+	// transferred to the new session or, when SessionReactivated of the event is
+	// set, was still in the session of the client.
 	SubscriptionRecoveryTransferred SubscriptionRecoveryOutcome = "transferred"
 
 	// SubscriptionRecoveryRepublished means some or all buffered notifications
-	// were recovered via Republish after a successful TransferSubscriptions.
+	// were recovered via Republish, after a successful TransferSubscriptions or,
+	// when SessionReactivated of the event is set, without one.
 	SubscriptionRecoveryRepublished SubscriptionRecoveryOutcome = "republished"
 
 	// SubscriptionRecoveryRecreated means the subscription could not be

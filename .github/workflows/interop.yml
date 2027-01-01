@@ -1,11 +1,14 @@
-# Called by pr.yml on every pull request that is not documentation only;
-# dispatch it to run it on a branch without a pull request.
+# Called by pr.yml on every pull request that is not documentation only, and once
+# a week on main, where a change of the runner image or of the network shows
+# without a pull request; dispatch it to run it on a branch without one.
 name: Interop
 run-name: "Interop (${{ github.event_name }}) on ${{ github.ref_name }} by @${{ github.actor }}"
 
 on:
   workflow_call:
   workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 6"
 
 permissions:
   contents: read
@@ -15,9 +18,25 @@ concurrency:
   group: interop-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  # Digest-pinned opcua-interop v0.29.0 multi-arch indexes, the same as
+  # the harness defaults:
+  # https://github.com/otfabric/opcua-interop/releases/tag/v0.29.0
+  # Release run: https://github.com/otfabric/opcua-interop/actions/runs/53011376858
+  # Set the *_IMAGE variables in the env to test local builds.
+  OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:f49e7164e9faac1bfad7f0a44488f021e8bd118b46b1fe3bc2e2193c551645e3
+  MILO_IMAGE: ghcr.io/otfabric/opcua-interop-milo@sha256:f12f661368343f33e2a4a174e026f16c0a4ca6258a0a9194f8b16c8f14af6859
+  ASYNC_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-async-opcua@sha256:0201fea457b4a69722418c0075194698d2509b87ed347f6bf9c24718dfd62138
+  DOTNET_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet@sha256:732886d4b86085d93f313cb484a09ffeeb1bde92b4a702da1f96074847610299
+  NODE_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-node-opcua@sha256:b7c42ed0f26dcbe78b9877f1c5e09afbb09259075c456359cf926b28fa7a1cf8
+  ASYNCUA_IMAGE: ghcr.io/otfabric/opcua-interop-asyncua@sha256:3e029d05a2008e34a26e4b6fb7b30059c1da6193914c448e728380f4664fe499
+  O6_PYTHON_IMAGE: ghcr.io/otfabric/opcua-interop-o6-python@sha256:cb27a87c86ba53b2333dbd28cb3535c21b00e16cedd040f597027844e9c5ea5c
+  AWCULLEN_IMAGE: ghcr.io/otfabric/opcua-interop-awcullen@sha256:f0c229a3de583037f497606a8c4a3148ec865384af411a2dc8ad89c40645e02a
+  DOTNET_GDS_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:a87cf1331d0f3cbf4a3479abbe6c2a4509cb32ef76d38e1627970878620e6897
+
 jobs:
-  # The suite (~1750 tests against six peer stacks, mostly sequential docker
-  # containers, about 97 minutes in all) runs as sixteen parallel shards;
+  # The suite (mostly sequential docker containers, one per test) runs as
+  # sixteen parallel shards;
   # `make interop-shard` deals the tests out by their recorded durations
   # (interop/durations.txt, internal/cmd/interopshard), so each shard takes
   # about six minutes. Dealt round-robin by name, ten shards took from 7 to
@@ -37,7 +56,7 @@ jobs:
       # opcua-interop release the suite and interop/coverage.json are written
       # against (interopVersion in interop/harness_test.go). Keep in step
       # with the image digests below.
-      OPCUA_INTEROP_REF: v0.28.0
+      OPCUA_INTEROP_REF: v0.29.0
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,20 +93,6 @@ jobs:
 
       - name: Run interop matrix
         env:
-          # Digest-pinned opcua-interop v0.28.0 multi-arch indexes, the same as
-          # the harness defaults:
-          # https://github.com/otfabric/opcua-interop/releases/tag/v0.28.0
-          # Release run: https://github.com/otfabric/opcua-interop/actions/runs/52963701019
-          # Set the *_IMAGE variables in the env to test local builds.
-          OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:b729c9c162113675661c027ee8e289e681d2dadf763461c9313f24c6c114a9d5
-          MILO_IMAGE: ghcr.io/otfabric/opcua-interop-milo@sha256:0b09ecd29b05d84a7bae42049b8c976a66e5469fdb86d92009ab1a5dbc8d9c70
-          ASYNC_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-async-opcua@sha256:8a85442d82dfcf02b3e094241e4e49c4b880dcfb525d8e12bc8b13bf8a8d7564
-          DOTNET_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet@sha256:0b860ee850a2585965354bad20ebf17addac837102eaa1bcf2213e398293ad1a
-          NODE_OPCUA_IMAGE: ghcr.io/otfabric/opcua-interop-node-opcua@sha256:027d206ce773de1d211d10caf81c2451b81d033d75b176308699d6d997bc92e9
-          ASYNCUA_IMAGE: ghcr.io/otfabric/opcua-interop-asyncua@sha256:bf6784447949d500d7a046c76e7fb87c3c905e07e194dbf90bc32607e859fb1c
-          O6_PYTHON_IMAGE: ghcr.io/otfabric/opcua-interop-o6-python@sha256:ecbfa311ed833f6c43a476290aa36b51c5214d87a4a8d0c4eee3a9d3d9a93a5f
-          AWCULLEN_IMAGE: ghcr.io/otfabric/opcua-interop-awcullen@sha256:ccfa16588521bea3bcb9ade4fd2db8205cde289bfd54aadf69c880c13e4d0531
-          DOTNET_GDS_IMAGE: ghcr.io/otfabric/opcua-interop-dotnet-gds@sha256:4ec1438f5f50783c2f7ea9b3b48d72a505f07ca0f8e253cd40a096abfc9437d6
           OPCUA_INTEROP_REQUIRE_CAPABILITIES: "1"
         run: |
           # Pull the adapter images once, up front, instead of inside the
@@ -98,7 +103,17 @@ jobs:
             docker pull --quiet "${image}" &
           done
           wait
-          make interop-shard SHARD=${{ matrix.shard }} SHARDS=16
+          set -o pipefail
+          make interop-shard SHARD=${{ matrix.shard }} SHARDS=16 2>&1 | tee interop-shard-${{ matrix.shard }}.log
+
+      - name: Keep the log for the comparison with the ledgers
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: interop-log-shard-${{ matrix.shard }}
+          path: interop-shard-${{ matrix.shard }}.log
+          retention-days: 14
+          overwrite: true
 
       - name: Collect Docker diagnostics
         if: failure()
@@ -123,7 +138,14 @@ jobs:
     name: Interop — PubSub over Ethernet
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      started: ${{ steps.started.outputs.at }}
     steps:
+      # It starts with the shards: the start of the run in its result.
+      - name: Start of the run
+        id: started
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -143,13 +165,63 @@ jobs:
       - name: Run the Ethernet tests as root
         working-directory: interop
         env:
-          # Same digest as the shards (opcua-interop v0.28.0).
-          OPEN62541_IMAGE: ghcr.io/otfabric/opcua-interop-open62541@sha256:b729c9c162113675661c027ee8e289e681d2dadf763461c9313f24c6c114a9d5
           OPCUA_INTEROP_REQUIRE_CAPABILITIES: "1"
           GO_OPCUA_ETH_REQUIRE: "1"
         run: |
           docker pull --quiet "${OPEN62541_IMAGE}"
-          sudo -E ../interop.test -test.v -test.count=1 -test.run 'TestPubSubEth'
+          set -o pipefail
+          sudo -E ../interop.test -test.v -test.count=1 -test.run 'TestPubSubEth' 2>&1 | tee ../interop-ethernet.log
+
+      - name: Keep the log for the comparison with the ledgers
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: interop-log-ethernet
+          path: interop-ethernet.log
+          retention-days: 14
+          overwrite: true
+
+  # The run against the ledgers: a verified row whose test was skipped or did not
+  # run, and a recorded deviation of a peer that no longer happens, fail here.
+  # The artifact interop-result has the result of every row (interop-result-v1),
+  # for a release to refer to (INTEROP.md, "The result of a run").
+  ledger:
+    name: Interop — run against the ledgers
+    if: ${{ !cancelled() }}
+    needs: [shard, ethernet]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+
+      - name: Fetch the logs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: interop-log-*
+          path: interop-logs
+          merge-multiple: true
+
+      - name: Compare the run with the ledgers
+        env:
+          STARTED: ${{ needs.ethernet.outputs.started }}
+        run: |
+          go run ./internal/cmd/interopresult -json interop-result.json \
+            -started "${STARTED:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" \
+            -summary "$GITHUB_STEP_SUMMARY" interop-logs/*.log
+
+      - name: Keep the result of every row
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: interop-result
+          path: interop-result.json
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
 
   # One result for the whole suite (branch protection and badges). Not run
   # when the workflow was cancelled (a newer push), so a superseded run shows
@@ -157,12 +229,13 @@ jobs:
   result:
     name: OPC UA interop — open62541
     if: ${{ !cancelled() }}
-    needs: [shard, ethernet]
+    needs: [shard, ethernet, ledger]
     runs-on: ubuntu-latest
     steps:
       - name: All shards passed
         run: |
-          if [ "${{ needs.shard.result }}" != "success" ] || [ "${{ needs.ethernet.result }}" != "success" ]; then
-            echo "::error::interop shards: ${{ needs.shard.result }}, ethernet: ${{ needs.ethernet.result }}"
+          if [ "${{ needs.shard.result }}" != "success" ] || [ "${{ needs.ethernet.result }}" != "success" ] ||
+              [ "${{ needs.ledger.result }}" != "success" ]; then
+            echo "::error::interop shards: ${{ needs.shard.result }}, ethernet: ${{ needs.ethernet.result }}, ledgers: ${{ needs.ledger.result }}"
             exit 1
           fi

@@ -337,14 +337,15 @@ func (p *covPair) tryRead(ctx context.Context, nodes int) error {
 	return nil
 }
 
-// token returns the secure channel id and token id of the active token.
+// token returns the secure channel id and token id of the newest token.
 func token(s *SecureChannel) (channelID, tokenID uint32) {
 	s.instancesMu.Lock()
 	defer s.instancesMu.Unlock()
-	if s.activeInstance == nil {
+	newest := s.newestNeedsLock()
+	if newest == nil {
 		return 0, 0
 	}
-	return s.activeInstance.secureChannelID, s.activeInstance.securityTokenID
+	return newest.secureChannelID, newest.securityTokenID
 }
 
 // TestSecureChannel_EndToEnd opens a channel for every kind of policy, sends

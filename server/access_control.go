@@ -417,6 +417,7 @@ func (s *Server) checkMonitorRead(ctx context.Context, sc *uasc.SecureChannel, s
 	if s.asksApplication() {
 		pre = func() ua.StatusCode { return s.monitorMandated(sc, sess, rv) }
 	}
+	ctx = s.withServiceCheck(ctx, func() ua.StatusCode { return s.monitorStatus(sc, sess, rv) })
 	if st := s.checkReadAttributeAfter(ctx, sess, rv.NodeID, rv.AttributeID, pre); st != ua.StatusOK {
 		return st
 	}

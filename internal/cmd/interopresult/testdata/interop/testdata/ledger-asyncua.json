@@ -1,0 +1,20 @@
+{
+  "interopVersion": "v0.29.0",
+  "peer": {
+    "stack": "asyncua",
+    "version": "3.0.1"
+  },
+  "entries": [
+    {
+      "capability": "write.encoding-mask",
+      "direction": "go-client-to-asyncua-server",
+      "status": "unsupported",
+      "test": "TestAsyncuaServer_WriteEncodingMask",
+      "skips": [
+        "."
+      ],
+      "reason": "peer-deviation",
+      "nextAction": "none"
+    }
+  ]
+}

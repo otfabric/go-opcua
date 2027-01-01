@@ -207,6 +207,9 @@ type Client struct {
 	// session (since keepAliveEpoch), see keepAliveStep.
 	lastSessionRequest atomic.Int64
 
+	// openKeepAlives is how many keep-alives have no response yet.
+	openKeepAlives atomic.Int32
+
 	// pausech pauses the subscription publish loop
 	pausech chan struct{}
 
@@ -2395,49 +2398,62 @@ func (c *Client) DetachSession(ctx context.Context) (*Session, error) {
 //
 // When a [RetryPolicy] is configured via [WithRetryPolicy], failed requests
 // are retried according to the policy. Between retries the method sleeps for
-// the policy-specified delay while respecting context cancellation.
+// the policy-specified delay while respecting context cancellation. A request
+// that changes something at the server and that the server may have carried
+// out is not sent again, see [WithRetryPolicy]; its error matches
+// [errors.ErrOutcomeUnknown], with or without a policy.
 func (c *Client) Send(ctx context.Context, req ua.Request, h func(ua.Response) error) error {
 	stats.Client().Add("Send", 1)
 	applyAuditEntryID(ctx, req)
 	applySpanContext(ctx, req)
 
+	var rh *ua.ResponseHeader
 	if c.wantsDiagnostics(req) {
-		hd, rh := c.prepareDiagnostics(req, h)
-		return serviceError(c.sendRetry(ctx, req, hd), rh)
+		h, rh = c.prepareDiagnostics(req, h)
 	}
-	return c.sendRetry(ctx, req, h)
+	unknown, err := c.sendRetry(ctx, req, h)
+	err = serviceError(err, rh)
+	if unknown {
+		return unknownOutcome(err)
+	}
+	return err
 }
 
-// sendRetry sends the request and retries it per the RetryPolicy.
-func (c *Client) sendRetry(ctx context.Context, req ua.Request, h func(ua.Response) error) error {
-	err := c.doSend(ctx, req, h)
-	if err == nil {
-		return nil
-	}
-
-	p := c.cfg.retryPolicy
-	if p == nil {
-		return err
-	}
-
-	for attempt := 0; ; attempt++ {
-		if wasCancelled(ctx, err) {
-			return err
+// sendRetry sends the request and retries it per the RetryPolicy. unknown tells,
+// for a request that failed, whether the server may have carried out the request, which
+// is always false for a repeatable one.
+func (c *Client) sendRetry(ctx context.Context, req ua.Request, h func(ua.Response) error) (unknown bool, err error) {
+	repeat := repeatable(req) || c.cfg.retryUnknown
+	for i := 0; ; i++ {
+		result := notCarriedOut
+		if repeatable(req) {
+			err = c.doSend(ctx, req, h)
+		} else {
+			var a attempt
+			actx, ah := a.follow(ctx, h)
+			if err = c.doSend(actx, req, ah); err != nil {
+				result = a.outcome(err)
+			}
 		}
-		retry, delay := c.callShouldRetry(p, attempt, err)
+		if err == nil {
+			return false, nil
+		}
+		// An earlier attempt may have been carried out, whatever became of
+		// the last one.
+		unknown = unknown || result == outcomeUnknown
+
+		p := c.cfg.retryPolicy
+		if p == nil || result != notCarriedOut && !repeat || wasCancelled(ctx, err) {
+			return unknown, err
+		}
+		retry, delay := c.callShouldRetry(p, i, err)
 		if !retry {
-			return err
+			return unknown, err
 		}
-
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return unknown, ctx.Err()
 		case <-time.After(delay):
-		}
-
-		err = c.doSend(ctx, req, h)
-		if err == nil {
-			return nil
 		}
 	}
 }
@@ -2760,7 +2776,8 @@ func (c *Client) read(ctx context.Context, req *ua.ReadRequest) (*ua.ReadRespons
 // the string tables of all of them, and the DiagnosticInfos refer to that
 // table. When one of the requests fails, the call fails with its error, and
 // the operations of the requests before it have been carried out: for Write,
-// those values are written; RegisterNodes, Browse, HistoryRead and
+// those values are written, and the error matches [errors.ErrOutcomeUnknown]
+// whatever became of the request that failed; RegisterNodes, Browse, HistoryRead and
 // [Subscription.Monitor] undo, best effort, what the caller does not get. A
 // response with another number of results than its request fails the call
 // with [ua.StatusBadUnknownResponse]. A server that exposes no limit, or
@@ -2850,7 +2867,7 @@ func (c *Client) Call(ctx context.Context, req *ua.CallMethodRequest) (*ua.CallM
 		return nil, err
 	}
 	if len(res.Results) != 1 {
-		return nil, ua.StatusBadUnknownResponse
+		return nil, unknownOutcome(ua.StatusBadUnknownResponse)
 	}
 	c.decodeResponse(ctx, res.Results[0], true)
 	return res.Results[0], nil
@@ -3483,7 +3500,7 @@ func (c *Client) WriteValue(ctx context.Context, nodeID *ua.NodeID, value *ua.Da
 		return ua.StatusBad, err
 	}
 	if len(resp.Results) != 1 {
-		return ua.StatusBad, ua.StatusBadUnknownResponse
+		return ua.StatusBad, unknownOutcome(ua.StatusBadUnknownResponse)
 	}
 	return resp.Results[0], nil
 }
@@ -3499,7 +3516,7 @@ func (c *Client) WriteValues(ctx context.Context, writes ...*ua.WriteValue) ([]u
 		return nil, err
 	}
 	if err := resultCount(len(resp.Results), len(writes), "nodes to write"); err != nil {
-		return nil, err
+		return nil, unknownOutcome(err)
 	}
 	return resp.Results, nil
 }
@@ -3703,7 +3720,7 @@ func (c *Client) WriteAttribute(ctx context.Context, nodeID *ua.NodeID, attrID u
 		return ua.StatusBad, err
 	}
 	if len(resp.Results) != 1 {
-		return ua.StatusBad, ua.StatusBadUnknownResponse
+		return ua.StatusBad, unknownOutcome(ua.StatusBadUnknownResponse)
 	}
 	return resp.Results[0], nil
 }

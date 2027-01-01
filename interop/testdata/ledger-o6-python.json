@@ -1,5 +1,5 @@
 {
-  "interopVersion": "v0.28.0",
+  "interopVersion": "v0.29.0",
   "peer": {
     "stack": "o6-python",
     "version": "3.1.2"
@@ -37,17 +37,17 @@
       "capability": "session.verify-server-endpoints",
       "direction": "go-client-to-o6-python-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "test-missing",
-      "nextAction": "go-opcua's client compares the GetEndpoints list with the serverEndpoints of CreateSession (DiscoveredEndpoints, Part 4 §5.7.2.2); no test against the o6-python 3.1.2 server records it (TestDotnetServer_VerifyServerEndpoints is the pattern)"
+      "nextAction": "go-opcua's client compares the GetEndpoints list with the serverEndpoints of CreateSession (DiscoveredEndpoints, Part 4 §5.7.2.2); no test against the o6-python 3.1.2 server records it (TestDotnetServer_VerifyServerEndpoints is the pattern)",
+      "fixture": "baseline"
     },
     {
       "capability": "session.verify-server-endpoints",
       "direction": "o6-python-client-to-go-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "adapter-command-missing",
-      "nextAction": "the opcua-interop o6-python adapter (v0.28.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the o6-python 3.1.2 client is not exercised"
+      "nextAction": "the opcua-interop o6-python adapter (v0.29.0) declares no client feature verify-server-endpoints (CONTAINER_CONTRACT §9), so a check of the lists by the o6-python 3.1.2 client is not exercised",
+      "fixture": "baseline"
     },
     {
       "capability": "discovery.endpoints",
@@ -82,9 +82,10 @@
     {
       "capability": "discovery.find-servers-on-network",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestO6PythonServer_DiscoveryServer",
-      "nextAction": "the o6-python server is no LDS-ME (opcua-interop o6-python v0.28.0 refuses --lds and --mdns-name): FindServersOnNetwork fails, pinned by TestO6PythonServer_DiscoveryServer; promote when the adapter runs o6 as an LDS",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the o6-python server is no LDS-ME (opcua-interop o6-python v0.29.0 refuses --lds and --mdns-name): FindServersOnNetwork fails, pinned by TestO6PythonServer_DiscoveryServer; promote when the adapter runs o6 as an LDS",
       "fixture": "baseline"
     },
     {
@@ -98,10 +99,11 @@
     {
       "capability": "discovery.lds-registration",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
+      "status": "unverified",
       "test": "TestO6PythonServer_DiscoveryServer",
       "case": "coverage/discovery.lds-registration/go-client-to-o6-python-server",
-      "nextAction": "the o6-python server is no LDS (opcua-interop o6-python v0.28.0 refuses --lds): RegisterServer / RegisterServer2 of the go-opcua server answer Bad_ServiceUnsupported, pinned by TestO6PythonServer_DiscoveryServer; promote when the adapter runs o6 as an LDS",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the o6-python server is no LDS (opcua-interop o6-python v0.29.0 refuses --lds): RegisterServer / RegisterServer2 of the go-opcua server answer Bad_ServiceUnsupported, pinned by TestO6PythonServer_DiscoveryServer; promote when the adapter runs o6 as an LDS",
       "fixture": "baseline"
     },
     {
@@ -178,8 +180,10 @@
     {
       "capability": "browse.next-release",
       "direction": "o6-python-client-to-go-server",
-      "status": "verified",
-      "test": "TestGoServer_O6PythonClient_BrowseNextRelease",
+      "status": "unverified",
+      "test": "TestGoServer_BrowseNextRelease",
+      "reason": "self-test-only",
+      "nextAction": "extend the adapter with a pass-through to the stack: the test runs go-opcua against itself",
       "fixture": "baseline"
     },
     {
@@ -194,6 +198,7 @@
       "direction": "o6-python-client-to-go-server",
       "status": "verified",
       "test": "TestGoServer_O6PythonClient_BrowseResultMask",
+      "case": "coverage/browse.result-mask/o6-python-client-to-go-server",
       "fixture": "baseline"
     },
     {
@@ -271,6 +276,7 @@
       "direction": "go-client-to-o6-python-server",
       "status": "verified",
       "test": "TestO6PythonServer_TimestampsToReturn",
+      "case": "coverage/read.timestamps/go-client-to-o6-python-server",
       "fixture": "baseline"
     },
     {
@@ -278,6 +284,7 @@
       "direction": "o6-python-client-to-go-server",
       "status": "verified",
       "test": "TestGoServer_O6PythonClient_TimestampsToReturn",
+      "case": "coverage/read.timestamps/o6-python-client-to-go-server",
       "fixture": "baseline"
     },
     {
@@ -355,13 +362,16 @@
       "direction": "go-client-to-o6-python-server",
       "status": "verified",
       "test": "TestO6PythonServer_WriteEncodingMask",
+      "case": "coverage/write.encoding-mask/go-client-to-o6-python-server",
       "fixture": "baseline"
     },
     {
       "capability": "write.encoding-mask",
       "direction": "o6-python-client-to-go-server",
-      "status": "verified",
-      "test": "TestGoServer_O6PythonClient_WriteEncodingMask",
+      "status": "unverified",
+      "test": "TestGoServer_WriteEncodingMask",
+      "reason": "self-test-only",
+      "nextAction": "extend the adapter with a pass-through to the stack: the test runs go-opcua against itself",
       "fixture": "baseline"
     },
     {
@@ -376,6 +386,7 @@
       "direction": "o6-python-client-to-go-server",
       "status": "verified",
       "test": "TestGoServer_O6PythonClient_DataValue_GoodWithTimestamps",
+      "case": "coverage/datavalue.timestamps/o6-python-client-to-go-server",
       "fixture": "baseline"
     },
     {
@@ -404,6 +415,7 @@
       "direction": "o6-python-client-to-go-server",
       "status": "verified",
       "test": "TestGoServer_O6PythonClient_Access_ReadOnly_WriteRejected",
+      "case": "coverage/access.read-only/o6-python-client-to-go-server",
       "fixture": "baseline"
     },
     {
@@ -524,7 +536,6 @@
       "direction": "go-client-to-o6-python-server",
       "status": "verified",
       "test": "TestO6PythonServer_ClientRepublish",
-      "case": "coverage/subscription.client.republish/go-client-to-o6-python-server",
       "fixture": "baseline"
     },
     {
@@ -543,7 +554,8 @@
       "capability": "subscription.server.republish",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 exposes no Republish call on its client, so opcua-interop o6-python v0.28.0 has no client republish operation",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 exposes no Republish call on its client, so opcua-interop o6-python v0.29.0 has no client republish operation",
       "fixture": "baseline"
     },
     {
@@ -551,7 +563,6 @@
       "direction": "go-client-to-o6-python-server",
       "status": "verified",
       "test": "TestO6PythonServer_ClientTransferSubscriptions",
-      "case": "coverage/subscription.client.transfer/go-client-to-o6-python-server",
       "fixture": "baseline"
     },
     {
@@ -598,7 +609,8 @@
       "capability": "subscription.server.transfer",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 exposes no TransferSubscriptions call on its client, so opcua-interop o6-python v0.28.0 has no client transfer-subscriptions operation",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 exposes no TransferSubscriptions call on its client, so opcua-interop o6-python v0.29.0 has no client transfer-subscriptions operation",
       "fixture": "baseline"
     },
     {
@@ -748,6 +760,9 @@
       "capability": "event.filter.where-clause",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "note": "subscribe-events has no option for a WhereClause",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
@@ -804,6 +819,8 @@
       "capability": "event.emission.custom",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "test-missing",
+      "nextAction": "write the test",
       "fixture": "baseline"
     },
     {
@@ -818,6 +835,9 @@
       "capability": "event.queue-overflow",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "note": "subscribe-events has no option for the queue size",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
@@ -856,130 +876,160 @@
       "capability": "history.read.modified",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.modified",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.at-time",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.at-time",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.processed",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.processed",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.events",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 does not declare the history-events server feature: o6's history database stores values, not events",
+      "reason": "peer-not-implemented",
+      "nextAction": "opcua-interop o6-python v0.29.0 does not declare the history-events server feature: o6's history database stores values, not events",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.events",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no client history-read-events operation (not wired in the adapter)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no client history-read-events operation (not wired in the adapter)",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.events.continuation",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 does not declare the history-events server feature: o6's history database stores values, not events",
+      "reason": "peer-not-implemented",
+      "nextAction": "opcua-interop o6-python v0.29.0 does not declare the history-events server feature: o6's history database stores values, not events",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.events.continuation",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no client history-read-events operation (not wired in the adapter)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no client history-read-events operation (not wired in the adapter)",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.events.filter",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 does not declare the history-events server feature: o6's history database stores values, not events",
+      "reason": "peer-not-implemented",
+      "nextAction": "opcua-interop o6-python v0.29.0 does not declare the history-events server feature: o6's history database stores values, not events",
       "fixture": "baseline"
     },
     {
       "capability": "history.read.events.filter",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no client history-read-events operation (not wired in the adapter)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no client history-read-events operation (not wired in the adapter)",
       "fixture": "baseline"
     },
     {
       "capability": "history.update.data",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
       "capability": "history.update.data",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
       "capability": "history.update.events",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 does not declare the history-events server feature: o6's history database stores values, not events",
+      "reason": "peer-not-implemented",
+      "nextAction": "opcua-interop o6-python v0.29.0 does not declare the history-events server feature: o6's history database stores values, not events",
       "fixture": "baseline"
     },
     {
       "capability": "history.update.events",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no client history-update-events operation (not wired in the adapter)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no client history-update-events operation (not wired in the adapter)",
       "fixture": "baseline"
     },
     {
       "capability": "history.delete",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
       "capability": "history.delete",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "adapter-command-missing",
+      "nextAction": "extend the adapter with a pass-through to the stack, then write the test",
       "fixture": "baseline"
     },
     {
       "capability": "history.delete.events",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 does not declare the history-events server feature: o6's history database stores values, not events",
+      "reason": "peer-not-implemented",
+      "nextAction": "opcua-interop o6-python v0.29.0 does not declare the history-events server feature: o6's history database stores values, not events",
       "fixture": "baseline"
     },
     {
       "capability": "history.delete.events",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no client history-update-events operation (not wired in the adapter)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no client history-update-events operation (not wired in the adapter)",
       "fixture": "baseline"
     },
     {
@@ -1099,68 +1149,76 @@
       "capability": "security.x509-user-token.valid",
       "direction": "go-client-to-o6-python-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "test-missing",
-      "nextAction": "the o6-python adapter declares x509-user-token as client and server (--user-certificate / --user-private-key; since opcua-interop v0.24.0); go-opcua has no test against it yet (the dotnet tests are the pattern)"
+      "nextAction": "the o6-python adapter declares x509-user-token as client and server (--user-certificate / --user-private-key; since opcua-interop v0.24.0); go-opcua has no test against it yet (the dotnet tests are the pattern)",
+      "fixture": "baseline"
     },
     {
       "capability": "security.x509-user-token.valid",
       "direction": "o6-python-client-to-go-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "test-missing",
-      "nextAction": "the o6-python adapter declares x509-user-token as client and server (--user-certificate / --user-private-key; since opcua-interop v0.24.0); go-opcua has no test against it yet (the dotnet tests are the pattern)"
+      "nextAction": "the o6-python adapter declares x509-user-token as client and server (--user-certificate / --user-private-key; since opcua-interop v0.24.0); go-opcua has no test against it yet (the dotnet tests are the pattern)",
+      "fixture": "baseline"
     },
     {
       "capability": "security.x509-user-token.untrusted",
       "direction": "go-client-to-o6-python-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "test-missing",
-      "nextAction": "the o6-python adapter declares x509-user-token as client and server (--user-certificate / --user-private-key; since opcua-interop v0.24.0); go-opcua has no test against it yet (the dotnet tests are the pattern)"
+      "nextAction": "the o6-python adapter declares x509-user-token as client and server (--user-certificate / --user-private-key; since opcua-interop v0.24.0); go-opcua has no test against it yet (the dotnet tests are the pattern)",
+      "fixture": "baseline"
     },
     {
       "capability": "security.x509-user-token.untrusted",
       "direction": "o6-python-client-to-go-server",
       "status": "unverified",
-      "fixture": "baseline",
       "reason": "test-missing",
-      "nextAction": "the o6-python adapter declares x509-user-token as client and server (--user-certificate / --user-private-key; since opcua-interop v0.24.0); go-opcua has no test against it yet (the dotnet tests are the pattern)"
+      "nextAction": "the o6-python adapter declares x509-user-token as client and server (--user-certificate / --user-private-key; since opcua-interop v0.24.0); go-opcua has no test against it yet (the dotnet tests are the pattern)",
+      "fixture": "baseline"
     },
     {
       "capability": "security.issued-token",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "peer-not-examined",
+      "nextAction": "examine the pinned release of the peer stack first",
       "fixture": "baseline"
     },
     {
       "capability": "security.issued-token",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "peer-not-examined",
+      "nextAction": "examine the pinned release of the peer stack first",
       "fixture": "baseline"
     },
     {
       "capability": "security.cert.chains",
       "direction": "go-client-to-o6-python-server",
-      "status": "deferred",
+      "status": "verified",
+      "test": "TestCertificateChain_Peers",
       "fixture": "baseline"
     },
     {
       "capability": "security.cert.chains",
       "direction": "o6-python-client-to-go-server",
-      "status": "deferred",
+      "status": "verified",
+      "test": "TestCertificateChain_Peers",
       "fixture": "baseline"
     },
     {
       "capability": "security.cert.crl",
       "direction": "go-client-to-o6-python-server",
-      "status": "deferred",
+      "status": "verified",
+      "test": "TestCertificateRevocation_Peers",
       "fixture": "baseline"
     },
     {
       "capability": "security.cert.crl",
       "direction": "o6-python-client-to-go-server",
-      "status": "deferred",
+      "status": "verified",
+      "test": "TestCertificateRevocation_Peers",
       "fixture": "baseline"
     },
     {
@@ -1183,24 +1241,34 @@
       "capability": "query.first",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "peer-not-implemented",
+      "note": "the server of the peer stack has no Query service",
+      "nextAction": "revisit when a pinned release implements it",
       "fixture": "baseline"
     },
     {
       "capability": "query.first",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "peer-not-examined",
+      "nextAction": "examine the pinned release of the peer stack first",
       "fixture": "baseline"
     },
     {
       "capability": "query.next",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "peer-not-implemented",
+      "note": "the server of the peer stack has no Query service",
+      "nextAction": "revisit when a pinned release implements it",
       "fixture": "baseline"
     },
     {
       "capability": "query.next",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "peer-not-examined",
+      "nextAction": "examine the pinned release of the peer stack first",
       "fixture": "baseline"
     },
     {
@@ -1299,18 +1367,27 @@
       "capability": "custom.types.registered",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "peer-not-examined",
+      "note": "needs a structured DataType of its own in the fixture of the adapter",
+      "nextAction": "examine the pinned release of the peer stack first",
       "fixture": "baseline"
     },
     {
       "capability": "custom.types.registered",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "peer-not-examined",
+      "note": "needs a structured DataType of its own in the fixture of the adapter",
+      "nextAction": "examine the pinned release of the peer stack first",
       "fixture": "baseline"
     },
     {
       "capability": "custom.types.dynamic",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "peer-not-examined",
+      "note": "needs a structured DataType of its own in the fixture of the adapter",
+      "nextAction": "examine the pinned release of the peer stack first",
       "fixture": "baseline"
     },
     {
@@ -1322,36 +1399,41 @@
     {
       "capability": "alarms.condition-refresh",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
       "capability": "alarms.condition-refresh",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no client alarms operation (Alarms & Conditions are not wired in the adapter)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no client alarms operation (Alarms & Conditions are not wired in the adapter)",
       "fixture": "baseline"
     },
     {
       "capability": "alarms.acknowledgeable",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
       "capability": "alarms.acknowledgeable",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no client alarms operation (Alarms & Conditions are not wired in the adapter)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no client alarms operation (Alarms & Conditions are not wired in the adapter)",
       "fixture": "baseline"
     },
     {
       "capability": "alarms.alarm-state-methods",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
@@ -1365,8 +1447,9 @@
     {
       "capability": "alarms.dialog",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
@@ -1380,8 +1463,9 @@
     {
       "capability": "alarms.branches",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
@@ -1395,8 +1479,9 @@
     {
       "capability": "alarms.alarm-groups",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
@@ -1410,8 +1495,9 @@
     {
       "capability": "alarms.audit-events",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
@@ -1425,8 +1511,9 @@
     {
       "capability": "alarms.alarm-timing",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
@@ -1440,8 +1527,9 @@
     {
       "capability": "alarms.audible-sound",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
@@ -1455,8 +1543,9 @@
     {
       "capability": "alarms.first-in-group",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
@@ -1470,8 +1559,9 @@
     {
       "capability": "alarms.alarm-metrics",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the opcua-interop o6-python v0.28.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the opcua-interop o6-python v0.29.0 server builds no alarm fixture: Alarms & Conditions are not wired in the adapter (no alarms server feature); verify when the adapter builds the fixture",
       "fixture": "baseline"
     },
     {
@@ -1486,12 +1576,16 @@
       "capability": "nodeset2.import",
       "direction": "go-client-to-o6-python-server",
       "status": "deferred",
+      "reason": "library-scope",
+      "nextAction": "none: a peer sees the same messages as for any other DataType or node",
       "fixture": "baseline"
     },
     {
       "capability": "nodeset2.import",
       "direction": "o6-python-client-to-go-server",
       "status": "deferred",
+      "reason": "library-scope",
+      "nextAction": "none: a peer sees the same messages as for any other DataType or node",
       "fixture": "baseline"
     },
     {
@@ -1513,8 +1607,9 @@
     {
       "capability": "monitoreditem.percent-deadband",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 does not declare the percent-deadband server feature (adapters/o6-python/README.md finding 5), so no test runs. The open62541 core at 7a932c1d has no UA_ENABLE_DA option any more and applies percent deadbands (src/server/ua_services_monitoreditem.c); verify when the adapter declares the feature",
+      "status": "unverified",
+      "reason": "adapter-unreleased",
+      "nextAction": "opcua-interop o6-python v0.29.0 does not declare the percent-deadband server feature (adapters/o6-python/README.md finding 5), so no test runs. The open62541 core at 7a932c1d has no UA_ENABLE_DA option any more and applies percent deadbands (src/server/ua_services_monitoreditem.c); verify when the adapter declares the feature",
       "fixture": "baseline"
     },
     {
@@ -1560,673 +1655,769 @@
     {
       "capability": "security.ecc-nistp256.sign",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.sign",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.sign-encrypt",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.sign-encrypt",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.subscription",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.subscription",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.valid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.valid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.invalid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.username.invalid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.renewal",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256.renewal",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign-encrypt",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.sign-encrypt",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.subscription",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.subscription",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.valid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.valid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.invalid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.username.invalid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.renewal",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp384.renewal",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.sign-encrypt",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.write",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.write",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.subscription",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.subscription",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.valid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.valid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.invalid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.username.invalid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.renewal",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-aesgcm.renewal",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.sign-encrypt",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.write",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.write",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.subscription",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.subscription",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.valid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.valid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.invalid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.username.invalid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.renewal",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-nistp256-chachapoly.renewal",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.sign-encrypt",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.sign-encrypt",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.write",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.write",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.subscription",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.subscription",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.valid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.valid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.invalid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.username.invalid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.renewal",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve25519.renewal",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.sign-encrypt",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.write",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.write",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.subscription",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.subscription",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.valid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.valid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.invalid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.username.invalid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.renewal",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp256r1.renewal",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.sign-encrypt",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.write",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.write",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.subscription",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.subscription",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.valid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.valid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.invalid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.username.invalid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.renewal",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-brainpoolp384r1.renewal",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.sign-encrypt",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.sign-encrypt",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.write",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.write",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.subscription",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.subscription",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.valid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.valid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.invalid",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.username.invalid",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.renewal",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
       "capability": "security.ecc-curve448.renewal",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 configures the RSA security policies only (adapters/o6-python/README.md, Not provided: ECC policies, --ecc-dir ignored); verify these rows when the adapter configures o6's ECC policies",
       "fixture": "baseline"
     },
     {
@@ -2271,7 +2462,8 @@
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
       "test": "TestGoServer_O6PythonClient_ReverseConnect_Secure",
-      "reason": "o6-python 3.1.2 known difference: GetEndpoints went over the reverse connection, the secured session over 1 connection(s) the client opened to the server itself; the secured session is not shown over reverse connect",
+      "reason": "peer-deviation",
+      "note": "o6-python 3.1.2 known difference: GetEndpoints went over the reverse connection, the secured session over 1 connection(s) the client opened to the server itself; the secured session is not shown over reverse connect",
       "nextAction": "the o6-python client reads the endpoints over the first reverse connection, resets the next one the go-opcua server opens and opens the secured channel to the EndpointUrl of the ReverseHello itself (the open62541 1.5.11 client keeps both on reverse connections); the case asserts the subscription and skips with the count of those connections; promote the row when a pinned o6-python build keeps the secured session on a reverse connection",
       "fixture": "baseline"
     },
@@ -2293,140 +2485,160 @@
       "capability": "transport.wss",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.28.0 refuses opc.wss, opc.https and --transport-encoding json",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.29.0 refuses opc.wss, opc.https and --transport-encoding json",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.28.0 refuses opc.wss, opc.https and --transport-encoding json",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.29.0 refuses opc.wss, opc.https and --transport-encoding json",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.28.0 refuses opc.wss, opc.https and --transport-encoding json",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.29.0 refuses opc.wss, opc.https and --transport-encoding json",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.28.0 refuses opc.wss, opc.https and --transport-encoding json",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.29.0 refuses opc.wss, opc.https and --transport-encoding json",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.28.0 refuses opc.wss, opc.https and --transport-encoding json",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.29.0 refuses opc.wss, opc.https and --transport-encoding json",
       "fixture": "baseline"
     },
     {
       "capability": "transport.wss-uajson",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.28.0 refuses opc.wss, opc.https and --transport-encoding json",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.29.0 refuses opc.wss, opc.https and --transport-encoding json",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.28.0 refuses opc.wss, opc.https and --transport-encoding json",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.29.0 refuses opc.wss, opc.https and --transport-encoding json",
       "fixture": "baseline"
     },
     {
       "capability": "transport.https-uajson",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.28.0 refuses opc.wss, opc.https and --transport-encoding json",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has the opc.tcp transport with the binary encoding only, so opcua-interop o6-python v0.29.0 refuses opc.wss, opc.https and --transport-encoding json",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.json.variant",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.json.variant",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.json.datavalue",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.json.datavalue",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.json-verbose.variant",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.json-verbose.variant",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.json-verbose.datavalue",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.json-verbose.datavalue",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.xml.variant",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.xml.variant",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.xml.datavalue",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
       "capability": "encoding.xml.datavalue",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 has no codec operation: o6 3.1.2 has JSON / XML encoders (o6.encodeJson, encodeXml), but the adapter does not wire them to the codec contract (CONTAINER_CONTRACT §12)",
       "fixture": "baseline"
     },
     {
@@ -2446,8 +2658,9 @@
     {
       "capability": "discovery.register-server2.mdns",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the o6-python server is no LDS-ME (opcua-interop o6-python v0.28.0 refuses --lds and --mdns-name): it serves no FindServersOnNetwork (pinned by TestO6PythonServer_DiscoveryServer), so a RegisterServer2 with an mDNS configuration cannot be announced",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the o6-python server is no LDS-ME (opcua-interop o6-python v0.29.0 refuses --lds and --mdns-name): it serves no FindServersOnNetwork (pinned by TestO6PythonServer_DiscoveryServer), so a RegisterServer2 with an mDNS configuration cannot be announced",
       "fixture": "baseline"
     },
     {
@@ -2461,491 +2674,561 @@
     {
       "capability": "discovery.multicast",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the adapter does not run o6 as an LDS or announce it over mDNS: opcua-interop o6-python v0.28.0 refuses --lds and --mdns-name",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the adapter does not run o6 as an LDS or announce it over mDNS: opcua-interop o6-python v0.29.0 refuses --lds and --mdns-name",
       "fixture": "baseline"
     },
     {
       "capability": "discovery.multicast",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "the adapter does not run o6 as an LDS or announce it over mDNS: opcua-interop o6-python v0.28.0 refuses --lds and --mdns-name",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the adapter does not run o6 as an LDS or announce it over mDNS: opcua-interop o6-python v0.29.0 refuses --lds and --mdns-name",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.codec",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.codec",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.delta-frame",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.delta-frame",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.keep-alive-message",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.keep-alive-message",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.security-header",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.security-header",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.json.codec",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.json.codec",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.variant",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.variant",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.datavalue",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.datavalue",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.rawdata",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.field.rawdata",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.udp",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.udp",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.udp-multicast",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.udp-multicast",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.chunk",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.chunk",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.discovery",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.discovery",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.eth",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.eth",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.mqtt",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.mqtt",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.json.mqtt",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.json.mqtt",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.mqtt5",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.mqtt5",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.mqtt5.gzip",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.mqtt5.gzip",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.actions",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.actions",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.amqp",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.amqp",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.sign",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.sign",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.aes128-ctr",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.aes128-ctr",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.aes256-ctr",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.aes256-ctr",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.reject",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.security.reject",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.get-security-keys",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.get-security-keys",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.pull",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.pull",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.push",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.push",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.security-groups",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.sks.security-groups",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime.target-variables",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime.target-variables",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime.sks-pull",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.runtime.sks-pull",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.keepalive",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.keepalive",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.receive-timeout",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.receive-timeout",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.infomodel.methods",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.infomodel.methods",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.infomodel.browse",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.infomodel.browse",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
@@ -2970,7 +3253,11 @@
       "status": "unsupported",
       "test": "TestO6PythonServer_Diagnostics",
       "case": "coverage/diagnostics.return-diagnostics/go-client-to-o6-python-server",
-      "reason": "with ReturnDiagnostics 0x3ff the server returned no DiagnosticInfos for a BadNodeIdUnknown operation (string table [])",
+      "skips": [
+        "coverage/diagnostics.return-diagnostics/go-client-to-o6-python-server"
+      ],
+      "reason": "peer-not-implemented",
+      "note": "with ReturnDiagnostics 0x3ff the server returned no DiagnosticInfos for a BadNodeIdUnknown operation (string table [])",
       "nextAction": "the o6-python server (open62541 core at 7a932c1d) returns no DiagnosticInfos for ReturnDiagnostics; the case skips (assertPeerReturnDiagnostics); verify when a pinned build returns operation diagnostics",
       "fixture": "baseline"
     },
@@ -2991,7 +3278,8 @@
       "capability": "certmgmt.push.trust-list",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.28.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.29.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
       "fixture": "baseline"
     },
     {
@@ -3005,7 +3293,8 @@
       "capability": "certmgmt.push.certificate-update",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.28.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.29.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
       "fixture": "baseline"
     },
     {
@@ -3043,7 +3332,11 @@
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "reason": "the peer does not implement GetCertificates: gds: GetCertificates: The method id does not refer to a method for the specified object. StatusBadMethodInvalid (0x80750000)",
+      "skips": [
+        "o6-python/coverage/certmgmt.push.get-certificates/go-client-to-o6-python-server"
+      ],
+      "reason": "peer-not-implemented",
+      "note": "the peer does not implement GetCertificates: gds: GetCertificates: The method id does not refer to a method for the specified object. StatusBadMethodInvalid (0x80750000)",
       "nextAction": "TestCertMgmtPushGroups_GoClient_PeerServers skips for o6-python: open62541's push management at 7a932c1d, as o6 3.1.2 runs it, does not provide this (the peer does not implement GetCertificates); promote the row when a pinned o6-python build provides it",
       "fixture": "baseline"
     },
@@ -3060,7 +3353,11 @@
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "reason": "the peer does not implement CreateSelfSignedCertificate: gds: CreateSelfSignedCertificate: The method id does not refer to a method for the specified object. StatusBadMethodInvalid (0x80750000)",
+      "skips": [
+        "o6-python/coverage/certmgmt.push.create-self-signed/go-client-to-o6-python-server"
+      ],
+      "reason": "peer-not-implemented",
+      "note": "the peer does not implement CreateSelfSignedCertificate: gds: CreateSelfSignedCertificate: The method id does not refer to a method for the specified object. StatusBadMethodInvalid (0x80750000)",
       "nextAction": "TestCertMgmtPushGroups_GoClient_PeerServers skips for o6-python: open62541's push management at 7a932c1d, as o6 3.1.2 runs it, does not provide this (the peer does not implement CreateSelfSignedCertificate); promote the row when a pinned o6-python build provides it",
       "fixture": "baseline"
     },
@@ -3068,7 +3365,8 @@
       "capability": "certmgmt.push.create-self-signed",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.28.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.29.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
       "fixture": "baseline"
     },
     {
@@ -3076,7 +3374,11 @@
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "reason": "the peer does not implement DeleteCertificate: gds: DeleteCertificate: The method id does not refer to a method for the specified object. StatusBadMethodInvalid (0x80750000)",
+      "skips": [
+        "o6-python/coverage/certmgmt.push.delete-certificate/go-client-to-o6-python-server"
+      ],
+      "reason": "peer-not-implemented",
+      "note": "the peer does not implement DeleteCertificate: gds: DeleteCertificate: The method id does not refer to a method for the specified object. StatusBadMethodInvalid (0x80750000)",
       "nextAction": "TestCertMgmtPushGroups_GoClient_PeerServers skips for o6-python: open62541's push management at 7a932c1d, as o6 3.1.2 runs it, does not provide this (the peer does not implement DeleteCertificate); promote the row when a pinned o6-python build provides it",
       "fixture": "baseline"
     },
@@ -3084,7 +3386,8 @@
       "capability": "certmgmt.push.delete-certificate",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.28.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.29.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
       "fixture": "baseline"
     },
     {
@@ -3092,7 +3395,11 @@
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "reason": "the peer does not implement ResetToServerDefaults: gds: ResetToServerDefaults: Requested operation is not implemented. StatusBadNotImplemented (0x80400000)",
+      "skips": [
+        "o6-python/coverage/certmgmt.push.reset-to-defaults/go-client-to-o6-python-server"
+      ],
+      "reason": "peer-not-implemented",
+      "note": "the peer does not implement ResetToServerDefaults: gds: ResetToServerDefaults: Requested operation is not implemented. StatusBadNotImplemented (0x80400000)",
       "nextAction": "TestCertMgmtPushGroups_GoClient_PeerServers skips for o6-python: open62541's push management at 7a932c1d, as o6 3.1.2 runs it, does not provide this (the peer does not implement ResetToServerDefaults); promote the row when a pinned o6-python build provides it",
       "fixture": "baseline"
     },
@@ -3109,7 +3416,11 @@
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "reason": "the peer does not implement the trust list i=14089: gds: OpenWithMasks: The method id does not refer to a method for the specified object. StatusBadMethodInvalid (0x80750000)",
+      "skips": [
+        "o6-python/coverage/certmgmt.push.https-group/go-client-to-o6-python-server"
+      ],
+      "reason": "peer-not-implemented",
+      "note": "the peer does not implement the trust list i=14089: gds: OpenWithMasks: The method id does not refer to a method for the specified object. StatusBadMethodInvalid (0x80750000)",
       "nextAction": "TestCertMgmtPushGroups_GoClient_PeerServers skips for o6-python: open62541's push management at 7a932c1d, as o6 3.1.2 runs it, does not provide this (the peer does not implement the trust list i=14089); promote the row when a pinned o6-python build provides it",
       "fixture": "baseline"
     },
@@ -3117,7 +3428,8 @@
       "capability": "certmgmt.push.https-group",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.28.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.29.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
       "fixture": "baseline"
     },
     {
@@ -3131,7 +3443,8 @@
       "capability": "certmgmt.push.usertoken-group",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.28.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.29.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
       "fixture": "baseline"
     },
     {
@@ -3139,7 +3452,11 @@
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "reason": "the peer does not support PFX private keys (SupportedPrivateKeyFormats [PEM PKCS8])",
+      "skips": [
+        "o6-python/coverage/certmgmt.push.pfx/go-client-to-o6-python-server"
+      ],
+      "reason": "peer-not-implemented",
+      "note": "the peer does not support PFX private keys (SupportedPrivateKeyFormats [PEM PKCS8])",
       "nextAction": "TestCertMgmtPushGroups_GoClient_PeerServers skips for o6-python: open62541's push management at 7a932c1d, as o6 3.1.2 runs it, does not provide this (the peer does not support PFX private keys (SupportedPrivateKeyFormats [PEM PKCS8])); promote the row when a pinned o6-python build provides it",
       "fixture": "baseline"
     },
@@ -3147,7 +3464,8 @@
       "capability": "certmgmt.push.pfx",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.28.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.29.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
       "fixture": "baseline"
     },
     {
@@ -3155,7 +3473,11 @@
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "reason": "the peer does not implement TransactionDiagnostics: gds: TransactionDiagnostics: The node id refers to a node that does not exist in the server address space. StatusBadNodeIDUnknown (0x80340000)",
+      "skips": [
+        "o6-python/coverage/certmgmt.push.transaction-diagnostics/go-client-to-o6-python-server"
+      ],
+      "reason": "peer-not-implemented",
+      "note": "the peer does not implement TransactionDiagnostics: gds: TransactionDiagnostics: The node id refers to a node that does not exist in the server address space. StatusBadNodeIDUnknown (0x80340000)",
       "nextAction": "TestCertMgmtPushGroups_GoClient_PeerServers skips for o6-python: open62541's push management at 7a932c1d, as o6 3.1.2 runs it, does not provide this (the peer does not implement TransactionDiagnostics); promote the row when a pinned o6-python build provides it",
       "fixture": "baseline"
     },
@@ -3163,7 +3485,8 @@
       "capability": "certmgmt.push.transaction-diagnostics",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.28.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no push-management client, so opcua-interop o6-python v0.29.0 has no client push operation; the rows that need only Call are verified by TestCertMgmtPush_O6PythonClientCall_GoServer",
       "fixture": "baseline"
     },
     {
@@ -3171,7 +3494,11 @@
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
       "test": "TestCertMgmtPushGroups_GoClient_PeerServers",
-      "reason": "the peer does not implement the TrustListOutOfDate alarm: The requested operation has no match to return. StatusBadNoMatch (0x806F0000)",
+      "skips": [
+        "o6-python/coverage/certmgmt.push.alarms/go-client-to-o6-python-server"
+      ],
+      "reason": "peer-not-implemented",
+      "note": "the peer does not implement the TrustListOutOfDate alarm: The requested operation has no match to return. StatusBadNoMatch (0x806F0000)",
       "nextAction": "TestCertMgmtPushGroups_GoClient_PeerServers skips for o6-python: open62541's push management at 7a932c1d, as o6 3.1.2 runs it, does not provide this (the peer does not implement the TrustListOutOfDate alarm); promote the row when a pinned o6-python build provides it",
       "fixture": "baseline"
     },
@@ -3187,84 +3514,96 @@
       "capability": "gds.pull.directory",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.28.0 runs none",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.29.0 runs none",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.directory",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.28.0 has no client gds-pull operation",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.29.0 has no client gds-pull operation",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.certificate-request",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.28.0 runs none",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.29.0 runs none",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.certificate-request",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.28.0 has no client gds-pull operation",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.29.0 has no client gds-pull operation",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.trust-list",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.28.0 runs none",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.29.0 runs none",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.trust-list",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.28.0 has no client gds-pull operation",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.29.0 has no client gds-pull operation",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.revocation",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.28.0 runs none",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.29.0 runs none",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.revocation",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.28.0 has no client gds-pull operation",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.29.0 has no client gds-pull operation",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.finish-request-client-certificate",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.28.0 runs none",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.29.0 runs none",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.finish-request-client-certificate",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.28.0 has no client gds-pull operation",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.29.0 has no client gds-pull operation",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.revoke-replaced",
       "direction": "go-client-to-o6-python-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.28.0 runs none",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no Global Discovery Server and opcua-interop o6-python v0.29.0 runs none",
       "fixture": "baseline"
     },
     {
       "capability": "gds.pull.revoke-replaced",
       "direction": "o6-python-client-to-go-server",
       "status": "unsupported",
-      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.28.0 has no client gds-pull operation",
+      "reason": "peer-not-implemented",
+      "nextAction": "o6 3.1.2 has no GDS client, so opcua-interop o6-python v0.29.0 has no client gds-pull operation",
       "fixture": "baseline"
     },
     {
@@ -3396,8 +3735,9 @@
     {
       "capability": "discovery.watch-servers",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "the o6-python server is no LDS (opcua-interop o6-python v0.28.0 refuses --lds): it answers RegisterServer with Bad_ServiceUnsupported (TestO6PythonServer_DiscoveryServer), so no registration can be watched",
+      "status": "unverified",
+      "reason": "adapter-fixture-missing",
+      "nextAction": "the o6-python server is no LDS (opcua-interop o6-python v0.29.0 refuses --lds): it answers RegisterServer with Bad_ServiceUnsupported (TestO6PythonServer_DiscoveryServer), so no registration can be watched",
       "fixture": "baseline"
     },
     {
@@ -3633,15 +3973,17 @@
     {
       "capability": "pubsub.uadp.periodic-fixed",
       "direction": "go-client-to-o6-python-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     },
     {
       "capability": "pubsub.uadp.periodic-fixed",
       "direction": "o6-python-client-to-go-server",
-      "status": "unsupported",
-      "nextAction": "opcua-interop o6-python v0.28.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
+      "status": "unverified",
+      "reason": "adapter-command-missing",
+      "nextAction": "opcua-interop o6-python v0.29.0 reports pubsub.supported=false: o6's PubSub (o6.pubsub) is not wired to the adapter contract; wire it in the adapter to verify these rows",
       "fixture": "baseline"
     }
   ]

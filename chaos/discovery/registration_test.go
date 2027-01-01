@@ -167,6 +167,7 @@ func TestRegistrationUnderFaults(t *testing.T) {
 	stop := func(r *registrant) {
 		d := closeServer(sink, wd, r.name, r.srv, closeBound)
 		worst = max(worst, d)
+		r.srv = nil // its events are checked later, the server is done with
 		r.log.markClosed()
 		closed = append(closed, r)
 	}

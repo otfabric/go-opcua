@@ -58,6 +58,14 @@ func SetBeforeHealth(c *Connections, f func()) {
 	c.beforeHealth = f
 }
 
+// SetBeforeReload sets the function that runs between the settling of the
+// store and the reading of what it holds then.
+func SetBeforeReload(c *Connections, f func()) {
+	c.pers.mu.Lock()
+	defer c.pers.mu.Unlock()
+	c.pers.beforeReload = f
+}
+
 // SetRetryCleanup sets the shortest time after which a failed cleanup is
 // tried again.
 func SetRetryCleanup(c *Connections, d time.Duration) {

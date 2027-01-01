@@ -21,6 +21,7 @@ import (
 
 	"github.com/otfabric/go-opcua/errors"
 	"github.com/otfabric/go-opcua/id"
+	"github.com/otfabric/go-opcua/internal/decodemem"
 	"github.com/otfabric/go-opcua/internal/receipt"
 	"github.com/otfabric/go-opcua/internal/reqhandle"
 	"github.com/otfabric/go-opcua/internal/trustlist"
@@ -111,6 +112,17 @@ type SecureChannel struct {
 	instances      map[uint32][]*channelInstance
 	activeInstance *channelInstance
 	instancesMu    sync.Mutex
+
+	// successor is the token a server channel issued in a renewal and does
+	// not send with yet, nil without one, and successorUsed records that the
+	// client has sent with it (secure_channel_renew.go). Both are guarded by
+	// instancesMu.
+	successor     *channelInstance
+	successorUsed bool
+
+	// renewed is closed when the token of a client channel is replaced: its
+	// scheduled renewal ends (guarded by instancesMu).
+	renewed chan struct{}
 
 	// maxLifetime is the longest SecurityToken lifetime (ms) a server channel
 	// grants; captured from the configured lifetime on the first open.
@@ -700,7 +712,7 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 			// and subsequently remove it and the TypeID from all service
 			// structs and tests. We also need to add a deadline to all
 			// handlers and check them periodically to time them out.
-			_, body, memory, err := ua.DecodeServiceMemory(b)
+			body, memory, err := s.decodeAdmitted(hdr.MessageType, reqID, b)
 			if err != nil {
 				msg.Err = err
 				return msg
@@ -743,6 +755,29 @@ func (s *SecureChannel) Receive(ctx context.Context) *MessageBody {
 
 			return msg
 		}
+	}
+}
+
+// decodeAdmitted decodes the message b once Config.DecodeAdmission has
+// admitted the memory that takes. Few messages take more than decodemem.Bound (an
+// array with many dimensions, structures without fields): such a message is
+// dropped, admitted with what it takes, and decoded again.
+func (s *SecureChannel) decodeAdmitted(messageType string, reqID uint32, b []byte) (any, int, error) {
+	admit := s.cfg.DecodeAdmission
+	if s.kind != server {
+		admit = nil
+	}
+	for memory := decodemem.Bound(len(b)); ; {
+		if admit != nil {
+			if err := admit(messageType, reqID, b, memory); err != nil {
+				return nil, 0, err
+			}
+		}
+		_, body, took, err := ua.DecodeServiceMemory(b)
+		if err != nil || admit == nil || took <= memory {
+			return body, took, err
+		}
+		memory = took
 	}
 }
 
@@ -950,7 +985,8 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 	}
 
 	// Decrypt the block and put data back into m.Data
-	m.Data, err = s.verifyAndDecrypt(m, b, decryptWith)
+	var securedWith *channelInstance
+	m.Data, securedWith, err = s.verifyAndDecrypt(m, b, decryptWith)
 	if err != nil {
 		// "OpenSecureChannel returns Bad_CertificateInvalid in the case of a
 		// new Server ApplicationInstanceCertificate" (Part 4 §6.7): the
@@ -982,6 +1018,7 @@ func (s *SecureChannel) readChunk() (*MessageChunk, error) {
 	}
 	s.receivedAny = true
 	s.lastReceivedSequenceNumber.Store(m.SequenceNumber)
+	s.tokenUsed(securedWith)
 
 	return m, nil
 }
@@ -1020,14 +1057,17 @@ func (s *SecureChannel) checkSequenceNumber(got uint32) error {
 
 // verifyAndDecrypt verifies and optionally decrypts a message. if `instance` is given, then it will only use that
 // state. Otherwise it will look up states by channel ID and try each.
-func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *channelInstance) ([]byte, error) {
+// verifyAndDecrypt opens the chunk b with instance, or with the token of the
+// channel that fits when that is nil, and returns the one it was opened with.
+func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *channelInstance) ([]byte, *channelInstance, error) {
 	if instance != nil {
-		return instance.verifyAndDecrypt(m, b)
+		verified, err := instance.verifyAndDecrypt(m, b)
+		return verified, instance, err
 	}
 
 	instances := s.getInstancesBySecureChannelID(m.SecureChannelID)
 	if len(instances) == 0 {
-		return nil, fmt.Errorf("%w: SecureChannelID=%d", errors.ErrInvalidState, m.SecureChannelID)
+		return nil, nil, fmt.Errorf("%w: SecureChannelID=%d", errors.ErrInvalidState, m.SecureChannelID)
 	}
 
 	var (
@@ -1043,7 +1083,7 @@ func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *ch
 				continue
 			}
 			if verified, err = instances[i].openMessage(m, b, len(instances) == 1); err == nil {
-				return verified, nil
+				return verified, instances[i], nil
 			}
 		}
 	}
@@ -1053,7 +1093,7 @@ func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *ch
 			continue
 		}
 		if verified, err = instances[i].openMessage(m, b, len(instances) == 1); err == nil {
-			return verified, nil
+			return verified, instances[i], nil
 		}
 		s.log.Debug("attempting older channel state", "channel_id", s.c.ID())
 	}
@@ -1061,7 +1101,7 @@ func (s *SecureChannel) verifyAndDecrypt(m *MessageChunk, b []byte, instance *ch
 	if err == nil {
 		err = ua.StatusBadSecureChannelTokenUnknown
 	}
-	return nil, err
+	return nil, nil, err
 }
 
 func (s *SecureChannel) getInstancesBySecureChannelID(id uint32) []*channelInstance {
@@ -1259,7 +1299,11 @@ func (s *SecureChannel) handleOpenSecureChannelResponse(resp *ua.OpenSecureChann
 	// A client renews its token before it expires. Retiring superseded
 	// tokens is set up by installClientToken above.
 	if s.kind == client {
-		go s.scheduleRenewal(instance)
+		if s.renewed != nil {
+			close(s.renewed)
+		}
+		s.renewed = make(chan struct{})
+		go s.scheduleRenewal(instance, s.renewed)
 	}
 
 	return
@@ -1392,15 +1436,15 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 	instance.sc.requestID = req.RequestHeader.RequestHandle
 	instance.sc.requestIDMu.Unlock()
 
-	// Renewal: issue a new token on the same channel. The outgoing token's
-	// send lock is held across the hand-over so sequence numbers stay
-	// contiguous and nothing is secured with the old token after the renewal
-	// response; senders blocked on it re-resolve the active instance once it
-	// is released (see sendResponseWithContext).
-	if outgoing := s.activeInstanceOrNil(); outgoing != nil && outgoing != instance {
-		outgoing.Lock()
+	// Renewal: issue a new token on the same channel. The send lock of the
+	// token in use is held until the response is out, so that the sequence
+	// numbers stay contiguous. The messages after the response are secured
+	// with the token in use until the client has the new one (lockActive).
+	var outgoing *channelInstance
+	if active := s.activeInstanceOrNil(); active != nil && active != instance {
+		outgoing = s.lockFrom(active)
 		defer outgoing.Unlock()
-		instance.securityTokenID = outgoing.securityTokenID + 1
+		instance.securityTokenID = s.SecurityTokenID() + 1
 		instance.sequenceNumber = outgoing.sequenceNumber
 		instance.zeroBasedSeq = outgoing.zeroBasedSeq
 		instance.seqStarted = outgoing.seqStarted
@@ -1451,7 +1495,13 @@ func (s *SecureChannel) handleOpenSecureChannelRequest(reqID uint32, svc ua.Requ
 		s.instances[instance.secureChannelID],
 		instance,
 	)
-	s.activeInstance = instance
+	if outgoing == nil {
+		s.activeInstance = instance
+	} else {
+		// The numbers go on after that of the response.
+		outgoing.sequenceNumber, outgoing.seqStarted = instance.sequenceNumber, instance.seqStarted
+		s.successor, s.successorUsed = instance, false
+	}
 	s.retireServerTokens(instance.secureChannelID)
 	s.scheduleServerTokenExpiry(instance)
 	s.instancesMu.Unlock()
@@ -1495,7 +1545,9 @@ const unstatedLifetime = time.Hour
 // lifetime the server gives it.
 const minRenewalDelay = 50 * time.Millisecond
 
-func (s *SecureChannel) scheduleRenewal(instance *channelInstance) {
+// scheduleRenewal renews instance when it is time, unless its token has been
+// replaced before, which closes renewed.
+func (s *SecureChannel) scheduleRenewal(instance *channelInstance, renewed <-chan struct{}) {
 	when := max(renewalDelay(instance, time.Now()), minRenewalDelay)
 
 	s.log.Debug("security token refresh scheduled", "channel_id", s.c.ID(), "refresh_at", time.Now().UTC().Add(when).Format(time.RFC3339), "timeout", when, "secure_channel_id", instance.secureChannelID, "token_id", instance.securityTokenID)
@@ -1505,6 +1557,8 @@ func (s *SecureChannel) scheduleRenewal(instance *channelInstance) {
 
 	select {
 	case <-s.closing:
+		return
+	case <-renewed:
 		return
 	case <-t.C:
 	}
@@ -1865,7 +1919,11 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 		// send the message
 		var n int
 		_ = s.c.SetWriteDeadline(time.Now().Add(timeout))
-		if n, err = s.c.Write(chunk); err != nil {
+		n, err = s.c.Write(chunk)
+		if i == out.count-1 && !s.incomplete(n, len(chunk), err) {
+			receipt.From(ctx).MarkSent()
+		}
+		if err != nil {
 			// A failed write may still have put (part of) the chunk on
 			// the wire: its number is used up. Giving it back would make
 			// the next chunk reuse it, which an AEAD policy cannot open.
@@ -1889,6 +1947,24 @@ func (s *SecureChannel) sendAsyncWithTimeout(
 	return resp, nil
 }
 
+// incomplete reports whether the write of a chunk of size bytes, which wrote n
+// and failed with err, certainly left out a part of it, so that the peer has
+// no complete message.
+func (s *SecureChannel) incomplete(n, size int, err error) bool {
+	var ne net.Error
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, net.ErrClosed), errors.Is(err, io.ErrClosedPipe):
+		return true
+	case s.c.IsWebSocket(), errors.As(err, &ne) && ne.Timeout():
+		// n says nothing about the frame of a WebSocket, nor on every
+		// platform about a write that was interrupted.
+		return false
+	}
+	return n < size
+}
+
 func (s *SecureChannel) SendResponseWithContext(ctx context.Context, reqID uint32, resp ua.Response) error {
 	return s.sendResponseWithContext(ctx, nil, reqID, resp)
 }
@@ -1899,16 +1975,15 @@ func (s *SecureChannel) SendMsgWithContext(ctx context.Context, instance *channe
 		return fmt.Errorf("%w: %T", errors.ErrUnknownService, resp)
 	}
 
-	var err error
+	// we need to get a lock on the sequence number so we are sure to send them in the correct order.
 	if instance == nil {
-		instance, err = s.getActiveChannelInstance()
-		if err != nil {
+		var err error
+		if instance, err = s.lockActive(); err != nil {
 			return err
 		}
+	} else {
+		instance.Lock()
 	}
-
-	// we need to get a lock on the sequence number so we are sure to send them in the correct order.
-	instance.Lock()
 	defer instance.Unlock()
 
 	// encode the message. If it cannot be encoded nothing is sent, so give
@@ -1967,21 +2042,14 @@ func (s *SecureChannel) sendResponseWithContext(ctx context.Context, instance *c
 	}
 
 	// Without an explicit instance the response is secured with the active
-	// token. A renewal can replace it while we wait for the send lock, in
-	// which case the token we resolved is stale and must not be used.
-	useActive := instance == nil
-	for {
-		if useActive {
-			var err error
-			if instance, err = s.getActiveChannelInstance(); err != nil {
-				return err
-			}
+	// token.
+	if instance == nil {
+		var err error
+		if instance, err = s.lockActive(); err != nil {
+			return err
 		}
+	} else {
 		instance.Lock()
-		if !useActive || s.isActiveInstance(instance) {
-			break
-		}
-		instance.Unlock()
 	}
 	defer instance.Unlock()
 

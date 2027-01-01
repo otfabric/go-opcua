@@ -132,7 +132,9 @@ func (s *SubscriptionService) finishDelete(id uint32, sub *Subscription) {
 
 	// ask the monitored item service to purge out any items that use this subscription.
 	s.srv.MonitoredItemService.DeleteSub(id)
-
+	if sub != nil {
+		sub.poolJoin(nil)
+	}
 }
 
 // CreateSubscription implements the OPC UA CreateSubscription service.
@@ -152,11 +154,12 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 		return nil, ua.StatusBadSessionIDInvalid
 	}
 
-	rejected, refused := 0, 0
+	refused := numLimits
 	defer func() {
 		// after s.Mu
-		s.srv.limitHit(limSubscriptionRejected, "", rejected)
-		s.srv.limitHit(limAdmissionRejected, "", refused)
+		if refused != numLimits {
+			s.srv.limitHit(refused, "", 1)
+		}
 	}()
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -166,14 +169,20 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 	// Bad_TooManySubscriptions: the server or the session has reached its
 	// maximum number of subscriptions (Part 4 §5.14.2.3).
 	if len(s.Subs) >= s.srv.cfg.subscriptionLimit() || s.subscriptionsOfLocked(sess) >= s.srv.cfg.subscriptionsPerSessionLimit() {
-		rejected = 1
+		refused = limSubscriptionRejected
+		return nil, ua.StatusBadTooManySubscriptions
+	}
+	// The clients of one source have a share of them, so that they leave
+	// room for others (WithMaxSubscriptionsPerSource).
+	if s.ofSourceLocked(sess.source) >= s.srv.cfg.subscriptionsPerSourceLimit() {
+		refused = limSubscriptionSourceRefused
 		return nil, ua.StatusBadTooManySubscriptions
 	}
 	// The memory of the subscriptions is used up (WithMaxQueuedBytes,
 	// queue_pool.go): "Not enough memory to complete the operation" (Part 4
 	// §7.38.2, Table 178).
-	if !s.srv.admits() {
-		refused = 1
+	if limit, ok := s.srv.admission(sess); !ok {
+		refused = limit
 		return nil, ua.StatusBadOutOfMemory
 	}
 
@@ -202,6 +211,7 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, sc *uasc.S
 
 	s.Subs[newsubid] = sub
 	s.owners.set(sub, sess)
+	sub.poolJoin(sess)
 	sub.running = true
 	sub.Start()
 
@@ -679,8 +689,12 @@ type transferred struct {
 // transfer moves the subscriptions of req to the session requester on sc and
 // returns the results and the subscriptions that left another session.
 func (s *SubscriptionService) transfer(req *ua.TransferSubscriptionsRequest, requester *session, sc *uasc.SecureChannel) (_ []*ua.TransferResult, left []transferred) {
-	rejected := 0
-	defer func() { s.srv.limitHit(limSubscriptionRejected, "", rejected) }() // after the locks
+	hits := map[limitID]int{}
+	defer func() { // after the locks
+		for limit, n := range hits {
+			s.srv.limitHit(limit, "", n)
+		}
+	}()
 	items := s.srv.MonitoredItemService
 	if items != nil {
 		items.Mu.Lock() // taken before s.Mu, as CreateMonitoredItems does
@@ -729,8 +743,18 @@ func (s *SubscriptionService) transfer(req *ua.TransferSubscriptionsRequest, req
 			results[i] = &ua.TransferResult{
 				StatusCode: ua.StatusBadTooManySubscriptions,
 			}
-			rejected++
+			hits[limSubscriptionRejected]++
 			continue
+		}
+		// What the subscription has counts for the source of the
+		// requester from now on: its share has room for it, or the
+		// subscription stays where it is.
+		if owner.source != requester.source {
+			if limit, st := s.takesOverLocked(items, sub, requester); st != ua.StatusOK {
+				results[i] = &ua.TransferResult{StatusCode: st}
+				hits[limit]++
+				continue
+			}
 		}
 		owned++
 		left = append(left, transferred{sub: sub, from: owner, channel: ownerChannel})
@@ -760,6 +784,34 @@ func (s *SubscriptionService) transfer(req *ua.TransferSubscriptionsRequest, req
 		}
 	}
 	return results, left
+}
+
+// takesOverLocked reports whether the source of to has room for sub, which is
+// in a session of another source, and its monitored items: ua.StatusOK, or the
+// limit it would exceed and the result. items is nil without a
+// MonitoredItemService. s.Mu and items.Mu are held.
+func (s *SubscriptionService) takesOverLocked(items *MonitoredItemService, sub *Subscription, to *session) (limitID, ua.StatusCode) {
+	cfg := s.srv.cfg
+	if s.ofSourceLocked(to.source) >= cfg.subscriptionsPerSourceLimit() {
+		return limSubscriptionSourceRefused, ua.StatusBadTooManySubscriptions
+	}
+	if items != nil && len(items.Subs[sub.ID]) > 0 {
+		n := len(items.Subs[sub.ID])
+		for id, other := range s.Subs {
+			if own, _ := other.sessionChannel(); own != nil && own.source == to.source {
+				n += len(items.Subs[id])
+			}
+		}
+		if n > cfg.monitoredItemsPerSourceLimit() {
+			return limSubscriptionSourceRefused, ua.StatusBadTooManySubscriptions
+		}
+	}
+	// "Not enough memory to complete the operation" (Part 4 §7.38.2, Table
+	// 178).
+	if s.srv.qpool.sourceUsedUp(to.source) {
+		return limAdmissionSourceRefused, ua.StatusBadOutOfMemory
+	}
+	return 0, ua.StatusOK
 }
 
 // sameUser reports whether the session to is used by the user who owns the
@@ -965,6 +1017,10 @@ type Subscription struct {
 	// poolBytes is what the subscription holds of the memory budget of the
 	// server (queue_pool.go).
 	poolBytes atomic.Int64
+	// poolSource is the source poolBytes counts for, nil for none; it changes
+	// with poolMu held, which charges of poolBytes hold too.
+	poolSource atomic.Pointer[poolSource]
+	poolMu     sync.Mutex
 	// triggerLinks is the number of the triggering links of the items of the
 	// subscription (SetTriggering), which
 	// WithMaxTriggeringLinksPerSubscription bounds. Guarded by

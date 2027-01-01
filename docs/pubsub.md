@@ -156,7 +156,8 @@ a larger one is ignored. The DataSets of one
 NetworkMessage have at most 1048576 fields that its DataSetMessages do not carry
 (delta frames, and key frames with fewer fields than the DataSetMetaData); the
 DataSetMessages beyond that count as decode errors and are not delivered. The
-streams of a reader keep at most 1048576 fields together; beyond that those
+streams of a reader keep at most 1048576 fields and values of 64 MiB together
+(the last DataSet of the stream heard last is always kept); beyond that those
 heard least recently wait for their next key frame. JSON field names are looked
 up in an index of the reader's DataSetMetaData, built once for each
 DataSetMetaData, as are the indexes of its DataTypes in both mappings.
@@ -629,7 +630,7 @@ goroutine fails the writes of its call, or gives its cycle Bad fields.
 
 The DataSetHandlers of a reader run on a goroutine of the reader, in the order
 of its DataSets, those of different readers concurrently. At most 256 DataSets,
-an estimated 16 MiB, wait for them; beyond, the oldest are dropped, counted in
+an estimated 16 MiB in memory with values of any type, wait for them; beyond, the oldest are dropped, counted in
 `Counters.DataSetsDropped` and reported once by a warning until the reader
 caught up; the next DataSet delivered carries their number in
 `ReceivedDataSet.Gap`, which tells a reader of events how many it lost before
@@ -641,8 +642,9 @@ goroutine of the reader, in the order of its DataSets, one call at a time; the
 calls of different readers run concurrently. A call has a deadline
 (`WithTargetWriteTimeout`, 10 s by default): the writes it reports failed after
 it are `pubsub.ErrTargetWriteTimeout`, and the next writes of the reader wait
-for it rather than overtake it. When 64 calls of a reader wait, the next fail
-with `pubsub.ErrTargetWritesBehind`, except the override values of a reader
+for it rather than overtake it. When 64 calls of a reader wait, or calls with
+DataSets of an estimated 16 MiB, the next fail with
+`pubsub.ErrTargetWritesBehind`, except the override values of a reader
 that stops; those that wait when the runtime closes fail with
 `context.Canceled`, and the call that runs then gets a context that ended. A
 TargetWriter that panics or ends its goroutine fails the writes of its call
@@ -1849,7 +1851,8 @@ the backup as well): the server then starts with the configuration of
 
 What the library carries (the "Documentation - PubSub Capacities"
 ConformanceUnit of the Part 14 Profiles). Where no limit is given, memory,
-CPU and the network are the limit.
+CPU and the network are the limit. The limits of what a sender can make a
+Subscriber keep are in the [server guide](server-guide.md#gds-and-pubsub).
 
 | Capacity | Limit |
 |----------|-------|
@@ -1901,7 +1904,8 @@ ProcessingOffset (§6.3.1.4.7 to §6.3.1.4.9):
   not wait. The override values of a reader that times out are written at once,
   after what it received in time; what waits is discarded with a reader that is
   disabled or stopped.
-- At most 1024 DataSetMessages of a reader wait. With more they are processed at
+- At most 1024 DataSetMessages of a reader wait, with 4194304 fields and an
+  estimated 64 MiB together. With more they are processed at
   once, on the goroutine that receives; none is lost.
 - With a negative ProcessingOffset, with a ProcessingOffset and a ReceiveOffset
   of 0 (the settings of a reader that has none) and without PublishingInterval a

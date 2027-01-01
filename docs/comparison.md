@@ -70,9 +70,10 @@ server; the UA-.NETStandard adapter does not wire it, nor the asyncua adapter
 the client of asyncua.
 
 ² go-opcua follows open62541 1.5.11 where it and Part 6 1.05.07 differ (see
-[Security](security.md)); open62541 is the only ECC peer the suite can
-test, because UA-.NETStandard 2.0.4 refuses ECC certificates from the RSA test
-CA and the Milo and node-opcua adapters offer the RSA policies only. The Brainpool curves come from a pure Go implementation that is not
+[Security](security.md)); the suite tests all
+curves with open62541, and the two policies of nistP256 that name their cipher
+with Eclipse Milo. UA-.NETStandard 2.0.4 refuses ECC certificates from the RSA
+test CA, and the node-opcua adapter offers the RSA policies only. The Brainpool curves come from a pure Go implementation that is not
 constant time; see [Security](security.md#brainpool-and-curve448).
 
 ³ node-opcua registers only with a discovery server that has a certificate,

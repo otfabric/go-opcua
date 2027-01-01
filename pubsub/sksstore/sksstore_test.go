@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/testutil/fileperm"
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/internal/testutil/cleanup"
@@ -109,7 +110,7 @@ func TestRoundTrip(t *testing.T) {
 
 	fi, err := os.Stat(dir)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o700), fi.Mode().Perm())
+	fileperm.Require(t, 0o700, fi)
 
 	s, err = OpenDir(ctx, dir, Options{Owner: owner})
 	require.NoError(t, err)

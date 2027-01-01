@@ -90,13 +90,17 @@ var ffCases = []ffCase{
 	}, nil},
 }
 
-// files is what the directory of a store holds.
+// files is what the directory of a store holds, but for its lock: Windows does
+// not let anybody read that while the store is open.
 func files(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	for _, e := range entries {
+		if e.Name() == "LOCK" {
+			continue
+		}
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		require.NoError(t, err)
 		out[e.Name()] = string(b)

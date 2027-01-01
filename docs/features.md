@@ -29,7 +29,7 @@ support, and which package has it. What is verified against other stacks is in
 | **Security** | The policies of [Protocol support](#protocol-support): RSA, ECC and the obsolete ones; RSA, ECDSA, Ed25519 and Ed448 application certificates and, for the Brainpool policies, certificates on these curves |
 | **Authentication** | Anonymous, username/password, X.509 certificate, issued token |
 | **Certificate management** | `gds` package: push model of Part 12 §7 against a server's ServerConfiguration — TrustList read / write of every certificate group (`WithTrustList`), AddCertificate / RemoveCertificate, CreateSigningRequest, UpdateCertificate (PEM or PFX keys), GetRejectedList, ApplyChanges / CancelChanges, GetCertificates, CreateSelfSignedCertificate, DeleteCertificate, ResetToServerDefaults, TransactionDiagnostics, CertificateGroups; pull model of Part 12 §6–§7.9 against a Global Discovery Server — `gds.PullClient` with the Directory and CertificateDirectory methods (CSRs of every key type, PEM or PFX keys), `Enroll` (register, request, wait, read the trust list) and the result as client or server options |
-| **Retry** | Pluggable `RetryPolicy`, exponential backoff with jitter |
+| **Retry** | Pluggable `RetryPolicy`, exponential backoff (without jitter); a request that changes the server and may have been carried out is not sent again (`ErrOutcomeUnknown`) |
 | **Metrics** | Pluggable `ClientMetrics` interface for request/response/error/timeout tracking |
 
 ## Server

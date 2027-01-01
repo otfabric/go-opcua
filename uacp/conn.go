@@ -232,6 +232,9 @@ type Listener struct {
 	// maxPending is how many connections may be in the handshake.
 	maxPending int
 
+	// arrivals counts the connections that were in pending (guarded by mu).
+	arrivals uint64
+
 	// openTimeout is how long a handshaken connection may stay silent
 	// before its first OPN message; zero is serverHandshakeTimeout. Tests
 	// shorten it.
@@ -357,7 +360,7 @@ func (l *Listener) acceptLoop() {
 
 		DetectDeadPeer(c)
 		l.mu.Lock()
-		l.admitLocked(c, SourceOf(c.RemoteAddr()), time.Now())
+		l.admitLocked(c, SourceOf(c.RemoteAddr()))
 		l.mu.Unlock()
 		go l.handshake(c)
 	}
@@ -373,10 +376,11 @@ const maxHandshakes = 256
 const handshakeShareDivisor = 8
 
 // pendingConn is a connection in the handshake: where it comes from
-// (SourceOf) and since when.
+// (SourceOf) and its number in the order they came. The time would not tell which of two is
+// older: a clock need not move between them.
 type pendingConn struct {
 	source string
-	since  time.Time
+	order  uint64
 }
 
 // admitLocked adds c, of source, to the connections in the handshake, making
@@ -385,7 +389,7 @@ type pendingConn struct {
 // take the place of the handshakes of others: room is made from the source
 // of c if it has its share or more, else from the source with the most
 // handshakes, by closing its oldest one. The caller holds l.mu.
-func (l *Listener) admitLocked(c *net.TCPConn, source string, now time.Time) {
+func (l *Listener) admitLocked(c *net.TCPConn, source string) {
 	if len(l.pending) >= l.maxPending {
 		from := source
 		if l.pendingOfLocked(source) < max(1, l.maxPending/handshakeShareDivisor) {
@@ -393,7 +397,8 @@ func (l *Listener) admitLocked(c *net.TCPConn, source string, now time.Time) {
 		}
 		l.dropOldestLocked(from)
 	}
-	l.pending[c] = pendingConn{source: source, since: now}
+	l.arrivals++
+	l.pending[c] = pendingConn{source: source, order: l.arrivals}
 }
 
 // largestSourceLocked returns the source with the most connections in the
@@ -401,16 +406,16 @@ func (l *Listener) admitLocked(c *net.TCPConn, source string, now time.Time) {
 // l.mu.
 func (l *Listener) largestSourceLocked() string {
 	n := make(map[string]int)
-	oldest := make(map[string]time.Time)
+	oldest := make(map[string]uint64)
 	for _, p := range l.pending {
 		n[p.source]++
-		if o, ok := oldest[p.source]; !ok || p.since.Before(o) {
-			oldest[p.source] = p.since
+		if o, ok := oldest[p.source]; !ok || p.order < o {
+			oldest[p.source] = p.order
 		}
 	}
 	var best string
 	for src, k := range n {
-		if best == "" || k > n[best] || k == n[best] && oldest[src].Before(oldest[best]) {
+		if best == "" || k > n[best] || k == n[best] && oldest[src] < oldest[best] {
 			best = src
 		}
 	}
@@ -440,7 +445,7 @@ func (l *Listener) dropOldestLocked(source string) {
 		if p.source != source {
 			continue
 		}
-		if oldest == nil || p.since.Before(l.pending[oldest].since) {
+		if oldest == nil || p.order < l.pending[oldest].order {
 			oldest = c
 		}
 	}

@@ -557,6 +557,7 @@ func TestInstallCountsFromTheResponse(t *testing.T) {
 	// The key changed between the response and the install.
 	r.TimeToNextKey = time.Minute
 	require.NoError(t, s.install(r, time.Now().Add(-2*time.Minute)))
-	require.EqualValues(t, 8, s.ring.CurrentTokenID())
+	// It is due 1 ns after the install: at the next tick of the clock.
+	require.Eventually(t, func() bool { return s.ring.CurrentTokenID() == 8 }, 5*time.Second, time.Millisecond)
 	require.InDelta(t, 2*time.Hour, s.ring.TimeToNextKey(), float64(2*time.Minute))
 }

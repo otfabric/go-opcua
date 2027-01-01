@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otfabric/go-opcua/internal/testutil/fileperm"
 	"github.com/stretchr/testify/require"
 
 	"github.com/otfabric/go-opcua/gds"
@@ -78,11 +79,11 @@ func TestFileStore_RoundTrip(t *testing.T) {
 		for _, p := range []string{filepath.Join(dir, "issuers", "NistP256.json"), filepath.Join(dir, "requests", "r-1.json"), filepath.Join(dir, "meta.json")} {
 			fi, err := os.Stat(p)
 			require.NoError(t, err)
-			require.Equal(t, os.FileMode(0o600), fi.Mode().Perm(), p)
+			fileperm.Require(t, 0o600, fi)
 		}
 		fi, err := os.Stat(filepath.Join(dir, "issuers"))
 		require.NoError(t, err)
-		require.Equal(t, os.FileMode(0o700), fi.Mode().Perm())
+		fileperm.Require(t, 0o700, fi)
 	}
 }
 

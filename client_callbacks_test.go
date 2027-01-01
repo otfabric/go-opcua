@@ -217,7 +217,22 @@ func TestConnStateHandlerExitsOnMonitor(t *testing.T) {
 		}))
 	require.NoError(t, c.Connect(context.Background()))
 	armed.Store(true)
-	c.TestingInjectChannelError(io.EOF)
+	// The handler gets the latest state only: a reconnect that is faster than
+	// its goroutine hides the Disconnected, so lose the channel until it saw one.
+	hasExited := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return exited >= 0
+	}
+	require.Eventually(t, func() bool {
+		if hasExited() {
+			return true
+		}
+		if c.State() == opcua.Connected && readCurrentTime(c) == nil {
+			c.TestingInjectChannelError(io.EOF)
+		}
+		return false
+	}, recoveryTimeout, 100*time.Millisecond, "the handler saw the loss")
 	require.Eventually(t, func() bool { return c.State() == opcua.Connected && readCurrentTime(c) == nil },
 		recoveryTimeout, 20*time.Millisecond, "reconnected")
 	armed.Store(false)

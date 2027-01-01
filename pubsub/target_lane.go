@@ -14,7 +14,8 @@ import (
 // unless WithTargetWriteTimeout sets it.
 const DefaultTargetWriteTimeout = 10 * time.Second
 
-// maxWriteLane bounds the calls of the TargetWriter that wait for a reader.
+// maxWriteLane and maxLaneBytes bound the calls of the TargetWriter that wait
+// for a reader.
 const maxWriteLane = 64
 
 var (
@@ -35,7 +36,8 @@ var (
 // reader, in the order of its DataSets, on a goroutine of its own, each with
 // a deadline (WithTargetWriteTimeout). A write is never overtaken by the next
 // one of its reader, nor dropped silently: one that fails after its deadline
-// is ErrTargetWriteTimeout, those that find maxWriteLane calls waiting fail
+// is ErrTargetWriteTimeout, those that find maxWriteLane calls waiting,
+// or maxLaneBytes of values with their own, fail
 // with ErrTargetWritesBehind (the override values of a reader that stops are
 // queued all the same), those that wait when the runtime closes with
 // context.Canceled; the call that runs then gets a context that ended.
@@ -49,13 +51,16 @@ type writeLane struct {
 
 	mu      sync.Mutex
 	queue   []writeItem
+	bytes   int
 	running bool
 }
 
-// writeItem is a call of the TargetWriter for n writes. seq orders the calls
+// writeItem is a call of the TargetWriter for n writes of a DataSet of size
+// bytes. seq orders the calls
 // of a reader as p.mu made them; overrides are queued however many wait.
 type writeItem struct {
 	n        int
+	size     int
 	seq      uint64
 	override bool
 	call     func(ctx context.Context) []error
@@ -75,16 +80,16 @@ func (p *PubSub) writeLaneLocked(r *dataSetReader) *writeLane {
 
 // itemLocked returns a call of the lane of a reader, numbered in the order
 // p.mu makes them. p.mu is held.
-func (p *PubSub) itemLocked(r *dataSetReader, n int, override bool, call func(ctx context.Context) []error) (*writeLane, writeItem) {
+func (p *PubSub) itemLocked(r *dataSetReader, n, size int, override bool, call func(ctx context.Context) []error) (*writeLane, writeItem) {
 	l := p.writeLaneLocked(r)
 	l.seq++
-	return l, writeItem{n: n, seq: l.seq, override: override, call: call}
+	return l, writeItem{n: n, size: size, seq: l.seq, override: override, call: call}
 }
 
 // submit queues a call on a lane. p.mu is not held.
 func (p *PubSub) submit(l *writeLane, it writeItem) {
 	l.mu.Lock()
-	if len(l.queue) >= maxWriteLane && !it.override {
+	if !it.override && (len(l.queue) >= maxWriteLane || (len(l.queue) > 0 && l.bytes+it.size > maxLaneBytes)) {
 		l.mu.Unlock()
 		p.targetErrors(l.r, failed(it.n, ErrTargetWritesBehind))
 		return
@@ -98,6 +103,7 @@ func (p *PubSub) submit(l *writeLane, it writeItem) {
 	l.queue = append(l.queue, writeItem{})
 	copy(l.queue[i+1:], l.queue[i:])
 	l.queue[i] = it
+	l.bytes += it.size
 	start := !l.running
 	l.running = true
 	l.mu.Unlock()
@@ -130,7 +136,7 @@ func (p *PubSub) cancelWrites(l *writeLane) {
 	for _, it := range l.queue {
 		n += it.n
 	}
-	l.queue, l.running = nil, false
+	l.queue, l.bytes, l.running = nil, 0, false
 	l.mu.Unlock()
 	if n > 0 {
 		p.targetErrors(l.r, failed(n, context.Canceled))
@@ -167,6 +173,7 @@ func (p *PubSub) writeLoop(l *writeLane) {
 		it = l.queue[0]
 		l.queue[0] = writeItem{}
 		l.queue = l.queue[1:]
+		l.bytes -= it.size
 		l.mu.Unlock()
 		errs := p.call(it)
 		it = writeItem{}

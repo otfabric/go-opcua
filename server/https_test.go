@@ -154,10 +154,10 @@ func TestHTTPSServerClosing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	read := &ua.ReadRequest{RequestHeader: &ua.RequestHeader{Timestamp: time.Now()}}
-	require.Nil(t, s.hs.vc.serve(ctx, "", "", read, 0))
+	require.Nil(t, s.hs.vc.serve(ctx, "", "", read, nil))
 
 	require.NoError(t, s.Close())
-	require.Nil(t, s.hs.vc.serve(context.Background(), "", "", read, 0), "the server has closed")
+	require.Nil(t, s.hs.vc.serve(context.Background(), "", "", read, nil), "the server has closed")
 
 	rec := &recorder{header: http.Header{}}
 	s.hs.ServeHTTP(rec, &http.Request{Method: http.MethodPost})

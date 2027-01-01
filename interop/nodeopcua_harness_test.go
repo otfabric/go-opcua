@@ -4,7 +4,7 @@
 
 // Harness for the node-opcua (TypeScript / Node.js,
 // https://github.com/node-opcua/node-opcua) adapter of opcua-interop, new in
-// opcua-interop v0.9.0 and pinned at v0.28.0 (node-opcua 2.198.5).
+// opcua-interop v0.9.0 and pinned at v0.29.0 (node-opcua 2.198.5).
 //
 //	NODE_OPCUA_IMAGE   Docker image of the node-opcua adapter (default: defaultNodeOpcuaImage)
 //
@@ -49,7 +49,7 @@ import (
 // client against the go server, for subtests a shared test builds.
 const dirNodeOpcuaClientToGoServer = "node-opcua-client-to-go-server"
 
-const defaultNodeOpcuaImage = "ghcr.io/otfabric/opcua-interop-node-opcua@sha256:027d206ce773de1d211d10caf81c2451b81d033d75b176308699d6d997bc92e9"
+const defaultNodeOpcuaImage = "ghcr.io/otfabric/opcua-interop-node-opcua@sha256:b7c42ed0f26dcbe78b9877f1c5e09afbb09259075c456359cf926b28fa7a1cf8"
 
 // requireNodeOpcuaImage skips (or fails with
 // OPCUA_INTEROP_REQUIRE_CAPABILITIES=1 when NODE_OPCUA_IMAGE is set) when

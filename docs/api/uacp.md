@@ -641,6 +641,8 @@ type Listener struct {
 
 	// maxPending is how many connections may be in the handshake.
 
+	// arrivals counts the connections that were in pending (guarded by mu).
+
 	// openTimeout is how long a handshaken connection may stay silent
 	// before its first OPN message; zero is serverHandshakeTimeout. Tests
 	// shorten it.
@@ -831,6 +833,8 @@ type ReverseListener struct {
 	// of cfg.Logger
 
 	// l.Addr(), read once: l may be the application's
+
+	// refusing are the connections whose peer is told why it is refused.
 
 	// rejected counts the connections refused by the filter and lastReject
 	// is the reason of the latest refusal.

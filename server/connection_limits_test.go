@@ -263,6 +263,7 @@ func TestHTTPConns_server(t *testing.T) {
 
 // waitingConn is a MessageConn without messages.
 type waitingConn struct {
+	ip net.IP
 	closedConn
 	end chan struct{}
 }
@@ -272,7 +273,7 @@ func (c *waitingConn) ReadMessage(int64) ([]byte, error) {
 	return nil, io.EOF
 }
 func (c *waitingConn) SetReadDeadline(time.Time) error { return nil }
-func (c *waitingConn) RemoteAddr() net.Addr            { return &net.TCPAddr{} }
+func (c *waitingConn) RemoteAddr() net.Addr            { return &net.TCPAddr{IP: c.ip} }
 func (c *waitingConn) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -287,7 +288,7 @@ func (c *waitingConn) Close() error {
 func TestWSSJSONConnections(t *testing.T) {
 	s := newTestServer()
 	r := recordLimits(s)
-	s.cfg.maxConnections = 2
+	s.cfg.maxConnections, s.cfg.maxConnectionsPerSource = 2, 3
 	w := newWSSJSONServer(s)
 	conn := func() *waitingConn { return &waitingConn{end: make(chan struct{})} }
 	var served sync.WaitGroup
@@ -329,4 +330,53 @@ func TestWSSJSONConnections(t *testing.T) {
 	cc.end()
 	w.close()
 	served.Wait()
+}
+
+// TestWSSJSONConnections_Source: a source has a share of the opcua+uajson
+// connections, and does not close those of others as they open.
+func TestWSSJSONConnections_Source(t *testing.T) {
+	s := newTestServer()
+	r := recordLimits(s)
+	s.cfg.maxConnections, s.cfg.maxConnectionsPerSource = 3, 2
+	w := newWSSJSONServer(s)
+	now := time.Now()
+	add := func(ip string, opened, idle time.Time) (*wssJSONConn, *waitingConn, bool) {
+		c := &waitingConn{end: make(chan struct{}), ip: net.ParseIP(ip)}
+		cc := &wssJSONConn{c: c, source: auditSource(c.RemoteAddr()), opened: opened, idleSince: idle}
+		return cc, c, w.add(cc)
+	}
+	other, otherConn, ok := add("192.0.2.2", now, now.Add(-time.Minute))
+	require.True(t, ok)
+	first, firstConn, ok := add("192.0.2.1", now, now)
+	require.True(t, ok)
+	second, _, ok := add("192.0.2.1", now, now.Add(time.Second))
+	require.True(t, ok)
+
+	// At its share a source makes room from its own connections, though
+	// another has been unused for longer.
+	third, thirdConn, ok := add("192.0.2.1", now, now.Add(time.Second))
+	require.True(t, ok)
+	<-firstConn.end
+	requireLimit(t, s, r, LimitConnectionEvicted, "opcua+uajson", 1)
+	require.Nil(t, w.conns[first.c])
+	second.begin()
+	third.begin()
+	_, _, ok = add("192.0.2.1", now, now)
+	require.False(t, ok)
+	requireLimit(t, s, r, LimitConnectionSourceRefused, "opcua+uajson", 1)
+
+	// At the limit of the server a connection of another source goes once it
+	// has been open for a while.
+	_, _, ok = add("192.0.2.3", now.Add(channelReclaimAge-1), now)
+	require.False(t, ok)
+	requireLimit(t, s, r, LimitConnectionRefused, "opcua+uajson", 1)
+	_, _, ok = add("192.0.2.3", now.Add(channelReclaimAge), now)
+	require.True(t, ok)
+	<-otherConn.end
+	require.Nil(t, w.conns[other.c])
+	select {
+	case <-thirdConn.end:
+		t.Fatal("a connection with a request was closed")
+	default:
+	}
 }

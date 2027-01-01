@@ -163,7 +163,8 @@ func TestChaosAMQPBroker(t *testing.T) {
 				append([]pubsub.Option{pubsub.WithDataSource(newCounterSource())}, keys...)...)
 			chk.waitGrowth(t, 5, readers...)
 
-			end := time.Now().Add(chaoskit.Duration(t, defaultDuration+time.Second))
+			faults := chaoskit.Duration(t, defaultDuration+time.Second)
+			end := time.Now().Add(faults)
 			lostOutcome := false
 			for time.Now().Before(end) {
 				f := amqpFault(t, rng, b, addresses)
@@ -188,7 +189,7 @@ func TestChaosAMQPBroker(t *testing.T) {
 				t.Logf("%s: drop connections (withheld outcomes)", time.Now().Format("15:04:05.000"))
 			}
 
-			chk.waitGrowth(t, 20, readers...)
+			chk.waitGrowthWithin(t, brokerRecovery(faults), 20, readers...)
 			for _, r := range readers {
 				waitState(t, sub, compID(t, sub, pubsub.KindDataSetReader, r), ua.PubSubStateOperational)
 			}
