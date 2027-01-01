@@ -207,6 +207,9 @@ type Client struct {
 	// session (since keepAliveEpoch), see keepAliveStep.
 	lastSessionRequest atomic.Int64
 
+	// openKeepAlives is how many keep-alives have no response yet.
+	openKeepAlives atomic.Int32
+
 	// pausech pauses the subscription publish loop
 	pausech chan struct{}
 

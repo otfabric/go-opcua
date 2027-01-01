@@ -488,6 +488,8 @@ type Client struct {
 	// lastSessionRequest is when the client last sent a request in its
 	// session (since keepAliveEpoch), see keepAliveStep.
 
+	// openKeepAlives is how many keep-alives have no response yet.
+
 	// pausech pauses the subscription publish loop
 
 	// resumech resumes subscription publish loop

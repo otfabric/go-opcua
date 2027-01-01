@@ -148,11 +148,24 @@ func TestKeepAliveStep(t *testing.T) {
 	default:
 	}
 
+	// one without a response: the next after half the session timeout
+	c.openKeepAlives.Store(1)
+	c.lastSessionRequest.Store(int64(time.Since(keepAliveEpoch) - 2*time.Minute))
+	assert.Equal(t, time.Minute, c.keepAliveStep(send))
+	c.lastSessionRequest.Store(int64(time.Since(keepAliveEpoch) - time.Hour + 30*time.Second))
+	wait = c.keepAliveStep(send)
+	assert.Greater(t, wait, 20*time.Second)
+	assert.LessOrEqual(t, wait, 30*time.Second)
+	assert.Equal(t, 1, m.count("Read"))
+	c.lastSessionRequest.Store(int64(time.Since(keepAliveEpoch) - time.Hour))
+	assert.Equal(t, time.Minute, c.keepAliveStep(send))
+	assert.Equal(t, 2, m.count("Read"))
+
 	// stopped: a keep-alive that fails because of the stop is not reported
 	stopped, cancel := context.WithCancel(ctx)
 	cancel()
 	c.sendKeepAlive(stopped, c.Session())
-	assert.Equal(t, 2, m.count("Read"))
+	assert.Equal(t, 3, m.count("Read"))
 	assert.Empty(t, c.secureChannelErrors())
 }
 

@@ -66,14 +66,21 @@ func (c *Client) startKeepAlive(ctx context.Context) (stop func()) {
 // its keep-alive interval, until ctx is done. It does not wait for the
 // response: a server may handle the requests of a session in turn, and the
 // one sent while a Call runs for longer than the session timeout is answered
-// after that Call. The session stays open by the requests that follow it. Each
-// ends with the RequestTimeout.
+// after that Call. The session stays open by the requests that follow it, half
+// the session timeout apart: each takes one of the places that the server has
+// for the requests of a channel, and ends with the RequestTimeout.
 func (c *Client) keepSessionAlive(ctx context.Context) {
 	// The session has just been activated.
 	c.noteSessionRequest()
 	var sent sync.WaitGroup
 	defer sent.Wait()
-	send := func(s *Session) { sent.Go(func() { c.sendKeepAlive(ctx, s) }) }
+	send := func(s *Session) {
+		c.openKeepAlives.Add(1)
+		sent.Go(func() {
+			defer c.openKeepAlives.Add(-1)
+			c.sendKeepAlive(ctx, s)
+		})
+	}
 	t := time.NewTimer(c.keepAliveStep(send))
 	defer t.Stop()
 	for {
@@ -104,8 +111,13 @@ func (c *Client) keepAliveStep(send func(*Session)) time.Duration {
 	if c.State() != Connected {
 		return min(iv, keepAlivePoll)
 	}
-	if idle := c.sessionIdle(); idle < iv {
+	idle := c.sessionIdle()
+	if idle < iv {
 		return iv - idle
+	}
+	if need := s.RevisedTimeout() / 2; idle < need && c.openKeepAlives.Load() > 0 {
+		// One without a response tells about the connection already.
+		return min(iv, need-idle)
 	}
 	send(s)
 	return iv

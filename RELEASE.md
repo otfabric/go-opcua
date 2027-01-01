@@ -2,7 +2,7 @@
 
 ## v1.98.0
 
-**Date:** 2026-12-31
+**Date:** 2027-01-01
 **Previous release:** v1.97.0
 
 A hardening release: no new protocol functionality. Requests with an unknown outcome are not repeated, everything a client can make the server or a subscriber keep has a bound and a share for each source, and the evidence says what it is evidence of. Some defaults change; [docs/upgrading.md](docs/upgrading.md) lists them with the option that restores the previous behaviour.

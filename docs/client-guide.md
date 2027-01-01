@@ -1779,7 +1779,8 @@ c, _ := opcua.NewClient(endpoint,
 - The next keep-alive does not wait for the response to the last one: a server
   may handle the requests of a session in turn, so during a Call that runs for
   longer than the session timeout the session stays open by the keep-alives
-  that wait behind it. Each still has the `RequestTimeout`.
+  that wait behind it. They follow each other at half the session timeout, also
+  with a shorter interval, and each still has the `RequestTimeout`.
 - Any other answer, `Bad_UserAccessDenied` for example, changes nothing: the
   server received the request, and that is what keeps the session open. The
   value read is not used.
